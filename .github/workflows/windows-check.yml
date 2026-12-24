@@ -1,0 +1,21 @@
+name: Windows check
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 5
+    steps:
+      - name: System
+        shell: pwsh
+        run: |
+          (Get-CimInstance Win32_OperatingSystem | Select-Object Caption, Version, OSArchitecture | Format-List | Out-String).Trim()
+          Get-Culture | Format-List Name
+          Get-WindowsCapability -Online -Name "Language.OCR*" -ErrorAction SilentlyContinue | Where-Object State -eq Installed | Format-Table Name
+          "UserInteractive: $([Environment]::UserInteractive)  Session: $((Get-Process -Id $PID).SessionId)"
