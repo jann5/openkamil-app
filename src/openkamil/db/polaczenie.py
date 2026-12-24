@@ -1,0 +1,39 @@
+"""Silnik i sesje. Na serwerze zespołu PostgreSQL; lokalnie i w szybkich testach SQLite w trybie WAL."""
+
+from collections.abc import Iterator
+from contextlib import contextmanager
+from functools import lru_cache
+
+from sqlalchemy import Engine, create_engine, event
+from sqlalchemy.orm import Session, sessionmaker
+
+from openkamil.config import ustawienia
+
+
+def nowy_silnik(url: str) -> Engine:
+    if url.startswith("sqlite"):
+        silnik = create_engine(url, connect_args={"timeout": 30})
+
+        @event.listens_for(silnik, "connect")
+        def _pragmy(polaczenie, _rekord):  # noqa: ANN001
+            kursor = polaczenie.cursor()
+            kursor.execute("PRAGMA journal_mode=WAL")
+            kursor.execute("PRAGMA foreign_keys=ON")
+            kursor.execute("PRAGMA busy_timeout=30000")
+            kursor.close()
+
+        return silnik
+    return create_engine(url, pool_pre_ping=True)
+
+
+@lru_cache
+def silnik() -> Engine:
+    u = ustawienia()
+    u.katalog_danych.mkdir(parents=True, exist_ok=True)
+    return nowy_silnik(u.url_bazy)
+
+
+@contextmanager
+def sesja() -> Iterator[Session]:
+    with sessionmaker(silnik(), expire_on_commit=False).begin() as s:
+        yield s

@@ -1,0 +1,156 @@
+/*
+ * /start/ na stronie w internecie: jeden prosty ekran zamiast makiety. Pobierz aplikację na Maca albo otwórz ją, jeśli
+ * już jest na tym komputerze. Bez przykładowych danych. Po polsku albo po angielsku (?lang=pl|en, inaczej język
+ * przeglądarki; src/i18n), bo prowadzą tu obie wersje strony.
+ *
+ * Prawdziwe drogi przez /start/ zostają bez zmian (pokazuje je Konfiguracja): telefon z kodem QR (#para=…, sparowany
+ * telefon), zaproszenie do zespołu (?dolacz=…), serwer w UE (?sciezka=serwer), aplikacja OpenKamil na komputerze
+ * (?w=aplikacja albo port aplikacji) i podgląd na localhost dla programistów.
+ *
+ * Gdy serwer da się kupić (oferta z centrali), najpierw jest wybór: ten komputer albo serwer. Pobieranie jest pod
+ * „Na tym komputerze” (?sciezka=komputer). Gdy sprzedaż jest wyłączona, wyboru nie ma i od razu widać pobieranie.
+ */
+import { useEffect, useState, type ReactNode } from 'react';
+import { AppleLogo, DownloadSimple, Play } from '@phosphor-icons/react';
+import tloGory from '../assets/tlo-gory.webp';
+import { Tile } from '../ui/Logo';
+import { wAplikacji } from './apiAi';
+import { adresAplikacji } from './dolaczenie';
+import { naTelefonie } from './kamilLokalnie';
+import { pilotAktywny } from './telefon';
+import PasekStrony from './PasekStrony';
+import Rama from './Rama';
+import { useOferta } from './serweryApi';
+import WyborMiejsca from './WyborMiejsca';
+import { jezyk, T } from '../i18n';
+import { pokazacProstyStart } from './prostyStart';
+import { biletZHasza } from '../app/przejecieZdalnie';
+
+/** Instalator na Maca: ten sam adres, którego używa strona (Worker serwuje go spod /pobierz/). */
+export const POBIERZ_MAC_ZE_STRONY = '/pobierz/OpenKamil-mac.dmg';
+
+/** Czy pokazać prosty ekran zamiast konfiguracji (zasady w prostyStart.ts). */
+export const prostyStart = () =>
+  pokazacProstyStart({
+    host: location.hostname,
+    szukaj: location.search,
+    hasz: location.hash,
+    wAplikacji: wAplikacji(),
+    sparowany: pilotAktywny(),
+  });
+
+/** Tyle najwyżej czekamy na ofertę z pustym tłem. Później zostaje pobieranie, bez podmiany ekranu pod palcami. */
+const CZEKAJ_NA_OFERTE_MS = 600;
+const przejdz = (szukaj: string) => location.assign(`${location.pathname}?${szukaj}`);
+
+export default function StartStrony() {
+  // „Przejmij przeglądarkę” otwarte tam, gdzie Kamil nie jest połączony: o aplikacji na Maca nie ma co mówić.
+  return biletZHasza(location.hash) ? <PrzejmijGdzieIndziej /> : <PobierzAplikacje />;
+}
+
+function PrzejmijGdzieIndziej() {
+  const t = T.przejmij.zdalnie;
+  return <ProstyEkran tytul={t.bezParyTytul} wstep={t.bezPary} />;
+}
+
+export function ProstyEkran({ tytul, wstep, children }: { tytul: string; wstep: string; children?: ReactNode }) {
+  return (
+    <main className="ok-screen">
+      <div className="ok-bg is-on" style={{ backgroundImage: `url(${tloGory})` }} aria-hidden="true" />
+      <PasekStrony jezyk={jezyk} />
+      <section className="ok-setup" aria-labelledby="ok-title">
+        <header className="ok-header">
+          <div className="ok-account-row">
+            <Tile size={22} />
+          </div>
+          <h1 id="ok-title">{tytul}</h1>
+          <p className="ok-intro">{wstep}</p>
+        </header>
+        {children}
+      </section>
+    </main>
+  );
+}
+
+function PobierzAplikacje() {
+  const t = T.start;
+  const oferta = useOferta();
+  const [bezWyboru, setBezWyboru] = useState(() => new URLSearchParams(location.search).get('sciezka') === 'komputer');
+  const czeka = !bezWyboru && oferta === null;
+  useEffect(() => {
+    if (!czeka) return;
+    const x = window.setTimeout(() => setBezWyboru(true), CZEKAJ_NA_OFERTE_MS);
+    return () => window.clearTimeout(x);
+  }, [czeka]);
+  const sprzedajemy = oferta !== null && oferta.sprzedaz !== 'wylaczona';
+  useEffect(() => {
+    document.title = t.tytulStrony;
+  }, [t.tytulStrony]);
+
+  if (czeka) return <Rama ekran="start/czekam" tytul="" pusta />;
+  if (sprzedajemy && !bezWyboru)
+    return (
+      <Rama ekran="start/wybor" tytul={T.kreator.gdzie.tytul} intro={T.serwer.wybor.intro} auto>
+        <WyborMiejsca onKomputer={() => przejdz('sciezka=komputer')} onSerwer={() => przejdz('sciezka=serwer')} onMam={() => przejdz('sciezka=serwer&widok=moj')} />
+      </Rama>
+    );
+  return (
+    <main className="ok-screen">
+      <div className="ok-bg is-on" style={{ backgroundImage: `url(${tloGory})` }} aria-hidden="true" />
+      <PasekStrony jezyk={jezyk} />
+      <section className="ok-setup" aria-labelledby="ok-title">
+        <header className="ok-header">
+          <div className="ok-account-row">
+            <Tile size={22} />
+          </div>
+          <h1 id="ok-title">{t.tytul}</h1>
+          <p className="ok-intro">{t.wstep}</p>
+        </header>
+        <div className="ok-inst">
+          {naTelefonie() && <p className="ok-inst-stan">{t.telefon}</p>}
+          <ol className="ok-inst-kroki">
+            <li className="ok-inst-krok">
+              <span className="ok-inst-nr" aria-hidden="true">1</span>
+              <div className="ok-inst-tresc">
+                <h2>{t.pobierz}</h2>
+                <p>{t.wymagania}</p>
+                <div className="ok-inst-akcje">
+                  <a className="ok-save ok-pobierz" href={POBIERZ_MAC_ZE_STRONY} download>
+                    <AppleLogo size={17} weight="fill" aria-hidden="true" /> {t.przyciskPobierz}{' '}
+                    <DownloadSimple size={16} aria-hidden="true" />
+                  </a>
+                </div>
+                <h3 className="ok-start-h">{t.pierwszeOtwarcie}</h3>
+                <p>{t.bezPodpisu}</p>
+                <ol className="ok-kroki-pobierania ok-start-kroki">
+                  {t.kroki.map((k) => (
+                    <li key={k}>{k}</li>
+                  ))}
+                </ol>
+              </div>
+            </li>
+            <li className="ok-inst-krok">
+              <span className="ok-inst-nr" aria-hidden="true">2</span>
+              <div className="ok-inst-tresc">
+                <h2>{t.otworz}</h2>
+                <p>{t.masz}</p>
+                <div className="ok-inst-akcje">
+                  <a className="ok-small ok-pobierz ok-inst-uruchom" href={adresAplikacji()}>
+                    <Play size={14} weight="fill" aria-hidden="true" /> {t.przyciskOtworz}
+                  </a>
+                </div>
+                <p className="ok-inst-uwaga">{t.pytanie}</p>
+              </div>
+            </li>
+          </ol>
+          <p className="ok-inst-drobne">
+            {t.windows} {t.serwer}{' '}
+            <a className="ok-inst-inny" href="?sciezka=serwer">
+              {sprzedajemy ? T.serwer.wejscia.zobacz : t.serwerLink}
+            </a>
+          </p>
+        </div>
+      </section>
+    </main>
+  );
+}

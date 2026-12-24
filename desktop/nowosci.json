@@ -1,0 +1,299 @@
+[
+  {
+    "id": "2026-12-23-kamil-od-pierwszej-minuty",
+    "data": "2026-12-23",
+    "nowe": [
+      "Podoba Ci się wynik? Z odpowiedzi od razu otworzysz wypełnione stałe zadanie.",
+      "Gdy do zadania brakuje połączenia z aplikacją, Kamil daje w rozmowie przycisk „Połącz…”.",
+      "Prawy przycisk myszy działa w całej aplikacji: przy rozmowach, wiadomościach, plikach, zadaniach i pamięci. To, co usuniesz, wróci po kliknięciu „Cofnij”.",
+      "Kamil porównuje dwie wersje dokumentu i pokazuje, co się zmieniło. Także Word z PDF.",
+      "Ekran „Listy”: przeglądasz listy, które prowadzi Kamil, poprawiasz je z cofnięciem i pobierasz jako Excel."
+    ],
+    "ulepszone": [
+      "Kamil znowu zapisuje dokumenty Word i prezentacje z notatkami.",
+      "Wiadomość z pustym miejscem („Dzień dobry [imię]”) nie wychodzi sama. Kamil je uzupełnia albo pyta Cię na karcie.",
+      "Przy wyborze modelu widzisz prawdziwe nazwy modeli i poziomów myślenia zamiast ocen.",
+      "Mail wysyłany przez Gmail albo Outlook w przeglądarce Kamila podlega teraz tej samej zgodzie co mail z podłączonej skrzynki. Masz już zgodę „bez pytania” na maile? Karty przed takim mailem nie będzie. Gdy Kamil nie jest pewny, do kogo idzie mail, i tak zapyta. Na prawdziwym koncie Gmail i Outlook jeszcze tego nie sprawdziliśmy."
+    ],
+    "en": {
+      "nowe": [
+        "Like the result? Open a filled-in scheduled task right from the answer.",
+        "If a task needs an app that isn’t connected, Kamil shows a “Connect…” button right in the chat.",
+        "Right-click works across the app: on chats, messages, files, tasks and memory. Deleted something? Click “Undo” to bring it back.",
+        "Kamil compares two versions of a document and shows what changed, even Word against PDF.",
+        "The Lists screen: browse the lists Kamil keeps, edit them with undo, and download them as Excel."
+      ],
+      "ulepszone": [
+        "Kamil can save Word documents and presentations with speaker notes again.",
+        "A message with a blank left in it (“Hello [name]”) doesn’t go out on its own. Kamil fills it in or asks you on a card.",
+        "When you choose a model, you see the real names of models and thinking levels instead of ratings.",
+        "Emails sent through Gmail or Outlook in Kamil’s browser now follow the same approval as emails from a connected mailbox. If you already let Kamil send emails without asking, you won’t see a card before these. If Kamil isn’t sure who an email is going to, he still asks. We haven’t tested this on a real Gmail or Outlook account yet."
+      ]
+    }
+  },
+  {
+    "id": "2026-12-22-kamil-w-biurze",
+    "data": "2026-12-22",
+    "nowe": [
+      "Kamil pracuje na Twoich plikach: poprawia Excela, Worda i PowerPointa z zachowaniem wyglądu, wypełnia druki PDF i z jednej listy robi osobny dokument dla każdej osoby.",
+      "Kamil korzysta na Twoim Macu z Kalendarza, Kontaktów i innych programów. macOS za pierwszym razem zapyta Cię o zgodę. Sterowania programami na Macu jeszcze nie sprawdziliśmy, więc coś może nie zadziałać.",
+      "Napiszesz do Kamila także w Telegramie i mailem.",
+      "Dopiszesz coś do zlecenia w trakcie pracy, a przerwane wznowisz przyciskiem „Dokończ”. Rozmowy w aplikacji zostają po restarcie."
+    ],
+    "ulepszone": [
+      "Stałe zadania założone przed tą wersją raz zapytają Cię o zgodę, zanim coś wyślą albo zmienią. Kliknij „Zatwierdź całe zadanie”, a dalej będą działać same. Wyjątek: przed każdym mailem wysyłanym przez Gmail albo Outlook w przeglądarce Kamila zobaczysz kartę. Jedna zgoda na stałą wysyłkę działa ze skrzynką podłączoną w ustawieniach.",
+      "O zakup i płatność Kamil zawsze pyta kartą, nawet gdy sam o nie prosisz. Wysłanie wiadomości klawiszem Enter też wymaga zgody: Twojego polecenia albo kliknięcia na karcie."
+    ],
+    "en": {
+      "nowe": [
+        "Kamil works on your files: he edits Excel, Word and PowerPoint while keeping the layout, fills in PDF forms, and turns one list into a separate document for each person.",
+        "Kamil uses Calendar, Contacts and other apps on your Mac. macOS will ask for your permission the first time. We haven’t tested controlling Mac apps yet, so some things may not work.",
+        "You can also message Kamil on Telegram and by email.",
+        "Add something to a task while Kamil is working on it, and resume an interrupted one with “Finish”. Chats in the app stay after a restart."
+      ],
+      "ulepszone": [
+        "Scheduled tasks created before this version will ask for your permission once before they send or change anything. Click “Approve the whole task” and they’ll run on their own from then on. One exception: you’ll see a card before every email sent through Gmail or Outlook in Kamil’s browser. A single approval for recurring emails works with a mailbox connected in settings.",
+        "Kamil always asks with a card before a purchase or payment, even when you requested it yourself. Sending a message with the Enter key also needs your permission: your instruction or a click on the card."
+      ]
+    }
+  },
+  {
+    "id": "2026-12-20-telefon-kod-qr",
+    "data": "2026-12-20",
+    "ulepszone": [
+      "Kod QR w „Połącz telefon” da się zeskanować. Wcześniej był ucięty i telefon go nie czytał.",
+      "Okno pokazuje „Połączono” dopiero wtedy, gdy telefon naprawdę się odezwie. Połączenie bez skanowania kodu przestaje działać po zamknięciu okna.",
+      "Gdy odłączysz telefon na komputerze, telefon to pokazuje i prosi o nowy kod QR.",
+      "„Odłącz ten telefon” działa też na iPhonie.",
+      "Większe przyciski na ekranie dotykowym, w aplikacji i na stronie startowej w telefonie."
+    ]
+  },
+  {
+    "id": "2026-12-19-angielski-telefon-obrazy",
+    "data": "2026-12-19",
+    "nowe": [
+      "Aplikacja jest też po angielsku. Język zmienisz w Ustawienia › Ogólne, a menu Maca zmienia się razem z oknem.",
+      "Kamil widzi zdjęcia i obrazy: zrzuty ekranu, zdjęcia faktur i paragonów, wykresy. Działa z JPG, PNG, WEBP, HEIC i GIF z telefonu, z okna aplikacji, ze Slacka i z Teams.",
+      "Telefon działa jak aplikacja: dodasz Kamila do ekranu początkowego, widzisz postęp na żywo, zatwierdzasz szkice i zatrzymujesz zlecenie przyciskiem „Zatrzymaj”.",
+      "Pliki w obie strony: z telefonu dołączysz plik do zlecenia i pobierzesz to, co Kamil przygotował.",
+      "Telefon dostaje powiadomienie, gdy Kamil skończy albo czeka na Twoją zgodę. Treść zlecenia widać dopiero po otwarciu Kamila.",
+      "W Ustawieniach jest „Usuń moje dane”: usuwa Twoją prywatną pamięć, rozmowy (także ze Slacka i Teams), zlecenia, pliki, konta, połączenia, hasła i dane przeglądarki Kamila. Wiedza zespołu zostaje w zespole.",
+      "W Ustawieniach jest też „Wyloguj się na tym komputerze”: wylogowuje konta AI, a pamięć i rozmowy zostają.",
+      "Teams działa tak samo jak Slack: Kamil pokazuje postęp, zadaje pytania, po Twojej zgodzie pisze na kanale lub w wiadomości prywatnej i szuka w rozmowach. Stałymi zadaniami sterujesz tam przyciskami Wstrzymaj, Wznów i Usuń."
+    ],
+    "ulepszone": [
+      "Stare zapisy same znikają: rozmowy ze Slacka i Teams oraz pliki po 30 dniach, zakończone zlecenia po 7 dniach. Zanim rozmowa zniknie, Kamil zapisuje ważne rzeczy do pamięci. Pamięć Kamila nie znika.",
+      "Aktualizacje są podpisane. Aplikacja instaluje tylko wersję z naszym podpisem.",
+      "Strona openkamil.com może tylko sprawdzić, czy Kamil działa na Twoim komputerze. Nie może nim sterować.",
+      "Telefon sam łączy się ponownie po uśpieniu komputera, zmianie sieci albo powrocie do karty. Widać jasno, co się dzieje: Łączę…, Połączono, Komputer wyłączony albo Brak internetu.",
+      "Krótszy start: dwa kroki zamiast trzech. Kreator pokazuje tylko połączenia, które naprawdę działają. Serwer w UE jest oznaczony jako „wkrótce”.",
+      "Menu na Macu jest w Twoim języku. Przy pierwszym uruchomieniu aplikacja pyta, czy włączać Kamila razem z komputerem.",
+      "Gdy Kamil nie wstanie, zobaczysz przyciski „Spróbuj ponownie” i „Pokaż dziennik”. Błędy są opisane zwykłymi słowami.",
+      "„Wyszukiwanie w sieci” i „Głębokie badanie” w menu „+” działają.",
+      "Gemini jest na razie ukryty. Wróci, gdy będzie działał bezpiecznie."
+    ]
+  },
+  {
+    "id": "2026-12-18-pliki-w-rozmowie",
+    "data": "2026-12-18",
+    "nowe": [
+      "Kamil wysyła Ci pliki prosto do rozmowy: zdjęcia, zrzuty ekranu z przeglądarki, filmy, PDF-y, pliki pobrane w jego przeglądarce i pliki z komputera.",
+      "W Slacku i w aplikacji plik może mieć do 1 GB, w Teams do 50 MB. Gdy plik jest za duży, Kamil go zmniejszy, spakuje albo poda link."
+    ]
+  },
+  {
+    "id": "2026-12-18-okno-przegladarki-i-plany",
+    "data": "2026-12-18",
+    "ulepszone": [
+      "Gdy skończysz pomagać Kamilowi w przeglądarce (przycisk „Gotowe” albo „Anuluj”), jej okno samo się chowa. Otwarte karty i zalogowanie zostają.",
+      "Gdy komputer był wyłączony, przy spóźnionym przypomnieniu lub stałym zadaniu jest link do planów serwera. Na serwerze Kamil działa także przy wyłączonym komputerze."
+    ]
+  },
+  {
+    "id": "2026-12-18-bez-hasla-do-maca",
+    "data": "2026-12-18",
+    "ulepszone": [
+      "Aplikacja nie pyta już co chwilę o hasło do Maca. Po tej aktualizacji może zapytać jeszcze raz, potem już nie.",
+      "Hasła zapisane w „Hasłach Kamila” i hasła do baz danych działają po aktualizacji tak jak wcześniej."
+    ]
+  },
+  {
+    "id": "2026-12-18-slack-przypomnienia",
+    "data": "2026-12-18",
+    "nowe": [
+      "Kamil sam czyta Slacka: cały wątek, wiadomość z wklejonego linku i to, co inni piszą na kanale. Gdy wracasz do starego wątku, pamięta, o czym była mowa.",
+      "Kamil znajduje wcześniej wysłane pliki w Slacku i wie, która wersja jest najnowsza.",
+      "Przypomnienia i stałe zadania przychodzą tam, gdzie o nie poprosisz: na kanał, do wątku albo do aplikacji.",
+      "Gdy komputer z Kamilem jest wyłączony, w Slacku zobaczysz informację „Kamil jest wyłączony”. Odpowiedź przyjdzie po włączeniu, z dopiskiem, że jest spóźniona."
+    ],
+    "ulepszone": [
+      "Czytelniejsze odpowiedzi: pogrubienia, listy i przycisk „Kopiuj”.",
+      "Licznik limitu pokazuje liczbę, a „Zachowaj jako” proponuje czystą nazwę pliku.",
+      "Kamil nie wrzuca do wątku plików roboczych. Gdy nie ma go na kanale, od razu prosi o zaproszenie komendą /invite.",
+      "Microsoft Teams oznaczony jako „wkrótce”."
+    ]
+  },
+  {
+    "id": "2026-12-17-poczta-jednym-przyciskiem",
+    "data": "2026-12-17",
+    "nowe": [
+      "Poczta jednym przyciskiem: kliknij „Zaloguj się do Gmaila” albo „Zaloguj się do Outlooka”, zaloguj się jak zwykle w przeglądarce Kamila i gotowe. Bez hasła do aplikacji.",
+      "Kamil sam radzi sobie z większą liczbą zadań na swoim komputerze: pobiera dane z internetu, przygotowuje pliki i dłuższe prace kończy w tle."
+    ],
+    "ulepszone": [
+      "Kamil nie pokazuje niepotrzebnie kart z listą aplikacji czy stałych zadań. Pokazuje je tylko, gdy o nie poprosisz.",
+      "Kamil sprawniej korzysta ze swoich narzędzi i rzadziej się zatrzymuje."
+    ]
+  },
+  {
+    "id": "2026-12-16-pliki-konta-aplikacje",
+    "data": "2026-12-16",
+    "nowe": [
+      "Pliki dołączone w aplikacji trafiają do Kamila, a gotowe pliki widać pod jego odpowiedzią i na nowym ekranie „Pliki”.",
+      "„Podłącz aplikację”: katalog 35 usług, które Kamil może obsługiwać, w tym Gmail i Outlook.",
+      "Kamil łączy się z bazami danych firmy i wykonuje stałe zadania o wybranej porze.",
+      "„Przejmij przeglądarkę”: gdy Kamil potrzebuje logowania, jednym kliknięciem przejmujesz przeglądarkę i logujesz się sam."
+    ],
+    "ulepszone": [
+      "Pierwsze uruchomienie zaczyna się od połączenia konta Claude albo ChatGPT, bez przykładowych danych.",
+      "Pamięć Kamila: pod odpowiedzią możesz kliknąć „Cofnij”, gdy Kamil zapamiętał coś źle, albo „Tylko dla mnie”, żeby nie widział tego reszta zespołu."
+    ]
+  },
+  {
+    "id": "2026-12-15-kanaly-aktualizacji",
+    "data": "2026-12-15",
+    "ulepszone": [
+      "Wersja testowa sprawdza też wydania publiczne. Gdy publiczna wersja jest nowsza, możesz na nią przejść bez ręcznego pobierania.",
+      "Gdy masz najnowsze wydanie, okno sprawdzania aktualizacji pokazuje kanał i numer wersji."
+    ]
+  },
+  {
+    "id": "2026-12-15-pliki-mac",
+    "data": "2026-12-15",
+    "nowe": [
+      "W menu Pliki na Macu włącz „Folder domowy i podfoldery” albo wybierz „Dodaj foldery…” dla pojedynczych miejsc. W tym samym menu cofniesz dostęp.",
+      "Kamil wyszuka i przeczyta dokumenty oraz przygotuje kopiowanie, przenoszenie, zmianę nazwy, zapis pliku ze zlecenia lub utworzenie folderu. Przed zmianą sprawdź kartę i kliknij Zatwierdź."
+    ]
+  },
+  {
+    "id": "2026-12-15-modele-slack",
+    "data": "2026-12-15",
+    "nowe": [
+      "Kliknij ikonę Slacka i wybierz konto AI, model, poziom rozumowania oraz reakcję na limit. Ustawienia Teams możesz przygotować z wyprzedzeniem. Integracja Teams jest jeszcze w przygotowaniu."
+    ],
+    "ulepszone": [
+      "Kamil lepiej korzysta z kontekstu rozmowy, wyszukuje informacje i dołącza pliki do maili."
+    ],
+    "naprawione": [
+      "W Slacku Kamil respektuje wybrane konto AI. Na konto zapasowe przechodzi tylko przed rozpoczęciem pracy, jeśli tak ustawisz."
+    ]
+  },
+  {
+    "id": "2026-12-13-nowa-karta-postep",
+    "data": "2026-12-13",
+    "nowe": [
+      "Nowa karta w przeglądarce Kamila: spokojny ekran startowy z łapką Kamila i polem „Szukaj w Google albo wpisz adres”.",
+      "Przypięte strony: kafelki z Twoimi stronami (np. poczta, kalendarz, Slack) na ekranie startowym. Dodasz je przyciskiem „+” albo pinezką w polu adresu, przestawisz przeciągając, a odepniesz krzyżykiem (z możliwością cofnięcia).",
+      "Kamil od początku pracy pisze w Slacku, co robi: jedna wiadomość z licznikiem minut, w której odhacza zrobione kroki. Na końcu widać Gotowe, Czekam na odpowiedzi albo Przerwane, a gdy potrzebuje decyzji, pyta kartą z gotowymi odpowiedziami."
+    ],
+    "ulepszone": [
+      "Przeglądarka Kamila w stonowanych kolorach, jasnych albo ciemnych, tak jak w ustawieniach systemu.",
+      "Kamil doprowadza dłuższe zadania do końca, zamiast urywać w połowie.",
+      "Pliki Excel i PowerPoint (także z prawdziwym wykresem) Kamil robi za pierwszym razem i korzysta z plików z wcześniejszych kroków.",
+      "Okno instalatora na Macu ma nowe tło z ręką Kamila."
+    ],
+    "naprawione": [
+      "Po zamknięciu wszystkich kart przeglądarka Kamila pokazuje ekran startowy z łapką zamiast pustej, białej planszy."
+    ]
+  },
+  {
+    "id": "2026-12-13-zgoda-slowami",
+    "data": "2026-12-13",
+    "nowe": [
+      "Zgoda słowami: gdy w wiadomości każesz Kamilowi coś zrobić („usuń te gałęzie”, „masz zgodę”), Kamil robi to od razu, bez karty „Zatwierdź”. Na „zgadzam się, zrób to” zatwierdza wszystkie czekające szkice w wątku, a karty w Slacku pokazują wynik.",
+      "Przycisk „Zatwierdź wszystkie (N)” na ekranie startowym. Drugie kliknięcie potwierdza, więc nic nie zatwierdzisz przez pomyłkę."
+    ],
+    "naprawione": [
+      "Ekran startowy nie ucina już góry, gdy czeka wiele kart „Czeka na Twoją zgodę”."
+    ]
+  },
+  {
+    "id": "2026-12-13-okienko-hasel",
+    "data": "2026-12-13",
+    "ulepszone": [
+      "Okienko Haseł Kamila na stronie logowania możesz przesunąć, chwytając je za górny pasek, więc nie zasłania już strony. Wygląda też spokojniej i prościej."
+    ]
+  },
+  {
+    "id": "2026-12-13-ekran-startu",
+    "data": "2026-12-13",
+    "nowe": [
+      "Nowy ekran startu bez słów: znak Kamila rozkwita w ikonie i macha na powitanie, a gdy wszystko jest gotowe, aplikacja otwiera się ze środka ikony."
+    ],
+    "ulepszone": [
+      "Przy Slacku w pasku po lewej widać zielony znaczek, gdy Slack jest podłączony, zamiast fioletowego plusa."
+    ]
+  },
+  {
+    "id": "2026-12-13-hasla-2fa-import",
+    "data": "2026-12-13",
+    "nowe": [
+      "Kody z aplikacji 2FA: dodaj przy koncie w Hasłach Kamila klucz spod kodu QR, a Kamil wpisze kod sam, jak aplikacja w telefonie. Kody z SMS-ów i e-maili nadal wpisujesz Ty.",
+      "Przenoszenie haseł: wczytaj plik CSV z Chrome, Brave, Edge, Firefoksa, Safari, Bitwardena, 1Password albo Proton Pass.",
+      "W Hasłach Kamila możesz teraz zmienić zapisane konto i dodać do niego notatki (Kamil ich nie widzi)."
+    ],
+    "ulepszone": [
+      "Hasło trafia na stronę klawisz po klawiszu, jak przy pisaniu z klawiatury, więc działa też na stronach, które ignorowały wklejanie. Po wpisaniu aplikacja sprawdza, czy strona przyjęła całe hasło, a jeśli nie, czyści pole i niczego nie wysyła.",
+      "Po wpisaniu hasła aplikacja klika przycisk „Zaloguj” formularza (czeka, aż się odblokuje), a Enter naciska tylko, gdy przycisku nie ma.",
+      "Jedno hasło działa na wszystkich częściach strony, np. login.firma.pl i firma.pl, ale nigdy na stronach obcych osób w tej samej usłudze (np. github.io).",
+      "Gdy strona pokaże gdzieś wpisane hasło, Kamil widzi w tym miejscu „[ukryte hasło]”.",
+      "Hasła, których nie da się odczytać (np. po przeniesieniu na inny komputer), są oznaczone i można je usunąć jednym przyciskiem."
+    ]
+  },
+  {
+    "id": "2026-12-13-haslo-przy-logowaniu",
+    "data": "2026-12-13",
+    "nowe": [
+      "Okienko Haseł Kamila przy polu hasła: w przeglądarce Kamila kliknij zapisane konto albo wpisz login i hasło tuż pod formularzem. Aplikacja zapisze je zaszyfrowane i od razu Cię zaloguje, a Kamil hasła nie widzi."
+    ],
+    "ulepszone": [
+      "Gdy Kamil prosi o zalogowanie, okno otwiera się od razu na formularzu logowania, a nie na stronie głównej.",
+      "Przeglądarka Kamila wygląda dla stron jak zwykły Chrome, więc rzadziej trafia na blokady i „nieobsługiwaną przeglądarkę”. Strony, które proszą o klucz dostępu (passkey), od razu proponują hasło."
+    ],
+    "naprawione": [
+      "Logowanie do Google w przeglądarce Kamila (komunikat „Couldn't sign you in” i „This browser or app may not be secure”)."
+    ]
+  },
+  {
+    "id": "2026-12-12-hasla-kamila",
+    "data": "2026-12-12",
+    "nowe": [
+      "Hasła Kamila: zapisz login i hasło do strony, a Kamil zaloguje się sam. Hasło szyfruje system i wpisuje je aplikacja, więc Kamil go nie widzi.",
+      "Gdy trzeba się zalogować, Kamil sam otwiera Ci przeglądarkę albo Hasła Kamila i wysyła link na czacie. Nie musisz niczego szukać w menu.",
+      "Przeglądarka Kamila i Hasła Kamila na pasku z lewej strony okna aplikacji."
+    ],
+    "ulepszone": [
+      "Nowy wygląd paska przeglądarki Kamila: karty, adres, przycisk Hasła i znak, kiedy Kamil pracuje.",
+      "„Co nowego” otwiera się w oknie aplikacji, a nie w osobnym okienku.",
+      "Kamil sprawdza ogłoszenia i ceny w swojej przeglądarce, bo wyniki wyszukiwarki bywają nieaktualne."
+    ]
+  },
+  {
+    "id": "2026-12-12-przegladarka-w-tle",
+    "data": "2026-12-12",
+    "nowe": [
+      "Przeglądarka Kamila działa w tle, wewnątrz aplikacji. Kamil przegląda strony, a na Twoim ekranie nic nie wyskakuje.",
+      "Podgląd pracy Kamila: menu ikony OpenKamil › Przeglądarka Kamila (na Macu także Cmd+Shift+B). Tam też logujesz się na stronach; hasła wpisujesz tylko Ty.",
+      "„Sprawdź aktualizacje…” w menu OpenKamil na Macu.",
+      "Ten ekran: po każdej aktualizacji zobaczysz, co się zmieniło. Otworzysz go też z menu: „Co nowego…”."
+    ],
+    "ulepszone": [
+      "Strony widzą przeglądarkę Kamila jak zwykłego Chrome, więc rzadziej odmawiają działania.",
+      "Kliknięcia, które coś wysyłają, rezerwują, rejestrują albo udostępniają, zawsze czekają na Twoje „Zatwierdź”."
+    ],
+    "naprawione": [
+      "Okno przeglądarki Kamila nie przeszkadza już w pracy: nie zasłania ekranu i nie zabiera klawiatury.",
+      "„Sprawdź aktualizacje” zawsze mówi, co wyszło: jest nowa wersja, masz najnowszą albo nie ma internetu."
+    ]
+  }
+]

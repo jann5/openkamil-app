@@ -1,0 +1,60 @@
+name: CI
+
+# Tylko maszyny GitHuba, bez sekretów i z samym odczytem kodu: ten plik uruchamia też zmiany od osób spoza projektu.
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  python:
+    name: Python (macOS)
+    runs-on: macos-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          enable-cache: false
+      - run: uv sync --locked
+      - run: uv run ruff check .
+      - run: uv run ruff format --check .
+      - name: Migracje bez rozjazdu z modelami
+        env:
+          OPENKAMIL_KATALOG_DANYCH: ${{ runner.temp }}/dane
+        run: |
+          uv run openkamil migruj
+          uv run alembic check
+      - run: uv run pytest -q --durations=15
+
+  node:
+    name: Node
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+      - name: Aplikacja na komputer
+        run: node --test desktop/*.test.js
+      - name: Centrala (Slack, Teams, pokoje)
+        run: node --test deploy/przekaznik/*.test.mjs
+      - name: Ekrany
+        working-directory: web/aplikacja
+        run: |
+          npm ci
+          npm test
+          npm run build

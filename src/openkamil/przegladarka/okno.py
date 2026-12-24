@@ -1,0 +1,527 @@
+"""Okno przeglądarki Kamila: start z osobnym profilem, karty i polecenia na stronie (DevTools przez WebSocket).
+
+Zawsze osobny katalog profilu (`<katalog_danych>/przegladarka-profil`), nigdy profil człowieka. Port DevTools wybiera
+przeglądarka (--remote-debugging-port=0) i zapisuje go w pliku DevToolsActivePort w profilu.
+"""
+
+from __future__ import annotations
+
+import base64
+import contextlib
+import json
+import shutil
+import subprocess
+import threading
+import time
+import urllib.request
+from pathlib import Path
+from typing import Any
+
+from openkamil import pamiec_procesow
+from openkamil.przegladarka.cdp import BladCDP, OkienkoStrony, Polaczenie
+from openkamil.przegladarka.okienka import Okienka
+from openkamil.przegladarka.strona import wyrazenie
+
+PRZEGLADARKI = ("Google Chrome", "Microsoft Edge", "Brave Browser", "Chromium")
+BRAK = (
+    "Na tym komputerze nie ma przeglądarki, której Kamil umie używać (Google Chrome, Microsoft Edge, Brave albo "
+    "Chromium w folderze Programy). Napisz człowiekowi, że wystarczy zainstalować jedną z nich."
+)
+PROGRAMY_LINUX = (
+    "chromium",
+    "chromium-browser",
+    "google-chrome-stable",
+    "google-chrome",
+    "brave-browser",
+    "microsoft-edge",
+)
+BRAK_LINUX = (
+    "Na tym serwerze nie ma przeglądarki, której Kamil umie używać. Napisz człowiekowi, że opiekun serwera ma "
+    "doinstalować pakiet chromium (w obrazie Kamila jest od razu); potem to samo zadanie zadziała bez zmian. Zwykłe "
+    "strony możesz do tego czasu czytać narzędziami internetu."
+)
+PLIK_PORTU = "DevToolsActivePort"
+PUSTA = "about:blank"
+
+# klawisz -> (key, code, kod Windows, tekst)
+KLAWISZE: dict[str, tuple[str, str, int, str]] = {
+    "enter": ("Enter", "Enter", 13, "\r"),
+    "tab": ("Tab", "Tab", 9, ""),
+    "esc": ("Escape", "Escape", 27, ""),
+    "gora": ("ArrowUp", "ArrowUp", 38, ""),
+    "dol": ("ArrowDown", "ArrowDown", 40, ""),
+    "lewo": ("ArrowLeft", "ArrowLeft", 37, ""),
+    "prawo": ("ArrowRight", "ArrowRight", 39, ""),
+    "backspace": ("Backspace", "Backspace", 8, ""),
+    "pageup": ("PageUp", "PageUp", 33, ""),
+    "pagedown": ("PageDown", "PageDown", 34, ""),
+    "home": ("Home", "Home", 36, ""),
+    "end": ("End", "End", 35, ""),
+}
+INNE_NAZWY = {
+    "return": "enter",
+    "escape": "esc",
+    "up": "gora",
+    "góra": "gora",
+    "down": "dol",
+    "dół": "dol",
+    "left": "lewo",
+    "right": "prawo",
+    "arrowup": "gora",
+    "arrowdown": "dol",
+    "arrowleft": "lewo",
+    "arrowright": "prawo",
+}
+
+
+class BladPrzegladarki(Exception):
+    """Błąd do pokazania modelowi zwykłym tekstem."""
+
+
+def znajdz(katalogi: list[Path] | None = None) -> Path | None:
+    """Pierwsza przeglądarka z rodziny Chromium w /Applications albo ~/Applications, a na Linuksie z PATH."""
+    if katalogi is None and pamiec_procesow.LINUX:
+        return next((Path(p) for n in PROGRAMY_LINUX if (p := shutil.which(n))), None)
+    for k in katalogi or [Path("/Applications"), Path.home() / "Applications"]:
+        for nazwa in PRZEGLADARKI:
+            p = k / f"{nazwa}.app" / "Contents" / "MacOS" / nazwa
+            if p.is_file():
+                return p
+    return None
+
+
+def brak_przegladarki() -> str:
+    return BRAK_LINUX if pamiec_procesow.LINUX else BRAK
+
+
+def argumenty(binarka: Path, profil: Path, dodatkowe: tuple[str, ...] = ()) -> list[str]:
+    return [
+        str(binarka),
+        f"--user-data-dir={profil}",
+        "--remote-debugging-port=0",
+        "--no-first-run",
+        "--no-default-browser-check",
+        *dodatkowe,
+        "about:blank",
+    ]
+
+
+def nazwa_klawisza(klawisz: str) -> tuple[str, int]:
+    """(nazwa z KLAWISZE, modyfikatory). Shift+Tab: tab z modyfikatorem 8."""
+    k = (klawisz or "").strip().lower().replace(" ", "")
+    shift = 0
+    if k.startswith("shift+"):
+        shift, k = 8, k[6:]
+    k = INNE_NAZWY.get(k, k)
+    if k not in KLAWISZE or (shift and k != "tab"):
+        raise BladPrzegladarki(
+            f"nie znam klawisza „{klawisz}”; dostępne: {', '.join(KLAWISZE)} i shift+tab. Tekst wpisuje przegladarka_wpisz."
+        )
+    return k, shift
+
+
+_bez_proxy = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+
+
+class _Karta:
+    """Polecenia do jednej karty stałym połączeniem: tylko ono dowiaduje się o okienku strony i może na nie odpowiedzieć."""
+
+    def __init__(self, okno: Przegladarka, karta: str) -> None:
+        self._okno, self._karta = okno, karta
+
+    def __enter__(self) -> _Karta:
+        self._okno.polecenie_karty(self._karta)
+        return self
+
+    def __exit__(self, *_: object) -> None:
+        pass
+
+    def wyslij(self, metoda: str, parametry: dict | None = None, czas: float | None = None) -> dict:
+        return self._okno.polecenie_karty(self._karta, metoda, parametry, czas)
+
+
+class Przegladarka:
+    def __init__(self, binarka: Path, profil: Path, dodatkowe: tuple[str, ...] = ()) -> None:
+        self.binarka = binarka
+        self.profil = profil
+        self.dodatkowe = dodatkowe
+        self.aktywna: str | None = None
+        self._proces: subprocess.Popen | None = None
+        self._port: int | None = None
+        self._ws: str | None = None
+        self.okienka = Okienka()
+        self._kanaly: dict[str, Polaczenie] = {}  # karta -> jej stałe połączenie
+        self._zamek = threading.RLock()  # polecenia idą po kolei jednym połączeniem
+
+    # --- start i życie okna -------------------------------------------------------------------------------------------
+    def argv(self) -> list[str]:
+        return argumenty(self.binarka, self.profil, self.dodatkowe)
+
+    def _z_pliku(self) -> bool:
+        """Połącz z przeglądarką, która już działa na tym profilu (np. po restarcie serwera)."""
+        try:
+            port_tekst, sciezka = (self.profil / PLIK_PORTU).read_text().split("\n")[:2]
+            port = int(port_tekst)
+            with _bez_proxy.open(f"http://127.0.0.1:{port}/json/version", timeout=1) as r:
+                ws = json.loads(r.read()).get("webSocketDebuggerUrl") or ""
+        except (OSError, ValueError):
+            return False
+        if not ws.endswith(sciezka.strip()):
+            return False  # na tym porcie jest coś innego
+        self._port, self._ws = port, f"ws://127.0.0.1:{port}{sciezka.strip()}"
+        return True
+
+    def dziala(self) -> bool:
+        """Czy okno na tym profilu działa (także uruchomione przed restartem serwera). Niczego nie uruchamia."""
+        return self._z_pliku()
+
+    def uruchom(self) -> None:
+        if self._z_pliku():
+            return
+        self._ws = self._port = None
+        self.aktywna = None
+        self._rozlacz_karty()
+        self.profil.mkdir(parents=True, exist_ok=True)
+        (self.profil / PLIK_PORTU).unlink(missing_ok=True)
+        self._proces = subprocess.Popen(  # noqa: S603 - stała ścieżka przeglądarki i stałe argumenty
+            self.argv(),
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            start_new_session=True,  # okno zostaje otwarte (z sesją człowieka), gdy serwer się zatrzyma
+        )
+        koniec = time.monotonic() + 30
+        while not self._z_pliku():
+            if time.monotonic() > koniec:
+                raise BladPrzegladarki(
+                    "przeglądarka nie wystartowała w 30 s; spróbuj raz jeszcze tym samym narzędziem; gdy znowu się nie uda, napisz człowiekowi dokładnie ten błąd, bez zgadywania przyczyny"
+                )
+            if self._proces.poll() is not None and not (self.profil / PLIK_PORTU).exists():
+                raise BladPrzegladarki(
+                    "przeglądarka zamknęła się zaraz po starcie; spróbuj raz jeszcze tym samym narzędziem; gdy znowu się nie uda, napisz człowiekowi dokładnie ten błąd, bez zgadywania przyczyny"
+                )
+            time.sleep(0.2)
+        # Strona nie zapisze niczego na dysku człowieka bez jego wiedzy.
+        self._przegladarka("Browser.setDownloadBehavior", {"behavior": "deny"})
+
+    def zamknij(self) -> None:
+        """Zamknij okno (testy i wyłączenie funkcji). Sesja w profilu zostaje na dysku."""
+        self._rozlacz_karty()
+        if self._ws is not None:
+            try:
+                self._przegladarka("Browser.close")
+            except BladCDP:
+                pass
+        if self._proces is not None:
+            try:
+                self._proces.wait(10)
+            except subprocess.TimeoutExpired:
+                self._proces.kill()
+        self._ws = self._port = self._proces = self.aktywna = None
+
+    def _przegladarka(self, metoda: str, parametry: dict | None = None) -> dict:
+        if self._ws is None:
+            raise BladCDP("przeglądarka nie działa")
+        with Polaczenie(self._ws) as c:
+            return c.wyslij(metoda, parametry)
+
+    # --- karty --------------------------------------------------------------------------------------------------------
+    def karty(self) -> list[dict]:
+        cele = self._przegladarka("Target.getTargets").get("targetInfos") or []
+        return [
+            {"id": c["targetId"], "tytul": c.get("title") or "", "adres": c.get("url") or ""}
+            for c in cele
+            if c.get("type") == "page" and not str(c.get("url") or "").startswith(("devtools:", "chrome-extension:"))
+        ]
+
+    def karta(self) -> str:
+        """Aktywna karta; uruchamia przeglądarkę, gdy trzeba, i otwiera kartę, gdy żadnej nie ma."""
+        self.uruchom()
+        ids = [k["id"] for k in self.karty()]
+        if self.aktywna not in ids:
+            self.aktywna = (
+                ids[0] if ids else self._przegladarka("Target.createTarget", {"url": "about:blank"})["targetId"]
+            )
+        return self.aktywna
+
+    def przelacz(self, karta: str) -> None:
+        self._przegladarka("Target.activateTarget", {"targetId": karta})
+        self.aktywna = karta
+
+    def nowa_karta(self, adres: str) -> str:
+        """Nowa karta Kamila z tym adresem; od teraz to jego aktywna karta."""
+        self.uruchom()
+        self.aktywna = self._przegladarka("Target.createTarget", {"url": adres})["targetId"]
+        return self.aktywna
+
+    def zamknij_karte(self, karta: str) -> None:
+        """Zamyka jedną kartę. OkienkoStrony: strona pyta, czy wyjść bez zapisu, i karta czeka na odpowiedź."""
+        try:
+            with self._strona(karta) as c:
+                c.wyslij("Page.close", czas=5)  # jak krzyżyk; Target.closeTarget zamyka bez pytania o niezapisane dane
+            for _ in range(15):
+                if not self._jest(karta):
+                    break
+                self.js(karta, "stan")
+                time.sleep(0.1)
+        except OkienkoStrony:
+            raise
+        except BladCDP:
+            pass  # właśnie się zamyka albo nie odpowiada
+        if self._jest(karta):
+            with contextlib.suppress(BladCDP):  # zdążyła zamknąć się sama
+                self._przegladarka("Target.closeTarget", {"targetId": karta})
+            koniec = time.monotonic() + 3  # przeglądarka odpowiada, zanim karta zniknie ze spisu
+            while self._jest(karta) and time.monotonic() < koniec:
+                time.sleep(0.05)
+        self._zapomnij(karta)
+
+    def _jest(self, karta: str) -> bool:
+        return karta in {k["id"] for k in self.karty()}
+
+    def _zapomnij(self, karta: str) -> None:
+        with self._zamek:
+            if (c := self._kanaly.pop(karta, None)) is not None:
+                c.zamknij()
+            self.okienka.zamkniete(karta)
+        if self.aktywna == karta:
+            self.aktywna = None
+
+    # --- polecenia na stronie -----------------------------------------------------------------------------------------
+    def _strona(self, karta: str) -> _Karta:
+        if self._port is None:
+            raise BladCDP("przeglądarka nie działa")
+        return _Karta(self, karta)
+
+    def _kanal(self, karta: str) -> Polaczenie:
+        c = self._kanaly.get(karta)
+        if c is not None and not c.urwane:
+            try:
+                c.odbierz()
+                return c
+            except BladCDP:
+                pass  # karta zamknięta i otwarta na nowo albo okno po restarcie: łączymy się jeszcze raz
+        if c is not None:
+            c.zamknij()
+        self.okienka.zamkniete(karta)
+        c = Polaczenie(f"ws://127.0.0.1:{self._port}/devtools/page/{karta}")
+        c.na_zdarzenie = lambda m: self._zdarzenie(karta, m, c)
+        self._kanaly[karta] = c
+        c.wyslij("Page.enable")
+        return c
+
+    def _zdarzenie(self, karta: str, m: dict, c: Polaczenie) -> dict | None:
+        return self.okienka.zdarzenie(karta, m, lambda: c.nadaj("Page.handleJavaScriptDialog", {"accept": True}))
+
+    def polecenie_karty(
+        self, karta: str, metoda: str = "", parametry: dict | None = None, czas: float | None = None
+    ) -> dict:
+        """Jedno polecenie na karcie. OkienkoStrony: strona pyta w okienku i na nic innego teraz nie odpowie.
+
+        Bez `metoda` tylko sprawdza połączenie z kartą."""
+        with self._zamek:
+            c = self._kanal(karta)
+            if not metoda:
+                return {}
+            self._sprawdz_okienko(karta, metoda)
+            return c.wyslij(metoda, parametry, czas)
+
+    def _sprawdz_okienko(self, karta: str, metoda: str) -> None:
+        if (o := self.okienka.otwarte(karta)) and metoda != "Page.handleJavaScriptDialog":
+            raise OkienkoStrony(o)
+
+    def _rozlacz_karty(self) -> None:
+        with self._zamek:
+            kanaly, self._kanaly = self._kanaly, {}
+        for karta, c in kanaly.items():
+            c.zamknij()
+            self.okienka.zamkniete(karta)
+
+    # --- okienka stron ------------------------------------------------------------------------------------------------
+    def odpowiedz_okienku(self, karta: str, id_: str, ok: bool, tekst: str = "") -> dict:
+        """Odpowiada na okienko o tym id. {"jest": False}: już go nie ma. `powtorz`: strona pozwoli wyjść dopiero przy
+        następnej próbie (tak działa okno aplikacji)."""
+        with self._strona(karta) as c:
+            o = self.okienka.otwarte(karta)
+            if o is None or o["id"] != id_:
+                return {"jest": False}
+            self.okienka.zamkniete(karta)  # przed odpowiedzią: strona może od razu otworzyć następne
+            try:
+                c.wyslij("Page.handleJavaScriptDialog", {"accept": ok, "promptText": tekst if ok else ""})
+            except OkienkoStrony:
+                pass  # już następne pytanie: pokaże je odczyt
+        return {"jest": True, "powtorz": False}
+
+    def komunikaty(self, karta: str) -> list[str]:
+        """Komunikaty strony (alert), które zamknęliśmy od poprzedniego pytania."""
+        return self.okienka.komunikaty(karta)
+
+    def _pomocnik(self, karta: str, op: str) -> Any:  # noqa: ANN401, ARG002 - `op` czyta okno aplikacji
+        """Połączenie dla jednej operacji pomocnika."""
+        return self._strona(karta)
+
+    def js(self, karta: str, op: str, **a: Any) -> Any:  # noqa: ANN401 - wynik pomocnika JS to dowolny JSON
+        """Operacja pomocnika ze strona.POMOCNIK. Model nie ma narzędzia do własnego JavaScriptu."""
+        with self._pomocnik(karta, op) as c:
+            r = c.wyslij("Runtime.evaluate", {"expression": wyrazenie(op, **a), "returnByValue": True})
+        if r.get("exceptionDetails"):
+            raise BladCDP(str(r["exceptionDetails"].get("text") or "błąd na stronie"))
+        return (r.get("result") or {}).get("value")
+
+    def ustaw_pliki(self, karta: str, wyrazenie: str, sciezki: list[str]) -> bool:
+        """Pliki w polu wyboru pliku, które zwraca `wyrazenie`. False: na stronie nie ma takiego pola.
+
+        Odczyt elementu i wstawienie plików idą jednym połączeniem: identyfikator elementu ważny jest tylko w nim."""
+        with self._strona(karta) as c:
+            r = c.wyslij("Runtime.evaluate", {"expression": wyrazenie, "returnByValue": False})
+            el = r.get("result") or {}
+            if r.get("exceptionDetails") or el.get("subtype") != "node" or not el.get("objectId"):
+                return False
+            c.wyslij("DOM.setFileInputFiles", {"files": sciezki, "objectId": el["objectId"]})
+        return True
+
+    def nawiguj(self, karta: str, adres: str) -> None:
+        with self._strona(karta) as c:
+            r = c.wyslij("Page.navigate", {"url": adres}, czas=30)
+        if r.get("errorText"):
+            raise BladPrzegladarki(
+                f"nie udało się otworzyć {adres} ({r['errorText']}). Sprawdź adres (literówka, http czy https) i spróbuj "
+                "raz jeszcze; gdy strona dalej się nie otwiera, napisz człowiekowi, że nie działa, z tym kodem błędu"
+            )
+        self.czekaj(karta)
+
+    def historia(self, karta: str, o_ile: int) -> bool:
+        """Wstecz (-1) albo dalej (1) w historii karty, z pominięciem pustych stron. False: dalej nic nie ma."""
+        with self._strona(karta) as c:
+            h = c.wyslij("Page.getNavigationHistory")
+            wpisy, i = h.get("entries") or [], int(h.get("currentIndex") or 0) + o_ile
+            while 0 <= i < len(wpisy) and wpisy[i].get("url") == PUSTA:
+                i += o_ile
+            if not 0 <= i < len(wpisy):
+                return False
+            c.wyslij("Page.navigateToHistoryEntry", {"entryId": wpisy[i]["id"]})
+            koniec = time.monotonic() + 10  # do przejścia stara strona dalej mówi, że jest wczytana
+            while c.wyslij("Page.getNavigationHistory").get("currentIndex") != i and time.monotonic() < koniec:
+                time.sleep(0.1)
+        self.czekaj(karta)
+        return True
+
+    def odswiez(self, karta: str) -> None:
+        """Wczytuje adres karty od nowa. Nie Page.reload: ono wysłałoby drugi raz formularz, którego to jest wynik."""
+        adres = next((k["adres"] for k in self.karty() if k["id"] == karta), "")
+        if not adres.startswith(("http://", "https://")):
+            raise BladPrzegladarki(
+                "ta karta jest pusta, więc nie ma czego odświeżać; otwórz stronę (przegladarka_otworz)"
+            )
+        if "#" in adres:  # sam skok do miejsca na tej samej stronie niczego by nie wczytał
+            self.nawiguj(karta, PUSTA)
+        self.nawiguj(karta, adres)
+
+    def czekaj(self, karta: str, czas: float = 15.0) -> None:
+        """Do pełnego załadowania strony, najwyżej `czas` sekund (potem pracujemy na tym, co jest)."""
+        time.sleep(0.3)
+        koniec = time.monotonic() + czas
+        while time.monotonic() < koniec:
+            try:
+                with self._strona(karta) as c:
+                    r = c.wyslij("Runtime.evaluate", {"expression": "document.readyState", "returnByValue": True}, 5)
+                if (r.get("result") or {}).get("value") == "complete":
+                    time.sleep(0.2)
+                    return
+            except OkienkoStrony:
+                return  # strona czeka na odpowiedź w okienku, nie na sieć
+            except BladCDP:
+                if not self._jest(karta):
+                    return  # strona zamknęła swoją kartę
+            time.sleep(0.2)
+
+    def najedz(self, karta: str, x: float, y: float) -> None:
+        """Kursor myszy nad punktem strony, bez klikania."""
+        with self._strona(karta) as c:
+            c.wyslij("Input.dispatchMouseEvent", {"type": "mouseMoved", "x": x, "y": y})
+
+    def mysz(self, karta: str, x: float, y: float) -> None:
+        """Jedno prawdziwe kliknięcie lewym przyciskiem w punkt strony."""
+        with self._strona(karta) as c:
+            c.wyslij("Input.dispatchMouseEvent", {"type": "mouseMoved", "x": x, "y": y})
+            for typ in ("mousePressed", "mouseReleased"):
+                c.wyslij(
+                    "Input.dispatchMouseEvent",
+                    {"type": typ, "x": x, "y": y, "button": "left", "buttons": 1, "clickCount": 1},
+                )
+
+    def wstaw(self, karta: str, tekst: str) -> None:
+        with self._strona(karta) as c:
+            c.wyslij("Input.insertText", {"text": tekst})
+
+    def klawisz(self, karta: str, klawisz: str) -> None:
+        nazwa, modyfikatory = nazwa_klawisza(klawisz)
+        key, code, kod, tekst = KLAWISZE[nazwa]
+        wspolne = {"key": key, "code": code, "windowsVirtualKeyCode": kod, "modifiers": modyfikatory}
+        with self._strona(karta) as c:
+            c.wyslij("Input.dispatchKeyEvent", {"type": "keyDown", **wspolne, **({"text": tekst} if tekst else {})})
+            c.wyslij("Input.dispatchKeyEvent", {"type": "keyUp", **wspolne})
+
+    def zrzut(self, karta: str) -> bytes:
+        self.przelacz(karta)
+        with self._strona(karta) as c:
+            r = c.wyslij("Page.captureScreenshot", {"format": "png"}, czas=30)
+        if not r.get("data"):
+            raise BladCDP("przeglądarka nie oddała obrazu")
+        return base64.b64decode(r["data"])
+
+    def pobierz(self, karta: str, adres: str, cel: Path, limit: int) -> dict:
+        """Plik spod `adres` siecią przeglądarki (z jej sesją na stronie) prosto do pliku `cel`. Bez paska pobrań
+        i bez JavaScriptu na stronie. Zwraca nagłówki odpowiedzi; większy niż `limit` bajtów: BladPrzegladarki."""
+        with self._strona(karta) as c:
+            ramka = c.wyslij("Page.getFrameTree")["frameTree"]["frame"]["id"]
+            r = (
+                c.wyslij(
+                    "Network.loadNetworkResource",
+                    {"frameId": ramka, "url": adres, "options": {"disableCache": False, "includeCredentials": True}},
+                    czas=60,
+                ).get("resource")
+                or {}
+            )
+            kod = r.get("httpStatusCode")
+            if not r.get("success") or not r.get("stream") or (kod and int(kod) >= 400):
+                if r.get("stream"):
+                    try:
+                        c.wyslij("IO.close", {"handle": r["stream"]})
+                    except BladCDP:
+                        pass
+                powod = f"strona odpowiedziała {int(kod)}" if kod else r.get("netErrorName") or "brak odpowiedzi"
+                raise BladPrzegladarki(
+                    f"nie udało się pobrać {adres} ({powod}). Gdy plik jest za logowaniem, otwórz stronę z nim, kliknij "
+                    "jego link (przegladarka_kliknij) i wywołaj przegladarka_pobierz bez nr; gdy adres jest zły, weź link "
+                    "z przegladarka_odczyt"
+                )
+            naglowki = {str(k).lower(): str(v) for k, v in (r.get("headers") or {}).items()}
+            zapisano = 0
+            try:
+                with cel.open("wb") as f:
+                    while True:
+                        x = c.wyslij("IO.read", {"handle": r["stream"], "size": 4 * 2**20}, czas=60)
+                        dane = (
+                            base64.b64decode(x.get("data") or "")
+                            if x.get("base64Encoded")
+                            else str(x.get("data") or "").encode()
+                        )
+                        zapisano += len(dane)
+                        if zapisano > limit:
+                            raise BladPrzegladarki(
+                                f"plik jest większy niż {limit // 2**20} MB, więc go nie pobieram; podaj człowiekowi "
+                                "link do niego"
+                            )
+                        f.write(dane)
+                        if x.get("eof"):
+                            break
+            except BaseException:
+                cel.unlink(missing_ok=True)
+                raise
+            finally:
+                try:
+                    c.wyslij("IO.close", {"handle": r["stream"]})
+                except BladCDP:
+                    pass
+        return naglowki

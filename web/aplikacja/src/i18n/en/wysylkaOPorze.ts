@@ -1,0 +1,27 @@
+import type { Slownik } from '../pl/index.ts';
+
+export const wysylkaOPorze: Slownik['wysylkaOPorze'] = {
+  wyjdzie: (kiedy) => `Goes out on its own: ${kiedy}. You’ve already approved the content.`,
+  wychodzi: 'Going out now.',
+  wstrzymane: 'Paused. It won’t go out until you click “Resume”.',
+  wyslane: (kiedy) => `Sent: ${kiedy}.`,
+  nieWyszlo: 'Not sent.',
+  teraz: 'Send now',
+  nieWyslano: 'Couldn’t send it. Try again in a moment.',
+  odwolaj: 'Cancel sending',
+  tresc: 'What goes out',
+  trescOpis: 'Want to send something else? Cancel this and tell Kamil what to change.',
+  pora: 'When',
+  poraOpis: 'Time on this computer.',
+  zmien: 'Change time',
+  zmieniono: 'Time changed.',
+  odwolac: (nazwa) => `Cancel “${nazwa}”? This message won’t go out.`,
+  odwolano: 'Cancelled. Nothing will go out.',
+  usunac: (nazwa) => `Remove “${nazwa}” from the list? Anything already sent stays with the recipient.`,
+  usunieto: 'Removed from the list.',
+  minela: 'That time has already passed. Pick a later one.',
+  wyszlo: 'Done',
+  wyszloOpis: 'It will leave the list after a week.',
+  coDalej: 'What now',
+  coDalejOpis: 'Kamil wrote the reason in the chat where you asked for this. If there’s a card waiting, just click “Approve”.',
+};

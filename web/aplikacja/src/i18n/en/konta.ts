@@ -1,0 +1,36 @@
+import type { Slownik } from '../pl/index.ts';
+
+export const konta: Slownik['konta'] = {
+  glowne: 'Main',
+  polaczone: 'Connected',
+  niezalogowano: 'Not signed in',
+  subskrypcja: 'Plan',
+  polaczPonownie: 'Reconnect',
+  okna: { '5h': '5 hours', tydzien: 'week', miesiac: 'month' },
+  odnowi: {
+    wkrotce: 'soon',
+    dni: ['on Sunday', 'on Monday', 'on Tuesday', 'on Wednesday', 'on Thursday', 'on Friday', 'on Saturday'],
+    dzis: (godzina: string) => `today at ${godzina}`,
+    jutro: (godzina: string) => `tomorrow at ${godzina}`,
+    wDzien: (dzien: string, godzina: string) => `${dzien} at ${godzina}`,
+    data: (dzien: number, miesiac: string, godzina: string) => `${dzien}/${miesiac} at ${godzina}`,
+  },
+  limitTygodnia: (procent: number) => `weekly limit ${procent}%`,
+  geminiBezLimitu: 'Gemini doesn’t share its limit',
+  bezLimitu: 'limit unknown',
+  sprawdzamLimit: 'checking the limit…',
+  lokalny: {
+    nazwa: 'Model on the computer',
+    opis: 'No account and no limit. Usually weaker and slower than Claude and ChatGPT, good as a backup.',
+    uzyj: (program) => `Use the model from ${program}`,
+    pracuje: (program) => `Kamil now works on the model from ${program}.`,
+    dodano: (program) => `Added: ${program}. You can set it as a backup account in Settings › Messengers.`,
+    podpowiedz: 'Do you have Ollama or LM Studio? Start it and it will show up here.',
+    dziala: 'runs on the computer',
+    wylaczony: 'the program is off, start it on the computer',
+    bezPlanu: 'no plan',
+    bezLimitu: 'no limit',
+    odlaczyc: (nazwa) => `Disconnect “${nazwa}”? The model stays on the computer, Kamil stops working on it.`,
+    uzycie: (program) => `${program} runs on your computer and has no limit. How fast it works depends on the computer.`,
+  },
+};

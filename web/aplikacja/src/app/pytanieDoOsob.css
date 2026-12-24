@@ -1,0 +1,139 @@
+/* „Pytanie do osób” (PytanieDoOsob.tsx). Tokeny --k-*, klocki .ks-*. */
+
+.kpo-tekst,
+.kpo-slowa {
+  color: var(--k-text);
+  font-size: 15px;
+  line-height: 22px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.kpo-tekst {
+  margin: 4px 0 8px;
+}
+
+.kpo-info {
+  margin: 4px 0 8px;
+  color: var(--k-2);
+  font-size: 14px;
+  line-height: 20px;
+}
+
+/* Gotowe odpowiedzi: ile osób kliknęło i kto. */
+.kpo-glosy {
+  display: grid;
+  gap: 8px;
+  margin: 4px 0 8px;
+  border-radius: 12px;
+  padding: 12px 14px;
+  background: var(--k-side);
+  list-style: none;
+  font-size: 14px;
+  line-height: 20px;
+}
+
+.kpo-glosy li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 0 12px;
+}
+
+.kpo-glosy b {
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
+
+.kpo-ile {
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+}
+
+.kpo-glosy small {
+  color: var(--k-2);
+  font-size: 13px;
+}
+
+.kpo-osoba {
+  align-items: flex-start;
+}
+
+.kpo-osoba .ks-row-txt {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.kpo-osoba.is-cicho .ks-row-ic,
+.kpo-osoba.is-cicho .ks-row-txt b {
+  color: var(--k-2);
+}
+
+.kpo-wybor {
+  color: var(--k-text);
+  font-weight: 500;
+}
+
+.kpo-podpis {
+  flex: none;
+  max-width: 45%;
+  color: var(--k-2);
+  font-size: 13px;
+  line-height: 20px;
+  text-align: end;
+}
+
+.kpo-akcje {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.kpo-akcje:empty {
+  display: none;
+}
+
+/* Pora wysyłki (WysylkaOPorze.tsx): kalendarz, przycisk po zmianie i powód pod spodem. */
+.kpo-pora {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.kpo-pora .ks-input {
+  width: 232px;
+}
+
+/* Długi powód zawija się pod kalendarzem i nie zwęża opisu obok. */
+.kpo-pora small {
+  width: 0;
+  min-width: 100%;
+  color: var(--k-text);
+  font-size: 13px;
+  text-align: end;
+}
+
+/* W wąskim oknie przyciski idą pod opis, a długa odpowiedź zostaje obok ikony. */
+@media (max-width: 768px) {
+  .ks-group-head:has(> .kpo-akcje) {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 8px;
+    margin-bottom: 8px;
+  }
+
+  .kpo-akcje {
+    justify-content: flex-start;
+  }
+
+  .ks-row.kpo-osoba {
+    flex-wrap: nowrap;
+  }
+
+  .kpo-podpis {
+    max-width: 34%;
+  }
+}

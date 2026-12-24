@@ -1,0 +1,402 @@
+/* „Co nowego” i „Hasła Kamila” (OknaKamila.tsx). Ten sam słownik co reszta aplikacji: tokeny --k-*, .ka-dlg, .ks-*. */
+
+/* ---------- Co nowego ---------- */
+
+.kn-dlg {
+  width: min(520px, 100%);
+}
+
+.kn-body {
+  display: grid;
+  gap: 20px;
+  padding: 20px 24px 0;
+}
+
+.kn-czesc h4 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 8px;
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 20px;
+}
+
+.kn-znak {
+  width: 24px;
+  height: 24px;
+  display: grid;
+  place-items: center;
+  flex: none;
+  border-radius: 8px;
+  background: var(--k-bubble);
+  color: var(--k-2);
+}
+
+.kn-czesc.is-nowe .kn-znak {
+  background: var(--k-accent-track);
+  color: var(--k-accent);
+}
+
+.kn-czesc ul {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  padding: 0 0 0 32px;
+  list-style: none;
+}
+
+.kn-czesc li {
+  position: relative;
+  color: var(--k-2);
+  font-size: 14px;
+  line-height: 20px;
+}
+
+.kn-czesc li::before {
+  content: '';
+  position: absolute;
+  top: 8px;
+  left: -14px;
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  background: var(--k-3);
+}
+
+.kn-starsze {
+  display: grid;
+  gap: 16px;
+  border-top: 1px solid var(--k-soft);
+  padding-top: 20px;
+}
+
+.kn-starsze h3 {
+  color: var(--k-3);
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 18px;
+}
+
+/* ---------- Hasła Kamila ---------- */
+
+.kh-info {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin-top: 20px;
+  border-radius: 12px;
+  padding: 10px 12px;
+  background: var(--k-bubble);
+  color: var(--k-2);
+  font-size: 14px;
+  line-height: 20px;
+}
+
+.kh-info svg {
+  flex: none;
+  margin-top: 2px;
+  color: var(--k-3);
+}
+
+.kh-info.is-blad {
+  background: color-mix(in srgb, var(--k-danger) 9%, var(--k-bg));
+  color: var(--k-text);
+}
+
+.kh-info.is-blad svg {
+  color: var(--k-danger);
+}
+
+.kh-form {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px 16px;
+  padding: 12px 0 4px;
+}
+
+.kh-pole {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+  color: var(--k-2);
+  font-size: 13px;
+  line-height: 18px;
+}
+
+.kh-pole:first-child {
+  grid-column: 1 / -1;
+}
+
+.kh-pole .ks-input {
+  width: 100%;
+}
+
+.kh-pole .ks-input::placeholder {
+  color: var(--k-3);
+}
+
+.kh-pole .ks-input:focus-visible {
+  border-color: var(--k-accent);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--k-accent) 16%, transparent);
+}
+
+.kh-haslo {
+  position: relative;
+  display: block;
+}
+
+.kh-haslo .ks-input {
+  padding-right: 40px;
+}
+
+.kh-haslo .ka-ib {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  width: 28px;
+  height: 28px;
+}
+
+.kh-akcje {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  margin-top: 4px;
+}
+
+.kh-cicho,
+.kh-blad {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  font-size: 13px;
+  line-height: 18px;
+}
+
+.kh-cicho {
+  color: var(--k-3);
+}
+
+.kh-cicho svg {
+  flex: none;
+}
+
+.kh-blad {
+  color: var(--k-danger);
+}
+
+.kh-znak {
+  width: 32px;
+  height: 32px;
+  display: grid;
+  place-items: center;
+  border-radius: 10px;
+  background: var(--k-bubble);
+  color: var(--k-2);
+  font-size: 14px;
+  font-weight: 600;
+  text-transform: uppercase;
+}
+
+.kh-pusto {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 16px 0 8px;
+}
+
+.kh-pusto-ic {
+  width: 40px;
+  height: 40px;
+  display: grid;
+  place-items: center;
+  flex: none;
+  border-radius: 12px;
+  background: var(--k-accent-track);
+  color: var(--k-accent);
+}
+
+.kh-pusto p {
+  display: grid;
+  gap: 2px;
+  max-width: 52ch;
+  color: var(--k-3);
+  font-size: 13px;
+  line-height: 18px;
+}
+
+.kh-pusto b {
+  color: var(--k-text);
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 20px;
+}
+
+.kh-szkielet {
+  display: grid;
+  gap: 12px;
+  padding: 12px 0;
+}
+
+.kh-szkielet i {
+  height: 32px;
+  border-radius: 10px;
+  background: var(--k-bubble);
+  animation: kh-tetno 1.2s ease-in-out infinite alternate;
+}
+
+.kh-szkielet i:nth-child(2) {
+  width: 60%;
+}
+
+@keyframes kh-tetno {
+  to {
+    opacity: 0.5;
+  }
+}
+
+.kh-pole.is-szerokie,
+.kh-link.is-szerokie {
+  grid-column: 1 / -1;
+}
+
+.kh-pole em {
+  color: var(--k-3);
+  font-style: normal;
+}
+
+.kh-podpis {
+  color: var(--k-3);
+  font-size: 12px;
+  line-height: 17px;
+}
+
+.kh-notatki {
+  height: auto;
+  min-height: 56px;
+  padding-top: 8px;
+  padding-bottom: 8px;
+  resize: vertical;
+  font: inherit;
+}
+
+.kh-link {
+  justify-self: start;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--k-accent);
+  font: inherit;
+  font-size: 13px;
+  line-height: 18px;
+  cursor: pointer;
+}
+
+.kh-link:hover {
+  text-decoration: underline;
+}
+
+.kh-link:focus-visible {
+  outline: 2px solid var(--k-accent);
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+
+.kh-przyciski {
+  display: flex;
+  flex: none;
+  gap: 8px;
+}
+
+.kh-nazwa {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 8px;
+  min-width: 0;
+}
+
+/* Przeglądarka, do której należy hasło: kropka w jej kolorze i nazwa. */
+.kh-gdzie {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+  max-width: 100%;
+  color: var(--k-2);
+  font-size: 12px;
+  font-weight: 400;
+  line-height: 18px;
+}
+
+.kh-gdzie i {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+}
+
+.kh-gdzie span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.kh-gdzie.is-blad {
+  color: var(--k-danger);
+}
+
+.kh-znaczek {
+  flex: none;
+  border-radius: 6px;
+  padding: 0 6px;
+  background: var(--k-accent-track);
+  color: var(--k-accent);
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 18px;
+}
+
+.kh-znaczek.is-blad {
+  background: color-mix(in srgb, var(--k-danger) 12%, transparent);
+  color: var(--k-danger);
+}
+
+.kh-info-tekst {
+  flex: 1;
+  min-width: 0;
+}
+
+.kh-info-akcje {
+  display: flex;
+  flex: none;
+  gap: 8px;
+}
+
+.kh-pod {
+  padding: 4px 0 8px;
+}
+
+@media (max-width: 560px) {
+  .kh-form {
+    grid-template-columns: 1fr;
+  }
+
+  .kh-akcje {
+    flex-wrap: wrap;
+  }
+
+  .kh-przyciski {
+    margin-left: auto;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .kh-szkielet i {
+    animation: none;
+  }
+}

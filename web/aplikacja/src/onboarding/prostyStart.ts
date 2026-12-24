@@ -1,0 +1,31 @@
+/*
+ * Kiedy /start/ pokazuje prosty ekran „Pobierz albo otwórz aplikację” (StartStrony.tsx), a kiedy dotychczasową
+ * konfigurację. Czysta logika bez przeglądarki, żeby dało się ją sprawdzić testem (testy/prostyStart.test.ts).
+ */
+
+const LOKALNIE = ['localhost', '127.0.0.1', '::1', '[::1]'];
+
+export type Wejscie = {
+  /** location.hostname */
+  host: string;
+  /** location.search */
+  szukaj: string;
+  /** location.hash */
+  hasz: string;
+  /** Ekran otwarty w aplikacji OpenKamil na komputerze. */
+  wAplikacji: boolean;
+  /** Ta przeglądarka jest już sparowanym telefonem (pilot do Kamila na komputerze). */
+  sparowany: boolean;
+};
+
+/** Prosty ekran wszędzie na stronie w internecie, poza prawdziwymi drogami: telefon z kodem QR, zaproszenie do zespołu,
+ *  serwer w UE (lista oczekujących). W aplikacji na komputer nigdy. Na localhost (programiści, testy) tylko z ?krok=start. */
+export function pokazacProstyStart(w: Wejscie): boolean {
+  if (w.wAplikacji) return false;
+  const q = new URLSearchParams(w.szukaj);
+  if (LOKALNIE.includes(w.host)) return q.get('krok') === 'start';
+  if (/^#para=/.test(w.hasz) || w.sparowany) return false;
+  if (q.get('dolacz')) return false;
+  if (q.get('sciezka') === 'serwer') return false;
+  return true;
+}

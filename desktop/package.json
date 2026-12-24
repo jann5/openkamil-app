@@ -1,0 +1,201 @@
+{
+  "name": "openkamil-komputer",
+  "productName": "OpenKamil",
+  "version": "0.1.0",
+  "description": "OpenKamil na komputer: darmowy pracownik AI z jawnym kodem. Kamil działa, gdy komputer jest włączony.",
+  "main": "main.js",
+  "private": true,
+  "license": "SEE LICENSE IN ../LICENSE.md",
+  "scripts": {
+    "start": "electron .",
+    "buduj": "./buduj.sh"
+  },
+  "devDependencies": {
+    "electron": "^39.0.0",
+    "electron-builder": "^26.0.0"
+  },
+  "build": {
+    "appId": "com.openkamil.komputer",
+    "productName": "OpenKamil",
+    "copyright": "OpenKamil",
+    "directories": {
+      "output": "dist"
+    },
+    "electronLanguages": [
+      "pl",
+      "en",
+      "uk",
+      "de"
+    ],
+    "files": [
+      "main.js",
+      "preload.js",
+      "aktualizacje.js",
+      "ratunek-aktualizacji.js",
+      "przyczyna-startu.js",
+      "blokada-startu.js",
+      "raport-problemu.js",
+      "teksty-aplikacji.js",
+      "przekaznik.js",
+      "zaproszenie.js",
+      "przegladarka.js",
+      "chowanie.js",
+      "sciezka-programow.js",
+      "profil-przegladarki.js",
+      "przejecie-okno.js",
+      "uprawnienia_stron.js",
+      "pasek.html",
+      "pasek_preload.js",
+      "ekran_startu.html",
+      "podpowiedz.html",
+      "podpowiedz_preload.js",
+      "pobrania.js",
+      "pliki-z-zewnatrz.js",
+      "kawalek-ekranu.js",
+      "logowanie_osobne.js",
+      "logowanie.html",
+      "logowanie_preload.js",
+      "http_logowanie.html",
+      "http_logowanie_preload.js",
+      "strona_preload.js",
+      "strona_sw_preload.js",
+      "lapka.js",
+      "teksty-przegladarki.js",
+      "przypiete.js",
+      "usypianie.js",
+      "okienka-strony.js",
+      "przegladarki.js",
+      "pasek-przegladarek.js",
+      "nowosci.js",
+      "nowosci.json",
+      "sejf.js",
+      "klucz-danych.js",
+      "klucze-aktualizacji.json",
+      "menu-aplikacji.js",
+      "podpis-aktualizacji.js",
+      "pek-mac.js",
+      "wydanie.json",
+      "zasoby/**",
+      "!zasoby/dmg-tlo.tiff",
+      "!zasoby/instalator-*.bmp",
+      "package.json"
+    ],
+    "extraResources": [
+      {
+        "from": "build/kamil",
+        "to": "kamil"
+      },
+      {
+        "from": "build/ui",
+        "to": "ui"
+      }
+    ],
+    "mac": {
+      "target": [
+        {
+          "target": "dmg",
+          "arch": [
+            "arm64"
+          ]
+        }
+      ],
+      "minimumSystemVersion": "13.0",
+      "category": "public.app-category.productivity",
+      "icon": "zasoby/ikona.png",
+      "extendInfo": {
+        "LSUIElement": false,
+        "CFBundleDocumentTypes": [
+          {
+            "CFBundleTypeName": "OpenKamil",
+            "CFBundleTypeRole": "Viewer",
+            "LSHandlerRank": "Alternate",
+            "LSItemContentTypes": [
+              "public.content",
+              "public.composite-content",
+              "public.text",
+              "public.image",
+              "public.audiovisual-content",
+              "public.archive",
+              "public.email-message",
+              "public.folder"
+            ]
+          }
+        ],
+        "NSDesktopFolderUsageDescription": "Kamil czyta pliki z Biurka, gdy udostępnisz mu folder w menu Pliki na Macu.",
+        "NSDocumentsFolderUsageDescription": "Kamil czyta pliki z Dokumentów, gdy udostępnisz mu folder w menu Pliki na Macu.",
+        "NSDownloadsFolderUsageDescription": "Kamil czyta pliki z Pobranych, gdy udostępnisz mu folder w menu Pliki na Macu.",
+        "NSAppleEventsUsageDescription": "Kamil steruje aplikacjami na tym Macu (np. Poczta, Kalendarz, Numbers), gdy poprosisz go o zadanie w nich.",
+        "NSCalendarsUsageDescription": "Kamil korzysta z Twojego kalendarza, gdy poprosisz go o sprawdzenie lub zaplanowanie spotkania.",
+        "NSCalendarsFullAccessUsageDescription": "Kamil czyta i zmienia wydarzenia w kalendarzu, gdy poprosisz go o sprawdzenie lub zaplanowanie spotkania.",
+        "NSCalendarsWriteOnlyAccessUsageDescription": "Kamil dodaje wydarzenia do kalendarza, gdy poprosisz go o zaplanowanie spotkania.",
+        "NSRemindersUsageDescription": "Kamil korzysta z Przypomnień, gdy poprosisz go o zapisanie lub sprawdzenie zadania.",
+        "NSRemindersFullAccessUsageDescription": "Kamil czyta i zmienia Twoje przypomnienia, gdy poprosisz go o zapisanie lub sprawdzenie zadania.",
+        "NSContactsUsageDescription": "Kamil szuka osób w Kontaktach, gdy poprosisz go o napisanie lub zadzwonienie do kogoś.",
+        "NSCameraUsageDescription": "Kamil używa kamery, gdy strona w jego przeglądarce o nią poprosi, np. do rozmowy wideo, a Ty się zgodzisz.",
+        "NSMicrophoneUsageDescription": "Kamil używa mikrofonu, gdy dyktujesz wiadomość (nagranie zamienia się w tekst na tym komputerze) albo gdy strona w jego przeglądarce o niego poprosi, a Ty się zgodzisz."
+      },
+      "gatekeeperAssess": false,
+      "entitlements": "zasoby/uprawnienia.plist",
+      "entitlementsInherit": "zasoby/uprawnienia.plist",
+      "signIgnore": [
+        "/Contents/Resources/kamil/",
+        "/Contents/Resources/ui/"
+      ]
+    },
+    "dmg": {
+      "title": "OpenKamil",
+      "artifactName": "OpenKamil-mac.dmg",
+      "background": "zasoby/dmg-tlo.tiff",
+      "iconSize": 100,
+      "window": {
+        "width": 660,
+        "height": 470
+      },
+      "contents": [
+        {
+          "x": 170,
+          "y": 166,
+          "type": "file"
+        },
+        {
+          "x": 490,
+          "y": 166,
+          "type": "link",
+          "path": "/Applications"
+        }
+      ]
+    },
+    "protocols": [
+      {
+        "name": "OpenKamil",
+        "schemes": [
+          "openkamil"
+        ]
+      }
+    ],
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "icon": "zasoby/ikona.png",
+      "artifactName": "OpenKamil-windows.exe"
+    },
+    "nsis": {
+      "oneClick": true,
+      "perMachine": false,
+      "runAfterFinish": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "OpenKamil",
+      "artifactName": "OpenKamil-windows.exe",
+      "installerSidebar": "zasoby/instalator-bok.bmp",
+      "uninstallerSidebar": "zasoby/instalator-bok.bmp",
+      "installerHeader": "zasoby/instalator-naglowek.bmp"
+    }
+  }
+}

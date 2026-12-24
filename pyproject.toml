@@ -1,0 +1,82 @@
+[project]
+name = "openkamil"
+version = "0.1.0"
+description = "OpenKamil: pracownik AI dla zespołu (serwer zespołu)"
+license = "LicenseRef-PolyForm-Shield-1.0.0"
+requires-python = ">=3.12"
+dependencies = [
+    "alembic>=1.20.1",
+    "fastapi>=0.167.0",
+    "psycopg[binary]>=3.2",
+    "pydantic-settings>=2.16.4",
+    "pyyaml>=6",
+    "pywinpty>=2.0.14; sys_platform == 'win32'",
+    "slack-bolt>=1.31.1",
+    "sqlalchemy>=2.0",
+    "uvicorn[standard]>=0.56.0",
+    "cryptography>=44",
+    "segno>=1.6",
+    "reportlab>=4.2",
+    "openpyxl>=3.1",
+    # Powtarzalne spotkania i strefy w kalendarzu z adresu iCal (ical.py).
+    "python-dateutil>=2.9",
+    "python-docx>=1.1",
+    "python-pptx>=1.0",
+    "pypdf>=5",
+    "matplotlib>=3.9",
+    "pandas>=2.2",
+    "pymysql>=1.1",
+    "pillow>=11",
+    "pillow-heif>=1.0",
+    # Kamil na ekranie Maca właściciela (ekran/mac.py): okna programów, klik, pisanie, zrzuty.
+    "pyobjc-framework-applicationservices>=11; sys_platform == 'darwin'",
+    "pyobjc-framework-cocoa>=11; sys_platform == 'darwin'",
+    "pyobjc-framework-quartz>=11; sys_platform == 'darwin'",
+    "pypdfium2>=5.16.0",
+    # Dyktowanie (mowa.py): mowa na tekst na tym komputerze.
+    "faster-whisper>=1.2.1",
+    # av i onnxruntime: nowsze wydania na Maca wymagają nowszego systemu niż macOS 13, który obiecuje aplikacja
+    # (onnxruntime 1.20-1.23 ma w nazwie paczki 13.0, a biblioteka w środku chce 13.3 albo 13.4). Pilnuje desktop/wymagany-system.js.
+    "av>=11,<16",
+    "onnxruntime>=1.19.2,<1.20",
+    # Certyfikaty stron sprawdza magazyn kluczy systemu, jak w przeglądarce (zrodla.py).
+    "truststore>=0.10",
+    "xlsxwriter>=3.2",
+    "markdown-it-py>=3",
+    # Stary Excel (.xls): rodzaje_plikow.py i pandas w programach Kamila.
+    "xlrd>=2.0.1",
+    # GitHub Copilot na koncie osoby (providers/copilot_most.py); wersja przypina wersję programu copilot (ai/instalator.py).
+    "microsoft-copilot-sdk==2.0.16",
+]
+
+[build-system]
+requires = ["uv_build>=0.13.0,<0.14.0"]
+build-backend = "uv_build"
+
+[dependency-groups]
+dev = [
+    "httpx2>=2.18.1",
+    "pytest>=9.2.0",
+    "ruff>=0.17.7",
+]
+
+[project.scripts]
+openkamil = "openkamil.__main__:main"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-ra"
+
+[tool.ruff]
+line-length = 120
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP", "S"]
+ignore = ["E501"]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["S101"]
+# Testy warstwy dostawców uruchamiają atrapy CLI i prawdziwe programy (bez powłoki), używają /tmp i tokenów testowych.
+"tests/providers/**" = ["S603", "S607", "S108", "S106", "S103"]
+"migrations/**" = ["S"]

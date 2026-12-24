@@ -1,0 +1,253 @@
+"""Jedna żywa wiadomość „Kamil pracuje…” w wątku.
+
+Kamil dopisuje do niej krótkie zdania (narzędzie postep): co zrozumiał, od czego zaczyna, każdą zmianę etapu.
+Pod zdaniami stoi stan z licznikiem minut, odświeżany co minutę: człowiek widzi, że Kamil żyje, nawet gdy etap
+trwa długo, a wątek nie zapełnia się wiadomościami. Wynik przychodzi osobną wiadomością i to ona mówi, że praca jest
+skończona: tu zostają wtedy same zrobione kroki, a wiadomość bez żadnego zdania Kamila znika (`po_odpowiedzi`). Gdy
+praca kończy się kartą, stan mówi, że czeka na człowieka, a „Gotowe” pojawia się dopiero po wykonaniu (`po_karcie`).
+
+Model widoku (`Widok`) nie zależy od komunikatora: Slack rysuje go Block Kitem, Teams i aplikacja mogą tak samo.
+Komunikator bez `pokaz_postep` dostaje każde zdanie jako osobną wiadomość, bez licznika. Bez `usun_postep` pusta
+wiadomość zostaje i wskazuje odpowiedź.
+"""
+
+import logging
+import time
+from collections.abc import Callable
+from dataclasses import dataclass
+from enum import StrEnum
+from threading import Event, Lock, Thread
+from typing import Self
+
+from openkamil.rozmowa.model import Kanal, Miejsce
+
+log = logging.getLogger(__name__)
+
+ZNAK_ZYCIA_S = 45.0  # po tylu sekundach pracy bez słowa Kamila wiadomość i tak się pojawia
+TIK_S = 60.0  # co tyle odświeżamy licznik minut
+
+
+class Stan(StrEnum):
+    PRACUJE = "pracuje"
+    ODPOWIEDZ = "odpowiedz"  # praca skończona, a wynik jest w odpowiedzi pod spodem
+    GOTOWE = "gotowe"  # po karcie: to, na co człowiek się zgodził, jest zrobione
+    PYTA = "pyta"
+    PRZERWANE = "przerwane"
+    ZGODA = "zgoda"  # karta zgody czeka na kliknięcie: nic z niej jeszcze się nie wydarzyło
+    POMOC = "pomoc"  # karta prośby czeka, aż człowiek zrobi swój krok
+    ODRZUCONE = "odrzucone"
+    WYCOFANE = "wycofane"  # karty zniknęły bez kliknięcia: zdjęte na słowa człowieka albo razem z zadaniem
+    NIEUDANE = "nieudane"
+    KROK = "krok"  # człowiek zrobił swój krok, a praca idzie dalej w nowych wiadomościach
+    WYGASLA = "wygasla"  # karty zgody nikt nie kliknął na czas
+
+
+# Słowa stanu, jedne dla wszystkich komunikatorów: nazwa emoji w Slacku, emoji, napis. Bez ODPOWIEDZ (`po_pracy`).
+SLOWA_STANU = {
+    Stan.PRACUJE: ("hourglass_flowing_sand", "⏳", "Kamil pracuje"),
+    Stan.GOTOWE: ("white_check_mark", "✅", "Gotowe"),
+    Stan.PYTA: ("speech_balloon", "💬", "Czekam na Twoje odpowiedzi"),
+    Stan.PRZERWANE: ("warning", "⚠️", "Przerwane"),
+    Stan.ZGODA: ("raised_hand", "✋", "Czeka na Twoją zgodę"),
+    Stan.POMOC: ("raised_hand", "✋", "Czeka na Twój krok"),
+    Stan.ODRZUCONE: ("x", "✖️", "Odrzucone"),
+    Stan.WYCOFANE: ("no_entry_sign", "🚫", "Wycofane"),
+    Stan.NIEUDANE: ("warning", "⚠️", "Nie udało się"),
+    Stan.KROK: ("ballot_box_with_check", "☑️", "Dalszy ciąg niżej"),
+    Stan.WYGASLA: ("hourglass", "⌛", "Zgoda wygasła, nic nie zrobione. Napisz „przygotuj jeszcze raz”"),
+}
+
+_NIZEJ = {False: "Odpowiedź niżej", True: "The answer is below"}
+
+
+@dataclass(frozen=True)
+class Widok:
+    stan: Stan
+    minuty: int
+    linie: tuple[str, ...]
+    zatrzymaj: int | None = None  # numer zlecenia z kolejki: komunikator może pokazać przycisk „Zatrzymaj”
+    teraz: str = ""  # co Kamil robi w tej chwili, z użytego narzędzia (czynnosci.py); tylko w trakcie pracy
+    en: bool = False  # licznik po angielsku: język osoby, która zlecała
+
+    def tekst(self) -> str:
+        """Zwykły tekst wiadomości (powiadomienia, historia): same zdania, bez licznika, żeby tyknięcie zegara nie
+        było edycją treści."""
+        if self.linie:
+            return "\n".join(self.linie)
+        if self.stan is Stan.ODPOWIEDZ:
+            return _NIZEJ[self.en]
+        return "Kamil is working…" if self.en else "Kamil pracuje…"
+
+    def po_pracy(self) -> str:
+        """Linijka pod krokami skończonej pracy: ile trwała. Pusta, gdy same kroki mówią wszystko."""
+        if self.minuty:
+            return f"{self.minuty} min of work" if self.en else f"{self.minuty} min pracy"
+        return "" if self.linie else _NIZEJ[self.en]
+
+
+Zapisz = Callable[[str, str | None], None]  # (identyfikator wiadomości, tekst; None: usunięta) do historii wątku
+
+
+class Postep:
+    def __init__(
+        self,
+        kanal: Kanal,
+        miejsce: Miejsce,
+        zapisz: Zapisz | None = None,
+        *,
+        teraz: Callable[[], float] = time.monotonic,
+        znak_zycia_s: float = ZNAK_ZYCIA_S,
+        tik_s: float | None = TIK_S,
+    ):
+        self.kanal = kanal
+        self.miejsce = miejsce
+        self.zapisz = zapisz
+        self.teraz = teraz
+        self.znak_zycia_s = znak_zycia_s
+        self.tik_s = tik_s
+        self.linie: list[str] = []
+        self.nr: str | None = None
+        self.zatrzymaj: int | None = None  # numer zlecenia z kolejki (przycisk „Zatrzymaj”, póki Kamil pracuje)
+        self.en = False
+        self.stan = Stan.PRACUJE
+        self._czynnosc = ""
+        self._start: float | None = None
+        self._stop: float | None = None  # koniec pracy: czekanie na kliknięcie nie liczy się do minut
+        self._pokazany: Widok | None = None
+        self._blokada = Lock()
+        self._koniec = Event()
+
+    @classmethod
+    def z_zapisu(cls, kanal: Kanal, miejsce: Miejsce, nr: str, minuty: int, linie: list[str]) -> Self:
+        """Pasek skończonej pracy nad kartą zgody, odtworzony po restarcie aplikacji."""
+        p = cls(kanal, miejsce)
+        p.stan, p.nr, p.linie = Stan.ZGODA, nr, list(linie)
+        p._start, p._stop = 0.0, minuty * 60.0
+        return p
+
+    @property
+    def zywa(self) -> bool:
+        """Komunikator umie jedną edytowaną wiadomość z licznikiem."""
+        return callable(getattr(self.kanal, "pokaz_postep", None))
+
+    def start(self) -> None:
+        """Praca naprawdę się zaczęła (po kolejce konta AI): od teraz liczymy minuty i pilnujemy znaku życia."""
+        with self._blokada:
+            if self._start is not None:
+                return
+            self._start = self.teraz()
+        if self.zywa and self.tik_s:
+            Thread(target=self._zegar, name="postep", daemon=True).start()
+
+    def dodaj(self, tekst: str) -> None:
+        """Nowe zdanie Kamila o tym, co zrobił i co robi teraz."""
+        if not self.zywa:
+            nr = self.kanal.odpisz(self.miejsce, tekst, None)
+            if nr and self.zapisz is not None:
+                self.zapisz(nr, tekst)
+            return
+        with self._blokada:
+            if self._start is None:
+                self._start = self.teraz()
+            self.linie.append(tekst)
+            self._pokaz()
+
+    def czynnosc(self, tekst: str) -> None:
+        """Co Kamil robi w tej chwili. Sama nie wysyła nic (narzędzi bywa dużo, a komunikator liczy zapytania): widać ją
+        przy najbliższym odświeżeniu wiadomości."""
+        self._czynnosc = tekst
+
+    def tik(self) -> None:
+        """Co minutę: licznik w górę; po chwili ciszy wiadomość pojawia się sama, nawet bez zdania Kamila."""
+        with self._blokada:
+            if self.stan is not Stan.PRACUJE or self._start is None:
+                return
+            if self.nr is None and self.teraz() - self._start < self.znak_zycia_s:
+                return
+            self._pokaz()
+
+    def zakoncz(self, stan: Stan) -> None:
+        self._koniec.set()
+        with self._blokada:
+            if self.stan is not Stan.PRACUJE:
+                return
+            self.stan = stan
+            self._stop = self.teraz()
+            if self.nr is not None and not self._do_usuniecia():
+                self._pokaz()
+
+    def po_odpowiedzi(self, doszla: bool) -> None:
+        """Odpowiedź jest w wątku: wiadomość, w której Kamil nic nie napisał, znika. Gdy odpowiedź nie doszła, praca
+        nie wygląda na skończoną."""
+        with self._blokada:
+            if self.stan is not Stan.ODPOWIEDZ or self.nr is None:
+                return
+            if not doszla:
+                self.stan = Stan.PRZERWANE
+            elif self._do_usuniecia() and self._usun(self.nr):
+                return
+            self._pokaz()
+
+    def dogon(self) -> None:
+        """Odpowiedź doszła z opóźnieniem: wiadomość o pracy, której bez łącza nie dało się zmienić, mówi już prawdę."""
+        with self._blokada:
+            if self.nr is None or (self._do_usuniecia() and self._usun(self.nr)):
+                return
+            self._pokaz()
+
+    def _do_usuniecia(self) -> bool:
+        return self.stan is Stan.ODPOWIEDZ and not self.linie and callable(getattr(self.kanal, "usun_postep", None))
+
+    def _usun(self, nr: str) -> bool:
+        try:
+            self.kanal.usun_postep(self.miejsce, nr)  # type: ignore[attr-defined]
+        except Exception as e:  # noqa: BLE001  (postęp jest pomocniczy: wiadomość zostaje i wskazuje odpowiedź)
+            log.warning("usunięcie wiadomości o postępie: %s", e)
+            return False
+        self.nr = None
+        if self.zapisz is not None:
+            self.zapisz(nr, None)
+        return True
+
+    def po_karcie(self, stan: Stan) -> None:
+        """Człowiek rozstrzygnął kartę, na którą czekała skończona praca. W innym stanie nic nie zmienia."""
+        with self._blokada:
+            if self.stan not in (Stan.ZGODA, Stan.POMOC) or stan is self.stan:
+                return
+            self.stan = stan
+            if self.nr is not None:
+                self._pokaz()
+
+    def widok(self) -> Widok:
+        teraz = self.teraz() if self._stop is None else self._stop
+        sekundy = 0.0 if self._start is None else teraz - self._start
+        zatrzymaj = self.zatrzymaj if self.stan is Stan.PRACUJE else None
+        co = self._czynnosc if self.stan is Stan.PRACUJE else ""
+        return Widok(self.stan, int(sekundy // 60), tuple(self.linie), zatrzymaj, co, self.en)
+
+    def _zegar(self) -> None:
+        # Pierwsze sprawdzenie po znaku życia (wiadomość może się pojawić bez zdania Kamila), potem co minutę.
+        odstep = min(self.znak_zycia_s, self.tik_s or self.znak_zycia_s)
+        while not self._koniec.wait(odstep):
+            try:
+                self.tik()
+            except Exception:
+                log.exception("licznik postępu")
+            odstep = self.tik_s or TIK_S
+
+    def _pokaz(self) -> None:
+        """Wywołuj z blokadą. Bez zmian w widoku nic nie wysyłamy (limit zapytań komunikatora)."""
+        w = self.widok()
+        if w == self._pokazany:
+            return
+        try:
+            nr = self.kanal.pokaz_postep(self.miejsce, w, self.nr)  # type: ignore[attr-defined]
+        except Exception:
+            # Postęp jest pomocniczy; jego usterka nie może zatrzymać zlecenia.
+            log.exception("wiadomość o postępie")
+            return
+        nowa = self.nr is None and bool(nr)
+        self.nr = self.nr or nr
+        self._pokazany = w
+        if nowa and self.zapisz is not None and self.nr:
+            self.zapisz(self.nr, w.tekst())

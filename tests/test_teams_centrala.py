@@ -1,0 +1,446 @@
+"""Teams przez centralę: instalacja tylko z własnym kodem, odpowiedzi przez pokój, kliknięcia, wspólne połączenie ze Slackiem.
+
+Przekaźnik udaje połączenie w pamięci: na każdą wysyłkę do Teams odpowiada tak jak pokój w centrali (teams_wynik).
+Nic nie idzie do internetu.
+"""
+
+import json
+import re
+import stat
+import threading
+import time
+from datetime import UTC, datetime, timedelta
+from urllib.parse import parse_qs, urlsplit
+
+import pytest
+
+from openkamil.__main__ import migruj
+from openkamil.config import ustawienia
+from openkamil.kanaly.teams import BladTeams, BrakLacza
+from openkamil.siec import moglo_dojsc
+
+TENANT = "tenant-1"
+ANIA = "29:ania"
+BOT = "28:11111111-2222-3333-4444-555555555555"
+DM = "a:dm-ania"
+SERWIS = "https://smba.trafficmanager.net/emea/"
+
+
+class Przekaznik:
+    """Połączenie z pokojem w pamięci: oddaje wiadomości z kolejki i odpowiada na wysyłki do Teams jak przekaźnik."""
+
+    def __init__(self):
+        self.adresy: list[str] = []
+        self.kolejka: list[str] = []
+        self.wyslane: list[dict] = []
+        self.do_teams: list[dict] = []  # dane wysyłek do Teams (metoda, rozmowa, nr, aktywnosc)
+        self.wynik = {"ok": True, "kod": 201}
+        self.stop = threading.Event()
+        self.polaczony = threading.Event()
+        self._nr = 0
+
+    def __call__(self, adres, **_):
+        self.adresy.append(adres)
+        self.stop.clear()
+        return self
+
+    def __enter__(self):
+        self.polaczony.set()
+        return self
+
+    def __exit__(self, *a):  # noqa: ANN002
+        self.polaczony.clear()
+        return False
+
+    def __iter__(self):
+        while not self.stop.is_set():
+            while self.kolejka:
+                yield self.kolejka.pop(0)
+            time.sleep(0.01)
+
+    def send(self, x):
+        if x == "ping":
+            return
+        m = json.loads(x)
+        self.wyslane.append(m)
+        if m.get("typ") == "teams":
+            self._nr += 1
+            self.do_teams.append(json.loads(m["dane"]))
+            if self.wynik is None:  # centrala nie odpowiada
+                return
+            nr = f"akt-{self._nr}" if self.wynik.get("ok") else None
+            self.kolejka.append(json.dumps({"typ": "teams_wynik", "id": m["id"], "nr": nr, **self.wynik}))
+
+    def close(self):
+        self.stop.set()
+
+    def odpowiedzi(self) -> list[dict]:
+        return [m for m in self.wyslane if m.get("typ") == "teams_odpowiedz"]
+
+    def teksty(self, rozmowa: str = DM) -> list[str]:
+        return [
+            d["aktywnosc"].get("text", "")
+            for d in self.do_teams
+            if d["rozmowa"].split(";")[0] == rozmowa and d["aktywnosc"].get("type") == "message"
+        ]
+
+
+def czekaj(warunek, s=3.0):
+    koniec = time.time() + s
+    while time.time() < koniec:
+        if warunek():
+            return True
+        time.sleep(0.02)
+    return False
+
+
+def aktywnosc(id_: str, tekst: str, *, tenant: str = TENANT, autor: str = ANIA, typ: str = "message", **reszta) -> dict:
+    return {
+        "type": typ,
+        "id": id_,
+        "channelId": "msteams",
+        "serviceUrl": SERWIS,
+        "timestamp": datetime.now(UTC).isoformat().replace("+00:00", "Z"),
+        "from": {"id": autor, "name": "Ania Nowak"},
+        "recipient": {"id": BOT, "name": "Kamil"},
+        "conversation": {"id": DM, "conversationType": "personal", "tenantId": tenant},
+        "channelData": {"tenant": {"id": tenant}},
+        "text": tekst,
+        **reszta,
+    }
+
+
+def od_teams(dane: dict, id_: str | None = None) -> str:
+    m = {"typ": "wiadomosc", "od": "teams", "dane": json.dumps(dane)}
+    if id_:
+        m["id"] = id_
+    return json.dumps(m)
+
+
+def instalacja(kod: str, **reszta) -> dict:
+    return {
+        "typ": "instalacja",
+        "jednorazowy": kod,
+        "tenant": TENANT,
+        "osoba": ANIA,
+        "nazwa": "Ania Nowak",
+        "bot": BOT,
+        "tryb": "zespol",
+        "aktywnosc": aktywnosc("p1", "Połącz ABCD-EFGH"),
+        **reszta,
+    }
+
+
+@pytest.fixture
+def centrala(tmp_path, monkeypatch):
+    from openkamil.kanaly import teams_centrala
+
+    monkeypatch.setenv("OPENKAMIL_KATALOG_DANYCH", str(tmp_path))
+    monkeypatch.setattr(teams_centrala, "CZAS_WYSYLKI_S", 1.0)  # wątki po zamknięciu połączenia kończą się szybko
+    ustawienia.cache_clear()
+    migruj()
+    zlecenia: list[str] = []
+    utworzone = []
+
+    def zrob(p: Przekaznik):
+        from openkamil.kanaly.slack_centrala import SlackPrzezCentrale
+        from openkamil.kanaly.teams_centrala import TeamsPrzezCentrale
+
+        s = SlackPrzezCentrale(ustawienia(), polacz_ws=p)
+        t = TeamsPrzezCentrale(ustawienia(), s, wykonawca=lambda z: (zlecenia.append(z.tekst), "Zrobione.")[1])
+        utworzone.append((s, p))
+        return s, t
+
+    yield zrob, zlecenia
+    for s, p in utworzone:
+        czekaj(lambda p=p: not p.kolejka, 1.0)  # potwierdzenia wysyłek dochodzą przed zamknięciem połączenia
+        time.sleep(0.05)
+        p.close()
+        s.zamknij()
+    from openkamil.kanaly.teams import zarejestruj_kanal
+
+    zarejestruj_kanal(None)
+    ustawienia.cache_clear()
+
+
+def polaczony(zrob, **reszta) -> tuple:
+    p = Przekaznik()
+    s, t = zrob(p)
+    kod = parse_qs(urlsplit(t.dodaj()).query)["n"][0]
+    p.kolejka.append(od_teams(instalacja(kod, **reszta)))
+    assert czekaj(lambda: t.stan()["polaczony"] and len(p.teksty()) >= 2)
+    return s, t, p
+
+
+def test_przycisk_daje_adres_centrali_z_pokojem_komputera_i_jednorazowym_kodem(centrala):
+    zrob, _ = centrala
+    p = Przekaznik()
+    s, t = zrob(p)
+    adres = t.dodaj()
+    u = urlsplit(adres)
+    q = parse_qs(u.query)
+    assert adres.startswith(ustawienia().centrala_url.rstrip("/") + "/teams/dodaj?")
+    assert q["pokoj"] == [s.pokoj] and len(q["n"][0]) == 32
+    assert t.stan()["czeka"] and not t.stan()["polaczony"]
+    # Plik z kodem tylko dla właściciela, a połączenie z pokojem rusza od razu (to samo co dla Slacka).
+    assert stat.S_IMODE((ustawienia().katalog_danych / "teams_centrala.json").stat().st_mode) == 0o600
+    assert czekaj(lambda: p.adresy and "rola=komputer" in p.adresy[0])
+
+
+def test_obca_instalacja_jest_odrzucana(centrala):
+    zrob, _ = centrala
+    p = Przekaznik()
+    _, t = zrob(p)
+    t.dodaj()
+    p.kolejka.append(od_teams(instalacja("f" * 32)))
+    p.kolejka.append(od_teams(instalacja(parse_qs(urlsplit(t.dodaj()).query)["n"][0], tenant="inna-firma")))
+    time.sleep(0.3)
+    assert not t.stan()["polaczony"]
+    assert p.do_teams == []
+
+
+def test_polaczenie_kodem_potwierdza_wita_i_odpowiada_przez_centrale(centrala):
+    zrob, zlecenia = centrala
+    _, t, p = polaczony(zrob)
+    st = t.stan()
+    assert st["nazwa"] == "Ania Nowak" and st["tryb"] == "zespol"
+    assert (
+        st["link_rozmowy"] == "https://teams.microsoft.com/l/chat/0/0?users=28%3A11111111-2222-3333-4444-555555555555"
+    )
+    teksty = p.teksty()
+    assert teksty[0].startswith("Gotowe, połączyłem się z Twoim komputerem")
+    assert "Kamil" in teksty[1]  # powitanie raz na osobę
+
+    p.kolejka.append(od_teams({"typ": "aktywnosc", "aktywnosc": aktywnosc("1001", "Zrób listę faktur")}))
+    assert czekaj(lambda: "Zrobione." in p.teksty())
+    assert zlecenia == ["Zrób listę faktur"]
+    # Komputer nie zna adresu ani hasła bota: wysyła do pokoju samą rozmowę i treść.
+    assert all(set(d) == {"metoda", "rozmowa", "nr", "aktywnosc"} for d in p.do_teams)
+    assert not any("serviceUrl" in json.dumps(m) for m in p.wyslane if m.get("typ") == "teams")
+
+
+W_POLSCE = {"locale": "en-US", "localTimezone": "Europe/Warsaw"}
+W_USA = {"locale": "en-US", "localTimezone": "America/New_York"}
+
+
+@pytest.mark.parametrize(
+    ("tekst", "teams", "en"),
+    [
+        ("Connect ABCD-EFGH", {}, True),
+        ("Connect ABCD-EFGH", W_POLSCE, True),  # kod ze strony po angielsku mówi więcej niż ustawienia programu
+        ("Połącz ABCD-EFGH", W_USA, False),
+        ("<at>Kamil</at> connect abcdefgh", {}, True),
+    ],
+)
+@pytest.mark.parametrize("tryb", ["zespol", "osoba"])
+def test_pierwsze_wiadomosci_po_polaczeniu_w_jezyku_osoby(centrala, tekst, teams, en, tryb):
+    zrob, _ = centrala
+    _, _, p = polaczony(zrob, tryb=tryb, aktywnosc=aktywnosc("p1", tekst, **teams))
+    polaczono, powitanie = p.teksty()[:2]
+    if en:
+        assert polaczono.startswith("Done, I’m connected to your computer.")
+        assert ("already works for someone else" in polaczono) is (tryb == "osoba")
+        assert powitanie.startswith("Hi, I’m Kamil") and "ask for your approval" in powitanie
+        assert not re.search("[ąćęłńóśźż„]", polaczono + powitanie)
+    else:
+        assert polaczono.startswith("Gotowe, połączyłem się z Twoim komputerem.")
+        assert powitanie.startswith("Cześć, jestem Kamil")
+
+
+@pytest.mark.parametrize(
+    ("tekst", "reszta", "en"),
+    [
+        ("Can you check the invoices?", {"locale": "pl-PL"}, True),
+        ("Sprawdź faktury", W_USA, False),
+        ("ok", W_USA, True),
+        ("ok", {"entities": [{"type": "clientInfo", "locale": "en-GB", "timezone": "Europe/London"}]}, True),
+        ("ok", {"locale": "pl-PL"}, False),
+        ("ok", W_POLSCE, None),
+        ("ok", {}, None),
+    ],
+)
+def test_jezyk_z_aktywnosci(tekst, reszta, en):
+    from openkamil.kanaly import teams_jezyk
+
+    assert teams_jezyk.z_aktywnosci(aktywnosc("1", tekst, **reszta)) is en
+
+
+def test_klikniecie_po_rozlaczeniu_dostaje_odpowiedz_w_jezyku_osoby(centrala):
+    zrob, _ = centrala
+    _, _, p = polaczony(zrob)
+    klik = aktywnosc("k3", "", tenant="inna-firma", typ="invoke", name="adaptiveCard/action", value={}, **W_USA)
+    p.kolejka.append(od_teams({"typ": "aktywnosc", "aktywnosc": klik}, id_="klik-3"))
+    assert czekaj(lambda: p.odpowiedzi())
+    assert json.loads(p.odpowiedzi()[0]["dane"])["value"].startswith("Kamil isn’t connected to a computer right now.")
+
+
+def test_klikniecie_dostaje_odpowiedz_z_tym_samym_id(centrala):
+    zrob, _ = centrala
+    _, _, p = polaczony(zrob)
+    klik = aktywnosc("k1", "", typ="invoke", name="adaptiveCard/action", value={"action": {"verb": "obcy.przycisk"}})
+    p.kolejka.append(od_teams({"typ": "aktywnosc", "aktywnosc": klik}, id_="klik-1"))
+    assert czekaj(lambda: p.odpowiedzi())
+    o = p.odpowiedzi()[0]
+    assert o["id"] == "klik-1"
+    assert json.loads(o["dane"]) == {
+        "statusCode": 200,
+        "type": "application/vnd.microsoft.activity.message",
+        "value": "Tego przycisku już nie obsługuję.",
+    }
+
+
+def test_inna_organizacja_i_stare_wiadomosci_sa_pomijane(centrala):
+    zrob, zlecenia = centrala
+    _, _, p = polaczony(zrob)
+    przed = len(p.do_teams)
+    p.kolejka.append(od_teams({"typ": "aktywnosc", "aktywnosc": aktywnosc("2001", "Hej", tenant="inna-firma")}))
+    stara = aktywnosc("2002", "Sprzed dwóch dni")
+    stara["timestamp"] = (datetime.now(UTC) - timedelta(days=4)).isoformat()
+    p.kolejka.append(od_teams({"typ": "aktywnosc", "aktywnosc": stara}))
+    klik = aktywnosc("k2", "", tenant="inna-firma", typ="invoke", name="adaptiveCard/action", value={})
+    p.kolejka.append(od_teams({"typ": "aktywnosc", "aktywnosc": klik}, id_="klik-2"))
+    assert czekaj(lambda: p.odpowiedzi())
+    assert "nie jest teraz połączony" in json.loads(p.odpowiedzi()[0]["dane"])["value"]
+    time.sleep(0.2)
+    assert zlecenia == [] and len(p.do_teams) == przed
+
+
+def test_blad_teams_i_brak_polaczenia_to_blad_wysylki(centrala):
+    zrob, _ = centrala
+    _, t, p = polaczony(zrob)
+    p.wynik = {"ok": False, "kod": 403}
+    with pytest.raises(BladTeams) as e:
+        t.do_teams("wyslij", DM, {"type": "message", "text": "x"})
+    assert e.value.kod == 403
+    assert not moglo_dojsc(e.value)
+    p.wynik = None  # centrala milczy: wiadomość mogła już pójść
+    with pytest.raises(BladTeams) as e:
+        t.do_teams("wyslij", DM, {"type": "message", "text": "x"})
+    assert moglo_dojsc(e.value)
+    p.close()
+    assert czekaj(lambda: not p.polaczony.is_set())
+    with pytest.raises(BrakLacza):
+        t.do_teams("wyslij", DM, {"type": "message", "text": "x"})
+
+
+def test_odlaczenie_slacka_nie_zrywa_teams(centrala):
+    zrob, _ = centrala
+    s, t, p = polaczony(zrob)
+    s.odlacz()
+    time.sleep(0.1)
+    assert p.polaczony.is_set() and not p.stop.is_set()
+    assert t.stan()["przekaznik"]
+
+
+def test_usuniecie_kamila_przez_wlasciciela_odlacza_teams(centrala):
+    zrob, _ = centrala
+    _, t, p = polaczony(zrob)
+    p.kolejka.append(
+        od_teams({"typ": "aktywnosc", "aktywnosc": aktywnosc("u1", "", typ="installationUpdate", action="remove")})
+    )
+    assert czekaj(lambda: not t.stan()["polaczony"])
+
+
+def test_po_restarcie_teams_dziala_z_zapisanej_instalacji(centrala):
+    zrob, zlecenia = centrala
+    _, t, p = polaczony(zrob)
+    p.close()
+    p2 = Przekaznik()
+    _, t2 = zrob(p2)
+    assert t2.start() is True
+    assert czekaj(lambda: p2.polaczony.is_set())
+    assert p2.adresy[0] == p.adresy[0]  # ten sam pokój w przekaźniku co przed restartem
+    p2.kolejka.append(od_teams({"typ": "aktywnosc", "aktywnosc": aktywnosc("3001", "Policz faktury")}))
+    assert czekaj(lambda: "Zrobione." in p2.teksty())
+    assert zlecenia == ["Policz faktury"]
+
+
+def test_bez_instalacji_i_kodu_start_nie_laczy(centrala):
+    zrob, _ = centrala
+    p = Przekaznik()
+    _, t = zrob(p)
+    assert t.start() is False
+    time.sleep(0.1)
+    assert p.adresy == []
+
+
+def test_api_teams_przycisk_stan_i_odlaczenie(centrala, monkeypatch):
+    from fastapi.testclient import TestClient
+
+    from openkamil.app import api
+    from openkamil.kanaly import teams_centrala
+
+    zrob, _ = centrala
+    p = Przekaznik()
+    _, t = zrob(p)
+    monkeypatch.setattr(teams_centrala, "_teams", t)
+    k = TestClient(api, base_url="http://localhost", client=("127.0.0.1", 50000))
+    st = k.get("/ai/teams").json()
+    assert st["polaczony"] is False and st["czeka"] is False
+    assert k.post("/ai/teams/dodaj").status_code == 403  # bez nagłówka okna aplikacji nikt obcy nie zacznie łączenia
+    r = k.post("/ai/teams/dodaj", headers={"X-OpenKamil": "1"})
+    assert r.status_code == 200 and "/teams/dodaj?pokoj=" in r.json()["adres"]
+    assert k.get("/ai/teams").json()["czeka"] is True
+    kod = parse_qs(urlsplit(r.json()["adres"]).query)["n"][0]
+    p.kolejka.append(od_teams(instalacja(kod)))
+    assert czekaj(lambda: k.get("/ai/teams").json()["polaczony"])
+    st = k.get("/ai/teams").json()
+    assert st == {
+        "polaczony": True,
+        "czeka": False,
+        "nazwa": "Ania Nowak",
+        "tryb": "zespol",
+        "link_rozmowy": "https://teams.microsoft.com/l/chat/0/0?users=28%3A11111111-2222-3333-4444-555555555555",
+        "przekaznik": st["przekaznik"],
+        "problem": None,
+    }
+    st = k.delete("/ai/teams", headers={"X-OpenKamil": "1"}).json()
+    assert st["polaczony"] is False and t._instalacja() is None
+
+
+def test_prosba_z_kolejki_przekaznika_sprzed_kilku_dni_nie_jest_pomijana(centrala):
+    zrob, zlecenia = centrala
+    _, _, p = polaczony(zrob)
+    napisana = datetime.now(UTC) - timedelta(days=10)
+    a = aktywnosc("3101", "Zrób listę faktur", timestamp=napisana.isoformat().replace("+00:00", "Z"))
+    m = json.loads(od_teams({"typ": "aktywnosc", "aktywnosc": a}))
+    p.kolejka.append(json.dumps(m))  # bez z_kolejki: stare, pomijane
+    p.kolejka.append(json.dumps({**m, "z_kolejki": True}))
+    assert czekaj(lambda: any(t.endswith("Zrobione.") for t in p.teksty()))
+    assert zlecenia == ["Zrób listę faktur"]
+    (odpowiedz,) = [t for t in p.teksty() if t.endswith("Zrobione.")]
+    assert "Kamil był wyłączony od" in odpowiedz
+
+
+def test_api_teams_nie_istnieje_na_serwerze_hostingu(centrala, monkeypatch):
+    from fastapi import HTTPException
+
+    monkeypatch.setenv("OPENKAMIL_BRAMA_SEKRET", "x" * 40)
+    ustawienia.cache_clear()
+    from openkamil.ai.api import _teams_u_siebie
+
+    with pytest.raises(HTTPException) as e:
+        _teams_u_siebie()
+    assert e.value.status_code == 404
+
+
+def test_wiadomosc_ktora_czekala_w_przekazniku_dostaje_dopisek_o_spoznieniu(centrala):
+    from openkamil.rozmowa import spoznienie
+
+    zrob, zlecenia = centrala
+    _, _, p = polaczony(zrob)
+    napisana = datetime.now(UTC) - timedelta(hours=3)
+    wylaczony_ms = int((napisana - timedelta(minutes=10)).timestamp() * 1000)
+    a = aktywnosc("3001", "Zrób listę faktur", timestamp=napisana.isoformat().replace("+00:00", "Z"))
+    p.kolejka.append(
+        json.dumps({**json.loads(od_teams({"typ": "aktywnosc", "aktywnosc": a})), "wylaczony_od": wylaczony_ms})
+    )
+    dopisek = spoznienie.dopisek_odpowiedzi(wylaczony_ms / 1000)
+    assert czekaj(lambda: any(t.endswith("Zrobione.") for t in p.teksty()))
+    assert zlecenia == ["Zrób listę faktur"]
+    (odpowiedz,) = [t for t in p.teksty() if t.endswith("Zrobione.")]
+    assert odpowiedz.startswith(dopisek) and "Kamil był wyłączony od" in odpowiedz
+
+    # Na czas (sekundy): bez dopisku.
+    p.kolejka.append(od_teams({"typ": "aktywnosc", "aktywnosc": aktywnosc("3002", "A teraz?")}))
+    assert czekaj(lambda: p.teksty()[-1] == "Zrobione.")

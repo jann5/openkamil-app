@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="pl"><head><meta charset="utf-8">
+<style>
+@font-face { font-family: "Instrument Sans"; src: url(font-lat.woff2) format("woff2"); font-weight: 400 700; unicode-range: U+0000-00FF; }
+@font-face { font-family: "Instrument Sans"; src: url(font-ext.woff2) format("woff2"); font-weight: 400 700; unicode-range: U+0100-024F; }
+html, body { margin: 0; width: 660px; height: 400px; overflow: hidden; background: #2340E8; }
+svg { display: block; }
+.pomoc body { }
+</style></head>
+<body>
+<svg id="t" width="660" height="400" viewBox="0 0 660 400"></svg>
+<script src="paczka.js"></script>
+<script>
+const POMOC = true; // podgląd z ikonami jak w Finderze
+const svg = document.getElementById('t');
+const defs = el('defs', {}, svg);
+// Tło: nasz kobalt z delikatną głębią (jaśniej u góry, ciemniej przy brzegach).
+const gr = el('radialGradient', { id: 'tlo', cx: '50%', cy: '38%', r: '75%' }, defs);
+el('stop', { offset: '0', 'stop-color': '#2E4BF2' }, gr);
+el('stop', { offset: '0.6', 'stop-color': '#2340E8' }, gr);
+el('stop', { offset: '1', 'stop-color': '#1B33CC' }, gr);
+el('rect', { width: 660, height: 400, fill: 'url(#tlo)' }, svg);
+// Poświata pod ikonami: niebieska ikona Kamila nie zlewa się z tłem.
+const po = el('radialGradient', { id: 'poswiata' }, defs);
+el('stop', { offset: '0', 'stop-color': '#fff', 'stop-opacity': '0.20' }, po);
+el('stop', { offset: '0.55', 'stop-color': '#fff', 'stop-opacity': '0.07' }, po);
+el('stop', { offset: '1', 'stop-color': '#fff', 'stop-opacity': '0' }, po);
+const A = { x: 170, y: 166 }, B = { x: 490, y: 166 };
+for (const p of [A, B]) el('ellipse', { cx: p.x, cy: p.y + 4, rx: 92, ry: 84, fill: 'url(#poswiata)' }, svg);
+// Plamki w kształcie znaku: rozrzucone, różne rozmiary, półprzezroczyste.
+const los = losowe(20261212);
+const wolne = (x, y, r) => {
+  const strefy = [[A.x, A.y, 95], [B.x, B.y, 95]];
+  if (strefy.some(([sx, sy, sr]) => Math.hypot(x - sx, y - sy) < sr + r * 0.6)) return false;
+  if (y > 270 && y < 325 && x > 150 && x < 510) return false; // podpis
+  if (x > 230 && x < 440 && y > 20 && y < 150) return false; // łuk ręki
+  return true;
+};
+const plamki = [];
+for (let proby = 0; plamki.length < 17 && proby < 4000; proby++) {
+  const r = 10 + Math.pow(los(), 1.7) * 44;
+  const x = -10 + los() * 680, y = -10 + los() * 420;
+  if (!wolne(x, y, r)) continue;
+  if (plamki.some((q) => Math.hypot(q.x - x, q.y - y) < (q.r + r) * 0.75 + 14)) continue;
+  plamki.push({ x, y, r, kat: Math.round(los() * 360), op: 0.06 + los() * 0.08 });
+}
+for (const q of plamki) znak(svg, q.x, q.y, q.r, q.kat, { fill: '#fff', 'fill-opacity': q.op.toFixed(3) });
+// Ręka: wyrasta zza ikony Kamila, idzie miękkim łukiem nad oknem i sięga do folderu.
+const cien = el('filter', { id: 'cien', x: '-20%', y: '-20%', width: '140%', height: '160%' }, defs);
+el('feDropShadow', { dx: 0, dy: 3, stdDeviation: 4, 'flood-color': '#0A1A7A', 'flood-opacity': 0.35 }, cien);
+const krzywa = [[198, 138], [252, 38], [366, 22], [408, 84]];
+const W = 21; // szerokość nadgarstka
+const r = ramie(krzywa, (u) => W * (1.2 - 0.26 * u - 0.14 * Math.sin(Math.PI * u)), 1.07);
+const g = el('g', { filter: 'url(#cien)' }, svg);
+el('path', { d: r.d, fill: '#fff' }, g);
+const k = bezier(krzywa, 1);
+dlon(g, k.x, k.y, k.kat, W);
+// Podpis.
+const t = el('text', { x: 330, y: 304, 'text-anchor': 'middle', fill: '#fff', 'font-family': 'Instrument Sans', 'font-size': 19, 'font-weight': 600, 'letter-spacing': '-0.1' }, svg);
+t.textContent = 'Przeciągnij Kamila do Aplikacji';
+// Podgląd: ikony tak, jak położy je Finder (nie trafia do tła).
+if (POMOC) {
+  const ik = el('image', { href: 'ikona-app.png', x: A.x - 50, y: A.y - 50, width: 100, height: 100 }, svg);
+  el('image', { href: 'ikona-aplikacje.png' /* systemowa ikona folderu, poza repo */, x: B.x - 50, y: B.y - 50, width: 100, height: 100 }, svg);
+  for (const [p, n] of [[A, 'OpenKamil'], [B, 'Applications']]) {
+    const l = el('text', { x: p.x, y: p.y + 66, 'text-anchor': 'middle', fill: '#fff', 'font-family': '-apple-system, Helvetica', 'font-size': 12 }, svg);
+    l.textContent = n;
+  }
+}
+window.ustawCzas = () => {};
+</script>
+</body></html>

@@ -1,0 +1,32 @@
+/* „Zapisz jako gotowe zadanie”: okno na polach z listy.css, tu tylko to, czego tam nie ma. */
+.kmz-pole {
+  display: grid;
+  justify-items: start;
+  gap: 6px;
+}
+
+.kmz-pole > span {
+  color: var(--k-2);
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 18px;
+}
+
+.kmz-pole > .ka-glos,
+.kmz-pole > textarea {
+  width: 100%;
+}
+
+.kmz-pole > small {
+  color: var(--k-3);
+  font-size: 13px;
+  line-height: 18px;
+}
+
+.kmz-uwaga {
+  flex: 1 0 100%;
+  margin: 0;
+  color: var(--k-text);
+  font-size: 14px;
+  line-height: 20px;
+}

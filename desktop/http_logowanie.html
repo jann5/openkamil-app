@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="pl">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'self' 'unsafe-inline'">
+<meta name="color-scheme" content="light dark">
+<title data-t="http.okno"></title>
+<style>
+  :root { --tlo: #ffffff; --atrament: #0d0d0d; --drugi: #5d5d5d; --linia: rgb(0 0 0 / 0.12); --hover: rgb(0 0 0 / 0.05);
+    --pole: #f4f4f4; --akcent: #2340e8; --akcent-tlo: #e4e8fd; --zle: #c62828; }
+  @media (prefers-color-scheme: dark) {
+    :root { --tlo: #212121; --atrament: #ececec; --drugi: #b4b4b4; --linia: rgb(255 255 255 / 0.14); --hover: rgb(255 255 255 / 0.07);
+      --pole: #303030; --akcent: #6d82ff; --akcent-tlo: #2b3266; --zle: #ff8a80; }
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; background: var(--tlo); color: var(--atrament);
+    font: 13px/1.4 ui-sans-serif, -apple-system, system-ui, 'Segoe UI', Helvetica, Arial, sans-serif; -webkit-font-smoothing: antialiased; }
+  body { padding: 20px 22px 0; }
+  h1 { font-size: 15px; margin: 0 0 4px; font-weight: 650; }
+  p { margin: 0 0 14px; color: var(--drugi); }
+  .wpis { display: flex; width: 100%; align-items: center; gap: 8px; padding: 9px 12px; margin-bottom: 6px; border: 1px solid var(--linia);
+    border-radius: 10px; background: none; color: inherit; font: inherit; text-align: left; cursor: default; }
+  .wpis:hover { background: var(--hover); }
+  label { display: block; margin: 10px 0 4px; font-weight: 500; }
+  input[type=text], input[type=password] { width: 100%; height: 34px; padding: 0 10px; border-radius: 8px; border: 1px solid transparent;
+    background: var(--pole); color: inherit; font: inherit; outline: none; }
+  input:focus { border-color: var(--akcent); box-shadow: 0 0 0 3px var(--akcent-tlo); }
+  .zapisz { display: flex; align-items: center; gap: 8px; font-weight: 400; color: var(--drugi); margin-top: 12px; }
+  /* Przy kilku zapisanych kontach treść się przewija, a przyciski zostają na wierzchu. */
+  .przyciski { position: sticky; bottom: 0; display: flex; justify-content: flex-end; gap: 8px; padding: 12px 0 20px; background: var(--tlo); }
+  button.p { height: 32px; padding: 0 14px; border-radius: 999px; border: 1px solid var(--linia); background: none; color: inherit; font: inherit; font-weight: 500; }
+  button.p.glowny { background: var(--akcent); border-color: var(--akcent); color: #fff; }
+  #blad { color: var(--zle); min-height: 18px; margin-top: 8px; }
+  #lub { margin: 12px 0 0; }
+</style>
+</head>
+<body>
+<h1 id="tytul" data-t="http.tytul"></h1>
+<p id="opis" data-t="http.opis"></p>
+<div id="wpisy"></div>
+<p id="lub" data-t="http.inne" hidden></p>
+<form id="f">
+  <label for="login" data-t="http.login"></label>
+  <input id="login" type="text" autocomplete="off" spellcheck="false" maxlength="1024">
+  <label for="haslo" data-t="http.haslo"></label>
+  <input id="haslo" type="password" autocomplete="off" maxlength="4096">
+  <label class="zapisz" id="zapiszL"><input type="checkbox" id="zapisz" checked> <span data-t="http.zapisz"></span></label>
+  <div id="blad" role="alert"></div>
+  <div class="przyciski">
+    <button type="button" class="p" id="anuluj" data-t="anuluj"></button>
+    <button type="submit" class="p glowny" data-t="http.zaloguj"></button>
+  </div>
+</form>
+<script src="teksty-przegladarki.js"></script>
+<script>
+  const T = TekstyPrzegladarki.przetlumacz(document, TekstyPrzegladarki.jezykAdresu);
+  const k = window.kamilHttp;
+  const $ = (id) => document.getElementById(id);
+  const pokazBlad = (w) => {
+    $('blad').textContent = w && !w.ok ? (w.blad || T.http.nieUdaloSie) : '';
+    if ($('blad').textContent) window.scrollTo(0, document.documentElement.scrollHeight); // błąd jest na dole
+  };
+  k.stan().then((s) => {
+    if (!s) return;
+    $('tytul').textContent = T.http.tytulHosta(s.host);
+    if (s.realm) $('opis').textContent = T.http.opisObszaru(s.realm);
+    if (!s.szyfrowanie) $('zapiszL').hidden = true;
+    for (const w of s.wpisy || []) {
+      const b = document.createElement('button');
+      b.className = 'wpis'; b.type = 'button';
+      const login = w.login || T.bezLoginu;
+      b.textContent = w.skad ? T.http.zapisaneZ(login, w.skad) : T.http.zapisane(login);
+      b.onclick = async () => pokazBlad(await k.zaloguj({ wpisId: w.id }));
+      $('wpisy').append(b);
+    }
+    $('lub').hidden = !(s.wpisy || []).length;
+    $('login').focus();
+  });
+  $('f').onsubmit = async (e) => {
+    e.preventDefault();
+    pokazBlad(await k.zaloguj({ login: $('login').value, haslo: $('haslo').value, zapisz: $('zapisz').checked && !$('zapiszL').hidden }));
+  };
+  $('anuluj').onclick = () => k.anuluj();
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape') k.anuluj(); });
+</script>
+</body>
+</html>

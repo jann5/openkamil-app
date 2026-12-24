@@ -1,0 +1,56 @@
+/* ---------- Stan połączenia: kropka i słowo (StanPolaczenia.tsx) ---------- */
+
+.sp {
+  --sp: var(--k-3);
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex: none;
+  border-radius: 999px;
+  padding: 2px 9px 2px 8px;
+  background: color-mix(in srgb, var(--sp) 12%, transparent);
+  color: var(--k-text);
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 18px;
+  white-space: nowrap;
+}
+
+.sp i {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--sp);
+}
+
+.sp.is-dziala {
+  --sp: var(--k-ok);
+}
+
+.sp.is-dokoncz,
+.sp.is-czesciowo {
+  --sp: var(--k-wait);
+}
+
+.sp.is-nie {
+  --sp: var(--k-danger);
+}
+
+/* Długi adres nie wypycha znaku poza wiersz. */
+.ks-row-txt b:has(> .sp) {
+  flex-wrap: wrap;
+}
+
+/* ---------- Podłączanie aplikacji (PodlaczoneAplikacje.tsx) ---------- */
+
+.kd-grupa {
+  margin: 4px 0 2px;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--k-2);
+}
+
+.kd-przyciski.is-blad {
+  align-items: center;
+  justify-content: space-between;
+}

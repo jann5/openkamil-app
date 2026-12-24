@@ -1,0 +1,414 @@
+"""Aplikacja na komputer: brakujący program dostawcy Kamil pobiera sam, zanim zacznie logowanie."""
+
+import errno
+import hashlib
+import io
+import json
+import os
+import shlex
+import socket
+import tarfile
+import tempfile
+import threading
+import time
+import urllib.error
+import zipfile
+from pathlib import Path
+
+import pytest
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
+from helpers import FAKE, KIND, new_store, w_limicie
+
+from openkamil.ai import instalator
+from openkamil.ai.api import router, usluga
+from openkamil.ai.logowanie import KLASY, LogowanieAi
+from openkamil.jezyk_okna import po_angielsku as po_ang
+
+H = {"X-OpenKamil": "1"}
+LIMIT_TESTU_S = 30  # testy z logowaniem (pseudoterminal, proces dostawcy) nigdy nie blokują przebiegu;
+# krócej niż faulthandler_timeout=60, żeby oba nie zrzucały stosu naraz
+
+
+def zbuduj(katalog: Path):
+    store = new_store()
+    brak = {p: KLASY[p](store, executable=[str(katalog / "brak" / p)]) for p in ("claude", "codex")}
+    u = LogowanieAi(store, brak, katalog_instalacji=katalog)
+    app = FastAPI()
+    app.include_router(router)
+    app.dependency_overrides[usluga] = lambda: u
+    return TestClient(app, base_url="http://localhost", client=("127.0.0.1", 1)), u
+
+
+@pytest.fixture
+def katalog():
+    with tempfile.TemporaryDirectory(prefix="kamil-inst-") as d:
+        yield Path(d)
+
+
+def atrapa_instalatora(monkeypatch, wywolania, czekaj: threading.Event | None = None, blad: Exception | None = None):
+    """Zamiast pobierania: skrypt, który uruchamia atrapę CLI dostawcy."""
+
+    def zainstaluj(prov, program, katalog_cli):
+        wywolania.append(prov)
+        if czekaj is not None:
+            czekaj.wait(5)
+        if blad is not None:
+            raise blad
+        cel = Path(katalog_cli) / "bin" / program
+        cel.parent.mkdir(parents=True, exist_ok=True)
+        cel.write_text(f'#!/bin/sh\nexec {shlex.join(FAKE + [KIND[prov]])} "$@"\n')
+        cel.chmod(0o755)
+        return cel
+
+    monkeypatch.setattr(instalator, "zainstaluj", zainstaluj)
+
+
+@w_limicie(LIMIT_TESTU_S)
+def test_bez_programu_i_bez_instalacji_niedostepny():
+    store = new_store()
+    u = LogowanieAi(store, {p: KLASY[p](store, executable=["/nie/ma/" + p]) for p in ("claude", "codex")})
+    s = u.status("claude")
+    assert s["dostepny"] is False and "Nie znaleziono programu" in s["powod"] and s["instalacja"] is None
+    u.zamknij()
+
+
+@w_limicie(LIMIT_TESTU_S)
+def test_wybor_dostawcy_zaczyna_pobieranie_a_logowanie_na_nie_czeka(monkeypatch, katalog):
+    wywolania, puszczaj = [], threading.Event()
+    atrapa_instalatora(monkeypatch, wywolania, czekaj=puszczaj)
+    c, u = zbuduj(katalog)
+    try:
+        s = c.get("/ai/claude/status").json()
+        assert s["dostepny"] is True and s["instalacja"] == "trwa" and s["zalogowany"] is False
+        assert c.get("/ai/claude/status").json()["instalacja"] == "trwa"
+        assert wywolania == ["claude"]  # jedno pobieranie naraz, mimo kilku pytań
+        threading.Timer(0.3, puszczaj.set).start()
+        r = c.post("/ai/claude/logowanie", headers=H)
+        assert r.status_code == 200, r.text
+        assert r.json()["adres"].startswith("https://auth.example.test/")
+        assert c.get("/ai/claude/status").json()["instalacja"] is None
+        assert (katalog / "bin" / "claude").exists()
+        assert wywolania == ["claude"]
+    finally:
+        u.zamknij()
+
+
+@w_limicie(LIMIT_TESTU_S)
+def test_nieudane_pobieranie_daje_komunikat_i_mozna_ponowic(monkeypatch, katalog):
+    wywolania = []
+    atrapa_instalatora(monkeypatch, wywolania, blad=instalator.BladInstalacji("Suma kontrolna się nie zgadza."))
+    c, u = zbuduj(katalog)
+    try:
+        r = c.post("/ai/chatgpt/logowanie", headers=H)
+        assert r.status_code == 502 and "Suma kontrolna" in r.json()["detail"]
+        for _ in range(50):
+            if c.get("/ai/chatgpt/status").json()["instalacja"] == "blad":
+                break
+            time.sleep(0.02)
+        assert c.get("/ai/chatgpt/status").json()["instalacja"] == "blad"
+        atrapa_instalatora(monkeypatch, wywolania)
+        assert c.post("/ai/chatgpt/logowanie", headers=H).status_code == 200
+        assert wywolania == ["codex", "codex"]
+    finally:
+        u.zamknij()
+
+
+@w_limicie(LIMIT_TESTU_S)
+@pytest.mark.parametrize(
+    ("blad", "slowa", "po_angielsku"),
+    [
+        (OSError(errno.ENOSPC, "No space left on device"), "Na dysku brakuje miejsca", "The disk is full"),
+        (PermissionError(errno.EACCES, "Permission denied"), "Sprawdź prawa", "Check the permissions"),
+        (OSError(errno.EROFS, "Read-only file system"), "Sprawdź prawa", "Check the permissions"),
+        (urllib.error.URLError(socket.gaierror(-2, "Name or service not known")), "Brak połączenia", "No connection"),
+        (ConnectionResetError(errno.ECONNRESET, "reset"), "Brak połączenia", "No connection"),
+    ],
+)
+def test_komunikat_mowi_prawdziwa_przyczyne(monkeypatch, katalog, blad, slowa, po_angielsku):
+    """Pełny dysk to nie „brak połączenia”: człowiek ma wiedzieć, co naprawić, zanim spróbuje jeszcze raz."""
+    atrapa_instalatora(monkeypatch, [], blad=blad)
+    c, u = zbuduj(katalog)
+    try:
+        r = c.post("/ai/claude/logowanie", headers=H)
+        assert r.status_code == 502 and slowa in r.json()["detail"]
+        assert po_angielsku in po_ang(r.json()["detail"])
+    finally:
+        u.zamknij()
+
+
+def test_instalator_sprawdza_sume_i_wyciaga_program(monkeypatch, katalog):
+    program = b"#!/bin/sh\necho ok\n"
+    bufor = io.BytesIO()
+    with tarfile.open(fileobj=bufor, mode="w:gz") as t:
+        info = tarfile.TarInfo("antigravity")
+        info.size = len(program)
+        t.addfile(info, io.BytesIO(program))
+    archiwum = bufor.getvalue()
+    suma = hashlib.sha512(archiwum).hexdigest()
+    odpowiedzi = {
+        "manifest": b'{"url": "https://storage.googleapis.com/antigravity-public/agy.tar.gz", "sha512": "'
+        + suma.encode()
+        + b'"}',
+        "agy.tar.gz": archiwum,
+    }
+
+    def pobierz(url, limit=0):
+        return odpowiedzi["agy.tar.gz" if url.endswith("agy.tar.gz") else "manifest"]
+
+    monkeypatch.setattr(instalator, "_pobierz", pobierz)
+    monkeypatch.setattr(instalator, "_system", lambda: ("darwin", "arm64"))
+    cel = instalator.zainstaluj("gemini", "agy", katalog)
+    assert cel.read_bytes() == program and cel.stat().st_mode & 0o111
+
+    odpowiedzi["agy.tar.gz"] = archiwum + b"x"  # podmieniony plik
+    with pytest.raises(instalator.BladInstalacji, match="Suma kontrolna"):
+        instalator.zainstaluj("gemini", "agy2", katalog)
+    assert not (katalog / "bin" / "agy2").exists()
+    assert [p.name for p in (katalog / "bin").iterdir()] == ["agy"]  # bez resztek po nieudanym zapisie
+
+
+def test_tylko_https():
+    with pytest.raises(instalator.BladInstalacji):
+        instalator._pobierz("http://example.test/plik")
+
+
+def test_instalator_odrzuca_obcy_adres_programu(monkeypatch, katalog):
+    """Manifest wskazuje plik spoza oficjalnego magazynu dostawcy: nic nie pobieramy."""
+    pobrane = []
+
+    def pobierz(url, limit=0):
+        pobrane.append(url)
+        return b'{"url": "https://example.test/agy.tar.gz", "sha512": "' + b"0" * 128 + b'"}'
+
+    monkeypatch.setattr(instalator, "_pobierz", pobierz)
+    monkeypatch.setattr(instalator, "_system", lambda: ("darwin", "arm64"))
+    with pytest.raises(instalator.BladInstalacji):
+        instalator.zainstaluj("gemini", "agy", katalog)
+    assert len(pobrane) == 1  # tylko manifest
+
+
+def test_instalator_windows_bierze_exe(monkeypatch, katalog):
+    """Windows: Claude jako claude.exe z platformy win32-x64, z sumą z manifestu."""
+    program = b"MZ program"
+    suma = hashlib.sha256(program).hexdigest()
+    adresy = []
+
+    def pobierz(url, limit=0):
+        adresy.append(url)
+        if url.endswith("/latest"):
+            return b"2.1.345"
+        if url.endswith("manifest.json"):
+            return json.dumps({"platforms": {"win32-x64": {"binary": "claude.exe", "checksum": suma}}}).encode()
+        return program
+
+    monkeypatch.setattr(instalator, "_pobierz", pobierz)
+    monkeypatch.setattr(instalator, "_system", lambda: ("windows", "x64"))
+    cel = instalator.zainstaluj("claude", "claude.exe", katalog)
+    assert cel.name == "claude.exe" and cel.read_bytes() == program
+    assert adresy[-1].endswith("/2.1.345/win32-x64/claude.exe")
+
+
+def paczka_codex(wersja="0.177.3", dodatkowe=()):
+    """Atrapa oficjalnej paczki Codex (codex-package-<cel>.tar.gz) i wydania z jej sumą."""
+    pliki = [
+        ("bin/codex", b"#!/bin/sh\necho codex\n", 0o755),
+        ("bin/codex-code-mode-host", b"host", 0o755),
+        ("codex-path/rg", b"rg", 0o755),
+        ("codex-resources/codex-command-runner.exe", b"runner", 0o755),
+        ("codex-resources/voice/bin/codex-voice-host", b"glos", 0o755),
+        ("codex-package.json", json.dumps({"version": wersja, "entrypoint": "bin/codex"}).encode(), 0o644),
+        *dodatkowe,
+    ]
+    bufor = io.BytesIO()
+    with tarfile.open(fileobj=bufor, mode="w:gz") as t:
+        for nazwa, dane, tryb in pliki:
+            info = tarfile.TarInfo(nazwa)
+            info.size, info.mode = len(dane), tryb
+            t.addfile(info, io.BytesIO(dane))
+    archiwum = bufor.getvalue()
+    url = "https://github.com/openai/codex/releases/download/rust-v0/codex-package-aarch64-apple-darwin.tar.gz"
+    wydanie = {
+        "assets": [
+            {
+                "name": "codex-package-aarch64-apple-darwin.tar.gz",
+                "browser_download_url": url,
+                "digest": "sha256:" + hashlib.sha256(archiwum).hexdigest(),
+            }
+        ]
+    }
+    return archiwum, wydanie
+
+
+def test_codex_instaluje_sie_jako_pelna_paczka(monkeypatch, katalog):
+    """Codex czyta strony przez codex-code-mode-host obok siebie, a na Windows potrzebuje programów piaskownicy
+    z codex-resources: instalujemy całą oficjalną paczkę, nie sam plik codex."""
+    monkeypatch.setattr(instalator, "_system", lambda: ("darwin", "arm64"))
+    stara, wydanie_starej = paczka_codex("0.175.0")
+    archiwum, wydanie = paczka_codex()
+    teraz = {"wydanie": wydanie_starej, "paczka": stara}
+
+    def pobierz(url, limit=0):
+        return json.dumps(teraz["wydanie"]).encode() if url == instalator.CODEX_WYDANIE else teraz["paczka"]
+
+    monkeypatch.setattr(instalator, "_pobierz", pobierz)
+    instalator.zainstaluj("codex", "codex", katalog)
+    teraz.update(wydanie=wydanie, paczka=archiwum)
+    cel = instalator.zainstaluj("codex", "codex", katalog)
+    paczka = katalog / "pakiety" / "codex-0.177.3"
+    assert cel == paczka / "bin" / "codex" and cel.stat().st_mode & 0o111
+    assert (paczka / "bin" / "codex-code-mode-host").read_bytes() == b"host"
+    assert (paczka / "codex-resources" / "codex-command-runner.exe").exists()
+    assert not (paczka / "codex-resources" / "voice").exists()  # głos pomijamy
+    assert sorted(p.name for p in (katalog / "pakiety").iterdir()) == ["codex-0.177.3"]  # stara wersja usunięta
+    assert instalator.pakiet_codex(katalog) == cel
+
+    # Podmieniona paczka (suma się nie zgadza) i paczka z dowiązaniem: nic nie zostaje.
+    monkeypatch.setattr(instalator, "_pobierz", lambda url, limit=0: archiwum + b"x")
+    with pytest.raises(instalator.BladInstalacji, match="Suma kontrolna"):
+        instalator.zainstaluj_pakiet_codex(katalog, wydanie)
+    zla = io.BytesIO()
+    with tarfile.open(fileobj=zla, mode="w:gz") as t:
+        info = tarfile.TarInfo("bin/codex")
+        info.type, info.linkname = tarfile.SYMTYPE, "/etc/passwd"
+        t.addfile(info)
+    zla_dane = zla.getvalue()
+    wydanie["assets"][0]["digest"] = "sha256:" + hashlib.sha256(zla_dane).hexdigest()
+    monkeypatch.setattr(instalator, "_pobierz", lambda url, limit=0: zla_dane)
+    with pytest.raises(instalator.BladInstalacji, match="Nieoczekiwana"):
+        instalator.zainstaluj_pakiet_codex(katalog, wydanie)
+    assert sorted(p.name for p in (katalog / "pakiety").iterdir()) == ["codex-0.177.3"]  # bez resztek
+
+    # Adapter przy starcie bierze program z paczki, nie stary plik z bin.
+    from openkamil.ai.logowanie import zbuduj_adaptery
+
+    (katalog / "bin").mkdir()
+    (katalog / "bin" / "codex").write_text("stary")
+    assert zbuduj_adaptery(new_store(), katalog)["codex"].exe == [str(cel)]
+
+
+def test_stary_codex_przechodzi_na_paczke_przed_zleceniem(monkeypatch, katalog):
+    """Instalacja sprzed paczki (sam bin/codex): przed zleceniem na koncie ChatGPT Kamil dociąga pełną paczkę i od razu
+    jej używa. Nazwa z wykonawcy to dostawca („chatgpt”), nie program. Nieudane pobranie nie blokuje zlecenia."""
+    from openkamil.providers.codex import CodexAdapter
+
+    stary = katalog / "bin" / "codex"
+    stary.parent.mkdir(parents=True)
+    stary.write_text("#!/bin/sh\n")
+    stary.chmod(0o755)
+    proby = []
+
+    def zainstaluj_pakiet(katalog_cli, wydanie=None):
+        proby.append(1)
+        if len(proby) == 1:
+            raise OSError("brak sieci")
+        cel = Path(katalog_cli) / "pakiety" / "codex-1.0.0" / "bin" / "codex"
+        cel.parent.mkdir(parents=True)
+        cel.write_text("#!/bin/sh\n")
+        cel.chmod(0o755)
+        return cel
+
+    monkeypatch.setattr(instalator, "zainstaluj_pakiet_codex", zainstaluj_pakiet)
+    store = new_store()
+    u = LogowanieAi(store, {"codex": CodexAdapter(store, executable=[str(stary)])}, katalog_instalacji=katalog)
+    assert u.zapewnij_pelny_program("chatgpt").exe == [str(stary)]  # pierwsza próba się nie udała: stary program
+    assert u.zapewnij_pelny_program("chatgpt").exe == [str(stary)] and len(proby) == 1  # bez ponawiania od razu
+    u._blad_pakietu -= 10_000
+    ad = u.zapewnij_pelny_program("chatgpt")
+    assert ad.exe == [str(katalog / "pakiety" / "codex-1.0.0" / "bin" / "codex")] and u.adaptery["codex"] is ad
+    assert not stary.exists()  # stary plik sprzątnięty
+    assert u.zapewnij_pelny_program("chatgpt") is ad and len(proby) == 2
+    assert u.zapewnij_pelny_program("claude") is None  # inni dostawcy bez zmian
+
+
+def test_czytanie_stron_w_argumentach_dostawcow(katalog):
+    from openkamil.providers.base import RunRequest
+    from openkamil.providers.claude import ClaudeAdapter
+    from openkamil.providers.codex import CodexAdapter
+
+    store = new_store()
+    acct = None  # run_args nie czyta konta
+    req = RunRequest(prompt="p", cwd=str(katalog), internet=True)
+    arg = CodexAdapter(store).run_args(req, acct)
+    assert 'web_search="live"' in arg and "read-only" in arg and "features.shell_tool=false" in arg
+    assert 'web_search="disabled"' in CodexAdapter(store).run_args(RunRequest(prompt="p", cwd="."), acct)
+    c = ClaudeAdapter(store).run_args(req, acct)
+    assert c[c.index("--tools") + 1] == "WebSearch,WebFetch"
+    assert c[c.index("--allowedTools") + 1] == "WebSearch,WebFetch"
+    bez = ClaudeAdapter(store).run_args(RunRequest(prompt="p", cwd="."), acct)
+    assert bez[bez.index("--tools") + 1] == "" and "--allowedTools" not in bez
+
+
+def paczka_copilota(system: str, nazwa: str):
+    """Atrapa archiwum z wydania github/copilot-cli i samego wydania z jego sumą."""
+    bufor, tresc = io.BytesIO(), b"#!/bin/sh\necho copilot\n"
+    if system == "win32":
+        with zipfile.ZipFile(bufor, "w") as t:
+            t.writestr("copilot.exe", tresc)
+    else:
+        with tarfile.open(fileobj=bufor, mode="w:gz") as t:
+            info = tarfile.TarInfo("copilot")
+            info.size = len(tresc)
+            t.addfile(info, io.BytesIO(tresc))
+    archiwum = bufor.getvalue()
+    url = f"https://github.com/github/copilot-cli/releases/download/v{instalator.COPILOT_WERSJA}/{nazwa}"
+    suma = "sha256:" + hashlib.sha256(archiwum).hexdigest()
+    return tresc, archiwum, {"assets": [{"name": nazwa, "browser_download_url": url, "digest": suma}]}
+
+
+@pytest.mark.parametrize(
+    ("system", "plik"),
+    [(("darwin", "arm64"), "copilot-darwin-arm64.tar.gz"), (("windows", "x64"), "copilot-win32-x64.zip")],
+)
+def test_copilot_z_oficjalnego_wydania_ze_sprawdzona_suma(monkeypatch, katalog, system, plik):
+    tresc, archiwum, wydanie = paczka_copilota("win32" if system[0] == "windows" else system[0], plik)
+    monkeypatch.setattr(instalator, "_system", lambda: system)
+
+    def pobierz(url, limit=None):
+        return json.dumps(wydanie).encode() if url == instalator.COPILOT_WYDANIE else archiwum
+
+    monkeypatch.setattr(instalator, "_pobierz", pobierz)
+    stary = katalog / "bin" / "copilot-1.0.1"
+    stary.parent.mkdir(parents=True)
+    stary.write_text("stary")
+    cel = instalator.zainstaluj("copilot", f"copilot-{instalator.COPILOT_WERSJA}", katalog)
+    assert cel.read_bytes() == tresc and os.access(cel, os.X_OK)
+    assert not stary.exists()  # ~190 MB nie zostaje po zmianie wersji
+
+    wydanie["assets"][0]["digest"] = "sha256:" + "0" * 64
+    with pytest.raises(instalator.BladInstalacji):
+        instalator.zainstaluj("copilot", f"copilot-{instalator.COPILOT_WERSJA}", katalog)
+    wydanie["assets"][0]["browser_download_url"] = "https://zly.example.test/copilot"
+    with pytest.raises(instalator.BladInstalacji):
+        instalator.zainstaluj("copilot", f"copilot-{instalator.COPILOT_WERSJA}", katalog)
+
+
+@pytest.mark.parametrize("system", list(instalator.GROK_SUMY))
+def test_grok_w_stalej_wersji_ze_sprawdzona_suma(monkeypatch, katalog, system):
+    """xAI nie podaje sum, więc pilnujemy własnych: podmieniony plik na serwerze nie zostanie uruchomiony."""
+    plik, tresc, adresy = instalator.GROK_SUMY[system][0], b"program", []
+    monkeypatch.setattr(instalator, "_system", lambda: system)
+    monkeypatch.setattr(instalator, "_pobierz", lambda url, limit=None: adresy.append(url) or tresc)
+    nazwa = f"grok-{instalator.GROK_WERSJA}"
+    with pytest.raises(instalator.BladInstalacji):
+        instalator.zainstaluj("grok", nazwa, katalog)
+    assert adresy == [f"https://x.ai/cli/grok-{instalator.GROK_WERSJA}-{plik}"]
+    assert not (katalog / "bin" / nazwa).exists()
+
+    monkeypatch.setitem(instalator.GROK_SUMY, system, (plik, hashlib.sha256(tresc).hexdigest()))
+    stary = katalog / "bin" / "grok-1.0.1"
+    stary.parent.mkdir(parents=True, exist_ok=True)
+    stary.write_text("stary")
+    cel = instalator.zainstaluj("grok", nazwa, katalog)
+    assert cel.read_bytes() == tresc and os.access(cel, os.X_OK) and not stary.exists()
+
+
+def test_program_copilota_jest_z_tej_samej_pary_co_biblioteka(katalog):
+    from copilot._cli_version import CLI_VERSION
+
+    from openkamil.ai.logowanie import PROGRAMY, zbuduj_adaptery
+
+    assert instalator.COPILOT_WERSJA == CLI_VERSION  # inna wersja odmawia połączenia
+    # Kamil bierze tylko własny egzemplarz, nigdy `copilot` z terminala człowieka w innej wersji.
+    exe = zbuduj_adaptery(new_store(), katalog, szukaj=True)["copilot"].exe
+    assert exe == [str(katalog / "bin" / PROGRAMY["copilot"])]

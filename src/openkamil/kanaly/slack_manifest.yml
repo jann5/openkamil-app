@@ -1,0 +1,87 @@
+# Aplikacja Slack dla Kamila. Utwórz: api.slack.com/apps -> Create New App -> From a manifest.
+# Uprawnienia odpowiadają regułom rozmowy (src/openkamil/rozmowa/reguly.py):
+# Kamil odbiera wiadomości z kanałów, do których go dodano, ale zapisuje tylko wątki, w których pracuje.
+display_information:
+  name: Kamil
+  description: Pracownik AI Waszego zespołu. Darmowy, z jawnym kodem.
+  long_description: |-
+    Kamil to pracownik AI, który dołącza do Waszego Slacka jak nowa osoba w zespole. Piszesz do niego w wiadomości prywatnej albo oznaczasz go na kanale, a on bierze zadanie i odpisuje w wątku z gotowym wynikiem.
+
+    Co robi na co dzień:
+    • zestawienia i podsumowania, na przykład lista nieopłaconych faktur z tego miesiąca,
+    • szkice maili, odpowiedzi i notatek,
+    • sprawdzanie informacji na stronach internetowych, kursów walut, cenników i przepisów,
+    • dalsza praca w tym samym wątku: pamięta, o czym była mowa, więc nie trzeba powtarzać kontekstu.
+
+    Jak pracuje:
+    • na komputerze osoby, która go podłączyła, i na jej koncie AI (Claude, ChatGPT albo Gemini),
+    • zanim cokolwiek wyśle albo zmieni, pokazuje szkic i czeka na zgodę,
+    • czyta tylko kanały, do których go dodacie (/invite @Kamil).
+
+    OpenKamil to darmowy program z jawnym kodem.
+  background_color: "#1f2328"
+features:
+  app_home:
+    home_tab_enabled: true
+    messages_tab_enabled: true
+    messages_tab_read_only_enabled: false
+  bot_user:
+    display_name: Kamil
+    always_online: true
+  # Menu każdej wiadomości (trzy kropki). Slack nie tłumaczy nazwy skrótu, dlatego opis jest w dwóch językach.
+  # `callback_id` = SKROT w slack_oddaj.py.
+  shortcuts:
+    - name: Oddaj Kamilowi
+      type: message
+      callback_id: oddaj_kamilowi
+      description: Kamil weźmie tę wiadomość do pracy. Hand this message to Kamil.
+    # Menu skrótów przy polu wiadomości i wyszukiwarka Slacka. `callback_id` = SKROT w slack_zlec.py.
+    - name: Zleć Kamilowi
+      type: global
+      callback_id: zlec_kamilowi
+      description: Zleć coś z każdego miejsca. Give Kamil a task from anywhere.
+  # Nazwa komendy może być inna: Kamil przyjmuje każdą komendę swojej aplikacji. Gdy dwie aplikacje mają tę samą, Slack
+  # wywołuje tę, którą zainstalowano później. Aplikacja z przekaźnikiem (bez Socket Mode) podaje jeszcze `url`, ten sam
+  # co przy zdarzeniach. `should_escape`: wzmianki osób i kanałów przychodzą jako identyfikatory.
+  slash_commands:
+    - command: /kamil
+      description: Zleć coś Kamilowi, wynik dostaniesz prywatnie. Give Kamil a task, get the result privately.
+      usage_hint: co zrobić / what to do
+      should_escape: true
+oauth_config:
+  scopes:
+    bot:
+      - app_mentions:read
+      - channels:history
+      - channels:read
+      - groups:history
+      - groups:read
+      - im:history
+      - mpim:history
+      - mpim:read
+      - chat:write
+      - chat:write.customize # nazwa i ikona specjalisty przy jego wiadomości
+      - commands # „Oddaj Kamilowi” w menu wiadomości, „Zleć Kamilowi” i /kamil
+      - files:read
+      - files:write
+      - users:read
+      - reactions:read
+      - reactions:write
+settings:
+  event_subscriptions:
+    bot_events:
+      - app_home_opened
+      - app_mention
+      - app_uninstalled
+      - message.channels
+      - message.groups
+      - message.im
+      - message.mpim
+      - reaction_added
+      - reaction_removed
+      - tokens_revoked
+  interactivity:
+    is_enabled: true
+  org_deploy_enabled: false
+  socket_mode_enabled: true
+  token_rotation_enabled: false

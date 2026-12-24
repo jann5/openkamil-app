@@ -1,0 +1,281 @@
+/* Wąskie okno i dotyk: to, co na telefonie się nie mieściło albo nie dawało trafić palcem.
+   Wczytywany po wszystkich innych arkuszach (Aplikacja.tsx). Same reguły dla klas elementów, nie dla pojedynczych ekranów. */
+
+/* Podpis ikony po najechaniu tylko tam, gdzie jest myszka: po dotknięciu zostawał na ekranie i zasłaniał listę obok. */
+@media (hover: none) {
+  .ka-rail-btn[data-tip]:hover:not(:focus-visible)::after {
+    opacity: 0;
+  }
+}
+
+/* Długi adres w treści szkicu łamie się w karcie, zamiast wychodzić poza jej brzeg. */
+.ka-ask-body,
+.ka-ask-title b,
+.ka-ask-hint,
+.ka-ask-done {
+  overflow-wrap: anywhere;
+}
+
+/* W tabeli łamiemy między słowami: numer faktury nie traci ostatniej cyfry w następnej linii.
+   Słowo dłuższe niż cała kolumna i tak się złamie. */
+.kl-tresc {
+  overflow-wrap: break-word;
+}
+
+/* Pojawiający się komunikat nie zajmuje miejsca w układzie. Jako kolejny wiersz siatki skracał ekran i pod treścią zostawał szary pas. */
+.ka-toast-live:not(:empty) {
+  position: absolute;
+}
+
+@media (max-width: 768px) {
+  /* Opis ustawienia dostaje całą szerokość, a szeroka kontrolka schodzi pod niego. Przełącznik i krótki przycisk zostają obok. */
+  .ks-row-txt:has(> small) {
+    flex-basis: 55%;
+  }
+
+  .ks-row-ctl {
+    max-width: 100%;
+  }
+
+  .ks-row-ctl:has(> .ks-hint:only-child) {
+    margin-left: 0;
+  }
+
+  .ks-row-ctl:has(> .ks-input) {
+    flex: 3 1 220px;
+  }
+
+  /* Krótka nazwa pola („Kiedy”) albo wyboru („Konto AI”) nie łamie się w środku słowa: gdy brak miejsca, kontrolka schodzi pod nią. */
+  .ks-row:has(> .ks-row-ctl > .ks-input) > .ks-row-txt:not(:has(> small)),
+  .ks-row:has(> .ks-row-ctl > .ks-wybor) > .ks-row-txt:not(:has(> small)) {
+    max-width: 100%;
+    flex: 1 0 auto;
+  }
+
+  .ks-lead + :not(.ks-group) {
+    margin-top: 16px;
+  }
+
+  /* Nagłówek grupy: przy długim opisie przyciski schodzą pod niego, przy samym tytule zostają obok.
+     Para przycisków też się łamie. Dotąd wypychała cały ekran w bok. */
+  .ks-group-head {
+    flex-wrap: wrap;
+    gap: 8px 12px;
+  }
+
+  .kp-pewny {
+    flex-wrap: wrap;
+  }
+
+  /* Długa nazwa kanału w wyborze łamie się w swoim polu. Dotąd rozpychała wszystkie wiersze i „Włącz” uciekało za ekran. */
+  .ks-rows {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .ks-row-ctl > .ks-wybor {
+    min-width: 0;
+  }
+
+  .ks-select {
+    height: auto;
+    min-height: 34px;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    text-align: start;
+  }
+
+  .ks-select svg {
+    flex: none;
+  }
+
+  /* Pole i jego przyciski w jednym formularzu: tekst dostaje całą linię, reszta schodzi pod niego. */
+  .kw-dodaj {
+    flex-wrap: wrap;
+  }
+
+  .kw-dodaj > .ks-input {
+    flex: 1 1 100%;
+  }
+
+  /* Rodzaje plików pod wierszem: bez odstępu ich ramki wchodziły na linię oddzielającą. */
+  .kw-typy {
+    padding-top: 12px;
+  }
+
+  /* Za długa podpowiedź kończy się wielokropkiem, a nie w pół litery. */
+  .ka input:placeholder-shown {
+    text-overflow: ellipsis;
+  }
+
+  /* Komunikat na całą szerokość. Wyśrodkowany przesunięciem dostawał najwyżej pół ekranu i łamał się na kilka linii. */
+  .ka-toast {
+    right: 16px;
+    left: 16px;
+    max-width: none;
+    justify-content: space-between;
+    animation-name: ka-fade;
+    transform: none;
+  }
+
+  .ka-toast > span {
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+
+  /* Plik: nazwa ma całą szerokość i dwie linie, przyciski pod nią, w linii z nazwą. */
+  .kf-item:has(> .kf-akcje > :nth-child(2)) {
+    flex-wrap: wrap;
+    padding-bottom: 4px;
+  }
+
+  .kf-item:has(> .kf-akcje > :nth-child(2)) > .kf-row {
+    flex-basis: 100%;
+    padding-bottom: 4px;
+  }
+
+  .kf-item > .kf-akcje:has(> :nth-child(2)) {
+    flex-wrap: wrap;
+    align-items: center;
+    padding-left: 32px;
+  }
+
+  .kf-name b {
+    display: -webkit-box;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+  }
+
+  .kf-name small {
+    white-space: normal;
+  }
+
+  /* „Czeka na Twoją zgodę” w jednej linii; gdy obok nie ma miejsca, przycisk schodzi niżej. */
+  .ka-inbox-head {
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+
+  .ka-inbox-head h2 {
+    padding: 0 0 0 4px;
+    white-space: nowrap;
+  }
+
+  .ka-inbox-head .ka-pill {
+    margin-left: auto;
+  }
+}
+
+@media (max-width: 480px) {
+  /* Menu pola wpisu ma szerokość całego pola. Przypięte do swojego przycisku wychodziło za lewy brzeg ekranu. */
+  .ka-ctools .ka-cmenu-wrap {
+    position: static;
+  }
+
+  .ka-ctools .ka-cmenu-wrap > .km {
+    right: 0;
+    left: 0;
+    width: auto;
+  }
+
+  /* Karta z kilkoma odpowiedziami: jedna pod drugą na całą szerokość. */
+  .ka-ask-foot.is-wybory {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .ka-ask-foot.is-wybory > .ka-ask-q {
+    display: none;
+  }
+
+  .ka-ask-foot.is-wybory > .ka-pill {
+    height: auto;
+    justify-content: center;
+    padding-block: 8px;
+    white-space: normal;
+  }
+
+  .ka-ask-foot.is-wybory > .ka-tool-btn {
+    align-self: flex-start;
+  }
+}
+
+/* Dotyk: te przyciski miały 20-34 px wysokości. Ten sam próg 44 px co w app.css. */
+@media (pointer: coarse) {
+  .ka-tool-btn,
+  .ka-ask-foot .ka-tool-btn {
+    min-width: 44px;
+    height: 44px;
+  }
+
+  .ka-find,
+  .ka-find.is-page {
+    height: 44px;
+  }
+
+  /* Pole szukania: dotknięcie ramki obok tekstu też trafia w pole. */
+  .ka-find input,
+  .kw-szukaj input {
+    min-height: 42px;
+  }
+
+  .kw-szukaj {
+    padding-block: 0;
+  }
+
+  .kw-typ,
+  .kp-zrobione,
+  .ka-start-poczta,
+  button.ka-expand,
+  .ks-select,
+  .ks-input,
+  .kl-pola .ks-textarea,
+  .km-i,
+  .km-effort button,
+  .kl-tabela th button {
+    min-height: 44px;
+  }
+
+  .kw-typ {
+    box-sizing: border-box;
+  }
+
+  /* Cały wiersz listy otwiera się po dotknięciu, więc najniższy też ma 44 px. */
+  .kl-tabela td {
+    padding-block: 12px;
+  }
+
+  .ks-crumb button {
+    min-height: 44px;
+    margin-block: -10px;
+  }
+
+  .ka-toast-btn {
+    min-width: 44px;
+    min-height: 44px;
+    margin-block: -10px;
+  }
+
+  /* Link w tekście zostaje mały, ale palec trafia w niego także tuż obok. */
+  .ks-link {
+    position: relative;
+  }
+
+  .ks-link::before {
+    position: absolute;
+    inset: -11px -6px;
+    content: "";
+  }
+
+  .ka-glos-pole > .ka-cbtn {
+    right: 0;
+    bottom: 0;
+    width: 44px;
+    height: 44px;
+  }
+
+  .ka .ka-glos-pole > textarea {
+    padding-bottom: 46px;
+  }
+}

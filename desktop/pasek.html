@@ -1,0 +1,870 @@
+<!doctype html>
+<html lang="pl">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'self' 'unsafe-inline'; img-src data:">
+<title data-t="okno"></title>
+<style>
+  /* Przeglądarka Kamila: spokojne, przygaszone barwy (jasne albo ciemne, jak w systemie). Kobalt marki tylko jako akcent:
+     przyciski, obwódka pola, znak „Kamil pracuje”. Pusta karta to ekran startowy z łapką Kamila w kolorze tła. */
+  :root {
+    color-scheme: light;
+    --pas: #e2e8f4; --pasek: #f3f6fc; --tekst: #1b2340; --tekst-2: #525b78; --tekst-3: #868ea8;
+    --szklo: rgb(27 35 64 / 0.055); --szklo-hover: rgb(27 35 64 / 0.09); --szklo-mocne: rgb(27 35 64 / 0.13); --linia: rgb(27 35 64 / 0.12);
+    --akcent: #2340e8; --akcent-ciemny: #1b33cc; --akcent-tlo: #e3e8fd; --akcent-ring: rgb(35 64 232 / 0.22); --na-akcencie: #ffffff;
+    --pole: #ffffff; --pole-ramka: rgb(27 35 64 / 0.1); --pole-fokus: #ffffff;
+    --start-gora: #f3f6fc; --start-dol: #e1e8f7; --lapka: #d0daf2; --szukaj: #ffffff;
+    --karta-ikona: #ffffff; --karta-ramka: rgb(27 35 64 / 0.06); --cien: rgb(27 35 64 / 0.1); --cien-mocny: rgb(27 35 64 / 0.16);
+    --okno: #ffffff; --okno-pole: #f4f6fb; --okno-ramka: #dfe3ee; --nakladka: rgb(20 27 52 / 0.32);
+    --dymek: #1b2340; --dymek-tekst: #ffffff; --ok: #1f9d55; --blad: #b3261e; --blad-tlo: #fde4e2;
+    --ease: cubic-bezier(0.22, 1, 0.36, 1);
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      color-scheme: dark;
+      --pas: #0f152b; --pasek: #182040; --tekst: #e6eaf6; --tekst-2: rgb(230 234 246 / 0.68); --tekst-3: rgb(230 234 246 / 0.44);
+      --szklo: rgb(255 255 255 / 0.06); --szklo-hover: rgb(255 255 255 / 0.1); --szklo-mocne: rgb(255 255 255 / 0.14); --linia: rgb(255 255 255 / 0.1);
+      --akcent: #5b74f5; --akcent-ciemny: #4a63e6; --akcent-tlo: rgb(91 116 245 / 0.18); --akcent-ring: rgb(91 116 245 / 0.32);
+      --pole: rgb(255 255 255 / 0.06); --pole-ramka: transparent; --pole-fokus: #222b52;
+      --start-gora: #182040; --start-dol: #121935; --lapka: #232e58; --szukaj: #222b52;
+      --karta-ikona: #f3f5fb; --karta-ramka: transparent; --cien: rgb(0 0 0 / 0.22); --cien-mocny: rgb(0 0 0 / 0.32);
+      --okno: #1c2447; --okno-pole: #141b38; --okno-ramka: #2c3662; --nakladka: rgb(5 8 20 / 0.5);
+      --dymek: #e6eaf6; --dymek-tekst: #141b38; --ok: #6fd99b; --blad: #ff8a80; --blad-tlo: rgb(255 138 128 / 0.15);
+    }
+  }
+  * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+  html, body { margin: 0; height: 100%; overflow: hidden; color: var(--tekst); background: var(--pasek);
+    font: 13px/1.25 ui-sans-serif, -apple-system, system-ui, 'Segoe UI', Helvetica, Arial, sans-serif; user-select: none;
+    -webkit-font-smoothing: antialiased; }
+  button { font: inherit; color: inherit; cursor: default; }
+  svg { display: block; width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+  :focus-visible { outline: 2px solid var(--akcent); outline-offset: 2px; }
+
+  /* --- karty: na Macu w pasku tytułu obok świateł okna; za pas da się przeciągać okno --- */
+  #karty { display: flex; align-items: flex-end; gap: 4px; height: 38px; padding: 0 8px; background: var(--pas); -webkit-app-region: drag; }
+  body.mac #karty { padding-left: 82px; }
+  .karta { position: relative; display: flex; align-items: center; gap: 8px; flex: 0 1 220px; min-width: 64px; height: 31px;
+    padding: 0 6px 0 9px; border-radius: 10px 10px 0 0; color: var(--tekst-2); -webkit-app-region: no-drag;
+    transition: background-color 160ms var(--ease), color 160ms var(--ease); }
+  .karta:not(.aktywna):hover { background: var(--szklo); color: var(--tekst); }
+  .karta:not(.aktywna):not(:hover) + .karta:not(.aktywna)::before { content: ''; position: absolute; left: -3px; top: 9px; bottom: 9px; width: 1px; background: var(--linia); }
+  .karta.aktywna { background: var(--pasek); color: var(--tekst); }
+  .karta.aktywna::before, .karta.aktywna::after { content: ''; position: absolute; bottom: 0; width: 10px; height: 10px; pointer-events: none; }
+  .karta.aktywna::before { left: -10px; background: radial-gradient(circle at 0 0, transparent 9.5px, var(--pasek) 10px); }
+  .karta.aktywna::after { right: -10px; background: radial-gradient(circle at 100% 0, transparent 9.5px, var(--pasek) 10px); }
+  .znak { flex: none; display: grid; place-items: center; width: 18px; height: 18px; border-radius: 6px; overflow: hidden; font-size: 10px; font-weight: 700;
+    color: var(--akcent); background: var(--akcent-tlo); text-transform: uppercase; }
+  .znak img { width: 14px; height: 14px; object-fit: contain; }
+  .znak.lapka { background: none; color: var(--akcent); }
+  .znak.lapka svg { width: 15px; height: 15px; }
+  .karta .tytul { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-weight: 550; }
+  .karta.spi .znak, .karta.spi .tytul { opacity: .55; }
+  .karta .laduje { width: 14px; height: 14px; margin: 0 2px; border-radius: 50%; border: 1.8px solid var(--szklo-mocne); border-top-color: var(--akcent);
+    animation: obrot 700ms linear infinite; flex: none; }
+  @keyframes obrot { to { transform: rotate(360deg); } }
+  .x { flex: none; display: grid; place-items: center; width: 20px; height: 20px; border: 0; border-radius: 6px; padding: 0;
+    color: var(--tekst-2); background: none; opacity: 0; transition: opacity 120ms, background-color 120ms; }
+  .x svg { width: 12px; height: 12px; stroke-width: 2.1; }
+  .karta:hover .x, .karta.aktywna .x, .x:focus-visible { opacity: 1; }
+  .x:hover { background: var(--szklo-hover); color: var(--tekst); }
+  #nowa { align-self: center; margin: 0 0 1px 2px; color: var(--tekst-2); -webkit-app-region: no-drag; }
+
+  /* --- pasek narzędzi --- */
+  #pasek { position: relative; z-index: 2; display: flex; align-items: center; gap: 4px; height: 42px; padding: 0 10px 0 8px; background: var(--pasek);
+    box-shadow: 0 1px 0 var(--linia); }
+  .ster { display: grid; place-items: center; width: 30px; height: 30px; border: 0; border-radius: 9px; padding: 0; color: var(--tekst-2);
+    background: none; transition: background-color 120ms, color 120ms, transform 120ms, opacity 120ms; }
+  .ster:hover:not(:disabled) { background: var(--szklo-hover); color: var(--tekst); }
+  .ster:active:not(:disabled) { transform: scale(0.92); }
+  .ster:disabled { opacity: 0.35; }
+  #pole { flex: 1; display: flex; align-items: center; gap: 8px; height: 32px; margin: 0 6px; padding: 0 6px 0 12px; border-radius: 999px;
+    background: var(--pole); color: var(--tekst); border: 1px solid var(--pole-ramka); transition: background-color 160ms, border-color 160ms, box-shadow 200ms var(--ease); }
+  #pole:hover { border-color: var(--szklo-mocne); }
+  #pole:focus-within { background: var(--pole-fokus); border-color: var(--akcent); box-shadow: 0 0 0 3px var(--akcent-ring); }
+  #klodka { flex: none; color: var(--tekst-3); }
+  #klodka svg { width: 14px; height: 14px; }
+  #klodka.bezpieczna { color: var(--ok); }
+  #adres { flex: 1; min-width: 0; height: 100%; border: 0; padding: 0; font: inherit; font-size: 13.5px; color: inherit; background: none; outline: none; user-select: text; }
+  #adres::placeholder { color: var(--tekst-3); }
+  #adres::selection, #szukaj input::selection, .okno input::selection { background: var(--akcent-ring); }
+  #przypnij { width: 24px; height: 24px; border-radius: 999px; }
+  #przypnij svg { width: 15px; height: 15px; }
+  #przypnij.przypieta { color: var(--akcent); }
+  #przypnij.przypieta svg { fill: currentColor; }
+  .pigulka { display: flex; align-items: center; gap: 7px; height: 30px; padding: 0 12px 0 10px; border: 0; border-radius: 999px;
+    font-weight: 550; white-space: nowrap; color: var(--tekst); background: var(--szklo); transition: background-color 160ms, color 160ms, transform 120ms; }
+  button.pigulka:hover { background: var(--szklo-hover); }
+  button.pigulka:active { transform: scale(0.97); }
+  #kamil { margin-left: 2px; color: var(--tekst-2); background: none; }
+  #kamil i { width: 7px; height: 7px; border-radius: 50%; background: var(--tekst-3); transition: background-color 200ms; }
+  #kamil.pracuje { background: var(--akcent-tlo); color: var(--akcent); }
+  #kamil.pracuje i { background: var(--akcent); animation: puls 1.2s var(--ease) infinite; }
+  @keyframes puls { 0% { box-shadow: 0 0 0 0 var(--akcent-ring); } 100% { box-shadow: 0 0 0 7px transparent; } }
+  #postep { position: absolute; left: 0; bottom: 0; height: 2px; width: 0; background: var(--akcent); opacity: 0;
+    transition: width 1.6s var(--ease), opacity 300ms; }
+  #postep.trwa { width: 72%; opacity: 1; }
+  #osobno { margin-left: 2px; }
+
+  /* Prośba do człowieka pod paskiem (przejęcie okna, mikrofon lub kamera dla strony, otwarcie aplikacji). */
+  #prosba { display: none; align-items: center; gap: 10px; height: 52px; padding: 0 10px 0 14px; background: var(--akcent-tlo);
+    color: var(--tekst); border-bottom: 1px solid var(--linia); }
+  #prosba.jest { display: flex; }
+  #prosba .ikona { flex: none; display: grid; place-items: center; width: 26px; height: 26px; border-radius: 50%; background: var(--akcent); color: #fff; }
+  #prosba .ikona svg { width: 14px; height: 14px; stroke-width: 2; }
+  #prosba .tekst { flex: 1; min-width: 0; line-height: 1.25; }
+  #prosba b { display: block; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #prosba small { display: block; font-size: 12px; color: var(--tekst-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #prosba button { flex: none; height: 30px; padding: 0 12px; border-radius: 999px; border: 1px solid color-mix(in srgb, var(--akcent) 35%, transparent);
+    background: var(--okno); color: var(--tekst); font-weight: 500; white-space: nowrap; transition: background-color 120ms, transform 120ms; }
+  #prosba button:hover { background: var(--szklo-hover); }
+  #prosba button:active { transform: scale(0.97); }
+  #prosba button.glowny { background: var(--akcent); border-color: var(--akcent); color: #fff; }
+  #prosba button:focus-visible { outline: 2px solid var(--akcent); outline-offset: 1px; }
+  #prosba input { flex: 0 1 240px; min-width: 90px; height: 30px; padding: 0 10px; border-radius: 8px; color: inherit; font: inherit;
+    border: 1px solid color-mix(in srgb, var(--akcent) 35%, transparent); background: var(--szklo-hover); }
+  #prosba input:focus-visible { outline: 2px solid var(--akcent); outline-offset: 1px; }
+  #prosba .inna { flex: none; border: 0; background: none; color: inherit; text-decoration: underline; padding: 0 4px; height: auto; }
+  @media (max-width: 860px) { #przegladarka { max-width: 120px; } #kamil span, #sejf span { display: none; } #sejf { padding: 0 8px; } }
+
+  /* --- ekran startowy (pusta karta) --- */
+  #start { display: none; position: fixed; inset: 80px 0 0 0; overflow: hidden;
+    background: linear-gradient(180deg, var(--start-gora) 0%, var(--start-dol) 100%); }
+  body.start #start { display: block; }
+  body.ma-prosbe #start { inset: 132px 0 0 0; } /* prośba do człowieka (52 px) pod paskiem zostaje widoczna */
+  body.start #pasek { background: var(--start-gora); box-shadow: none; }
+  body.start #pole, body.start #przypnij { visibility: hidden; }
+  #tlo { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; overflow: visible; stroke: none; }
+  #tlo .dlon path { fill: var(--lapka); }
+  #tlo .reka-start { stop-color: var(--lapka); stop-opacity: 0; }
+  #tlo .reka-pelna { stop-color: var(--lapka); stop-opacity: 1; }
+  #tlo .dlon { animation: palce 6s ease-in-out infinite; }
+  #tlo .reka-znak .dlon { animation-duration: 9s; }
+  #tlo .reka-dol { animation: kolysz-dol 8s ease-in-out infinite; transform-origin: 6% 100%; }
+  @keyframes palce { 0%, 100% { transform: rotate(0deg); } 50% { transform: rotate(-4deg); } }
+  @keyframes kolysz-dol { 0%, 100% { transform: rotate(0deg); } 50% { transform: rotate(0.6deg); } }
+  body.ukryte #tlo * { animation-play-state: paused !important; }
+
+  #srodek { position: relative; z-index: 1; display: flex; flex-direction: column; align-items: center; width: min(680px, calc(100% - 48px));
+    margin: 0 auto; padding-top: clamp(40px, 15vh, 150px); }
+  #powitanie { display: flex; align-items: center; gap: 10px; margin: 0 0 6px; font-size: 24px; font-weight: 650; letter-spacing: -0.02em; }
+  #powitanie svg { width: 24px; height: 24px; color: var(--akcent); }
+  #podtytul { margin: 0 0 22px; color: var(--tekst-2); font-size: 14px; text-align: center; }
+  #szukaj { display: flex; align-items: center; gap: 12px; width: 100%; height: 52px; padding: 0 8px 0 20px; border-radius: 999px;
+    background: var(--szukaj); color: var(--tekst); border: 1px solid var(--pole-ramka); box-shadow: 0 6px 22px var(--cien), 0 1px 3px var(--cien);
+    transition: box-shadow 240ms var(--ease), border-color 200ms; }
+  #szukaj:focus-within { border-color: var(--akcent); box-shadow: 0 0 0 3px var(--akcent-ring), 0 8px 26px var(--cien); }
+  #szukaj svg { width: 18px; height: 18px; color: var(--tekst-3); }
+  #szukaj input { flex: 1; min-width: 0; height: 100%; border: 0; padding: 0; background: none; outline: none; font: inherit; font-size: 15.5px; color: inherit; user-select: text; }
+  #szukaj input::placeholder { color: var(--tekst-3); }
+  #szukaj .idz { display: grid; place-items: center; width: 36px; height: 36px; border: 0; border-radius: 50%; color: var(--na-akcencie); background: var(--akcent);
+    opacity: 0; transform: scale(0.8); transition: opacity 160ms, transform 200ms var(--ease); }
+  #szukaj .idz svg { color: inherit; width: 17px; height: 17px; stroke-width: 2; }
+  #szukaj.pisze .idz { opacity: 1; transform: none; }
+
+  #przypiete { display: flex; flex-wrap: wrap; justify-content: center; gap: 18px 10px; width: 100%; margin-top: 36px; }
+  .kafel { position: relative; display: flex; flex-direction: column; align-items: center; gap: 9px; width: 96px; padding: 10px 4px 8px;
+    border: 0; border-radius: 16px; background: none; color: var(--tekst); transition: background-color 160ms, transform 200ms var(--ease), opacity 160ms; }
+  .kafel:hover { background: var(--szklo); }
+  .kafel:active { transform: scale(0.96); }
+  .kafel .ikona { display: grid; place-items: center; width: 54px; height: 54px; border-radius: 16px; background: var(--karta-ikona);
+    border: 1px solid var(--karta-ramka); box-shadow: 0 3px 10px var(--cien); font-size: 21px; font-weight: 700; color: #fff;
+    transition: transform 220ms var(--ease), box-shadow 220ms var(--ease); }
+  .kafel:hover .ikona { transform: translateY(-2px); box-shadow: 0 8px 18px var(--cien-mocny); }
+  .kafel .ikona img { width: 28px; height: 28px; object-fit: contain; }
+  .kafel .ikona.litera, .okno .chip .mini.litera { background: var(--akcent-tlo); color: var(--akcent); }
+  .kafel .ikona.litera { border-color: var(--akcent-ring); }
+  .kafel .nazwa { max-width: 100%; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: 12.5px; font-weight: 550; }
+  .kafel .odepnij { position: absolute; top: 2px; right: 10px; display: grid; place-items: center; width: 22px; height: 22px; padding: 0; border: 0; border-radius: 50%;
+    color: var(--tekst); background: var(--okno); box-shadow: 0 2px 8px var(--cien-mocny); opacity: 0; transform: scale(0.7); transition: opacity 140ms, transform 180ms var(--ease); }
+  .kafel .odepnij svg { width: 11px; height: 11px; stroke-width: 2.4; }
+  .kafel:hover .odepnij, .kafel:focus-within .odepnij { opacity: 1; transform: none; }
+  .kafel .odepnij:hover { background: var(--blad-tlo); color: var(--blad); }
+  .kafel.ciagnie { opacity: 0.35; }
+  .kafel.dodaj .ikona { background: transparent; border: 1.5px dashed var(--szklo-mocne); box-shadow: none; color: var(--tekst-2); }
+  .kafel.dodaj .ikona svg { width: 22px; height: 22px; stroke-width: 1.8; }
+  .kafel.dodaj .nazwa { color: var(--tekst-2); }
+  .kafel.dodaj:hover .ikona { border-color: var(--akcent); color: var(--akcent); }
+
+  #podpowiedzi { display: none; flex-direction: column; align-items: center; gap: 12px; margin-top: 30px; }
+  body.bez-przypietych #podpowiedzi { display: flex; }
+  #podpowiedzi p { margin: 0; color: var(--tekst-2); font-size: 13.5px; text-align: center; }
+  .chipy { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; }
+  .chip { display: inline-flex; align-items: center; gap: 6px; height: 32px; padding: 0 13px 0 10px; border: 1px solid var(--linia); border-radius: 999px;
+    color: var(--tekst); background: var(--pole); font-weight: 550; transition: background-color 140ms, border-color 140ms, transform 140ms; }
+  .chip:hover { border-color: var(--akcent); }
+  .chip:active { transform: scale(0.96); }
+  .chip svg { width: 14px; height: 14px; stroke-width: 2; color: var(--akcent); }
+
+  #stopka { position: absolute; left: 0; right: 0; bottom: 12px; z-index: 1; display: flex; align-items: center; justify-content: center; gap: 6px; color: var(--tekst-3); font-size: 12px; pointer-events: none; }
+  #zmien { position: absolute; right: 16px; bottom: 12px; z-index: 2; width: 34px; height: 34px; color: var(--tekst-3); }
+  #zmien svg { width: 17px; height: 17px; }
+
+  /* --- okno „Przypnij stronę” --- */
+  .nakladka { position: fixed; inset: 0; z-index: 10; display: none; place-items: center; padding: 24px; background: var(--nakladka);
+    backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px); opacity: 0; transition: opacity 180ms var(--ease); }
+  .nakladka.otwarte { display: grid; }
+  .nakladka.widac { opacity: 1; }
+  .okno { width: min(440px, 100%); padding: 22px 22px 18px; border-radius: 20px; background: var(--okno); color: var(--tekst);
+    box-shadow: 0 24px 70px var(--cien-mocny); transform: translateY(10px) scale(0.98); transition: transform 240ms var(--ease); user-select: none; }
+  .nakladka.widac .okno { transform: none; }
+  .okno h2 { display: flex; align-items: center; gap: 9px; margin: 0 0 4px; font-size: 18px; font-weight: 650; letter-spacing: -0.01em; }
+  .okno h2 svg { width: 20px; height: 20px; color: var(--akcent); stroke-width: 1.9; }
+  .okno .opis { margin: 0 0 16px; color: var(--tekst-2); font-size: 13px; }
+  .okno label, .okno .etykieta { display: block; margin: 0 0 12px; font-size: 12px; font-weight: 600; color: var(--tekst-2); }
+  .okno input { display: block; width: 100%; height: 40px; margin-top: 5px; padding: 0 12px; border: 1.5px solid var(--okno-ramka); border-radius: 12px;
+    background: var(--okno-pole); color: var(--tekst); font: inherit; font-size: 14px; outline: none; user-select: text; transition: border-color 140ms, box-shadow 160ms, background-color 140ms; }
+  .okno input::placeholder { color: var(--tekst-3); }
+  .okno input:focus { border-color: var(--akcent); background: var(--okno); box-shadow: 0 0 0 3px var(--akcent-ring); }
+  .okno .sekcja { margin: 14px 0 7px; font-size: 11.5px; font-weight: 650; letter-spacing: 0.02em; text-transform: uppercase; color: var(--tekst-3); }
+  .okno .chipy { justify-content: flex-start; gap: 6px; }
+  .okno .chip { height: 30px; max-width: 100%; padding: 0 11px 0 8px; background: var(--okno-pole); border-color: var(--okno-ramka); font-size: 12.5px; }
+  .okno .chip:hover { border-color: var(--akcent); }
+  .okno .chip span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; max-width: 220px; }
+  .okno .chip .mini { flex: none; display: grid; place-items: center; width: 16px; height: 16px; border-radius: 5px; overflow: hidden; font-size: 9px; font-weight: 700; color: #fff; }
+  .okno .chip .mini img { width: 14px; height: 14px; }
+  #blad, .blad { min-height: 18px; margin: 10px 0 0; color: var(--blad); font-size: 12.5px; }
+  .okno .przyciski { display: flex; justify-content: flex-end; gap: 8px; margin-top: 8px; }
+  .okno .przycisk { height: 38px; padding: 0 16px; border: 0; border-radius: 999px; font-weight: 600; font-size: 13.5px; transition: background-color 140ms, transform 120ms, opacity 140ms; }
+  .okno .przycisk:active { transform: scale(0.97); }
+  .anuluj { color: var(--tekst); background: var(--szklo-hover); }
+  .anuluj:hover { background: var(--szklo-mocne); }
+  .zapisz { color: var(--na-akcencie); background: var(--akcent); }
+  .zapisz:hover { background: var(--akcent-ciemny); }
+  .okno .zapisz:disabled { opacity: 0.5; }
+
+  /* --- kilka przeglądarek: nazwa i kolor (widać je dopiero od drugiej) --- */
+  .kropka { flex: none; width: 10px; height: 10px; border-radius: 50%; background: var(--barwa, var(--tekst-3)); }
+  #przegladarka { max-width: 190px; margin-left: 4px; padding: 0 8px 0 10px; }
+  #przegladarka span { overflow: hidden; text-overflow: ellipsis; }
+  #przegladarka svg { flex: none; width: 12px; height: 12px; color: var(--tekst-3); stroke-width: 2; }
+  .karta .barwa { position: absolute; left: 9px; right: 9px; top: 0; height: 2.5px; border-radius: 0 0 3px 3px; background: var(--barwa); opacity: 0.55; }
+  .karta.aktywna .barwa { opacity: 1; }
+  #powitanie .kropka { width: 16px; height: 16px; }
+  #dodaj-przegladarke { pointer-events: auto; border: 0; padding: 4px 6px; border-radius: 8px; background: none; color: var(--akcent); font-weight: 600; }
+  #dodaj-przegladarke:hover { text-decoration: underline; }
+  html:has(body.nad-strona), body.nad-strona { background: transparent; }
+  .okno .etykieta { margin: 0; }
+  .okno .kolory { display: flex; gap: 10px; margin: 7px 0 16px; padding: 0; border: 0; }
+  .okno input.kolor { appearance: none; flex: none; width: 26px; height: 26px; margin: 0; padding: 0; border: 0; border-radius: 50%; background: var(--barwa);
+    box-shadow: none; transition: box-shadow 140ms; }
+  .okno input.kolor:checked { background: var(--barwa); box-shadow: 0 0 0 2.5px var(--okno), 0 0 0 5px var(--barwa); }
+  .okno input.kolor:focus-visible { outline: 2px solid var(--akcent); outline-offset: 6px; }
+  .okno label.zgoda { display: grid; grid-template-columns: 18px 1fr; gap: 2px 10px; align-items: center; margin: 0; font-size: 13px; color: var(--tekst); }
+  .okno label.zgoda input { width: 16px; height: 16px; margin: 0; padding: 0; accent-color: var(--akcent); }
+  .okno label.zgoda small { grid-column: 2; font-size: 12px; font-weight: 400; color: var(--tekst-2); }
+
+  /* --- dymek „Odpięto … · Cofnij” --- */
+  #dymek { position: fixed; left: 50%; bottom: 22px; z-index: 11; display: flex; align-items: center; gap: 12px; padding: 8px 8px 8px 16px; border-radius: 999px;
+    background: var(--dymek); color: var(--dymek-tekst); box-shadow: 0 10px 28px var(--cien-mocny); font-weight: 550;
+    transform: translate(-50%, 20px); opacity: 0; pointer-events: none; transition: opacity 200ms, transform 260ms var(--ease); }
+  #dymek.widac { transform: translate(-50%, 0); opacity: 1; pointer-events: auto; }
+  #dymek button { height: 28px; padding: 0 12px; border: 0; border-radius: 999px; color: var(--dymek); background: var(--dymek-tekst); font-weight: 650; }
+
+  @media (max-height: 560px) { #powitanie, #podtytul { display: none; } #srodek { padding-top: 32px; } }
+  @media (prefers-reduced-motion: reduce) { *, #tlo * { animation: none !important; transition: none !important; } }
+</style>
+</head>
+<body>
+<div id="karty" role="tablist" data-t-aria="pasek.karty"></div>
+<div id="pasek">
+  <button class="ster" id="wstecz" data-t-title="pasek.wstecz" data-t-aria="pasek.wstecz"></button>
+  <button class="ster" id="dalej" data-t-title="pasek.dalej" data-t-aria="pasek.dalej"></button>
+  <button class="ster" id="odswiez" data-t-title="pasek.odswiez" data-t-aria="pasek.odswiez"></button>
+  <button class="pigulka" id="przegladarka" aria-haspopup="menu" hidden></button>
+  <label id="pole">
+    <span id="klodka"></span>
+    <input id="adres" spellcheck="false" autocomplete="off" data-t-placeholder="pasek.adresPodpowiedz" data-t-aria="pasek.adres">
+    <button class="ster" id="przypnij" data-t-title="pasek.przypnij" data-t-aria="pasek.przypnij"></button>
+  </label>
+  <button class="ster" id="osobno" data-t-title="pasek.osobnoTytul" data-t-aria="pasek.osobno"></button>
+  <button class="pigulka" id="sejf" data-t-aria="pasek.sejfNazwa" data-t-title="pasek.sejfTytul"></button>
+  <div class="pigulka" id="kamil" data-t-title="pasek.kamilTytul"><i></i><span data-t="pasek.kamilWTle"></span></div>
+  <div id="postep"></div>
+</div>
+<div id="prosba" role="alert" aria-live="assertive"></div>
+
+<main id="start" data-t-aria="pasek.nowaKarta">
+  <svg id="tlo" aria-hidden="true"></svg>
+  <div id="srodek">
+    <h1 id="powitanie"><span id="znak-powitania"></span><span id="powitanie-tekst" data-t="start.powitanie"></span></h1>
+    <p id="podtytul" data-t="start.podtytul"></p>
+    <label id="szukaj">
+      <span id="szukaj-ikona"></span>
+      <input id="szukaj-pole" spellcheck="false" autocomplete="off" data-t-placeholder="start.szukajPodpowiedz" data-t-aria="start.szukaj">
+      <button class="idz" id="szukaj-idz" data-t-aria="start.przejdz" data-t-title="start.przejdz"></button>
+    </label>
+    <div id="przypiete" role="list" data-t-aria="start.przypiete"></div>
+    <div id="podpowiedzi">
+      <p data-t="start.zacheta"></p>
+      <div class="chipy" id="podpowiedzi-chipy"></div>
+    </div>
+  </div>
+  <div id="stopka"><span data-t="start.stopka"></span><button id="dodaj-przegladarke" data-t="start.dodajPrzegladarke" data-t-title="start.dodajPrzegladarkeTytul"></button></div>
+  <button class="ster" id="zmien" data-t-title="start.zmienLapke" data-t-aria="start.zmienLapke"></button>
+</main>
+
+<div id="nakladka" class="nakladka" role="dialog" aria-modal="true" aria-labelledby="okno-tytul">
+  <form id="okno" class="okno" autocomplete="off">
+    <h2 id="okno-tytul"><span id="okno-ikona"></span><span data-t="start.przypnijStrone"></span></h2>
+    <p class="opis" data-t="start.oknoOpis"></p>
+    <label><span data-t="start.adresStrony"></span><input id="nowy-adres" spellcheck="false" data-t-placeholder="start.adresNp" required></label>
+    <label><span data-t="start.nazwa"></span><input id="nowa-nazwa" spellcheck="false" data-t-placeholder="start.nazwaNp" maxlength="40"></label>
+    <div id="z-kart"><div class="sekcja" data-t="start.zKart"></div><div class="chipy" id="z-kart-chipy"></div></div>
+    <div id="propozycje"><div class="sekcja" data-t="start.propozycje"></div><div class="chipy" id="propozycje-chipy"></div></div>
+    <p id="blad" role="alert"></p>
+    <div class="przyciski">
+      <button type="button" class="przycisk anuluj" id="anuluj" data-t="anuluj"></button>
+      <button type="submit" class="przycisk zapisz" id="zapisz" data-t="start.przypnij"></button>
+    </div>
+  </form>
+</div>
+<div id="nakladka-przegladarki" class="nakladka" role="dialog" aria-modal="true" aria-labelledby="fp-tytul">
+  <form id="fp" class="okno" autocomplete="off">
+    <h2 id="fp-tytul"></h2>
+    <p class="opis" id="fp-opis"></p>
+    <label><span data-t="przegladarka.nazwa"></span><input id="fp-nazwa" spellcheck="false" data-t-placeholder="przegladarka.nazwaNp" maxlength="40" required></label>
+    <div class="etykieta" id="fp-kolor-tytul" data-t="przegladarka.kolor"></div>
+    <div class="kolory" id="fp-kolory" role="radiogroup" aria-labelledby="fp-kolor-tytul"></div>
+    <label class="zgoda"><input type="checkbox" id="fp-prywatna"><span data-t="przegladarka.tylkoDlaMnie"></span><small data-t="przegladarka.tylkoDlaMnieOpis"></small></label>
+    <p class="blad" id="fp-blad" role="alert"></p>
+    <div class="przyciski">
+      <button type="button" class="przycisk anuluj" id="fp-anuluj" data-t="anuluj"></button>
+      <button type="submit" class="przycisk zapisz" id="fp-zapisz"></button>
+    </div>
+  </form>
+</div>
+<div id="dymek" role="status"><span id="dymek-tekst"></span><button id="dymek-cofnij" data-t="start.cofnij"></button></div>
+
+<script src="lapka.js"></script>
+<script src="teksty-przegladarki.js"></script>
+<script>
+  const p = window.kamilPasek;
+  if (p.platforma === 'darwin') document.body.classList.add('mac');
+  // Napisy w języku aplikacji: najpierw z adresu strony (bez mignięcia po polsku), potem z każdego stanu.
+  let jezyk = TekstyPrzegladarki.jezykAdresu;
+  let T;
+  const IKONY = {
+    wstecz: '<path d="M12.5 4 6.5 10l6 6"/>',
+    dalej: '<path d="m7.5 4 6 6-6 6"/>',
+    odswiez: '<path d="M16 10a6 6 0 1 1-1.76-4.24"/><path d="M16.2 3.6v3.2H13"/>',
+    stop: '<path d="m5.5 5.5 9 9M14.5 5.5l-9 9"/>',
+    x: '<path d="m5.5 5.5 9 9M14.5 5.5l-9 9"/>',
+    plus: '<path d="M10 4.5v11M4.5 10h11"/>',
+    klodka: '<rect x="4.5" y="9" width="11" height="8" rx="2"/><path d="M7 9V6.8a3 3 0 0 1 6 0V9"/>',
+    otwarta: '<rect x="4.5" y="9" width="11" height="8" rx="2"/><path d="M7 9V6.8a3 3 0 0 1 5.6-1.5"/>',
+    szukaj: '<circle cx="8.8" cy="8.8" r="4.8"/><path d="m12.4 12.4 3.6 3.6"/>',
+    okno: '<rect x="3" y="4" width="14" height="12" rx="2"/><path d="M3 7.5h14M8 11h4"/>',
+    reka: '<path d="M10 3v7M7 5v6M13 5v6M4.5 9v3a5.5 5.5 0 0 0 11 0V8"/>',
+    klucz: '<circle cx="7" cy="12.5" r="3.5"/><path d="m9.5 10 6.5-6.5M13.5 6l2 2M11.8 7.7l1.6 1.6"/>',
+    pinezka: '<path d="M7.2 3.5h5.6l-.9 4.6 2.6 2.6v1.1H5.5v-1.1l2.6-2.6z"/><path d="M10 11.8V17"/>',
+    strzalka: '<path d="M4.5 10h11M11 5.5l4.5 4.5-4.5 4.5"/>',
+    rozwin: '<path d="m5.5 8 4.5 4.5L14.5 8"/>',
+  };
+  const svg = (n) => `<svg viewBox="0 0 20 20" aria-hidden="true">${IKONY[n]}</svg>`;
+  const $ = (id) => document.getElementById(id);
+  const host = (a) => { try { return new URL(a).hostname.replace(/^www\./, ''); } catch { return ''; } };
+  const pustyAdres = (a) => !a || a === 'about:blank';
+  // Adres do pokazania: polskie litery zamiast „%C5%82” (w polu nadal można go skopiować i wkleić).
+  const czytelny = (a) => { try { return decodeURI(a); } catch { return a; } };
+  // Propozycje do szybkiego przypięcia (nic nie przypinamy samo; człowiek wybiera).
+  const propozycje = () => [
+    { nazwa: 'Gmail', adres: 'https://mail.google.com/' },
+    { nazwa: T.start.kalendarzGoogle, adres: 'https://calendar.google.com/' },
+    { nazwa: T.start.dyskGoogle, adres: 'https://drive.google.com/' },
+    { nazwa: 'Slack', adres: 'https://app.slack.com/' },
+    { nazwa: 'Teams', adres: 'https://teams.microsoft.com/' },
+    { nazwa: 'Outlook', adres: 'https://outlook.office.com/mail/' },
+  ];
+
+  let stan = { karty: [], aktywna: null, adres: '' };
+  let formularzOtwarty = false; // „Dodaj przeglądarkę” albo zmiana nazwy i koloru
+  let przypiete = [];
+  const hostPrzypietych = () => new Map(przypiete.filter((s) => s.ikona).map((s) => [host(s.adres), s.ikona]));
+
+  // ---------- pasek ----------
+  $('wstecz').innerHTML = svg('wstecz');
+  $('dalej').innerHTML = svg('dalej');
+  $('przypnij').innerHTML = svg('pinezka');
+  $('sejf').innerHTML = `${svg('klucz')}<span data-t="pasek.sejf"></span>`;
+  const adres = $('adres');
+  $('wstecz').onclick = () => p.wstecz();
+  $('dalej').onclick = () => p.dalej();
+  $('odswiez').onclick = () => p.odswiez();
+  $('sejf').onclick = () => p.sejf();
+  $('osobno').innerHTML = svg('okno');
+  $('osobno').onclick = () => p.osobno();
+  let ostatniaProsba = '';
+  function pokazProsbe(pr, innych) {
+    const el = $('prosba');
+    const klucz = JSON.stringify([pr, innych]);
+    if (klucz === ostatniaProsba) return;
+    ostatniaProsba = klucz;
+    el.replaceChildren();
+    el.classList.toggle('jest', Boolean(pr));
+    if (!pr) return;
+    const ikona = document.createElement('span');
+    ikona.className = 'ikona'; ikona.innerHTML = svg(pr.rodzaj === 'aplikacja' ? 'dalej' : pr.rodzaj === 'http' ? 'klucz' : 'reka');
+    const tekst = document.createElement('div');
+    tekst.className = 'tekst';
+    const b = document.createElement('b'); b.textContent = pr.tytul; b.title = pr.tytul;
+    tekst.append(b);
+    const opis = [pr.opis, pr.naInnej ? T.pasek.innaKarta : '', innych ? T.pasek.jeszczeProsby(innych) : '']
+      .filter(Boolean).join(' ');
+    if (opis) { const sm = document.createElement('small'); sm.textContent = opis; sm.title = opis; tekst.append(sm); }
+    el.append(ikona, tekst);
+    if (pr.naInnej) {
+      const inna = document.createElement('button');
+      inna.className = 'inna'; inna.textContent = T.pasek.pokazKarte;
+      inna.onclick = () => p.pokazProsbe(pr.id);
+      el.append(inna);
+    }
+    let pole = null;
+    if (typeof pr.pole === 'string') {
+      pole = document.createElement('input');
+      pole.value = pr.pole; pole.maxLength = 1000; pole.setAttribute('aria-label', pr.tytul);
+      pole.onkeydown = (e) => { if (e.key === 'Enter') p.prosba(pr.id, 'tak', pole.value); if (e.key === 'Escape') p.prosba(pr.id, 'nie'); };
+      el.append(pole);
+    }
+    for (const przycisk of pr.przyciski || []) {
+      const x = document.createElement('button');
+      x.textContent = przycisk.etykieta;
+      if (przycisk.glowny) x.className = 'glowny';
+      x.onclick = () => p.prosba(pr.id, przycisk.id, pole?.value);
+      el.append(x);
+    }
+  }
+  $('przypnij').onclick = (e) => { e.preventDefault(); p.przypnijTe(); };
+  adres.addEventListener('focus', () => setTimeout(() => adres.select(), 0));
+  adres.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') { p.idz(adres.value); adres.blur(); }
+    if (e.key === 'Escape') adres.blur();
+  });
+
+  // ---------- kilka przeglądarek ----------
+  // Z jedną przeglądarką nic się nie zmienia; nazwa i kolor pojawiają się dopiero, gdy jest w czym wybierać.
+  const kilka = (s) => (s.przegladarki || []).length > 1;
+  const wpisPrzegladarki = (s, id) => (s.przegladarki || []).find((w) => w.id === id);
+  function kropka(kolor) {
+    const k = document.createElement('i');
+    k.className = 'kropka';
+    k.style.setProperty('--barwa', stan.barwy?.[kolor] || '');
+    return k;
+  }
+  let ostatniaPigulka = '';
+  function rysujPrzegladarke(s) {
+    const w = kilka(s) ? wpisPrzegladarki(s, s.przegladarka) : null;
+    const klucz = JSON.stringify(w || null);
+    if (klucz === ostatniaPigulka) return;
+    ostatniaPigulka = klucz;
+    const b = $('przegladarka');
+    b.hidden = !w;
+    $('dodaj-przegladarke').hidden = Boolean(w);
+    $('powitanie-tekst').textContent = w ? w.nazwa : T.start.powitanie;
+    $('znak-powitania').replaceChildren();
+    if (w) $('znak-powitania').append(kropka(w.kolor));
+    else $('znak-powitania').innerHTML = Lapka.ikonaZnaku();
+    $('podtytul').textContent = w ? T.start.podtytulOsobnej : T.start.podtytul;
+    if (!w) return;
+    const nazwa = document.createElement('span');
+    nazwa.textContent = w.nazwa;
+    b.replaceChildren(kropka(w.kolor), nazwa);
+    b.insertAdjacentHTML('beforeend', svg('rozwin'));
+    b.title = T.pasek.wybierzInna(w.nazwa);
+    b.setAttribute('aria-label', b.title);
+  }
+  $('przegladarka').onclick = () => {
+    const r = $('przegladarka').getBoundingClientRect();
+    p.przegladarkiMenu(r.left, r.bottom + 6);
+  };
+  $('dodaj-przegladarke').onclick = () => p.dodajPrzegladarke();
+
+  function rysujKarty(s) {
+    const karty = $('karty');
+    const ikony = hostPrzypietych();
+    karty.replaceChildren();
+    // Karty jednej przeglądarki stoją obok siebie, w kolejności przeglądarek na liście.
+    const kolejnosc = (s.przegladarki || []).map((w) => w.id);
+    const wKolejnosci = kilka(s) ? [...s.karty].sort((a, b) => kolejnosc.indexOf(a.przegladarka) - kolejnosc.indexOf(b.przegladarka)) : s.karty;
+    for (const t of wKolejnosci) {
+      const el = document.createElement('div');
+      const pustaKarta = pustyAdres(t.adres);
+      el.className = 'karta' + (t.id === s.aktywna ? ' aktywna' : '');
+      el.setAttribute('role', 'tab');
+      el.tabIndex = t.id === s.aktywna ? 0 : -1;
+      el.onkeydown = (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); p.karta(t.id); } };
+      el.setAttribute('aria-selected', String(t.id === s.aktywna));
+      if (t.spi) el.classList.add('spi');
+      el.title = pustaKarta ? T.pasek.nowaKarta : `${t.tytul || ''}\n${t.adres}${t.spi ? `\n${T.pasek.uspiona}` : ''}`;
+      const znak = document.createElement('span');
+      if (t.laduje && !pustaKarta) znak.className = 'laduje';
+      else if (pustaKarta) { znak.className = 'znak lapka'; znak.innerHTML = Lapka.ikonaZnaku(); }
+      else {
+        znak.className = 'znak';
+        const ik = ikony.get(host(t.adres));
+        if (ik) { const img = document.createElement('img'); img.src = ik; img.alt = ''; znak.append(img); }
+        else znak.textContent = host(t.adres)[0] || '•';
+      }
+      const tytul = document.createElement('span');
+      tytul.className = 'tytul';
+      tytul.textContent = pustaKarta ? T.pasek.nowaKarta : t.tytul || host(t.adres) || t.adres;
+      const x = document.createElement('button');
+      x.className = 'x'; x.innerHTML = svg('x'); x.title = T.pasek.zamknijKarte; x.setAttribute('aria-label', x.title);
+      x.onclick = (e) => { e.stopPropagation(); p.zamknijKarte(t.id); };
+      el.onclick = () => p.karta(t.id);
+      el.onauxclick = (e) => { if (e.button === 1) p.zamknijKarte(t.id); };
+      el.append(znak, tytul, x);
+      const w = kilka(s) ? wpisPrzegladarki(s, t.przegladarka) : null;
+      if (w) {
+        const kreska = document.createElement('i');
+        kreska.className = 'barwa';
+        kreska.style.setProperty('--barwa', s.barwy?.[w.kolor] || '');
+        el.append(kreska);
+        el.title += `\n${T.pasek.wPrzegladarce(w.nazwa)}`;
+        el.setAttribute('aria-label', T.pasek.kartaWPrzegladarce(tytul.textContent, w.nazwa));
+      }
+      karty.append(el);
+    }
+    const n = document.createElement('button');
+    n.id = 'nowa'; n.className = 'ster'; n.innerHTML = svg('plus'); n.title = T.pasek.nowaKarta; n.setAttribute('aria-label', n.title);
+    n.onclick = () => p.nowa();
+    karty.append(n);
+  }
+
+  // Napisy stałe wpisuje słownik, resztę rysuje najbliższy stan (stąd kasowanie tego, co „już narysowane”).
+  function ustawJezyk(j) {
+    jezyk = j;
+    T = TekstyPrzegladarki.przetlumacz(document, j);
+    ostatniaProsba = '';
+    ostatniaPigulka = '';
+  }
+  ustawJezyk(jezyk);
+
+  p.naStan((s) => {
+    if (s.jezyk && s.jezyk !== jezyk) {
+      ustawJezyk(s.jezyk);
+      rysujPrzypiete();
+    }
+    const bylStart = document.body.classList.contains('start');
+    stan = s;
+    $('wstecz').disabled = !s.wstecz;
+    $('dalej').disabled = !s.dalej;
+    $('odswiez').innerHTML = svg(s.laduje ? 'stop' : 'odswiez');
+    $('odswiez').title = s.laduje ? T.pasek.laduje : T.pasek.odswiez;
+    $('odswiez').disabled = pustyAdres(s.adres) && !s.laduje;
+    $('postep').classList.toggle('trwa', s.laduje);
+    const pusta = pustyAdres(s.adres);
+    const k = $('klodka');
+    const https = !pusta && s.adres.startsWith('https://');
+    k.innerHTML = svg(pusta ? 'szukaj' : https ? 'klodka' : 'otwarta');
+    k.className = https ? 'bezpieczna' : '';
+    k.title = pusta ? '' : https ? T.pasek.szyfrowane : T.pasek.bezSzyfrowania;
+    if (document.activeElement !== adres) adres.value = pusta ? '' : czytelny(s.adres);
+    const pin = $('przypnij');
+    pin.hidden = pusta || !/^https?:/.test(s.adres);
+    pin.classList.toggle('przypieta', Boolean(s.przypieta));
+    pin.title = s.przypieta ? T.pasek.odepnij : T.pasek.przypnij;
+    pin.setAttribute('aria-label', pin.title);
+    const kamil = $('kamil');
+    kamil.classList.toggle('pracuje', Boolean(s.kamil));
+    kamil.querySelector('span').textContent = s.kamil ? T.pasek.kamilDziala : T.pasek.kamilWTle;
+    pokazProsbe(s.prosba, s.prosbInnych || 0);
+    document.body.classList.toggle('ma-prosbe', Boolean(s.prosba));
+    document.body.classList.toggle('start', Boolean(s.start));
+    document.body.classList.toggle('ukryte', !s.widoczne);
+    rysujPrzegladarke(s);
+    rysujKarty(s);
+    document.body.classList.toggle('nad-strona', formularzOtwarty && !s.start);
+    if (s.start && !bylStart) wejscie();
+    if (!s.start && bylStart) zamknijOkno();
+  });
+
+  // ---------- ekran startowy ----------
+  $('szukaj-ikona').innerHTML = svg('szukaj');
+  $('szukaj-idz').innerHTML = svg('strzalka');
+  $('zmien').innerHTML = Lapka.ikonaZnaku();
+  const pole = $('szukaj-pole');
+  const RUCH = !matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const zZapisu = (() => { try { return localStorage.getItem('lapka'); } catch { return null; } })();
+  const WARIANTY = ['znak', 'dol'];
+  let wariant = [p.wariantLapki, zZapisu].find((w) => WARIANTY.includes(w)) || 'znak';
+  let lapka = null;
+
+  function rysujTlo(zWejsciem) {
+    const tlo = $('tlo');
+    const s = $('start').getBoundingClientRect();
+    const r = $('szukaj').getBoundingClientRect();
+    if (!s.width || !s.height) return;
+    lapka?.stop();
+    lapka = Lapka.rysuj(tlo, { wariant, ruch: RUCH, cel: { x: r.left - s.left, y: r.top - s.top, w: r.width, h: r.height } });
+    if (zWejsciem && RUCH) lapka.wejdz();
+    else if (document.activeElement === pole) lapka.siegnij(1.035, 1);
+  }
+  function wejscie() {
+    requestAnimationFrame(() => {
+      rysujTlo(true);
+      pole.focus();
+    });
+  }
+  let opoznienie = 0;
+  addEventListener('resize', () => {
+    if (!document.body.classList.contains('start')) return;
+    clearTimeout(opoznienie);
+    opoznienie = setTimeout(() => rysujTlo(false), 60);
+  });
+  $('zmien').onclick = () => {
+    wariant = wariant === 'znak' ? 'dol' : 'znak';
+    try { localStorage.setItem('lapka', wariant); } catch { /* bez zapisu */ }
+    rysujTlo(true);
+  };
+  pole.addEventListener('focus', () => lapka?.siegnij(1.035));
+  pole.addEventListener('blur', () => lapka?.siegnij(1));
+  pole.addEventListener('input', () => $('szukaj').classList.toggle('pisze', pole.value.trim() !== ''));
+  const idzZPola = () => {
+    const t = pole.value.trim();
+    if (!t) return;
+    p.idz(t);
+    pole.value = '';
+    $('szukaj').classList.remove('pisze');
+  };
+  pole.addEventListener('keydown', (e) => { if (e.key === 'Enter') idzZPola(); if (e.key === 'Escape') pole.blur(); });
+  $('szukaj-idz').onclick = (e) => { e.preventDefault(); idzZPola(); };
+  p.naFokus?.(() => (document.body.classList.contains('start') ? pole : adres).focus());
+
+  function ikonaKafla(s, rozmiar) {
+    const box = document.createElement('span');
+    box.className = rozmiar === 'mini' ? 'mini' : 'ikona';
+    if (s.ikona) {
+      const img = document.createElement('img');
+      img.src = s.ikona; img.alt = ''; img.draggable = false;
+      box.append(img);
+    } else {
+      // Bez ikony: pierwsza litera w kolorach marki (neutralnie, jak znak na karcie).
+      box.classList.add('litera');
+      box.textContent = (s.nazwa || host(s.adres) || '?').trim()[0].toUpperCase();
+    }
+    return box;
+  }
+
+  let przeciagany = null;
+  function rysujPrzypiete() {
+    const lista = $('przypiete');
+    lista.replaceChildren();
+    for (const s of przypiete) {
+      const k = document.createElement('div');
+      k.className = 'kafel';
+      k.dataset.id = s.id;
+      k.setAttribute('role', 'listitem');
+      k.tabIndex = 0;
+      k.draggable = true;
+      k.title = `${s.nazwa}\n${s.adres}\n\n${T.start.kafel}`;
+      const nazwa = document.createElement('span');
+      nazwa.className = 'nazwa';
+      nazwa.textContent = s.nazwa;
+      const x = document.createElement('button');
+      x.className = 'odepnij'; x.innerHTML = svg('x'); x.title = T.start.odepnij(s.nazwa); x.setAttribute('aria-label', x.title);
+      x.onclick = (e) => { e.stopPropagation(); odepnij(s); };
+      k.append(ikonaKafla(s), nazwa, x);
+      k.onclick = (e) => p.otworz(s.adres, e.metaKey || e.ctrlKey);
+      k.onauxclick = (e) => { if (e.button === 1) p.otworz(s.adres, true); };
+      k.onkeydown = (e) => {
+        if (e.key === 'Enter') p.otworz(s.adres, e.metaKey || e.ctrlKey);
+        else if (e.key === 'Delete' || e.key === 'Backspace') odepnij(s);
+        else if (e.altKey && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) {
+          e.preventDefault();
+          const ids = przypiete.map((x) => x.id);
+          const i = ids.indexOf(s.id);
+          const j = i + (e.key === 'ArrowLeft' ? -1 : 1);
+          if (j < 0 || j >= ids.length) return;
+          [ids[i], ids[j]] = [ids[j], ids[i]];
+          zmienKolejnosc(ids, s.id);
+        }
+      };
+      k.addEventListener('dragstart', (e) => {
+        przeciagany = k;
+        e.dataTransfer.effectAllowed = 'move';
+        e.dataTransfer.setData('text/plain', s.adres);
+        requestAnimationFrame(() => k.classList.add('ciagnie'));
+      });
+      k.addEventListener('dragover', (e) => {
+        if (!przeciagany || przeciagany === k) return;
+        e.preventDefault();
+        const r = k.getBoundingClientRect();
+        const przed = e.clientX < r.left + r.width / 2;
+        lista.insertBefore(przeciagany, przed ? k : k.nextSibling);
+      });
+      k.addEventListener('dragend', () => {
+        k.classList.remove('ciagnie');
+        przeciagany = null;
+        const ids = [...lista.querySelectorAll('.kafel[data-id]')].map((el) => el.dataset.id);
+        if (ids.join() !== przypiete.map((x) => x.id).join()) zmienKolejnosc(ids);
+        else rysujPrzypiete();
+      });
+      lista.append(k);
+    }
+    const dodaj = document.createElement('button');
+    dodaj.className = 'kafel dodaj';
+    dodaj.innerHTML = `<span class="ikona">${svg('plus')}</span><span class="nazwa">${T.start.przypnij}</span>`;
+    dodaj.title = T.start.przypnijStrone;
+    dodaj.onclick = () => otworzOkno();
+    lista.append(dodaj);
+    document.body.classList.toggle('bez-przypietych', przypiete.length === 0);
+    const wolne = propozycje().filter((x) => !przypiete.some((s) => host(s.adres) === host(x.adres)));
+    const chipy = $('podpowiedzi-chipy');
+    chipy.replaceChildren(...wolne.slice(0, 5).map((x) => chip(x, () => p.przypnij({ adres: x.adres, nazwa: x.nazwa }))));
+  }
+  document.addEventListener('dragover', (e) => { if (przeciagany) e.preventDefault(); });
+  document.addEventListener('drop', (e) => e.preventDefault());
+
+  async function zmienKolejnosc(ids, fokus) {
+    przypiete = await p.kolejnosc(ids);
+    rysujPrzypiete();
+    if (fokus) document.querySelector(`.kafel[data-id="${fokus}"]`)?.focus();
+  }
+
+  function chip(x, akcja, zIkona) {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'chip';
+    if (zIkona) b.append(ikonaKafla({ adres: x.adres, nazwa: x.nazwa, ikona: x.ikona }, 'mini'));
+    else b.insertAdjacentHTML('beforeend', svg('plus'));
+    const t = document.createElement('span');
+    t.textContent = x.nazwa;
+    b.title = x.adres;
+    b.append(t);
+    b.onclick = akcja;
+    return b;
+  }
+
+  // Odpięcie z „Cofnij” przez kilka sekund.
+  let cofnij = null;
+  let dymekCzas = 0;
+  async function odepnij(s) {
+    const i = przypiete.findIndex((x) => x.id === s.id);
+    przypiete = await p.odepnij(s.id);
+    rysujPrzypiete();
+    cofnij = { s, i };
+    $('dymek-tekst').textContent = T.start.odpieto(s.nazwa);
+    $('dymek').classList.add('widac');
+    clearTimeout(dymekCzas);
+    dymekCzas = setTimeout(() => $('dymek').classList.remove('widac'), 6000);
+  }
+  $('dymek-cofnij').onclick = async () => {
+    $('dymek').classList.remove('widac');
+    if (!cofnij) return;
+    const { s, i } = cofnij;
+    cofnij = null;
+    const w = await p.przypnij({ adres: s.adres, nazwa: s.nazwa, ikona: s.ikona });
+    if (!w.ok) return;
+    const ids = przypiete.map((x) => x.id).filter((id) => id !== w.wpis.id);
+    ids.splice(i, 0, w.wpis.id);
+    zmienKolejnosc(ids);
+  };
+
+  // ---------- okno „Przypnij stronę” ----------
+  $('okno-ikona').innerHTML = svg('pinezka');
+  const nak = $('nakladka');
+  function otworzOkno() {
+    $('nowy-adres').value = '';
+    $('nowa-nazwa').value = '';
+    $('blad').textContent = '';
+    $('zapisz').disabled = false;
+    const zKart = stan.karty.filter((t) => /^https?:/.test(t.adres || '') && !przypiete.some((s) => host(s.adres) === host(t.adres) && s.adres.replace(/\/$/, '') === t.adres.replace(/[#].*$/, '').replace(/\/$/, '')));
+    const ikony = hostPrzypietych();
+    $('z-kart').hidden = zKart.length === 0;
+    $('z-kart-chipy').replaceChildren(...zKart.slice(0, 6).map((t) =>
+      chip({ nazwa: t.tytul || host(t.adres), adres: t.adres, ikona: ikony.get(host(t.adres)) }, () => wypelnij(t.adres, t.tytul || ''), true)));
+    const wolne = propozycje().filter((x) => !przypiete.some((s) => host(s.adres) === host(x.adres)));
+    $('propozycje').hidden = wolne.length === 0;
+    $('propozycje-chipy').replaceChildren(...wolne.map((x) => chip(x, () => wypelnij(x.adres, x.nazwa))));
+    nak.classList.add('otwarte');
+    requestAnimationFrame(() => { nak.classList.add('widac'); $('nowy-adres').focus(); });
+  }
+  function wypelnij(a, n) {
+    $('nowy-adres').value = a;
+    $('nowa-nazwa').value = n;
+    $('blad').textContent = '';
+    $('zapisz').focus();
+  }
+  function zamknijOkno() {
+    nak.classList.remove('widac');
+    setTimeout(() => nak.classList.remove('otwarte'), 180);
+  }
+  $('anuluj').onclick = zamknijOkno;
+  nak.addEventListener('mousedown', (e) => { if (e.target === nak) zamknijOkno(); });
+  nak.addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.preventDefault(); zamknijOkno(); } });
+  $('okno').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const a = $('nowy-adres').value.trim();
+    if (!a) { $('blad').textContent = T.start.wpiszAdres; return; }
+    $('zapisz').disabled = true;
+    const w = await p.przypnij({ adres: a, nazwa: $('nowa-nazwa').value });
+    $('zapisz').disabled = false;
+    if (!w.ok) { $('blad').textContent = w.blad; return; }
+    zamknijOkno();
+  });
+
+  // ---------- formularz przeglądarki (nowa albo zmiana nazwy i koloru) ----------
+  const nakP = $('nakladka-przegladarki');
+  let zmieniana = null; // id zmienianej przeglądarki; null: nowa
+  function otworzFormularz(w) {
+    zmieniana = w.id || null;
+    $('fp-tytul').textContent = zmieniana ? T.przegladarka.zmien(w.nazwa) : T.przegladarka.dodaj;
+    $('fp-opis').textContent = zmieniana ? T.przegladarka.zmienOpis : T.przegladarka.dodajOpis;
+    $('fp-nazwa').value = w.nazwa || '';
+    $('fp-prywatna').checked = Boolean(w.prywatna);
+    $('fp-blad').textContent = '';
+    $('fp-zapisz').textContent = zmieniana ? T.przegladarka.zapisz : T.przegladarka.dodajKrotko;
+    $('fp-zapisz').disabled = false;
+    $('fp-kolory').replaceChildren(...Object.entries(stan.barwy || {}).map(([kolor, barwa]) => {
+      const i = document.createElement('input');
+      i.type = 'radio'; i.name = 'kolor'; i.className = 'kolor'; i.value = kolor; i.checked = kolor === w.kolor;
+      i.title = T.przegladarka.kolory[kolor] || kolor;
+      i.setAttribute('aria-label', i.title);
+      i.style.setProperty('--barwa', barwa);
+      return i;
+    }));
+    formularzOtwarty = true;
+    document.body.classList.toggle('nad-strona', !stan.start);
+    p.formularz(true);
+    nakP.classList.add('otwarte');
+    requestAnimationFrame(() => { nakP.classList.add('widac'); $('fp-nazwa').focus(); $('fp-nazwa').select(); });
+  }
+  function zamknijFormularz() {
+    if (!formularzOtwarty) return;
+    formularzOtwarty = false;
+    nakP.classList.remove('widac');
+    setTimeout(() => {
+      if (formularzOtwarty) return;
+      nakP.classList.remove('otwarte');
+      document.body.classList.remove('nad-strona');
+      p.formularz(false);
+    }, 180);
+  }
+  p.naFormularz(otworzFormularz);
+  $('fp-anuluj').onclick = zamknijFormularz;
+  nakP.addEventListener('mousedown', (e) => { if (e.target === nakP) zamknijFormularz(); });
+  nakP.addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.preventDefault(); zamknijFormularz(); } });
+  $('fp').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    $('fp-zapisz').disabled = true;
+    const w = await p.zapiszPrzegladarke({
+      id: zmieniana,
+      nazwa: $('fp-nazwa').value,
+      kolor: $('fp-kolory').querySelector(':checked')?.value,
+      prywatna: $('fp-prywatna').checked,
+    });
+    $('fp-zapisz').disabled = false;
+    if (!w.ok) { $('fp-blad').textContent = w.blad; $('fp-nazwa').focus(); return; }
+    zamknijFormularz();
+  });
+
+  p.naPrzypiete((lista) => {
+    przypiete = lista;
+    rysujPrzypiete();
+    rysujKarty(stan);
+  });
+  p.przypiete().then((lista) => { przypiete = lista; rysujPrzypiete(); });
+</script>
+</body>
+</html>

@@ -1,0 +1,124 @@
+/* ---------- Poczta: kreator „Gdzie masz pocztę?” ---------- */
+
+.kp-kafle {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+  padding: 12px 0 4px;
+}
+
+.kp-kafel {
+  display: grid;
+  justify-items: start;
+  gap: 4px;
+  border: 1px solid var(--k-soft);
+  border-radius: 14px;
+  padding: 12px;
+  background: var(--k-bg);
+  color: var(--k-text);
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 0.15s var(--k-ease), background 0.15s var(--k-ease);
+}
+
+.kp-kafel:hover {
+  background: var(--k-hover);
+}
+
+.kp-kafel:focus-visible {
+  outline: none;
+  box-shadow: var(--k-ring-focus);
+}
+
+.kp-kafel.is-on {
+  border-color: var(--k-accent);
+  box-shadow: 0 0 0 1px var(--k-accent);
+}
+
+.kp-kafel-logo {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  margin-bottom: 4px;
+  color: var(--k-2);
+}
+
+.kp-kafel b {
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.kp-kafel small {
+  color: var(--k-3);
+  font-size: 12px;
+  line-height: 16px;
+}
+
+.kp-panel {
+  display: grid;
+  justify-items: start;
+  gap: 12px;
+  padding: 12px 0 4px;
+}
+
+.kp-panel .kh-form {
+  width: 100%;
+  padding-top: 0;
+}
+
+.kp-panel .kh-info {
+  margin-top: 0;
+}
+
+.kp-tekst {
+  margin: 0;
+  color: var(--k-2);
+  font-size: 14px;
+  line-height: 20px;
+}
+
+.kp-tekst.is-szerokie,
+.kp-panel .kh-form .kh-info,
+.kp-wiecej,
+.kp-glowny {
+  grid-column: 1 / -1;
+}
+
+.kp-wiecej,
+.kp-glowny {
+  justify-self: start;
+}
+
+.kp-kroki {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding-left: 22px;
+  color: var(--k-text);
+  font-size: 14px;
+  line-height: 20px;
+}
+
+.kp-kroki a {
+  color: var(--k-accent);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.kp-port {
+  display: grid;
+  grid-template-columns: 90px 1fr;
+  gap: 8px;
+}
+
+@media (max-width: 560px) {
+  .kp-kafle {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* „Zaloguj się do Gmaila / Outlooka” (ZalogujPoczte.tsx) */
+.kp-zaloguj { flex-wrap: wrap; gap: 8px; }
+.kp-zalogowana { display: inline-flex; align-items: center; gap: 6px; color: var(--k-ok, #1a7f37); font-size: 14px; }
+.kp-blad { color: var(--k-danger); font-size: 13px; }

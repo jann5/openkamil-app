@@ -1,0 +1,219 @@
+/* „Listy” (Listy.tsx): spis i tabela, którą prowadzi Kamil. Tokeny --k-*, klocki .ks-*, .ka-dlg, .ka-pill. */
+
+/* Tabela potrzebuje więcej miejsca niż ustawienia. */
+.ks-page:has(> .kl) {
+  width: min(1120px, 100%);
+}
+
+.kl-info {
+  margin: 4px 0 12px;
+  color: var(--k-3);
+  font-size: 14px;
+  line-height: 20px;
+}
+
+.kl-gora {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  margin-bottom: 12px;
+}
+
+.kl-gora .ka-find.is-page {
+  flex: 1 1 220px;
+  margin: 0;
+}
+
+.kl-tabela {
+  overflow-x: auto;
+  border: 1px solid var(--k-line);
+  border-radius: 12px;
+}
+
+.kl-tabela table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 14px;
+  line-height: 20px;
+}
+
+.kl-tabela th,
+.kl-tabela td {
+  max-width: 320px;
+  padding: 10px 14px;
+  text-align: left;
+  vertical-align: top;
+}
+
+.kl-tabela th {
+  padding: 4px 6px;
+  background: var(--k-side);
+  color: var(--k-2);
+  font-size: 13px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+.kl-tabela th button,
+.kl-tabela th > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  border: 0;
+  border-radius: 8px;
+  padding: 6px 8px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+}
+
+.kl-tabela th button:hover {
+  background: var(--k-hover);
+  color: var(--k-text);
+}
+
+.kl-tabela .is-liczba {
+  text-align: right;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.kl-tabela th.is-liczba button {
+  flex-direction: row-reverse;
+}
+
+.kl-strzalka {
+  opacity: 0;
+}
+
+.kl-tabela th button:hover .kl-strzalka {
+  opacity: 0.4;
+}
+
+.kl-tabela th button .kl-strzalka.is-on {
+  opacity: 1;
+}
+
+.kl-strzalka.is-dol {
+  transform: rotate(180deg);
+}
+
+.kl-tabela tbody tr {
+  border-top: 1px solid var(--k-soft);
+  cursor: pointer;
+}
+
+.kl-tabela tbody tr:hover {
+  background: var(--k-hover);
+}
+
+.kl-otworz {
+  display: block;
+  min-width: 24px;
+  min-height: 20px;
+  border: 0;
+  padding: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-weight: 500;
+  text-align: inherit;
+  cursor: pointer;
+}
+
+/* Długi tekst: trzy linie, całość w oknie wiersza. */
+.kl-tresc {
+  display: -webkit-box;
+  overflow: hidden;
+  /* Nie `anywhere`: wtedy wąska tabela łamała krótkie słowa („Zeno/n”), zamiast się przewijać. */
+  overflow-wrap: break-word;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+}
+
+.kl-tabela td:first-child {
+  min-width: 150px;
+}
+
+.kl-tabela .is-krotkie {
+  white-space: nowrap;
+}
+
+.kl-tabela .kl-dodano {
+  color: var(--k-3);
+  font-size: 13px;
+  white-space: nowrap;
+}
+
+.kl-menu {
+  float: right;
+  margin: -4px 0 -4px 12px;
+}
+
+.kl-dol {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  margin-top: 16px;
+  color: var(--k-3);
+  font-size: 13px;
+}
+
+.kl-usun {
+  margin-left: auto;
+}
+
+.kl-dlg {
+  width: min(560px, 100%);
+}
+
+.kl-pola {
+  display: grid;
+  gap: 14px;
+  padding: 20px 24px 4px;
+}
+
+.kl-pola label {
+  display: grid;
+  gap: 6px;
+}
+
+.kl-pola label > span {
+  color: var(--k-2);
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 18px;
+}
+
+.kl-pola .ks-input,
+.kl-pola .ks-textarea {
+  width: 100%;
+  margin: 0;
+}
+
+.kl-pola .ks-textarea {
+  resize: none;
+  field-sizing: content;
+  min-height: 40px;
+  max-height: 240px;
+  border-radius: 10px;
+  padding: 8px 12px;
+}
+
+.kl-stopka {
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.kl-stopka .kw-blad {
+  flex: 1 0 100%;
+  margin: 0;
+  color: var(--k-danger);
+}
+
+.kl-lewo {
+  margin-right: auto;
+}

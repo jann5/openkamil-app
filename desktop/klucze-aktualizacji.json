@@ -1,0 +1,4 @@
+{
+  "opis": "Klucze publiczne wydań OpenKamil (Ed25519, SPKI DER base64). Aplikacja instaluje tylko aktualizacje podpisane jednym z nich. Nowy klucz dopisz przed pierwszym wydaniem nim podpisanym, stary usuń dopiero, gdy wszystkie aplikacje mają nowy.",
+  "klucze": ["MCowBQYDK2VwAyEAzDYS7x0Wo66CeX4tJrrKOcQylUMSun29khQu2PPGsBA="]
+}

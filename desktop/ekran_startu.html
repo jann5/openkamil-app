@@ -1,0 +1,197 @@
+<!doctype html>
+<html lang="pl">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
+<title>OpenKamil</title>
+<!--
+  Ekran startu OpenKamil: zasłona nad oknem aplikacji, dopóki Kamil i ekran aplikacji się nie wczytają. Bez słów.
+  Ikona OpenKamil wyrasta na środku, znak Kamila rozkwita w niej z pięciu płatków, a dłoń macha. Gdy ekran jest gotowy, main.js woła
+  window.koniec(): ikona rozpływa się, a aplikacja otwiera się z jej środka (rosnące okno w tle zasłony).
+  Bez sieci i bez danych z zewnątrz.
+-->
+<style>
+  @property --r {
+    syntax: '<length>';
+    inherits: false;
+    initial-value: 0px;
+  }
+  /* Zawsze jasno, jak ekran aplikacji pod spodem (bez ciemnego błysku przed jasną aplikacją). */
+  :root {
+    --tlo: #f1f4fe;
+    --kafel-a: #2f4cf2;
+    --kafel-b: #1f39dc;
+    --cien: 0 22px 44px -16px rgba(35, 64, 232, 0.5), 0 3px 8px -2px rgba(12, 16, 48, 0.12);
+    --linia: rgba(35, 64, 232, 0.45);
+    --wyjscie: cubic-bezier(0.16, 1, 0.3, 1);
+  }
+  html, body { height: 100%; margin: 0; background: transparent; }
+  body { overflow: hidden; user-select: none; -webkit-user-select: none; cursor: default; }
+
+  /* Tło zasłony. Na koniec rośnie w nim okrągłe okno ze środka ikony, przez które widać aplikację. */
+  .tlo {
+    position: fixed;
+    inset: 0;
+    background: var(--tlo);
+    -webkit-mask-image: radial-gradient(circle at 50% 50%, transparent var(--r), #000 calc(var(--r) + 1.5px));
+    mask-image: radial-gradient(circle at 50% 50%, transparent var(--r), #000 calc(var(--r) + 1.5px));
+  }
+
+  .scena { position: fixed; inset: 0; display: grid; place-items: center; }
+
+  /* Ikona: kobaltowy kafel jak ikona aplikacji. Wyrasta z ostrości (skala + rozmycie). */
+  .kafel {
+    position: relative;
+    width: 160px;
+    height: 160px;
+    border-radius: 36px;
+    background: linear-gradient(162deg, var(--kafel-a) 0%, var(--kafel-b) 100%);
+    box-shadow: var(--cien), inset 0 1px 0 rgba(255, 255, 255, 0.2);
+    overflow: hidden;
+    isolation: isolate;
+    animation: kafel 0.74s var(--wyjscie) 0.08s both;
+  }
+  @keyframes kafel {
+    from { transform: scale(0.42); opacity: 0; filter: blur(12px); }
+    55% { opacity: 1; }
+    to { transform: none; opacity: 1; filter: blur(0); }
+  }
+
+  /* Jeden obrys w kształcie kafla rozchodzi się, gdy znak się domknie. */
+  .fala {
+    position: absolute;
+    width: 160px;
+    height: 160px;
+    border-radius: 36px;
+    border: 1.5px solid var(--linia);
+    opacity: 0;
+    animation: fala 1.1s cubic-bezier(0.2, 0.7, 0.2, 1) 1.12s forwards;
+    pointer-events: none;
+  }
+  @keyframes fala {
+    from { transform: scale(1); opacity: 0.9; }
+    to { transform: scale(1.7); opacity: 0; border-radius: 48px; }
+  }
+
+  /* Znak Kamila rozkwita ze środka: pięć płatków po kolei, zgodnie z ruchem wskazówek zegara, każdy z lekkim obrotem. */
+  .lapa {
+    position: absolute;
+    left: 26.9px;
+    top: 26.9px;
+    width: 106.2px;
+    height: 106.2px;
+    overflow: visible;
+  }
+  .platek {
+    transform-box: view-box;
+    transform-origin: 455px 525px;
+    animation: rozkwit 0.78s var(--wyjscie) both;
+  }
+  .p1 { animation-delay: 0.32s; }
+  .p2 { animation-delay: 0.38s; }
+  .p3 { animation-delay: 0.44s; }
+  .p4 { animation-delay: 0.5s; }
+  .p5 { animation-delay: 0.56s; }
+  @keyframes rozkwit {
+    from { transform: scale(0.15) rotate(-48deg); opacity: 0; }
+    30% { opacity: 1; }
+    to { transform: none; opacity: 1; }
+  }
+  .lapa use { fill: #fff; }
+
+  /* Dłoń macha wokół nadgarstka: dwa wyraźne machnięcia, wygaszone. */
+  .dlon {
+    transform-box: view-box;
+    transform-origin: 603px 439px;
+    animation: machaj 1.15s ease-in-out 1.36s both;
+  }
+  .dlon.znowu { animation: machnij 0.9s ease-in-out both; }
+  @keyframes machaj {
+    0%, 100% { transform: rotate(0deg); }
+    16% { transform: rotate(-18deg); }
+    37% { transform: rotate(12deg); }
+    58% { transform: rotate(-14deg); }
+    79% { transform: rotate(5deg); }
+  }
+  @keyframes machnij {
+    0%, 100% { transform: rotate(0deg); }
+    30% { transform: rotate(-12deg); }
+    65% { transform: rotate(7deg); }
+  }
+
+  /* Koniec: ikona przybliża się i rozpływa, a z jej środka otwiera się okno na aplikację. */
+  body.koniec .tlo { animation: otworz 0.62s cubic-bezier(0.7, 0, 0.2, 1) both; }
+  body.koniec .kafel { animation: rozplyn 0.34s cubic-bezier(0.4, 0, 1, 1) both; }
+  body.koniec .fala { animation: none; opacity: 0; }
+  @keyframes otworz { from { --r: 40px; } to { --r: 150vmax; } }
+  @keyframes rozplyn {
+    from { transform: none; opacity: 1; filter: blur(0); }
+    to { transform: scale(1.5); opacity: 0; filter: blur(6px); }
+  }
+
+  /* Ograniczony ruch w systemie: wejście, machnięcie i otwarcie aplikacji zostają (krótkie, w miejscu, bez przybliżania
+     ekranu). Odpadają rozchodząca się fala i przybliżenie ikony na koniec: ikona tylko gaśnie.
+     ?ruch włącza wszystko do testów. */
+  @media (prefers-reduced-motion: reduce) {
+    html:not(.ruch) .fala { display: none; }
+    html:not(.ruch) body.koniec .kafel { animation: zgas 0.24s ease both; }
+  }
+  @keyframes zgas { to { opacity: 0; } }
+</style>
+</head>
+<body>
+  <div class="tlo"></div>
+  <div class="scena" aria-hidden="true">
+    <div class="fala"></div>
+    <div class="kafel">
+      <svg class="lapa" viewBox="124 129.5 734 734">
+        <defs>
+          <path id="k" d="M 452.4 137.9 C 451 138.1, 448.5 138.3, 446.8 138.3 C 438.6 138.4, 422.3 142.1, 411.9 146.2 C 350.1 170.4, 317.8 237.9, 338.2 300.5 C 342.3 313.3, 347.9 325.2, 367.8 362.8 C 409.2 441.3, 418.9 473.3, 402.8 478.1 C 395.4 480.3, 385.4 469.8, 370.6 444.6 C 368.2 440.5, 365.7 436.3, 365 435.2 C 364.3 434.1, 363 431.8, 362.1 430 C 355.6 417, 336.1 385.8, 328.3 375.7 C 287.6 323.6, 233.4 309.5, 183.5 337.9 C 134.9 365.6, 112.4 424.7, 131.8 473.7 C 150.1 520.1, 193.8 543.9, 249.8 538.3 C 261.1 537.1, 275.1 535.6, 282.1 534.7 C 285.4 534.3, 291 533.7, 294.7 533.3 C 298.3 533, 302 532.6, 303 532.5 C 333.5 528.8, 362.3 532.9, 371.6 542.3 C 385.5 556, 369.3 574.3, 329.5 589.6 C 327.6 590.3, 322.4 592.4, 318 594.1 C 313.6 595.8, 305.3 599, 299.6 601.1 C 290.4 604.5, 274.3 610.7, 258.2 617.1 C 210.9 635.8, 180.6 659.6, 162 692.5 C 130.7 748, 147.1 811.3, 200.4 840.6 C 242.1 863.5, 293.9 852.2, 333.3 811.5 C 353 791.3, 371.9 757.6, 385.5 718.5 C 386.6 715.3, 389.2 708.1, 391.2 702.4 C 393.2 696.7, 396.4 687.3, 398.3 681.6 C 414.9 632.6, 427.7 612.8, 443.1 612.8 C 453.6 612.8, 462.2 621, 474.8 643.2 C 477 647, 479.5 651.3, 480.3 652.7 C 482.7 656.6, 509.5 705.2, 511.8 709.7 C 512.4 710.9, 514.2 714.2, 515.7 716.9 C 517.3 719.6, 520.7 725.7, 523.3 730.3 C 537.8 756.1, 558.2 785.7, 570.6 798.9 C 572.4 800.9, 575.5 804.2, 577.5 806.3 C 604.1 835.6, 643.7 854.6, 680.1 855.5 C 754.8 857.6, 814.3 787.3, 798.6 715.5 C 790.2 677.1, 761.6 646.5, 719.5 630.8 C 709.1 627, 688.4 621.3, 661.5 615 C 546.8 588.2, 509.9 571.9, 513.9 550 C 515.2 543.2, 521.6 536.7, 534.1 529.8 C 539.8 526.7, 590.7 501.9, 604.9 495.4 C 607.6 494.1, 611.6 492.2, 613.7 491.2 C 666.7 464.7, 711.9 452.2, 751.2 453.3 C 807.6 454.9, 833.6 447.4, 840 427.5 C 844 415.3, 836.3 401.8, 824 399.5 C 816.4 398.1, 810.2 399.4, 791.7 406.3 C 771.9 413.7, 766.4 414.6, 762.8 411 C 755.2 403.5, 770.6 393.4, 800.6 386.2 C 836.4 377.6, 843.5 375.2, 850.3 369.7 C 862.2 360.1, 860 340.5, 846.2 333.2 C 833.5 326.6, 820 330.2, 785.7 349.6 C 761.1 363.4, 753.7 365.6, 750.9 360 C 748.1 354.6, 753.8 349.6, 778.5 336 C 821.2 312.5, 827 308.3, 829.5 298.4 C 834.7 278.6, 813.5 263.2, 794.2 272.9 C 787.6 276.3, 776.3 285.6, 762.5 299 C 736.1 324.8, 731.4 328.3, 727.1 324.9 C 722 320.9, 726.3 314.4, 751.4 289.1 C 769.9 270.4, 774.3 265.2, 777.1 259 C 786.4 238.4, 761.1 218.3, 741.5 230.9 C 733.2 236.3, 724.3 249.1, 701.4 288.1 C 688.3 310.6, 683.3 316.5, 678.4 315.6 C 673.7 314.7, 673 311, 675.4 299.6 C 679.7 280, 679.4 269.5, 674.5 260.6 C 665.8 245, 645.3 242.3, 632.5 255 C 624.9 262.5, 622.9 273.3, 624.8 296.7 C 627.7 332.5, 614.6 364.7, 579.7 408.3 C 567.4 423.6, 553.6 437.7, 535.7 453.4 C 511.5 474.5, 495.3 482.3, 485.4 477.4 C 474.4 472.1, 477 453.6, 492.8 424.4 C 502.6 406.4, 504.1 403.8, 523.9 371.2 C 554 321.8, 562.9 303.9, 568.5 281.3 C 578.9 240, 568 195.3, 541.4 169.6 C 527.7 156.4, 509 146.5, 489.2 141.8 C 476.7 138.8, 459.3 137, 452.4 137.9"/>
+          <!-- Pięć płatków znaku (klinami od środka dłoni Kamila). Kliny lekko na siebie zachodzą (obrys), żeby w gotowym
+               znaku nie było szwów; sama dłoń jest osobno, bo macha. -->
+          <mask id="m-gora"><path d="M 455 525 L -585 -412 L 236 -858 L 1155 -687 Z" fill="#fff" stroke="#fff" stroke-width="30" stroke-linejoin="round"/><circle cx="455" cy="525" r="14" fill="#fff"/><path d="M 562 386 L 594 300 L 612 196 L 884 196 L 884 524 L 652 524 L 644 494 Z" fill="#000"/></mask>
+          <mask id="m-reka"><path d="M 455 525 L 1155 -687 L 1724 -67 L 1834 768 Z" fill="#fff" stroke="#fff" stroke-width="30" stroke-linejoin="round"/><circle cx="455" cy="525" r="14" fill="#fff"/><path d="M 562 386 L 594 300 L 612 196 L 884 196 L 884 524 L 652 524 L 644 494 Z" fill="#000"/></mask>
+          <mask id="m-prawa"><path d="M 455 525 L 1834 768 L 1336 1613 L 406 1924 Z" fill="#fff" stroke="#fff" stroke-width="30" stroke-linejoin="round"/><circle cx="455" cy="525" r="14" fill="#fff"/><path d="M 562 386 L 594 300 L 612 196 L 884 196 L 884 524 L 652 524 L 644 494 Z" fill="#000"/></mask>
+          <mask id="m-lewaDol"><path d="M 455 525 L 406 1924 L -368 1658 L -861 1004 Z" fill="#fff" stroke="#fff" stroke-width="30" stroke-linejoin="round"/><circle cx="455" cy="525" r="14" fill="#fff"/><path d="M 562 386 L 594 300 L 612 196 L 884 196 L 884 524 L 652 524 L 644 494 Z" fill="#000"/></mask>
+          <mask id="m-lewa"><path d="M 455 525 L -861 1004 L -919 258 L -585 -412 Z" fill="#fff" stroke="#fff" stroke-width="30" stroke-linejoin="round"/><circle cx="455" cy="525" r="14" fill="#fff"/><path d="M 562 386 L 594 300 L 612 196 L 884 196 L 884 524 L 652 524 L 644 494 Z" fill="#000"/></mask>
+          <!-- Dłoń zachodzi odrobinę na ramię (obrys maski), żeby na nadgarstku nie było szwu. -->
+          <mask id="tylkoDlon"><path d="M 562 386 L 594 300 L 612 196 L 884 196 L 884 524 L 652 524 L 644 494 Z" fill="#fff" stroke="#fff" stroke-width="20" stroke-linejoin="round"/></mask>
+        </defs>
+        <use class="platek p1" href="#k" mask="url(#m-gora)"/>
+        <g class="platek p2">
+          <use href="#k" mask="url(#m-reka)"/>
+          <g class="dlon" id="dlon"><use href="#k" mask="url(#tylkoDlon)"/></g>
+        </g>
+        <use class="platek p3" href="#k" mask="url(#m-prawa)"/>
+        <use class="platek p4" href="#k" mask="url(#m-lewaDol)"/>
+        <use class="platek p5" href="#k" mask="url(#m-lewa)"/>
+      </svg>
+    </div>
+  </div>
+<script>
+  'use strict';
+  const html = document.documentElement;
+  if (new URLSearchParams(location.search).has('ruch')) html.classList.add('ruch');
+
+  // Gdy wczytywanie trwa dłużej, Kamil co jakiś czas macha jeszcze raz (krótko, w miejscu).
+  const dlon = document.getElementById('dlon');
+  let zamykam = false;
+  function machnijZnowu() {
+    if (zamykam || document.hidden) return;
+    dlon.classList.remove('znowu');
+    void dlon.getBoundingClientRect();
+    dlon.classList.add('znowu');
+  }
+  setTimeout(() => {
+    machnijZnowu();
+    setInterval(machnijZnowu, 3400);
+  }, 4200);
+
+  // Wywołuje main.js, gdy ekran aplikacji jest gotowy; zasłona znika po ok. 0,6 s.
+  window.koniec = () => {
+    zamykam = true;
+    document.body.classList.add('koniec');
+  };
+</script>
+</body>
+</html>

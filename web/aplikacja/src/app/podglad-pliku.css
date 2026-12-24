@@ -1,0 +1,274 @@
+/* Podgląd pliku (app/PodgladPliku.tsx): duże okno, na górze nazwa i przyciski, reszta to sam plik. */
+.ka-dlg.pp {
+  width: min(1080px, 100%);
+  height: min(900px, calc(100dvh - 32px));
+  overflow: hidden;
+}
+
+.pp-glowa {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 14px 16px;
+  border-bottom: 1px solid var(--k-line);
+}
+
+.pp-glowa > svg,
+.pp-glowa > .ka-ib {
+  flex: none;
+}
+
+.pp-nazwa {
+  min-width: 0;
+  flex: 1;
+}
+
+.pp-nazwa h2 {
+  overflow: hidden;
+  font-size: 16px;
+  font-weight: 600;
+  line-height: 22px;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.pp-nazwa p {
+  color: var(--k-3);
+  font-size: 13px;
+  line-height: 18px;
+}
+
+.pp-akcje {
+  display: flex;
+  flex: none;
+  gap: 8px;
+}
+
+.pp-akcje .ka-pill {
+  text-decoration: none;
+}
+
+.pp-uwaga {
+  padding: 10px 16px;
+  border-bottom: 1px solid var(--k-line);
+  background: var(--k-soft);
+  font-size: 14px;
+  line-height: 20px;
+}
+
+.pp-srodek {
+  flex: 1;
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  gap: 12px;
+  padding: 32px 24px;
+  color: var(--k-2);
+  font-size: 14px;
+  line-height: 20px;
+  text-align: center;
+}
+
+.pp-srodek b {
+  color: var(--k-text);
+  font-size: 16px;
+  font-weight: 600;
+}
+
+.pp-srodek p {
+  max-width: 46ch;
+}
+
+.pp-strony,
+.pp-tekst {
+  min-height: 0;
+  flex: 1;
+  overflow: auto;
+}
+
+.pp-strony {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 16px;
+  padding: 20px;
+  background: var(--k-soft);
+}
+
+/* Kartka jest biała także w ciemnym wyglądzie: tak wygląda plik. */
+.pp-strona {
+  width: min(820px, 100%);
+  position: relative;
+  flex: none;
+  background: #fff;
+  box-shadow: 0 1px 4px rgb(0 0 0 / 0.18);
+}
+
+.pp-strona img {
+  display: block;
+  width: 100%;
+}
+
+/* Niewidoczny tekst strony nad jej obrazem: do zaznaczania, kopiowania i dla czytnika ekranu. */
+.pp-pismo {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  container-type: size;
+  color: transparent;
+  font-size: 0;
+  line-height: 0;
+  white-space: pre;
+}
+
+.pp-pismo span {
+  position: absolute;
+  transform-origin: 0 0;
+  font-family: Arial, Helvetica, sans-serif;
+  line-height: 1;
+  cursor: text;
+}
+
+.pp-pismo ::selection {
+  background: rgb(0 99 225 / 0.3);
+  color: transparent;
+}
+
+.pp-skan {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+}
+
+/* Znaleziony tekst na obrazie strony: kolor przez litery, jak zakreślacz. */
+.pp-traf {
+  position: absolute;
+  border-radius: 2px;
+  background: #ffe9a8;
+  mix-blend-mode: multiply;
+  pointer-events: none;
+}
+
+.pp-traf.is-to {
+  background: #ffb12e;
+}
+
+.pp-zdjecie {
+  max-width: 100%;
+  max-height: 100%;
+  margin: auto;
+  object-fit: contain;
+}
+
+.pp-tekst {
+  padding: 20px 24px;
+}
+
+.pp-tekst > .ka-md {
+  max-width: 760px;
+  margin: 0 auto;
+}
+
+.pp-tekst pre {
+  font: 13px/20px ui-monospace, SFMono-Regular, Menlo, monospace;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.pp-dalej {
+  padding: 16px;
+  color: var(--k-3);
+  font-size: 14px;
+  line-height: 20px;
+  text-align: center;
+}
+
+.pp-ramki {
+  position: relative;
+  min-height: 0;
+  flex: 1;
+  background: #fff;
+}
+
+.pp-ramka {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  border: 0;
+  background: #fff;
+  color-scheme: light;
+}
+
+.pp-ramka.is-czeka {
+  visibility: hidden;
+}
+
+.pp-karty {
+  display: flex;
+  flex: none;
+  gap: 4px;
+  overflow-x: auto;
+  padding: 8px 16px;
+  border-bottom: 1px solid var(--k-line);
+}
+
+.pp-karty button {
+  height: 32px;
+  flex: none;
+  border: 0;
+  border-radius: 8px;
+  padding: 0 12px;
+  background: transparent;
+  color: var(--k-2);
+  font-size: 13px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+.pp-karty button:hover {
+  background: var(--k-hover);
+}
+
+.pp-karty button[aria-pressed="true"] {
+  background: var(--k-bubble);
+  color: var(--k-text);
+}
+
+/* Nazwa pliku w rozmowie: kliknięcie pokazuje plik. */
+.ka-file-podglad {
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  border: 0;
+  border-radius: 8px;
+  padding: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+}
+
+.ka-file-podglad:hover b {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+@media (max-width: 860px) {
+  .pp-glowa {
+    flex-wrap: wrap;
+  }
+
+  .pp-akcje {
+    order: 1;
+    width: 100%;
+    flex-wrap: wrap;
+  }
+}
+
+.ka-file-icon.is-inny {
+  background: var(--k-2);
+  color: var(--k-bg);
+}

@@ -1,0 +1,2789 @@
+/*
+ * Aplikacja OpenKamil: konfiguracja.
+ * Miary i układ:
+ * kolumna 620 px, tytuł 32 px, tekst 13/14/15 px, zaokrąglenia 6/8/12 px, przyciski wyboru 96 px.
+ * Kolory ze strony OpenKamil. Kobalt tylko na drobnych sygnałach.
+ */
+
+:root {
+  --bg: #ffffff;
+  --surface: #f1f4fe;
+  --ink: #0c1030;
+  --ink-2: #3f4566;
+  --ink-3: #666c8a;
+  --line: #dde2f3;
+  --accent: #2340e8;
+  --accent-soft: #eef1fe;
+  --pop: #ff94d2;
+  --ok: #1fa85a;
+
+  --border: rgb(12 16 48 / 0.09);
+  --border-strong: rgb(12 16 48 / 0.14);
+  --hover: rgb(12 16 48 / 0.045);
+
+  --text-sm: 13px;
+  --text-md: 14px;
+  --text-lg: 15px;
+  --text-display: 32px;
+  --r-sm: 6px;
+  --r-md: 8px;
+  --r-lg: 12px;
+
+  --font-sans: "Instrument Sans Variable", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, "SF Mono", Menlo, monospace;
+  --ease: cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+html {
+  background: var(--bg);
+  color: var(--ink);
+  font-family: var(--font-sans);
+  font-size: var(--text-md);
+  line-height: 1.45;
+  -webkit-font-smoothing: antialiased;
+  accent-color: var(--ink);
+  caret-color: var(--accent);
+}
+
+body {
+  margin: 0;
+}
+
+h1,
+h2,
+p,
+ul {
+  margin: 0;
+}
+
+ul {
+  padding: 0;
+  list-style: none;
+}
+
+button,
+input {
+  font: inherit;
+  color: inherit;
+}
+
+button {
+  cursor: pointer;
+}
+
+::selection {
+  background: var(--pop);
+  color: var(--ink);
+}
+
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+/* ---------- Ekran ---------- */
+
+.ok-screen {
+  position: relative;
+  isolation: isolate;
+  min-height: 100vh;
+  min-height: 100dvh; /* iOS: 100vh liczy też obszar pod paskiem Safari */
+  display: grid;
+  place-items: center;
+  padding: 48px 24px;
+  box-sizing: border-box;
+  background: var(--surface);
+}
+
+/* Zdjęcie w tle całej aplikacji. Dwa leżą na sobie, zmiana ścieżki płynnie je przenika. */
+.ok-bg {
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  background-position: center 62%;
+  background-size: cover;
+  opacity: 0;
+  transition: opacity 900ms ease;
+}
+
+.ok-bg.is-on {
+  opacity: 1;
+}
+
+.ok-setup {
+  width: min(100% - 82px, 620px);
+  display: flex;
+  flex-direction: column;
+  box-sizing: content-box;
+  border: 1px solid rgb(255 255 255 / 0.7);
+  border-radius: 18px;
+  padding: 36px 40px 40px;
+  background: rgb(255 255 255 / 0.9);
+  box-shadow: 0 1px 2px rgb(12 16 48 / 0.06), 0 24px 60px rgb(12 16 48 / 0.16);
+  backdrop-filter: blur(24px) saturate(1.2);
+  -webkit-backdrop-filter: blur(24px) saturate(1.2);
+  animation: ok-in 220ms var(--ease);
+}
+
+@keyframes ok-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+}
+
+.ok-header h1 {
+  max-width: 560px;
+}
+
+.ok-account-row {
+  min-height: 28px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 28px;
+}
+
+.ok-account {
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  overflow: hidden;
+  color: var(--ink-3);
+  font-size: var(--text-sm);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+
+.ok-count {
+  margin-left: auto;
+  color: var(--ink-3);
+  font-size: var(--text-sm);
+}
+
+.ok-back {
+  width: 28px;
+  height: 28px;
+  display: grid;
+  place-items: center;
+  margin-right: 3px;
+  border: 0;
+  border-radius: 999px;
+  padding: 0;
+  background: transparent;
+  color: var(--ink-3);
+}
+
+.ok-back:hover {
+  background: var(--hover);
+  color: var(--ink-2);
+}
+
+.mark-tile {
+  display: block;
+  flex: none;
+}
+
+.ok-setup h1 {
+  font-size: var(--text-display);
+  font-weight: 560;
+  letter-spacing: -0.035em;
+  line-height: 1.1;
+  text-wrap: balance;
+}
+
+.ok-setup h1:focus {
+  outline: none;
+}
+
+.ok-intro {
+  max-width: 540px;
+  margin-top: 12px;
+  color: var(--ink-2);
+  font-size: var(--text-lg);
+  line-height: 1.55;
+  text-wrap: pretty;
+}
+
+/* ---------- Duże przyciski wyboru ---------- */
+
+.ok-routes {
+  display: grid;
+  gap: 10px;
+  margin-top: 30px;
+}
+
+.ok-route {
+  width: 100%;
+  min-height: 96px;
+  display: grid;
+  grid-template-columns: 48px minmax(0, 1fr) 20px;
+  align-items: center;
+  gap: 15px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--r-lg);
+  padding: 15px 17px;
+  background: var(--bg);
+  color: var(--ink);
+  text-align: start;
+  transition:
+    border-color 120ms ease,
+    background-color 120ms ease,
+    transform 120ms ease;
+}
+
+/* Ostatni ekran: pierwsze zadanie jednym kliknięciem, pod nim zwykłe wejścia. */
+.ok-pierwsze {
+  margin-top: 28px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--r-lg);
+  background: var(--bg);
+  overflow: hidden;
+}
+
+.ok-pierwsze li + li {
+  border-top: 1px solid var(--line);
+}
+
+.ok-pierwsze button {
+  width: 100%;
+  min-height: 64px;
+  display: grid;
+  grid-template-columns: 22px minmax(0, 1fr) 18px;
+  align-items: center;
+  column-gap: 14px;
+  border: 0;
+  padding: 12px 18px;
+  background: none;
+  color: var(--ink);
+  text-align: left;
+}
+
+.ok-pierwsze button:hover {
+  background: var(--surface);
+}
+
+.ok-pierwsze button:focus-visible {
+  outline-offset: -3px;
+}
+
+.ok-pierwsze span {
+  grid-row: 1 / 3;
+  display: grid;
+  color: var(--accent);
+}
+
+.ok-pierwsze b {
+  font-weight: 600;
+}
+
+.ok-pierwsze small {
+  grid-area: 2 / 2;
+  color: var(--ink-3);
+  font-size: var(--text-sm);
+}
+
+.ok-pierwsze button > svg {
+  grid-area: 1 / 3 / 3;
+  color: var(--ink-3);
+}
+
+.ok-routes.is-male {
+  margin-top: 14px;
+}
+
+.ok-routes.is-male .ok-route {
+  min-height: 72px;
+}
+
+.ok-route:hover {
+  border-color: var(--ink-3);
+  background: var(--surface);
+  transform: translateY(-1px);
+}
+
+.ok-route:active {
+  transform: translateY(0);
+}
+
+.ok-route-icon {
+  position: relative;
+  width: 46px;
+  height: 46px;
+  display: grid;
+  place-items: center;
+  box-sizing: border-box;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: #fff;
+  box-shadow: 0 1px 2px rgb(12 16 48 / 0.06);
+  color: var(--ink);
+}
+
+/* Znak OpenKamil sam jest kafelkiem, więc bez ramki. */
+.ok-route-icon:has(.mark-tile),
+.ok-tile.is-app {
+  border: 0;
+  background: none;
+  box-shadow: none;
+}
+
+.ok-route.is-main {
+  border-color: var(--ink);
+  box-shadow: inset 0 0 0 0.5px var(--ink), 0 8px 22px rgb(12 16 48 / 0.08);
+}
+
+.ok-route.is-main:hover {
+  border-color: var(--ink);
+  background: var(--bg);
+}
+
+.ok-route-copy {
+  display: grid;
+  gap: 4px;
+}
+
+.ok-route-copy strong {
+  font-size: var(--text-lg);
+  font-weight: 600;
+}
+
+.ok-route-copy small {
+  color: var(--ink-3);
+  font-size: var(--text-sm);
+  line-height: 17px;
+}
+
+.ok-route-arrow {
+  color: var(--ink-3);
+  transition: transform 120ms ease;
+}
+
+.ok-route:hover .ok-route-arrow {
+  transform: translateX(2px);
+}
+
+/* ---------- Formularz ---------- */
+
+.ok-form {
+  display: grid;
+  gap: 15px;
+  margin-top: 28px;
+}
+
+.ok-field {
+  display: grid;
+  gap: 7px;
+  color: var(--ink-2);
+  font-size: var(--text-sm);
+  font-weight: 560;
+}
+
+.ok-field input {
+  width: 100%;
+  min-height: 43px;
+  box-sizing: border-box;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--r-lg);
+  outline: 0;
+  padding: 11px 12px;
+  background: var(--bg);
+  color: var(--ink);
+  font-size: var(--text-md);
+  font-weight: 400;
+}
+
+.ok-field input:focus {
+  border-color: var(--ink-3);
+  background: var(--surface);
+}
+
+.ok-field input::placeholder {
+  color: #8e93ab;
+}
+
+.ok-inline {
+  display: flex;
+  gap: 8px;
+}
+
+.ok-inline input {
+  flex: 1;
+  min-width: 0;
+}
+
+.ok-inline .ok-small {
+  min-height: 43px;
+  padding-inline: 16px;
+}
+
+/* ---------- Lista: osobne karty z kolorowym znakiem w kafelku ---------- */
+
+.ok-list {
+  display: grid;
+  gap: 8px;
+  margin-top: 28px;
+}
+
+.ok-form .ok-list {
+  margin-top: 0;
+}
+
+.ok-list.is-grid {
+  grid-template-columns: 1fr 1fr;
+}
+
+.ok-list > * {
+  border: 1px solid var(--border-strong);
+  border-radius: var(--r-lg);
+  background: var(--bg);
+  transition:
+    border-color 140ms ease,
+    box-shadow 140ms ease;
+}
+
+.ok-list > .is-pick:hover,
+.ok-list > .ok-option:hover {
+  border-color: rgb(12 16 48 / 0.24);
+}
+
+.ok-list > .is-selected,
+.ok-list > .is-selected:hover {
+  border-color: var(--ink);
+  box-shadow: inset 0 0 0 0.5px var(--ink), 0 6px 18px rgb(12 16 48 / 0.07);
+}
+
+.ok-list > :has(input:focus-visible) {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.ok-option > .ok-row {
+  border: 0;
+}
+
+.ok-row {
+  min-height: 64px;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  box-sizing: border-box;
+  padding: 11px 14px 11px 12px;
+}
+
+.ok-row.is-pick {
+  cursor: pointer;
+}
+
+.ok-row.is-later {
+  color: var(--ink-3);
+}
+
+/* Prawdziwe pole wyboru zostaje dla klawiatury i czytnika, widać tylko kółko po prawej. */
+.ok-row input[type="radio"],
+.ok-row input[type="checkbox"] {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: 0;
+  opacity: 0;
+}
+
+.ok-check {
+  width: 20px;
+  height: 20px;
+  display: grid;
+  place-items: center;
+  flex: none;
+  box-sizing: border-box;
+  border: 1.5px solid rgb(12 16 48 / 0.2);
+  border-radius: 999px;
+  color: #fff;
+  transition:
+    background-color 140ms ease,
+    border-color 140ms ease;
+}
+
+.ok-check svg {
+  opacity: 0;
+  transform: scale(0.6);
+  transition:
+    opacity 140ms ease,
+    transform 180ms var(--ease);
+}
+
+.is-selected .ok-check {
+  border-color: var(--ink);
+  background: var(--ink);
+}
+
+.is-selected .ok-check svg {
+  opacity: 1;
+  transform: none;
+}
+
+/* Kafelek ze znakiem, jak ikona aplikacji. */
+.ok-tile {
+  width: 40px;
+  height: 40px;
+  display: grid;
+  place-items: center;
+  flex: none;
+  box-sizing: border-box;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: #fff;
+  box-shadow: 0 1px 2px rgb(12 16 48 / 0.06);
+  color: var(--ink);
+}
+
+.ok-row-id {
+  min-width: 0;
+  flex: 1;
+  display: grid;
+  gap: 2px;
+}
+
+.ok-row-id b {
+  font-size: var(--text-lg);
+  font-weight: 560;
+  line-height: 19px;
+}
+
+.ok-row-id small {
+  color: var(--ink-3);
+  font-size: var(--text-sm);
+  line-height: 17px;
+}
+
+.ok-done {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex: none;
+  color: var(--ink-2);
+  font-size: var(--text-sm);
+  font-weight: 560;
+}
+
+.ok-done svg {
+  width: 18px;
+  height: 18px;
+  padding: 3px;
+  box-sizing: border-box;
+  border-radius: 999px;
+  background: var(--ink);
+  color: #fff;
+}
+
+.ok-mono {
+  font-family: var(--font-mono);
+}
+
+/* Rozwinięcie pod wybranym wierszem: logowanie do konta AI. */
+.ok-more {
+  display: grid;
+  justify-items: start;
+  gap: 12px;
+  padding: 0 14px 16px 66px;
+  color: var(--ink-2);
+  font-size: var(--text-sm);
+  line-height: 1.5;
+}
+
+.ok-more .ok-field {
+  width: 100%;
+}
+
+.ok-code {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--r-md);
+  padding: 4px 4px 4px 12px;
+  background: var(--bg);
+}
+
+.ok-code code {
+  color: var(--ink);
+  font-family: var(--font-mono);
+  font-size: var(--text-md);
+}
+
+.ok-code.is-big {
+  padding: 8px 12px;
+}
+
+.ok-code.is-big code {
+  font-size: 20px;
+  letter-spacing: 0.08em;
+}
+
+.ok-icon {
+  width: 30px;
+  height: 30px;
+  display: grid;
+  place-items: center;
+  border: 0;
+  border-radius: var(--r-sm);
+  background: transparent;
+  color: var(--ink-3);
+}
+
+.ok-icon:hover {
+  background: var(--hover);
+  color: var(--ink);
+}
+
+.ok-switch {
+  position: relative;
+  width: 34px;
+  height: 20px;
+  flex: none;
+  border: 0;
+  border-radius: 999px;
+  padding: 0;
+  background: var(--border-strong);
+  transition: background-color 140ms ease;
+}
+
+.ok-switch i {
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 16px;
+  height: 16px;
+  border-radius: 999px;
+  background: #fff;
+  box-shadow: 0 1px 2px rgb(12 16 48 / 0.2);
+  transition: transform 140ms var(--ease);
+}
+
+.ok-switch[aria-checked="true"] {
+  background: var(--ink);
+}
+
+.ok-switch[aria-checked="true"] i {
+  transform: translateX(14px);
+}
+
+/* ---------- Dostęp do narzędzi dla zadania ---------- */
+
+.ok-slots {
+  display: grid;
+  gap: 18px;
+  margin-top: 28px;
+}
+
+.ok-slot .ok-list {
+  margin-top: 8px;
+}
+
+.ok-slot-name {
+  color: var(--ink-2);
+  font-size: var(--text-sm);
+  font-weight: 600;
+}
+
+.ok-slot-name span {
+  color: var(--ink-3);
+  font-weight: 400;
+}
+
+/* Mały, cichy „Pomiń” pod przyciskiem. */
+
+
+/* ---------- Przyciski ---------- */
+
+.ok-actions {
+  display: flex;
+  justify-content: flex-end;
+  align-items: center;
+  gap: 9px;
+  margin-top: 20px;
+}
+
+.ok-actions .ok-later {
+  white-space: nowrap;
+}
+
+.ok-form .ok-actions {
+  margin-top: 5px;
+}
+
+/* Aplikacja przy kroku komunikatora: dopisek, nie wybór. */
+.ok-aside {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  margin: 18px 2px 0;
+  color: var(--ink-3);
+  font-size: var(--text-sm);
+  line-height: 1.4;
+}
+
+.ok-aside .mark-tile {
+  flex: none;
+}
+
+/* Wyjście awaryjne: można iść dalej bez komunikatora, ale to nie jest główna droga. */
+.ok-later {
+  min-height: 40px;
+  border: 0;
+  border-radius: var(--r-md);
+  padding: 0 12px;
+  background: none;
+  color: var(--ink-2);
+  font: inherit;
+  font-size: var(--text-sm);
+  font-weight: 500;
+  text-decoration: underline;
+  text-decoration-color: var(--border-strong);
+  text-underline-offset: 3px;
+}
+
+.ok-later:hover {
+  color: var(--ink);
+  text-decoration-color: currentColor;
+}
+
+.ok-save {
+  min-width: 180px;
+  min-height: 40px;
+  border: 1px solid var(--ink);
+  border-radius: var(--r-md);
+  padding: 10px 18px;
+  background: var(--ink);
+  color: #fff;
+  font-size: var(--text-md);
+  font-weight: 620;
+  transition: transform 160ms ease;
+}
+
+.ok-header + .ok-save {
+  margin-top: 20px;
+}
+
+.ok-save:active:not(:disabled) {
+  transform: scale(0.992);
+}
+
+.ok-save:disabled {
+  cursor: default;
+  border-color: transparent;
+  background: rgb(12 16 48 / 0.07);
+  color: rgb(12 16 48 / 0.35);
+}
+
+.ok-save.is-small {
+  min-width: 0;
+}
+
+.ok-small {
+  min-height: 30px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  flex: none;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--r-md);
+  padding: 0 11px;
+  background: var(--bg);
+  color: var(--ink);
+  font-size: var(--text-sm);
+  font-weight: 560;
+}
+
+.ok-small:hover:not(:disabled) {
+  border-color: var(--ink-3);
+}
+
+.ok-small:disabled {
+  cursor: default;
+  color: var(--ink-3);
+}
+
+.ok-small.is-dark {
+  min-height: 34px;
+  border-color: var(--ink);
+  padding: 0 14px;
+  background: var(--ink);
+  color: #fff;
+}
+
+.ok-small.is-dark:disabled {
+  opacity: 0.7;
+  color: #fff;
+}
+
+.ok-ghost {
+  min-height: 40px;
+  border: 1px solid transparent;
+  border-radius: var(--r-md);
+  padding: 0 14px;
+  background: transparent;
+  color: var(--ink-3);
+  font-size: var(--text-md);
+}
+
+.ok-ghost:hover {
+  color: var(--ink);
+}
+
+.ok-ghost.is-line {
+  border-color: var(--border-strong);
+  color: var(--ink);
+}
+
+.ok-spin {
+  flex: none;
+  color: var(--ink-3);
+  animation: ok-rot 900ms linear infinite;
+}
+
+.ok-small.is-dark .ok-spin {
+  color: inherit;
+}
+
+@keyframes ok-rot {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+/* ---------- Okno zgody (makieta okna Slacka/Microsoftu) ---------- */
+
+.ob-modal {
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  display: grid;
+  place-items: center;
+  padding: 20px;
+  background: rgb(12 16 48 / 0.32);
+  animation: ok-fade 160ms ease;
+}
+
+@keyframes ok-fade {
+  from {
+    opacity: 0;
+  }
+}
+
+.ob-popup {
+  width: min(420px, 100%);
+  overflow: hidden;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--r-lg);
+  background: var(--bg);
+  box-shadow: 0 20px 50px rgb(12 16 48 / 0.18);
+  animation: ok-in 200ms var(--ease);
+}
+
+.ob-popup-bar {
+  height: 34px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  border-bottom: 1px solid var(--border);
+  padding: 0 6px 0 12px;
+  background: var(--hover);
+  color: var(--ink-3);
+  font-family: var(--font-mono);
+  font-size: 12px;
+}
+
+.ob-popup-x {
+  width: 26px;
+  height: 26px;
+  display: grid;
+  place-items: center;
+  margin-left: auto;
+  border: 0;
+  border-radius: var(--r-sm);
+  background: none;
+  color: var(--ink-3);
+}
+
+.ob-popup-x:hover {
+  background: var(--hover);
+}
+
+.ob-popup-body {
+  padding: 22px;
+}
+
+.ob-popup-body h2 {
+  font-size: 19px;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+}
+
+.ob-popup-lead {
+  margin: 12px 0 8px;
+  color: var(--ink-3);
+  font-size: var(--text-sm);
+}
+
+.ob-popup-list {
+  display: grid;
+  gap: 8px;
+  font-size: var(--text-md);
+}
+
+.ob-popup-list li {
+  display: flex;
+  gap: 9px;
+}
+
+.ob-popup-list svg {
+  flex: none;
+  margin-top: 3px;
+  color: var(--ok);
+}
+
+.ob-popup-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 22px;
+}
+
+.ob-popup-note {
+  margin-top: 14px;
+  color: var(--ink-3);
+  font-size: 12px;
+  text-align: center;
+}
+
+/* ---------- Telefon ---------- */
+
+@media (max-width: 620px) {
+  .ok-screen {
+    place-items: start center;
+    padding: 16px 12px;
+  }
+
+  .ok-setup {
+    width: 100%;
+    box-sizing: border-box;
+    border-radius: 16px;
+    padding: 24px 18px 22px;
+  }
+
+  .ok-setup h1 {
+    font-size: 28px;
+  }
+
+  .ok-route {
+    grid-template-columns: 46px minmax(0, 1fr) 18px;
+    gap: 13px;
+    padding: 14px;
+  }
+
+  .ok-more {
+    padding-left: 12px;
+    max-width: 100%;
+    overflow-wrap: anywhere;
+  }
+
+  /* iOS Safari powiększa stronę po fokusie pola z czcionką mniejszą niż 16 px i potem trudno ją cofnąć */
+  .ok-field input,
+  .ok-inline input {
+    font-size: 16px;
+  }
+
+  .ok-list.is-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .ok-actions .ok-save {
+    flex: 1;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html:not(.force-motion) *,
+  html:not(.force-motion) *::before,
+  html:not(.force-motion) *::after {
+    animation-duration: 1ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 1ms !important;
+  }
+}
+
+/* ---------- Łączenie konta AI zdalnie: trzy kroki z małym obrazkiem ---------- */
+
+.ok-kroki {
+  display: grid;
+  gap: 14px;
+  width: 100%;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.ok-krok {
+  display: grid;
+  grid-template-columns: 22px minmax(0, 1fr);
+  gap: 10px;
+  align-items: start;
+}
+
+.ok-krok-nr {
+  width: 22px;
+  height: 22px;
+  display: grid;
+  place-items: center;
+  border: 1px solid var(--border-strong);
+  border-radius: 999px;
+  color: var(--ink-2);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.ok-krok.is-done .ok-krok-nr {
+  border-color: var(--ok);
+  background: var(--ok);
+  color: #fff;
+}
+
+.ok-krok-tresc {
+  display: grid;
+  justify-items: start;
+  gap: 8px;
+  min-width: 0;
+}
+
+.ok-krok-tresc b {
+  color: var(--ink);
+  font-weight: 600;
+}
+
+.ok-krok-tresc .ok-inline,
+.ok-krok-tresc .ok-field {
+  width: 100%;
+  max-width: 420px;
+}
+
+.ok-krok-inny {
+  padding-left: 32px;
+  color: var(--ink-3);
+}
+
+.ok-link {
+  border: 0;
+  padding: 0;
+  background: none;
+  color: var(--accent);
+  font: inherit;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.ok-sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.ok-podglad {
+  width: 100%;
+  max-width: 320px;
+  height: auto;
+}
+
+.ok-podglad .p-okno {
+  fill: var(--bg);
+  stroke: var(--border-strong);
+}
+
+.ok-podglad .p-pasek {
+  fill: var(--surface);
+}
+
+.ok-podglad .p-kropka {
+  fill: var(--border-strong);
+}
+
+.ok-podglad .p-linia {
+  fill: var(--line);
+}
+
+.ok-podglad .p-pole {
+  fill: var(--surface);
+  stroke: var(--border-strong);
+}
+
+.ok-podglad .p-kod {
+  fill: var(--ink-2);
+  font: 12px var(--font-mono);
+}
+
+.ok-podglad .p-przycisk,
+.ok-podglad .p-adres {
+  fill: var(--accent-soft);
+  stroke: var(--accent);
+  stroke-width: 2;
+}
+
+.ok-podglad .p-przycisk-tekst {
+  fill: var(--accent);
+  font: 600 12px var(--font-sans);
+}
+
+.ok-podglad .p-adres-tekst {
+  fill: var(--ink);
+  font: 10px var(--font-mono);
+}
+
+.ok-podglad .p-blad-tytul {
+  fill: var(--ink-2);
+  font: 600 12px var(--font-sans);
+}
+
+.ok-podglad .p-blad-opis {
+  fill: var(--ink-3);
+  font: 11px var(--font-sans);
+}
+
+/* Pobieranie aplikacji na komputer */
+a.ok-save.ok-pobierz {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  text-decoration: none;
+}
+.ok-kroki-pobierania {
+  margin: 18px 0 8px;
+  padding-left: 20px;
+  display: grid;
+  gap: 6px;
+  color: var(--ink-3);
+  font-size: 14px;
+}
+
+/* Krok pod wstępem: ten sam odstęp, co przy liście komunikatorów */
+.ok-slack-kroki {
+  margin-top: 28px;
+}
+
+/* Slack jednym przyciskiem: czekamy na „Zezwól” w Slacku */
+.ok-slack-czekam {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  margin: 0 0 16px;
+  padding: 16px 18px;
+  border-radius: 14px;
+  background: var(--paper-2, #f6f3ee);
+}
+.ok-slack-czekam > span {
+  display: grid;
+  gap: 4px;
+  font-size: var(--text-md);
+}
+.ok-slack-czekam small {
+  color: var(--ink-3);
+  font-size: 14px;
+}
+
+/* Slack w aplikacji na komputer: trzy kroki z tokenami (zaawansowane) */
+.ok-slack-kroki ol {
+  margin: 0 0 12px;
+  padding-left: 20px;
+  display: grid;
+  gap: 14px;
+  font-size: var(--text-md);
+  color: var(--ink-2);
+}
+.ok-slack-kroki li > div {
+  margin-top: 8px;
+}
+.ok-slack-kroki a.ok-small {
+  display: inline-flex;
+  text-decoration: none;
+}
+.ok-slack-kroki input {
+  width: 100%;
+  max-width: 420px;
+}
+
+/* „Na tym komputerze” na stronie: uruchom albo pobierz aplikację, bez Terminala */
+.ok-uruchom > p[role='status'] {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--ink-2);
+}
+.ok-uruchom-przyciski {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin: 14px 0 4px;
+}
+a.ok-small.ok-pobierz {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  text-decoration: none;
+}
+.ok-dla-programistow {
+  margin-top: 12px;
+  color: var(--ink-3);
+  font-size: 13px;
+}
+.ok-dla-programistow summary {
+  cursor: pointer;
+}
+.ok-dla-programistow .ok-code {
+  margin-top: 8px;
+}
+
+/* Wyjście z sytuacji „u mnie nie działa” i „nie mam konta”: zwinięte, żeby nie konkurowało z głównym przyciskiem. */
+.ok-nie-dziala {
+  margin-top: 14px;
+  color: var(--ink-2);
+  font-size: var(--text-sm);
+  line-height: 1.5;
+}
+.ok-nie-dziala summary {
+  width: fit-content;
+  color: var(--ink-3);
+  cursor: pointer;
+}
+.ok-nie-dziala summary:hover {
+  color: var(--ink);
+}
+.ok-nie-dziala p {
+  margin: 8px 0 0;
+  max-width: 460px;
+}
+
+/* ---------- Pasek strony nad konfiguracją (tylko w przeglądarce) ---------- */
+
+.ok-screen:has(> .ok-site) {
+  padding-top: 104px;
+}
+
+.ok-site {
+  position: absolute;
+  top: 20px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: min(100% - 48px, 1120px);
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  height: 56px;
+  padding: 0 10px 0 18px;
+  border: 1px solid rgb(255 255 255 / 0.7);
+  border-radius: 14px;
+  background: rgb(255 255 255 / 0.78);
+  box-shadow: 0 1px 2px rgb(12 16 48 / 0.05), 0 12px 32px rgb(12 16 48 / 0.1);
+  backdrop-filter: blur(20px) saturate(1.2);
+  -webkit-backdrop-filter: blur(20px) saturate(1.2);
+}
+
+.ok-site-logo {
+  margin-right: auto;
+  border-radius: var(--r-sm);
+  color: var(--ink);
+  text-decoration: none;
+}
+
+.ok-site .logo {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.ok-site .logo .mark {
+  color: var(--accent);
+}
+
+.ok-site .logo-word {
+  font-size: 17px;
+  font-weight: 650;
+  letter-spacing: -0.02em;
+}
+
+.ok-site-link,
+.ok-site-icon {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  height: 36px;
+  border-radius: var(--r-md);
+  color: var(--ink-2);
+  font-size: var(--text-lg);
+  font-weight: 500;
+  text-decoration: none;
+  transition:
+    background-color 160ms var(--ease),
+    color 160ms var(--ease);
+}
+
+.ok-site-link {
+  padding: 0 14px 0 12px;
+}
+
+.ok-site-icon {
+  justify-content: center;
+  width: 36px;
+}
+
+.ok-site-link:hover,
+.ok-site-icon:hover {
+  background: var(--hover);
+  color: var(--ink);
+}
+
+@media (max-width: 640px) {
+  .ok-screen:has(> .ok-site) {
+    padding-top: 88px;
+  }
+
+  .ok-site {
+    top: 12px;
+    width: calc(100% - 24px);
+    height: 52px;
+    padding-left: 14px;
+  }
+}
+
+/* ---------- „Uruchom Kamila na tym komputerze”: trzy kroki instalacji (11.12.2026) ---------- */
+
+.ok-inst {
+  display: grid;
+  gap: 18px;
+}
+
+.ok-inst-kroki {
+  margin: 10px 0 0;
+  padding: 0;
+  list-style: none;
+  border: 1px solid var(--border);
+  border-radius: var(--r-lg);
+  background: var(--bg);
+}
+
+.ok-inst-krok {
+  position: relative;
+  display: grid;
+  grid-template-columns: 28px minmax(0, 1fr);
+  column-gap: 16px;
+  padding: 20px 22px 22px;
+}
+
+.ok-inst-krok + .ok-inst-krok {
+  border-top: 1px solid var(--border);
+}
+
+.ok-inst-nr {
+  position: relative;
+  z-index: 1;
+  width: 28px;
+  height: 28px;
+  display: grid;
+  place-items: center;
+  border-radius: 999px;
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-size: var(--text-md);
+  font-weight: 650;
+}
+
+.ok-inst-krok.is-teraz .ok-inst-nr {
+  background: var(--accent);
+  color: #fff;
+}
+
+.ok-inst-tresc h2 {
+  margin: 3px 0 2px;
+  font-size: var(--text-lg);
+  font-weight: 620;
+  line-height: 22px;
+}
+
+.ok-inst-tresc > p {
+  margin: 0;
+  color: var(--ink-2);
+  font-size: var(--text-md);
+  line-height: 21px;
+}
+
+.ok-inst-akcje {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 16px;
+  margin-top: 14px;
+}
+
+.ok-inst-akcje .ok-save {
+  min-width: 0;
+  min-height: 44px;
+  padding: 0 18px;
+  background: var(--accent);
+  border-color: var(--accent);
+}
+
+.ok-inst-akcje .ok-save:hover {
+  background: var(--ink);
+  border-color: var(--ink);
+}
+
+.ok-inst-inny {
+  color: var(--ink-3);
+  font-size: var(--text-md);
+  text-decoration: underline;
+  text-decoration-color: var(--line);
+  text-underline-offset: 3px;
+}
+
+.ok-inst-inny:hover {
+  color: var(--ink);
+  text-decoration-color: currentColor;
+}
+
+.ok-inst-uruchom {
+  min-height: 36px;
+  padding: 0 14px;
+  font-size: var(--text-md);
+}
+
+.ok-inst-krok.is-teraz .ok-inst-uruchom {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.ok-inst-pomoc {
+  margin-top: 10px;
+  font-size: var(--text-md);
+}
+
+.ok-inst-pomoc summary {
+  width: fit-content;
+  color: var(--ink-3);
+  cursor: pointer;
+}
+
+.ok-inst-pomoc summary:hover {
+  color: var(--ink);
+}
+
+.ok-inst-pomoc p {
+  margin: 8px 0 0;
+  max-width: 460px;
+  color: var(--ink-2);
+  line-height: 21px;
+}
+
+.ok-inst-uwaga {
+  margin-top: 10px !important;
+  color: var(--ink-3) !important;
+}
+
+.ok-inst-stan {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 0;
+  color: var(--ink-2);
+  font-size: var(--text-md);
+}
+
+.ok-inst-blad {
+  margin: 0;
+  border-radius: var(--r-md);
+  padding: 10px 14px;
+  background: rgb(214 69 69 / 0.08);
+  color: #a3262b;
+  font-size: var(--text-md);
+}
+
+.ok-inst-drobne {
+  margin: 0;
+  color: var(--ink-3);
+  font-size: var(--text-sm);
+  line-height: 19px;
+}
+
+.ok-inst-alt {
+  margin: 20px 0 0;
+  border-top: 1px solid var(--border);
+  padding-top: 18px;
+  color: var(--ink-2);
+  font-size: var(--text-md);
+}
+
+/* Prosty ekran /start/ na stronie: pierwsze otwarcie aplikacji bez podpisu Apple (usunąć po podpisaniu) */
+.ok-inst-tresc h3.ok-start-h {
+  margin: 18px 0 2px;
+  font-size: var(--text-md);
+  font-weight: 620;
+  line-height: 21px;
+}
+
+.ok-kroki-pobierania.ok-start-kroki {
+  margin: 8px 0 0;
+  color: var(--ink-2);
+  line-height: 21px;
+}
+
+@media (max-width: 640px) {
+  .ok-inst-krok {
+    column-gap: 12px;
+    padding: 16px 16px 18px;
+  }
+
+}
+
+/* Telefon: „Połącz z moim komputerem” (pilot przez kod QR), serwer w UE jako druga droga */
+.ok-telefon-tytul {
+  margin: 20px 0 10px;
+  font-size: var(--text-md);
+  font-weight: 600;
+  color: var(--ink-1, inherit);
+}
+.ok-telefon-kroki {
+  margin: 0 0 12px;
+  padding-left: 20px;
+  display: grid;
+  gap: 10px;
+  color: var(--ink-2);
+  font-size: var(--text-md);
+}
+.ok-telefon small {
+  color: var(--ink-3);
+}
+.ok-telefon-albo {
+  margin: 18px 0 0;
+  color: var(--ink-3);
+  font-size: 14px;
+}
+
+/* Przycisk „Aktualizuj” (tylko w aplikacji na komputer, gdy jest nowsza wersja). */
+.ok-aktualizacja {
+  position: fixed;
+  right: 16px;
+  bottom: 16px;
+  z-index: 1000;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  max-width: min(440px, calc(100vw - 32px));
+  padding: 10px 10px 10px 16px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--r-lg);
+  background: var(--bg);
+  color: var(--ink);
+  font-size: var(--text-md);
+  box-shadow: 0 8px 28px rgb(12 16 48 / 0.12);
+}
+
+.ok-aktualizacja button {
+  flex: none;
+  min-height: 34px;
+  border: 1px solid var(--ink);
+  border-radius: var(--r-md);
+  padding: 6px 14px;
+  background: var(--ink);
+  color: #fff;
+  font-size: var(--text-md);
+  font-weight: 620;
+}
+
+/* Slack w aplikacji (Komunikatory.tsx): błąd i krótkie zdania pod przyciskiem. */
+.kk-blad {
+  margin: 0;
+  color: var(--k-danger, #b42318);
+}
+.kk-hero p {
+  margin: 0;
+  max-width: 52ch;
+}
+
+/* Powitanie: ręka Kamila przy pierwszym uruchomieniu aplikacji (ui/Powitanie.tsx). */
+.powitanie {
+  position: fixed;
+  inset: 0;
+  z-index: 1000;
+  cursor: pointer;
+}
+.powitanie svg {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+.powitanie-pomin {
+  position: absolute;
+  right: 20px;
+  bottom: 20px;
+  padding: 6px 14px;
+  border: 1px solid var(--border-strong);
+  border-radius: 999px;
+  background: rgb(255 255 255 / 0.9);
+  color: var(--ink-2);
+  font: inherit;
+  font-size: var(--text-sm);
+  cursor: pointer;
+}
+.powitanie-pomin:hover {
+  color: var(--ink);
+  background: #fff;
+}
+
+/* ---------- Pierwsze uruchomienie: „Połącz swoje konto Claude albo ChatGPT” (konto z tego komputera na wierzchu) ---------- */
+.ok-pierwsze {
+  display: grid;
+  gap: 14px;
+  margin-top: 10px;
+  text-align: left;
+}
+
+.ok-pierwsze .ok-list {
+  margin-top: 0;
+}
+
+/* Lista pierwszych zadań na „Gotowe” ma tę samą nazwę, ale wiersze oddzielają linie, nie odstępy. */
+ul.ok-pierwsze {
+  gap: 0;
+  margin-top: 28px;
+}
+
+.ok-pierwsze-lokalne {
+  display: grid;
+  gap: 8px;
+}
+
+.ok-pierwsze-lead {
+  margin: 0;
+  color: var(--ink-2, #3b3f58);
+  font-size: var(--text-sm);
+  line-height: 19px;
+}
+
+.ok-pierwsze-btn {
+  min-height: 64px;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  box-sizing: border-box;
+  width: 100%;
+  padding: 11px 14px 11px 12px;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  background: #fff;
+  color: var(--ink);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.ok-pierwsze-btn.is-glowny {
+  border-color: var(--ink);
+  box-shadow: inset 0 0 0 0.5px var(--ink), 0 6px 18px rgb(12 16 48 / 0.07);
+}
+
+.ok-pierwsze-btn:disabled {
+  cursor: default;
+  opacity: 0.7;
+}
+
+.ok-pierwsze-inne {
+  display: grid;
+  gap: 8px;
+}
+
+.ok-lokalne-info {
+  margin: 4px 0 0;
+  color: var(--k-3, var(--ink-3));
+  font-size: 13px;
+}
+
+.ok-pierwsze-serwer {
+  margin: 14px 0 0;
+  color: var(--ink-3);
+}
+
+/* Ten sam ekran na pulpicie aplikacji, dopóki żadne konto AI nie jest połączone. */
+.ka-pierwsze {
+  display: grid;
+  gap: 10px;
+  margin-bottom: 24px;
+}
+
+.ka-pierwsze h1 {
+  margin-bottom: 0;
+}
+
+.ka-pierwsze-intro {
+  margin: 0 0 6px;
+  color: var(--k-2, inherit);
+  text-align: center;
+}
+
+/* „Serwer w UE wkrótce”: lista oczekujących zamiast konfiguracji serwera. */
+.ok-serwer-punkty {
+  display: grid;
+  gap: 8px;
+  margin: 4px 0 0;
+  padding: 0 0 0 20px;
+  color: var(--ink-2);
+  font-size: var(--text-md);
+  line-height: 1.45;
+}
+
+.ok-serwer-form {
+  display: grid;
+  gap: 14px;
+  margin-top: 20px;
+}
+
+/* Pole-pułapka na automaty: niewidoczne dla człowieka i czytnika ekranu, ale obecne w formularzu. */
+.ok-pulapka {
+  position: absolute;
+  left: -10000px;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  opacity: 0;
+}
+
+.ok-zgoda {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  color: var(--ink-2);
+  font-size: var(--text-sm);
+  line-height: 1.45;
+}
+
+.ok-zgoda input {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  margin: 2px 0 0;
+}
+
+.ok-zgoda a {
+  color: inherit;
+  text-decoration: underline;
+}
+
+.ok-turnstile {
+  min-height: 65px;
+}
+
+/* Palec na ekranie dotykowym: pasek strony i małe przyciski mają co najmniej 44 px. */
+@media (pointer: coarse) {
+  .ok-site-logo {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+  }
+
+  .ok-site-link,
+  .ok-site-icon {
+    height: 44px;
+  }
+
+  .ok-site-icon {
+    width: 44px;
+  }
+
+  .ok-small {
+    min-height: 44px;
+  }
+}
+
+/* ---------- Kamil na serwerze: zakup, przygotowanie i „Twój serwer” (onboarding/Serwer.tsx, TwojSerwer.tsx) ---------- */
+
+.ok-setup > .ok-serwer-punkty {
+  margin-top: 22px;
+}
+
+.ok-auto .ok-serwer-punkty,
+.ok-serwer-wkrotce .ok-serwer-punkty {
+  list-style: disc;
+}
+
+.ok-serwer-wkrotce .ok-serwer-punkty {
+  margin-top: 18px;
+}
+
+.ok-auto .ok-serwer-punkty ::marker {
+  color: var(--ink-3);
+}
+
+.ok-auto .ok-err {
+  color: var(--zle, #a3262b);
+}
+
+.ok-sr-urzadzenia li {
+  min-height: 48px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  border-top: 1px solid var(--border);
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+
+.ok-sr-urzadzenia span small {
+  display: block;
+}
+
+.ok-sr-urzadzenia small {
+  color: var(--ink-3);
+}
+
+.ok-sr-kup {
+  display: grid;
+  gap: 16px;
+  margin-top: 22px;
+}
+
+.ok-sr-kup .ok-list,
+.ok-sr-kup .ok-actions {
+  margin-top: 0;
+}
+
+.ok-sr-kup .ok-field small {
+  color: var(--ink-3);
+  font-weight: 400;
+}
+
+.ok-sr-opis,
+.ok-sr-uwaga {
+  color: var(--ink-2);
+  font-size: var(--text-md);
+  line-height: 1.5;
+}
+
+.ok-setup > .ok-sr-opis,
+.ok-setup > .ok-sr-uwaga {
+  margin-top: 20px;
+}
+
+.ok-setup > .ok-err {
+  margin-top: 16px;
+}
+
+.ok-sr-drobne {
+  color: var(--ink-3);
+  font-size: var(--text-sm);
+  line-height: 1.5;
+}
+
+.ok-setup > .ok-sr-drobne {
+  margin-top: 18px;
+}
+
+.ok-sr-czekam {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  margin-top: 22px;
+  color: var(--ink-2);
+  font-size: var(--text-md);
+  line-height: 1.5;
+}
+
+.ok-sr-czekam .ok-spin {
+  flex: none;
+  margin-top: 4px;
+}
+
+/* Prawdziwe etapy ze stanu zamówienia: bez procentów i bez obiecanego czasu. */
+.ok-sr-etapy {
+  display: grid;
+  gap: 14px;
+  margin: 26px 0 0;
+  padding: 0;
+  list-style: none;
+  font-size: var(--text-lg);
+}
+
+.ok-sr-etapy li {
+  display: grid;
+  grid-template-columns: 20px minmax(0, 1fr);
+  align-items: center;
+  gap: 12px;
+  color: var(--ink-3);
+}
+
+.ok-sr-etapy svg {
+  justify-self: center;
+}
+
+.ok-sr-etapy .is-gotowy {
+  color: var(--ink-2);
+}
+
+.ok-sr-etapy .is-gotowy svg {
+  color: var(--ok);
+}
+
+.ok-sr-etapy .is-teraz {
+  color: var(--ink);
+  font-weight: 560;
+}
+
+/* Ekran zakupu (onboarding/WyborPlanu.tsx): lewa strona mówi, co się kupuje, prawa ile się płaci. */
+.ok-zakup {
+  --miekkie: #f4f6fe;
+
+  display: block;
+  padding: clamp(36px, calc(8vh - 28px), 96px) 32px 48px;
+}
+
+.ok-zakup-srodek {
+  max-width: 1040px;
+  margin: 0 auto;
+}
+
+/* Pasek leży wprost na zdjęciu. */
+.ok-zakup-pasek {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 18px;
+  color: #0c1030;
+}
+
+.ok-zakup-pasek .ok-back {
+  width: 34px;
+  height: 34px;
+  margin: 0 0 0 -8px;
+  color: inherit;
+}
+
+.ok-zakup-pasek .ok-back:hover {
+  background: rgb(12 16 48 / 0.08);
+}
+
+.ok-zakup-pasek .ok-site-logo {
+  display: inline-flex;
+  margin: 0;
+  color: inherit;
+}
+
+.ok-zakup-pasek .logo {
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+}
+
+.ok-zakup-pasek .logo .mark {
+  color: #2340e8;
+}
+
+.ok-zakup-pasek .logo-word {
+  line-height: 1;
+  font-size: 18px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+
+.ok-zakup-mam {
+  min-height: 34px;
+  white-space: nowrap;
+  margin-left: auto;
+  border: 0;
+  border-radius: var(--r-md);
+  padding: 0 2px;
+  background: none;
+  color: inherit;
+  font-size: 15px;
+  font-weight: 500;
+}
+
+a.ok-zakup-mam {
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-end;
+  text-decoration: none;
+}
+
+.ok-zakup-mam:hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.ok-zakup-pasek :focus-visible {
+  outline-color: #0c1030;
+}
+
+.ok-zakup-karta {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 444px;
+  border-radius: 20px;
+  background: var(--bg);
+  box-shadow: 0 24px 70px rgb(12 16 48 / 0.24);
+  overflow: hidden;
+  font-size: 15px;
+  animation: ok-in 220ms var(--ease);
+}
+
+.ok-zakup-co {
+  padding: 40px 40px 36px;
+}
+
+.ok-zakup-ile {
+  display: flex;
+  flex-direction: column;
+  border-left: 1px solid var(--line);
+  padding: 40px 36px 36px;
+  background: var(--miekkie);
+}
+
+.ok-zakup h1 {
+  font-size: 34px;
+  font-weight: 600;
+  letter-spacing: -0.025em;
+  line-height: 1.12;
+}
+
+.ok-zakup h1:focus {
+  outline: none;
+}
+
+.ok-zakup-intro {
+  margin-top: 10px;
+  color: var(--ink-2);
+  font-size: 16px;
+  text-wrap: balance;
+}
+
+.ok-zakup-cena-telefon {
+  display: none;
+}
+
+.ok-zakup-dane {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  margin: 26px 0 0;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+}
+
+.ok-zakup-dane div {
+  display: grid;
+  grid-template-columns: 24px minmax(0, 1fr);
+  column-gap: 14px;
+  padding: 18px 20px;
+}
+
+.ok-zakup-dane div:nth-child(odd) {
+  border-right: 1px solid var(--line);
+}
+
+.ok-zakup-dane div:nth-child(-n + 2) {
+  border-bottom: 1px solid var(--line);
+}
+
+.ok-zakup-dane svg {
+  grid-row: 1 / 3;
+  margin-top: 3px;
+  color: var(--accent);
+}
+
+/* Liczba stoi nad nazwą, a czytnik ekranu i tak słyszy najpierw nazwę. */
+.ok-zakup-dane dd {
+  grid-area: 1 / 2;
+  margin: 0;
+  font-size: 23px;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+  line-height: 1.25;
+}
+
+.ok-zakup-dane dt {
+  grid-area: 2 / 2;
+  color: var(--ink-3);
+  font-size: 14px;
+}
+
+.ok-zakup-wcenie {
+  display: grid;
+  gap: 10px;
+  margin-top: 24px;
+}
+
+.ok-zakup-wcenie li {
+  display: flex;
+  gap: 11px;
+  color: var(--ink-2);
+}
+
+.ok-zakup-wcenie svg {
+  flex: none;
+  margin-top: 2px;
+  color: var(--accent);
+}
+
+.ok-zakup-konto {
+  margin-top: 24px;
+  border-top: 1px solid var(--line);
+  padding-top: 20px;
+  color: var(--ink-2);
+  font-size: 14px;
+  text-wrap: pretty;
+}
+
+.ok-zakup-konto b {
+  color: var(--ink);
+  font-weight: 600;
+}
+
+.ok-zakup h2 {
+  margin-bottom: 14px;
+  font-size: 17px;
+  font-weight: 600;
+}
+
+.ok-zakup-wiersz {
+  display: flex;
+  justify-content: space-between;
+  gap: 16px;
+  color: var(--ink-2);
+}
+
+.ok-zakup-plany {
+  display: grid;
+  gap: 10px;
+}
+
+.ok-zakup-plany input {
+  margin: 0 6px 0 0;
+  accent-color: var(--accent);
+}
+
+.ok-zakup-razem {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 16px;
+  margin-top: 18px;
+  border-top: 1px solid var(--line);
+  padding-top: 16px;
+  font-weight: 600;
+}
+
+.ok-zakup-razem b {
+  font-size: 34px;
+  font-weight: 600;
+  letter-spacing: -0.03em;
+  line-height: 1;
+  white-space: nowrap;
+}
+
+.ok-zakup-drobne {
+  color: var(--ink-3);
+  font-size: 13.5px;
+  text-wrap: pretty;
+}
+
+.ok-zakup-razem + .ok-zakup-drobne {
+  margin-top: 10px;
+}
+
+.ok-zakup h2 + .ok-zakup-drobne {
+  margin: -6px 0 14px;
+}
+
+.ok-zakup-kroki {
+  display: grid;
+  gap: 8px;
+  margin: 22px 0 0;
+  padding: 0;
+  list-style: none;
+  color: var(--ink-2);
+  font-size: 14px;
+}
+
+.ok-zakup-kroki li {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.ok-zakup-kroki span {
+  width: 22px;
+  height: 22px;
+  display: grid;
+  flex: none;
+  place-items: center;
+  box-sizing: border-box;
+  border: 1px solid var(--line);
+  border-radius: 50%;
+  background: var(--bg);
+  color: var(--accent);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+/* Zgody i przycisk trzymają się dołu, gdy lewa strona jest wyższa. */
+.ok-zakup-dol {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 14px;
+  margin-top: auto;
+  padding-top: 26px;
+}
+
+.ok-zakup-powod {
+  color: var(--ink);
+  font-size: 14px;
+  font-weight: 560;
+  line-height: 1.4;
+  text-wrap: balance;
+}
+
+.ok-zakup-powod.ok-err {
+  margin: 0;
+}
+
+.ok-zakup .ok-sr-zamow {
+  margin-top: 6px;
+  border: 0;
+  border-radius: 12px;
+  padding: 16px;
+  font-size: 16px;
+  font-weight: 600;
+}
+
+.ok-zakup .ok-sr-zamow[aria-disabled] {
+  cursor: default;
+}
+
+/* Bez wolnych maszyn nie ma czego zamówić. Powód stoi tuż nad przyciskiem. */
+.ok-zakup .ok-sr-zamow.is-nieczynny {
+  background: var(--line);
+  color: var(--ink-3);
+}
+
+.ok-sr-zgody {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 14px;
+}
+
+.ok-sr-zgody .ok-zgoda {
+  gap: 11px;
+  font-size: 13.5px;
+}
+
+.ok-sr-zgody span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+/* Pole Turnstile. Dopóki nic nie trzeba zaznaczyć, jest puste i nie zabiera miejsca. */
+.ok-zakup-czlowiek:not(:has(*)) {
+  position: absolute;
+}
+
+.ok-zakup-czlowiek:focus {
+  outline: none;
+}
+
+.ok-zakup-pod {
+  margin-top: -4px;
+  text-align: center;
+}
+
+/* Zakup zaczęty w aplikacji: opis serwera już był, zostają kwota, zgody i zapłata. */
+.ok-zakup.is-krotki .ok-zakup-karta {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.ok-zakup.is-krotki .ok-zakup-srodek {
+  max-width: 500px;
+}
+
+.ok-zakup.is-krotki .ok-zakup-ile {
+  border: 0;
+  background: none;
+}
+
+.ok-zakup.is-krotki h1 {
+  font-size: 28px;
+}
+
+.ok-zakup.is-krotki .ok-zakup-intro {
+  margin-bottom: 24px;
+}
+
+.ok-zakup.is-krotki .ok-zakup-wiersz + .ok-zakup-drobne {
+  margin-top: 4px;
+}
+
+/* Własna kratka: systemowa w ciemnym wyglądzie jest szara i wygląda na wyłączoną. */
+.ok-sr-zgody input {
+  display: grid;
+  place-content: center;
+  box-sizing: border-box;
+  width: 20px;
+  height: 20px;
+  margin: 0;
+  border: 1.5px solid var(--ink-3);
+  border-radius: 6px;
+  background: var(--bg);
+  appearance: none;
+  cursor: pointer;
+}
+
+.ok-sr-zgody input:checked {
+  border-color: var(--accent);
+  background: var(--accent);
+}
+
+.ok-sr-zgody input:checked::after {
+  width: 5px;
+  height: 10px;
+  margin-top: -2px;
+  border: solid var(--bg);
+  border-width: 0 2px 2px 0;
+  content: '';
+  transform: rotate(45deg);
+}
+
+/* Kliknięty przycisk pokazał, czego brakuje. */
+.ok-sr-zgody .is-brak {
+  color: var(--zle, #a3262b);
+}
+
+.ok-sr-zgody .is-brak input {
+  border-color: var(--zle, #a3262b);
+  box-shadow: 0 0 0 1px var(--zle, #a3262b);
+}
+
+.ok-sr-zamow {
+  width: 100%;
+  min-height: 48px;
+}
+
+/* Niski ekran laptopa: całość ma się zmieścić bez przewijania, także z komunikatem nad przyciskiem. */
+@media (min-width: 861px) and (max-height: 860px) {
+  .ok-zakup {
+    padding-block: 28px 22px;
+  }
+
+  .ok-zakup-pasek {
+    margin-bottom: 14px;
+  }
+
+  .ok-zakup-co,
+  .ok-zakup-ile {
+    padding-block: 30px 28px;
+  }
+
+  .ok-zakup-kroki {
+    margin-top: 18px;
+  }
+
+  .ok-zakup-dol {
+    padding-top: 20px;
+  }
+}
+
+@media (max-width: 860px) {
+  .ok-zakup {
+    padding: 18px 12px 28px;
+  }
+
+  .ok-zakup-pasek {
+    margin-bottom: 10px;
+    padding: 0 6px;
+  }
+
+  .ok-zakup-pasek .ok-back,
+  .ok-zakup-mam {
+    min-width: 44px;
+    min-height: 44px;
+  }
+
+  .ok-zakup-pasek .ok-back {
+    margin-left: -14px;
+  }
+
+  .ok-zakup-karta {
+    grid-template-columns: minmax(0, 1fr);
+    max-width: 560px;
+    margin: 0 auto;
+  }
+
+  .ok-zakup-co,
+  .ok-zakup-ile {
+    padding: 26px 20px;
+  }
+
+  .ok-zakup-ile {
+    border-top: 1px solid var(--line);
+    border-left: 0;
+  }
+
+  .ok-zakup h1 {
+    font-size: 28px;
+  }
+
+  .ok-zakup-intro {
+    font-size: 15px;
+  }
+
+  .ok-zakup-cena-telefon {
+    display: block;
+    margin-top: 12px;
+    font-size: 17px;
+    font-weight: 600;
+  }
+
+  .ok-zakup-dane div {
+    display: flex;
+    flex-direction: column;
+    padding: 14px;
+  }
+
+  .ok-zakup-dane dt {
+    order: 2;
+    font-size: 13px;
+  }
+
+  .ok-zakup-dane dd {
+    margin-top: 6px;
+    font-size: 19px;
+  }
+}
+
+/* „Twój serwer” */
+.ok-sr-wybor {
+  margin-top: 20px;
+}
+
+.ok-sr-wybor select {
+  min-height: 43px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--r-lg);
+  padding: 0 12px;
+  background: var(--bg);
+  color: var(--ink);
+  font: inherit;
+  font-size: 16px;
+  font-weight: 400;
+}
+
+.ok-sr-stan {
+  display: grid;
+  gap: 6px;
+  margin-top: 22px;
+  color: var(--ink-2);
+  font-size: var(--text-lg);
+  line-height: 1.5;
+}
+
+.ok-sr-stan b {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  color: var(--ink);
+  font-size: 18px;
+  font-weight: 600;
+}
+
+.ok-sr-stan i {
+  width: 10px;
+  height: 10px;
+  flex: none;
+  border-radius: 999px;
+  background: var(--ink-3);
+}
+
+.ok-sr-stan.is-dobrze i {
+  background: var(--ok);
+}
+
+.ok-sr-stan.is-uwaga i {
+  background: #d98a00;
+}
+
+.ok-sr-stan.is-zle i {
+  background: var(--zle, #a3262b);
+}
+
+.ok-sr-glowny {
+  justify-content: flex-start;
+}
+
+.ok-sr-fakty {
+  display: grid;
+  gap: 8px;
+  margin: 26px 0 0;
+  border-top: 1px solid var(--border);
+  padding-top: 18px;
+  font-size: var(--text-md);
+}
+
+.ok-sr-fakty div {
+  display: flex;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.ok-sr-fakty dt {
+  color: var(--ink-3);
+}
+
+.ok-sr-fakty dd {
+  margin: 0;
+  text-align: end;
+}
+
+.ok-sr-czynnosci {
+  margin-top: 18px;
+  border-top: 1px solid var(--border);
+  padding-top: 8px;
+}
+
+.ok-sr-czynnosci button {
+  width: calc(100% + 20px);
+  min-height: 52px;
+  display: grid;
+  grid-template-columns: 20px minmax(0, 1fr) 16px;
+  align-items: center;
+  gap: 12px;
+  margin: 0 -10px;
+  border: 0;
+  border-radius: var(--r-md);
+  padding: 8px 10px;
+  background: none;
+  color: var(--ink);
+  text-align: start;
+}
+
+.ok-sr-czynnosci button:hover:not(:disabled) {
+  background: var(--hover);
+}
+
+.ok-sr-czynnosci button:disabled {
+  cursor: default;
+  opacity: 0.5;
+}
+
+.ok-sr-czynnosci b {
+  display: block;
+  font-size: var(--text-md);
+  font-weight: 560;
+}
+
+.ok-sr-czynnosci small {
+  color: var(--ink-3);
+  font-size: var(--text-sm);
+}
+
+.ok-sr-czynnosci svg {
+  color: var(--ink-3);
+}
+
+.ok-sr-czynnosci .is-grozne,
+.ok-sr-czynnosci .is-grozne svg {
+  color: var(--zle, #a3262b);
+}
+
+.ok-sr-pytanie {
+  display: grid;
+  gap: 14px;
+  color: var(--ink-2);
+  font-size: var(--text-md);
+  line-height: 1.5;
+}
+
+.ok-sr-postep {
+  width: 100%;
+  accent-color: var(--accent);
+}
+
+.ok-sr-pytanie .ok-sr-czekam {
+  margin-top: 0;
+}
+
+.ok-sr-pytanie h2 {
+  color: var(--ink);
+  text-wrap: balance;
+}
+
+.ok-sr-pytanie .ob-popup-actions {
+  flex-wrap: wrap;
+  margin-top: 6px;
+}
+
+.ok-save.is-grozne:not(:disabled) {
+  border-color: #a3262b;
+  background: #a3262b;
+  color: #fff;
+}
+
+.ok-auto a.ok-save,
+.ok-auto a.ok-later {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+}
+
+@media (max-width: 620px) {
+  .ok-auto .ok-actions:has(.ok-later) {
+    flex-direction: column-reverse;
+    align-items: stretch;
+  }
+
+  .ok-auto .ok-actions .ok-save {
+    min-height: 46px;
+  }
+
+  .ok-sr-glowny {
+    justify-content: stretch;
+  }
+
+  .ok-sr-pytanie .ob-popup-actions > * {
+    flex: 1 1 auto;
+    min-height: 44px;
+  }
+}
+
+/* Ciemny wygląd tych ekranów (reszta konfiguracji jest jasna, bo leży na jasnym zdjęciu). */
+html:has(.ok-ciemny):not(:has(.ok-nad)) {
+  background: #0d1020;
+  color-scheme: dark;
+}
+
+.ok-ciemny {
+  --bg: #1b1f33;
+  --surface: #23283f;
+  --ink: #eef0fa;
+  --ink-2: #c3c8de;
+  --ink-3: #9aa1bf;
+  --line: #333955;
+  --accent: #9aabff;
+  --accent-soft: #262d52;
+  --ok: #3ecb7c;
+  --zle: #ff9a9e;
+  --border: rgb(255 255 255 / 0.1);
+  --border-strong: rgb(255 255 255 / 0.18);
+  --hover: rgb(255 255 255 / 0.07);
+
+  background: #0d1020;
+  color: var(--ink);
+  accent-color: var(--accent);
+}
+
+.ok-ciemny .ok-bg {
+  filter: brightness(0.32) saturate(0.8);
+}
+
+.ok-ciemny .ok-setup {
+  border-color: rgb(255 255 255 / 0.1);
+  background: rgb(20 23 40 / 0.93);
+  box-shadow: 0 24px 60px rgb(0 0 0 / 0.45);
+}
+
+.ok-ciemny .ok-site {
+  border-color: rgb(255 255 255 / 0.1);
+  background: rgb(20 23 40 / 0.82);
+}
+
+.ok-ciemny .ok-save,
+.ok-ciemny .ok-small.is-dark,
+.ok-ciemny .ok-done svg,
+.ok-ciemny .ok-check {
+  color: #14172a;
+}
+
+.ok-ciemny .ok-save:disabled {
+  background: rgb(255 255 255 / 0.1);
+  color: rgb(255 255 255 / 0.45);
+}
+
+.ok-ciemny .ok-check {
+  border-color: rgb(255 255 255 / 0.3);
+}
+
+.ok-ciemny .ok-list > .is-pick:hover,
+.ok-ciemny .ok-list > .ok-option:hover {
+  border-color: rgb(255 255 255 / 0.34);
+}
+
+.ok-ciemny .ok-route-icon:not(:has(.mark-tile)),
+.ok-ciemny .ok-tile {
+  border-color: var(--border);
+  background: #fff;
+  color: #0c1030;
+}
+
+.ok-ciemny .ok-err,
+.ok-ciemny [role='alert'] {
+  color: var(--zle);
+}
+
+.ok-ciemny .ok-pierwsze-btn {
+  border-color: var(--border-strong);
+  background: var(--surface);
+  color: var(--ink);
+}
+
+.ok-ciemny .ob-modal {
+  background: rgb(0 0 0 / 0.55);
+}
+
+.ok-ciemny.ok-zakup {
+  --bg: #10142f;
+  --miekkie: #171c3d;
+  --ink: #f1f3ff;
+  --ink-2: #c3c8e4;
+  --ink-3: #979dbf;
+  --line: #2a3058;
+  --accent: #8fa2ff;
+}
+
+.ok-ciemny.ok-zakup .ok-sr-zamow:not(.is-nieczynny) {
+  background: #fff;
+  color: #0c1030;
+}
+
+/* Zdjęcie jest tu przyciemnione, więc pasek nad kartą jest jasny. */
+.ok-ciemny .ok-zakup-pasek {
+  color: var(--ink);
+}
+
+.ok-ciemny .ok-zakup-pasek .logo .mark {
+  color: var(--accent);
+}
+
+.ok-ciemny .ok-zakup-pasek .ok-back:hover {
+  background: var(--hover);
+}
+
+.ok-ciemny .ok-zakup-pasek :focus-visible {
+  outline-color: var(--ink);
+}
+
+/* Ekrany serwera otwarte nad aplikacją (app/SerwerPodReka.tsx). */
+.ok-nad {
+  position: fixed;
+  inset: 0;
+  z-index: 90;
+  overflow: auto;
+  overscroll-behavior: contain;
+}

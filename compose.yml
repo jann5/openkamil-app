@@ -1,0 +1,52 @@
+# Serwer zespołu na jednej maszynie: `docker compose up`.
+# Wymaga .env z OPENKAMIL_BAZA_HASLO (wzór: .env.example).
+# Slack włącza się, gdy w .env są SLACK_BOT_TOKEN i SLACK_APP_TOKEN.
+# Konto AI: `docker compose exec kamil openkamil podlacz ai`.
+services:
+  kamil:
+    build: .
+    image: openkamil:dev
+    restart: unless-stopped
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      OPENKAMIL_BAZA_URL: postgresql+psycopg://kamil:${OPENKAMIL_BAZA_HASLO:?ustaw OPENKAMIL_BAZA_HASLO w .env}@baza:5432/kamil
+      # Programy Claude i ChatGPT Kamil pobiera przy pierwszym łączeniu konta, na trwały wolumin.
+      OPENKAMIL_KATALOG_CLI: /dane/programy
+      OPENKAMIL_INSTALUJ_PROGRAMY: "true"
+      # To polecenie Kamil podaje w Slacku, gdy konta AI brakuje albo logowanie wygasło.
+      OPENKAMIL_POLECENIE_AI: docker compose exec kamil openkamil podlacz ai
+    depends_on:
+      baza:
+        condition: service_healthy
+    volumes:
+      - dane:/dane
+    ports:
+      - "127.0.0.1:8000:8000"
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+
+  # Baza zespołu. Bez portu na zewnątrz: widzi ją tylko serwer Kamila w sieci compose.
+  baza:
+    image: postgres:18-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: kamil
+      POSTGRES_DB: kamil
+      POSTGRES_PASSWORD: ${OPENKAMIL_BAZA_HASLO:?ustaw OPENKAMIL_BAZA_HASLO w .env}
+    volumes:
+      - baza:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U kamil -d kamil"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+    security_opt: ["no-new-privileges:true"]
+
+volumes:
+  dane:
+  baza:

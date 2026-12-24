@@ -1,0 +1,294 @@
+<!doctype html>
+<html lang="pl">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'self' 'unsafe-inline'">
+<meta name="color-scheme" content="light dark">
+<title data-t="pasek.sejfNazwa"></title>
+<style>
+  /* Okienko „Hasła Kamila” pod polem logowania na karcie. Barwy i krój jak w pasku i głównym oknie (--k-*). */
+  :root {
+    --biel: #ffffff; --atrament: #0d0d0d; --drugi: #5d5d5d; --slaby: #6e6e6e; --linia: rgb(0 0 0 / 0.1); --hover: rgb(0 0 0 / 0.05);
+    --pole: #ffffff; --pole-hover: #fafafa; --akcent: #2340e8; --akcent-hover: #1a32c7; --akcent-tlo: #e4e8fd; --akcent-tekst: #1a32c7;
+    --ok: #16a34a; --ok-tlo: #e7f6ec; --zle: #d92d20; --znak: #a3a3a3; --cien: 0 8px 24px rgb(0 0 0 / 0.12), 0 1px 2px rgb(0 0 0 / 0.08);
+    --ease: cubic-bezier(0.22, 1, 0.36, 1);
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --biel: #1f1f1f; --atrament: #ececec; --drugi: #b4b4b4; --slaby: #8e8e8e; --linia: rgb(255 255 255 / 0.12); --hover: rgb(255 255 255 / 0.07);
+      --pole: #181818; --pole-hover: #1c1c1c; --akcent: #6d82ff; --akcent-hover: #8796ff; --akcent-tlo: #2b3266; --akcent-tekst: #b9c3ff;
+      --ok: #4ade80; --ok-tlo: #17351f; --zle: #ff7a6e; --znak: #5c5c5c; --cien: 0 8px 24px rgb(0 0 0 / 0.5), 0 1px 2px rgb(0 0 0 / 0.35);
+    }
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; background: transparent; color: var(--atrament); overflow: hidden;
+    font: 13px/1.4 ui-sans-serif, -apple-system, system-ui, 'Segoe UI', Helvetica, Arial, sans-serif; -webkit-font-smoothing: antialiased; }
+  /* Margines na cień: widok okienka jest przezroczysty i o tyle większy od karty (cień musi się w nim zmieścić). */
+  body { padding: 10px 18px 26px; }
+  svg { display: block; width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+  button { font: inherit; cursor: default; }
+  .ukryty { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+
+  .karta { background: var(--biel); border: 1px solid var(--linia); border-radius: 12px; box-shadow: var(--cien);
+    animation: wejscie 160ms var(--ease); }
+  @keyframes wejscie { from { opacity: 0; transform: translateY(-3px); } }
+  .tresc { padding: 2px 12px 12px; }
+
+  /* Nagłówek to uchwyt: za niego człowiek przesuwa okienko, gdy zasłania stronę. */
+  .glowa { display: flex; align-items: center; gap: 6px; padding: 8px 8px 6px 6px; cursor: grab; user-select: none; touch-action: none; }
+  body.ciagnie, body.ciagnie .glowa { cursor: grabbing; }
+  .uchwyt { display: grid; place-items: center; width: 18px; height: 24px; color: var(--znak); flex: none; }
+  .glowa:hover .uchwyt { color: var(--slaby); }
+  .uchwyt svg { width: 10px; height: 16px; fill: currentColor; stroke: none; }
+  .tytul { flex: 1; min-width: 0; font-weight: 600; font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .tytul span { color: var(--slaby); font-weight: 400; }
+  .x { display: grid; place-items: center; width: 24px; height: 24px; border: 0; border-radius: 6px; padding: 0; color: var(--slaby); background: none; }
+  .x:hover { background: var(--hover); color: var(--atrament); }
+  .x svg { width: 11px; height: 11px; stroke-width: 1.8; }
+  .opis { margin: 0 0 10px; color: var(--drugi); font-size: 12.5px; }
+
+  .wpis { display: flex; align-items: center; gap: 10px; width: 100%; padding: 7px 8px; border: 0; border-radius: 8px; background: none;
+    color: inherit; text-align: left; transition: background-color 100ms; }
+  .wpis:hover, .wpis:focus-visible { background: var(--hover); outline: none; }
+  .awatar { display: grid; place-items: center; width: 28px; height: 28px; border-radius: 50%; background: var(--pole); color: var(--drugi);
+    font-weight: 600; font-size: 12px; text-transform: uppercase; flex: none; }
+  .wpis .tekst { flex: 1; min-width: 0; }
+  .wpis .login { font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .wpis .kropki { color: var(--slaby); letter-spacing: 1px; font-size: 11px; }
+  .wpis .skad { color: var(--slaby); font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .wpis .akcja { color: var(--slaby); font-size: 12px; }
+  .wpis:hover .akcja, .wpis:focus-visible .akcja { color: var(--atrament); }
+  .inne { display: block; margin: 4px 0 0; padding: 6px 8px; border: 0; background: none; color: var(--drugi); font-size: 12.5px; border-radius: 6px; }
+  .inne:hover { background: var(--hover); color: var(--atrament); }
+
+  .pole { display: flex; align-items: center; height: 34px; margin-bottom: 8px; padding: 0 3px 0 10px; border-radius: 8px; background: var(--pole);
+    border: 1px solid var(--linia); transition: border-color 120ms, box-shadow 120ms; }
+  .pole:focus-within { border-color: var(--akcent); box-shadow: 0 0 0 1px var(--akcent); }
+  .pole input { flex: 1; min-width: 0; height: 100%; border: 0; padding: 0; background: none; color: var(--atrament); font: inherit; outline: none; }
+  .pole input::placeholder { color: var(--slaby); }
+  .oko { display: grid; place-items: center; width: 28px; height: 28px; border: 0; border-radius: 6px; background: none; color: var(--slaby); padding: 0; }
+  .oko:hover { background: var(--hover); color: var(--atrament); }
+  .oko svg { width: 15px; height: 15px; }
+  .glowny { display: flex; align-items: center; justify-content: center; width: 100%; height: 34px; margin-top: 2px; border: 0; border-radius: 8px;
+    background: var(--atrament); color: var(--biel); font-weight: 600; transition: opacity 100ms; }
+  .glowny:hover:not(:disabled) { opacity: 0.88; }
+  .glowny:disabled { opacity: 0.4; }
+  .glowny:focus-visible, .oko:focus-visible, .x:focus-visible, .inne:focus-visible { outline: 2px solid var(--akcent); outline-offset: 2px; }
+  .stopka { margin: 10px 0 0; color: var(--slaby); font-size: 11.5px; }
+  .blad { margin: 0 0 8px; color: var(--zle); font-size: 12.5px; }
+  .gotowe { display: flex; align-items: center; gap: 8px; padding: 2px 0; }
+  .gotowe .znak { color: var(--ok); flex: none; }
+  .gotowe .znak svg { stroke-width: 2.2; }
+  [hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<div class="karta" id="karta" hidden>
+  <div class="glowa" id="glowa" data-t-title="hasla.przeciagnij">
+    <div class="uchwyt" aria-hidden="true"><svg viewBox="0 0 10 16"><circle cx="2.5" cy="3" r="1.3"/><circle cx="7.5" cy="3" r="1.3"/><circle cx="2.5" cy="8" r="1.3"/><circle cx="7.5" cy="8" r="1.3"/><circle cx="2.5" cy="13" r="1.3"/><circle cx="7.5" cy="13" r="1.3"/></svg></div>
+    <div class="tytul"><span data-t="pasek.sejfNazwa"></span> <span id="strona"></span></div>
+    <button class="x" id="zamknij" data-t-aria="hasla.zamknij" data-t-title="hasla.zamknij"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
+  </div>
+
+  <div class="tresc">
+  <!-- Są zapisane konta: jedno kliknięcie wpisuje login i hasło. -->
+  <div id="lista" hidden>
+    <p class="opis" id="opisKodu" data-t="hasla.kod" hidden></p>
+    <div id="wpisy"></div>
+    <button class="inne" id="dodajInne" data-t="hasla.inneKonto"></button>
+  </div>
+
+  <!-- Brak konta: człowiek wpisuje login i hasło tutaj, nie na stronie i nie na czacie. -->
+  <form id="formularz" hidden autocomplete="off">
+    <p class="opis" data-t="hasla.opis"></p>
+    <label class="ukryty" for="login" data-t="hasla.login"></label>
+    <div class="pole"><input id="login" data-t-placeholder="hasla.login" spellcheck="false" autocapitalize="off"></div>
+    <label class="ukryty" for="haslo" data-t="hasla.haslo"></label>
+    <div class="pole">
+      <input id="haslo" type="password" data-t-placeholder="hasla.haslo" spellcheck="false">
+      <button type="button" class="oko" id="oko" data-t-aria="hasla.pokaz" data-t-title="hasla.pokaz">
+        <svg viewBox="0 0 24 24" id="okoIkona"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/></svg>
+      </button>
+    </div>
+    <p class="blad" id="blad" hidden></p>
+    <button class="glowny" id="zapisz" type="submit" data-t="hasla.zapisz"></button>
+  </form>
+
+  <div class="gotowe" id="gotowe" hidden>
+    <div class="znak"><svg viewBox="0 0 24 24"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg></div>
+    <div id="gotoweTekst" data-t="hasla.wpisane"></div>
+  </div>
+
+  <p class="stopka" id="stopka" data-t="hasla.stopka"></p>
+  </div>
+</div>
+<script src="teksty-przegladarki.js"></script>
+<script>
+  let jezyk = TekstyPrzegladarki.jezykAdresu;
+  let T = TekstyPrzegladarki.przetlumacz(document, jezyk);
+  const p = window.kamilHasla;
+  const $ = (id) => document.getElementById(id);
+  let stan = null;
+  let tryb = 'brak'; // lista | formularz | gotowe
+  let loginRuszony = false;
+  let pracuje = false;
+
+  function zglosWysokosc() {
+    requestAnimationFrame(() => p.wysokosc(Math.ceil(document.body.getBoundingClientRect().height)));
+  }
+  new ResizeObserver(zglosWysokosc).observe(document.body);
+
+  function pokazTryb(t) {
+    tryb = t;
+    $('karta').hidden = false;
+    $('lista').hidden = t !== 'lista';
+    $('formularz').hidden = t !== 'formularz';
+    $('gotowe').hidden = t !== 'gotowe';
+    $('stopka').hidden = t === 'gotowe';
+    zglosWysokosc();
+  }
+
+  function rysujListe() {
+    const box = $('wpisy');
+    box.textContent = '';
+    for (const w of stan.wpisy) {
+      const b = document.createElement('button');
+      b.className = 'wpis';
+      const a = document.createElement('div');
+      a.className = 'awatar';
+      a.textContent = (w.login || w.strona || '?').trim().charAt(0) || '?';
+      const t = document.createElement('div');
+      t.className = 'tekst';
+      const l = document.createElement('div');
+      l.className = 'login';
+      l.textContent = w.login || T.bezLoginu;
+      const k = document.createElement('div');
+      k.className = 'kropki';
+      if (w.skad) {
+        k.className = 'skad';
+        k.textContent = T.hasla.zPrzegladarki(w.skad);
+      } else k.textContent = stan.krok === 'kod' ? '••• •••' : '••••••••';
+      t.append(l, k);
+      const c = document.createElement('div');
+      c.className = 'akcja';
+      c.textContent = stan.krok === 'kod' ? T.hasla.wpiszKod : T.hasla.zaloguj;
+      b.append(a, t, c);
+      b.addEventListener('click', () => wpisz(w.id));
+      box.append(b);
+    }
+  }
+
+  function bladFormularza(tekst) {
+    $('blad').textContent = tekst || '';
+    $('blad').hidden = !tekst;
+    zglosWysokosc();
+  }
+
+  p.naStan((s) => {
+    if (s.jezyk && s.jezyk !== jezyk) {
+      jezyk = s.jezyk;
+      T = TekstyPrzegladarki.przetlumacz(document, jezyk);
+    }
+    const nowaStrona = !stan || stan.strona !== s.strona || stan.pokazanie !== s.pokazanie;
+    stan = s;
+    $('strona').textContent = s.strona ? `· ${s.strona}` : '';
+    if (nowaStrona) {
+      loginRuszony = false;
+      $('haslo').value = '';
+      bladFormularza('');
+    }
+    if (!loginRuszony) $('login').value = s.login || '';
+    if (tryb === 'gotowe' && !nowaStrona) return;
+    if (tryb === 'formularz' && !nowaStrona && (loginRuszony || $('haslo').value)) return;
+    const kod = s.krok === 'kod';
+    $('opisKodu').hidden = !kod;
+    $('dodajInne').hidden = kod;
+    if (s.wpisy.length) {
+      rysujListe();
+      pokazTryb('lista');
+    } else pokazTryb('formularz');
+    if (!s.szyfrowanie) {
+      bladFormularza(T.hasla.bezSzyfrowania);
+      $('zapisz').disabled = true;
+    } else $('zapisz').disabled = false;
+  });
+
+  p.naGotowe((tekst) => {
+    $('gotoweTekst').textContent = tekst;
+    pokazTryb('gotowe');
+  });
+
+  async function wpisz(id) {
+    if (pracuje) return;
+    pracuje = true;
+    const r = await p.wpisz(id);
+    pracuje = false;
+    if (!r?.ok) {
+      $('gotoweTekst').textContent = r?.blad || T.hasla.nieWpisano;
+      pokazTryb('gotowe');
+    }
+  }
+
+  $('login').addEventListener('input', () => { loginRuszony = true; });
+  $('dodajInne').addEventListener('click', () => {
+    loginRuszony = false;
+    $('login').value = stan?.login || '';
+    $('haslo').value = '';
+    pokazTryb('formularz');
+    $('login').focus();
+  });
+  $('oko').addEventListener('click', () => {
+    const widac = $('haslo').type === 'text';
+    $('haslo').type = widac ? 'password' : 'text';
+    $('oko').title = widac ? T.hasla.pokaz : T.hasla.ukryj;
+    $('oko').setAttribute('aria-label', $('oko').title);
+    $('okoIkona').innerHTML = widac
+      ? '<path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/>'
+      : '<path d="M3 3l18 18M10.6 5.1A10.9 10.9 0 0 1 12 5c6.5 0 10 7 10 7a17.6 17.6 0 0 1-3.2 4.2M6.6 6.6C3.8 8.4 2 12 2 12s3.5 7 10 7c1.9 0 3.6-.6 5-1.4M9.9 9.9a3 3 0 0 0 4.2 4.2"/>';
+  });
+  $('formularz').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    if (pracuje) return;
+    if (!$('haslo').value) return bladFormularza(T.hasla.wpiszHaslo);
+    pracuje = true;
+    $('zapisz').disabled = true;
+    const r = await p.zapisz({ login: $('login').value, haslo: $('haslo').value });
+    pracuje = false;
+    $('zapisz').disabled = false;
+    if (r?.ok) {
+      $('haslo').value = '';
+      loginRuszony = false;
+    } else bladFormularza(r?.blad || T.hasla.nieZapisano);
+  });
+  $('zamknij').addEventListener('click', () => p.zamknij());
+  // Przesuwanie za nagłówek: główny proces przestawia widok o tyle, o ile ruszyła mysz (współrzędne ekranu,
+  // bo sam widok jedzie razem z kursorem).
+  let chwyt = null;
+  let klatka = 0;
+  $('glowa').addEventListener('pointerdown', (e) => {
+    if (e.button !== 0 || e.target.closest('button')) return;
+    chwyt = { x: e.screenX, y: e.screenY, dx: 0, dy: 0 };
+    $('glowa').setPointerCapture(e.pointerId);
+    document.body.classList.add('ciagnie');
+    p.chwyc();
+    e.preventDefault();
+  });
+  $('glowa').addEventListener('pointermove', (e) => {
+    if (!chwyt) return;
+    chwyt.dx = e.screenX - chwyt.x;
+    chwyt.dy = e.screenY - chwyt.y;
+    if (!klatka) klatka = requestAnimationFrame(() => { klatka = 0; if (chwyt) p.przesun(chwyt.dx, chwyt.dy); });
+  });
+  const pusc = () => {
+    if (!chwyt) return;
+    p.przesun(chwyt.dx, chwyt.dy);
+    chwyt = null;
+    document.body.classList.remove('ciagnie');
+  };
+  $('glowa').addEventListener('pointerup', pusc);
+  $('glowa').addEventListener('pointercancel', pusc);
+  $('glowa').addEventListener('lostpointercapture', pusc);
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape') p.zamknij(); });
+</script>
+</body>
+</html>

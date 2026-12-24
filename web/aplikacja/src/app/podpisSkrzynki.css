@@ -1,0 +1,49 @@
+/* Podpis pod mailami: wiersz pod skrzynką i jego formularz (PodpisSkrzynki.tsx). */
+
+.kpp-podglad {
+  display: -webkit-box;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  white-space: pre-line;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+}
+
+.kpp-form {
+  display: grid;
+  gap: 12px;
+  border-bottom: 1px solid var(--k-soft);
+  padding: 12px 0 16px 30px;
+}
+
+.kpp-form .ks-textarea {
+  margin-top: 0;
+}
+
+.kpp-form small,
+.kpp-info {
+  margin: 0;
+  color: var(--k-3);
+  font-size: 13px;
+  line-height: 18px;
+}
+
+.kpp-info {
+  color: var(--k-2);
+}
+
+.kpp-form .kw-blad {
+  margin: 0;
+}
+
+.kpp-akcje {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+@media (max-width: 640px) {
+  .kpp-form {
+    padding-left: 0;
+  }
+}
