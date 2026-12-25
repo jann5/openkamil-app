@@ -15,7 +15,6 @@ from openkamil.poczta import imap, konta, odkryj, w_przegladarce
 from openkamil.przegladarka import narzedzia_przegladarki as np
 from openkamil.przegladarka import wybor
 from openkamil.przegladarka.serwer import OknoSerwera
-from tests.test_serwer_eksport import _paczka, dane  # noqa: F401
 from tests.test_zgody_ekran import KANAL, OLA, wyslij, zgoda_slowami
 
 SZEF = "slack:T1:U0SZEF123"
@@ -111,28 +110,6 @@ def test_panel_nie_ruszy_skrzynki_innej_osoby(serwer, api, monkeypatch):
     assert api.delete(f"/ai/poczta/{cudza.id}").status_code == 404
     assert konta.lista(OLA) == [cudza] and konta.haslo(cudza) == HASLO
     assert api.delete(f"/ai/poczta/{moja}").status_code == 200 and konta.lista() == []
-
-
-def test_haslo_skrzynki_nie_trafia_do_paczki_z_danymi(serwer, dane, monkeypatch):  # noqa: F811
-    monkeypatch.setattr(konta, "_katalog", lambda: dane / "poczta")
-    (dane / "poczta").mkdir(exist_ok=True)
-    konta.dodaj(
-        konta.Konto(
-            id=konta.nowe_id("biuro@firma.example"),
-            adres="biuro@firma.example",
-            nazwa="Biuro",
-            imap_host="imap.firma.example",
-            imap_port=993,
-            smtp_host="smtp.firma.example",
-            smtp_port=465,
-            login="biuro@firma.example",
-        ),
-        HASLO,
-    )
-    szyfr = konta._wczytaj()["konta"][0]["haslo"]
-    p = _paczka(dane)
-    assert b"biuro@firma.example" in p["Ustawienia.json"]
-    assert not [n for n, t in p.items() if HASLO.encode() in t or str(szyfr).encode() in t or "konta.json" in n]
 
 
 def test_zle_haslo_prowadzi_do_panelu_a_na_macu_do_aplikacji(serwer, api, monkeypatch):

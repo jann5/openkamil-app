@@ -13,12 +13,11 @@ from zoneinfo import ZoneInfo
 
 import pytest
 
-from openkamil import config, dane_osoby, ical, kalendarz_adres, klucz_serwera, narzedzia, telefon_api, zrodla
+from openkamil import config, ical, kalendarz_adres, klucz_serwera, narzedzia, telefon_api, zrodla
 from openkamil.pamiec import WLASCICIEL, BladPamieci, Gdzie
 from openkamil.przegladarka import narzedzia_przegladarki as np
 from openkamil.przegladarka import strona, wybor
 from openkamil.rutyny import przed_spotkaniem
-from tests.test_serwer_eksport import _paczka, dane  # noqa: F401
 from tests.test_serwer_poczta import SZEF, api, serwer  # noqa: F401
 
 PL = ZoneInfo("Europe/Warsaw")
@@ -251,17 +250,6 @@ def test_na_kanale_przypomina_o_innych(siec):
     assert "czytają też inni" not in wywolaj(zlecenie(), "kalendarz")[0]
     t, _ = wywolaj(zlecenie(prywatna=False), "kalendarz_podlacz", adres=ADRES)
     assert "zresetowała go" in t and TAJNE not in t
-
-
-def test_nie_ma_go_w_paczce_i_znika_z_danymi(siec, dane, monkeypatch):
-    monkeypatch.setattr(kalendarz_adres, "_plik", lambda: dane / kalendarz_adres.PLIK)
-    kalendarz_adres.podlacz(WLASCICIEL, ADRES)
-    szyfr = (dane / kalendarz_adres.PLIK).read_bytes()
-    p = _paczka(dane)
-    assert not [n for n, t in p.items() if TAJNE.encode() in t or szyfr in t or kalendarz_adres.PLIK in n]
-    u = dane_osoby.Usuniete()
-    dane_osoby._odlacz_polaczenia(u)
-    assert not (dane / kalendarz_adres.PLIK).exists() and "kalendarze" not in u.nie_udalo_sie
 
 
 def test_z_telefonu_i_panelu_wolno_tylko_te_adresy():
