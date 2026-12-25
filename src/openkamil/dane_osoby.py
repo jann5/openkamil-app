@@ -315,6 +315,7 @@ def _odlacz_polaczenia(u: Usuniete) -> None:
     from openkamil import kalendarz_adres
     from openkamil.aplikacje import rdzen
     from openkamil.bazy.polaczenia import bazy
+    from openkamil.ekran import kalendarz_komputera
     from openkamil.kanaly.email_kanal import email_kanal
     from openkamil.poczta import konta as poczta
     from openkamil.wiedza import obsidian, uslugi
@@ -324,6 +325,8 @@ def _odlacz_polaczenia(u: Usuniete) -> None:
         proba(f"aplikacja {a.get('nazwa') or a.get('id')}", lambda a=a: rdzen.odlacz(a["id"]))
     if kalendarz_adres.sa():
         proba("kalendarze", kalendarz_adres.usun_wszystko)
+    if kalendarz_komputera.sa():
+        proba("terminy z kalendarza komputera", kalendarz_komputera.usun_wszystko)
     for b in bazy().lista():
         proba("baza danych", lambda b=b: bazy().usun(b.id))
     for k in poczta.lista(None):

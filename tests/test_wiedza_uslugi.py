@@ -21,6 +21,7 @@ from openkamil.config import ustawienia
 from openkamil.pamiec import Gdzie
 from openkamil.rozmowa.model import Miejsce
 from openkamil.wiedza import mcp, uslugi
+from tests.system import tylko_wlasciciel
 
 NARZEDZIA_ATRAPY = [
     {
@@ -314,7 +315,7 @@ def test_logowanie_odczyt_i_tokeny_poza_modelem(atrapa, praca, caplog):
 
     # Tokeny tylko zaszyfrowane na dysku, nigdy w wyniku dla modelu, w logach ani w stanie dla aplikacji.
     plik = ustawienia().katalog_danych / uslugi.PLIK
-    assert oct(plik.stat().st_mode & 0o777) == "0o600"
+    tylko_wlasciciel(plik)
     tresc = plik.read_text()
     tajne = list(atrapa.dostep) + list(atrapa.odswiezajace)
     assert tajne and not any(t in tresc for t in tajne)

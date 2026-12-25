@@ -44,7 +44,7 @@ Z_KANALU = frozenset(
     "aplikacje_lista aplikacja_podlacz aplikacja_odlacz aplikacja_testuj konto_ai_zgoda zadanie_zgoda zadanie_zrodla "
     "szkice_zatwierdz karta_wycofaj czekaj_na_odpowiedz przypomnienie_ustaw rutyna_zaloz rutyna_zmien "
     "rutyna_zaproponuj przypomnienia_zaproponuj rutyny_lista rutyna_wpis rutyna_plik_dla_osoby zgody_lista kanal_wiedza kanal_wiedza_wlacz "
-    "kanal_odpowiedz pomocnicy_zlec pomocnicy_wynik mac_powiadom zespol_popros zespol_oddaj zespol_odmow "
+    "kanal_odpowiedz pomocnicy_zlec pomocnicy_wynik mac_powiadom windows_powiadom zespol_popros zespol_oddaj zespol_odmow "
     "zespol_zlecenie skrzynka_zgoda "
     # Pytanie do zespołu, przekazanie spraw i strona dla nowej osoby mają własną kartę z całą treścią, a zakończenie
     # zbierania mówi tylko, ile osób odpowiedziało: podsumowanie wysyła program.
@@ -63,6 +63,7 @@ _ZRODLA = {
     "poczta": "poczta",
     "dysk": "komputer",
     "mac": "komputer",
+    "windows": "komputer",
     "ekran": "komputer",
     "przegladarka": "strona",
     "przegladarki": "strona",
@@ -86,15 +87,18 @@ _WPROST = {
     "dysk_lista": NAZWY,
     "dysk_zmien": NAZWY,
     "dysk_cofnij": NAZWY,
+    "komputer_bez_ochrony": "komputer",  # poza piaskownicą widzi pliki osoby
     "arkusz_czytaj": "komputer",  # plik z dysku osoby, nie arkusz zlecenia
     "kalendarz": "kalendarz",
     "kalendarz_podlacz": "kalendarz",
     "kalendarz_odlacz": "kalendarz",
     "mac_kalendarz": "kalendarz",
     "mac_kalendarz_zmien": "kalendarz",
+    "windows_kalendarz": "kalendarz",
     "wolna_pora": "kalendarz",
     "spotkanie_przygotuj": "kalendarz",
     "mac_kontakty": "kontakty",
+    "windows_kontakty": "kontakty",
     "zbieranie_stan": "odpowiedzi",  # co ludzie napisali Kamilowi w prywatnych rozmowach
     # Co jest otwarte u jednej osoby: czyta wątki ze wszystkich kanałów, które ona widzi, nie tylko z tego.
     "nieobecnosc_sprawdz": ROZMOWA,

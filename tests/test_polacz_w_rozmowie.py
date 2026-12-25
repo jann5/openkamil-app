@@ -34,6 +34,7 @@ from openkamil.poczta import konta, w_przegladarce
 from openkamil.przegladarka import na_zywo
 from openkamil.rozmowa.spoznienie import po_przerwie
 from tests import test_karty_po_restarcie as restart
+from tests.system import tylko_wlasciciel
 from tests.test_karty_po_restarcie import czysta_pamiec  # noqa: F401
 from tests.test_kolejka_trwala import czekaj_az, kolejka  # noqa: F401
 
@@ -535,9 +536,9 @@ def test_plik_prosb_tylko_dla_konta_kamila(podlaczone):  # noqa: ARG001
     obok.write_text("{}", encoding="utf-8")  # przerwany zapis ze zwykłymi prawami
     obok.chmod(0o644)
     w_oknie("z1", "spisz ustalenia")
-    assert plik_prosb().stat().st_mode & 0o777 == 0o600
+    tylko_wlasciciel(plik_prosb())
     w_oknie("z2", "policz faktury")
-    assert plik_prosb().stat().st_mode & 0o777 == 0o600
+    tylko_wlasciciel(plik_prosb())
 
 
 def test_usun_moje_dane_usuwa_prosby_z_okna(podlaczone):  # noqa: ARG001

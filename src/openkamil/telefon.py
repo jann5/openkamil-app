@@ -247,7 +247,7 @@ def czysty_wybor(w: object) -> dict | None:
 
 def wczytaj_wybor(katalog: Path) -> dict | None:
     try:
-        return czysty_wybor(json.loads((Path(katalog) / PLIK_WYBORU).read_text()))
+        return czysty_wybor(json.loads((Path(katalog) / PLIK_WYBORU).read_text("utf-8")))
     except (OSError, ValueError):
         return None
 
@@ -261,7 +261,7 @@ def zapisz_wybor(katalog: Path, wybor: dict) -> dict | None:
     plik.parent.mkdir(parents=True, exist_ok=True)
     fd, tmp = tempfile.mkstemp(dir=plik.parent, prefix=".wybor-")
     try:
-        with os.fdopen(fd, "w") as f:
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
             json.dump(w, f)
         os.chmod(tmp, 0o600)
         os.replace(tmp, plik)

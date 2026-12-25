@@ -7,6 +7,9 @@
  * systemu (w aplikacji na Macu przeglądarka okna podaje język systemu). Zmiana w Ustawieniach zapisuje wybór i
  * przeładowuje okno, więc `T` może być zwykłą stałą, także poza Reactem (komunikaty błędów, przykładowe dane).
  */
+import { NA_WINDOWS } from '../ui/system.ts';
+import { naWindows as naWindowsEn } from './en/naWindows.ts';
+import { naWindows as naWindowsPl } from './pl/naWindows.ts';
 import { en } from './en/index.ts';
 import { naSerwerze as naSerwerzeEn } from './en/naSerwerze.ts';
 import { pl, type Slownik } from './pl/index.ts';
@@ -70,6 +73,9 @@ export const jezyk: Jezyk = wykryj();
 const NA_SERWERZE: Record<Jezyk, Nakladka> = { pl: naSerwerzePl, en: naSerwerzeEn };
 type Galaz = { [k: string]: unknown };
 const galaz = (w: unknown): w is Galaz => typeof w === 'object' && w !== null && !Array.isArray(w);
+/** Okno na Windowsie: Eksplorator zamiast Findera, Ctrl zamiast ⌘ i ścieżki z C:\. Zdania o serwerze nakładają się na to. */
+export const slownikNaWindows = (j: Jezyk): Slownik => naloz(SLOWNIKI[j], { pl: naWindowsPl, en: naWindowsEn }[j]) as unknown as Slownik;
+if (typeof window !== 'undefined' && NA_WINDOWS) for (const j of JEZYKI) SLOWNIKI[j] = slownikNaWindows(j);
 function naloz(na: Galaz, z: Galaz): Galaz {
   const w = { ...na };
   for (const [k, v] of Object.entries(z)) w[k] = galaz(v) && galaz(na[k]) ? naloz(na[k], v) : v;

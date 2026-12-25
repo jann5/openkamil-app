@@ -16,6 +16,7 @@ from openkamil.config import ustawienia
 from openkamil.pamiec import Gdzie
 from openkamil.rozmowa.model import Miejsce
 from openkamil.wiedza import obsidian
+from tests.system import tylko_wlasciciel
 
 PRZYKLAD = Path(__file__).parent / "obsidian_przyklad"
 KLOS = "Klienci/Piekarnia Kłos.md"
@@ -188,6 +189,20 @@ def test_dopisek_zachowuje_reczna_zmiane(praca, sejf):
     assert "- dopisane ręcznie\n" in po and "- od Kamila" in po
 
 
+def test_notatki_z_koncami_linii_windowsa(praca, sejf):
+    """Notatnik i wiele programów Windowsa kończy linie dwoma znakami. Kamil widzi w takiej notatce to samo, co w zwykłej
+    (także linki i tagi za blokiem kodu), a po dopisaniu plik ma dalej jeden rodzaj końców linii."""
+    for f in sejf.rglob("*.md"):
+        f.write_bytes(f.read_bytes().replace(b"\r\n", b"\n").replace(b"\n", b"\r\n"))
+    w = js(praca, "obsidian_czytaj", notatka="[[Oferta 2026]]")
+    assert {"cel": "../Procedury/Reklamacje.md", "notatka": "Procedury/Reklamacje.md"} in w["linki"]
+    assert "\r" not in w["tresc"] + w["wlasciwosci"]
+    call(praca, "obsidian_dopisz", notatka=KLOS, tresc="Nowy rabat 7%", pod_naglowkiem="Ustalenia")
+    assert szkice.zatwierdz(praca.szkice[-1], "slack:T:U").ok
+    po = (sejf / KLOS).read_bytes()
+    assert b"Nowy rabat 7%\r\n" in po and po.count(b"\n") == po.count(b"\r\n") and b"\r\r" not in po
+
+
 def test_notatka_zmieniona_od_podgladu(praca, sejf):
     call(praca, "obsidian_zapisz", notatka=KLOS, tresc="# Piekarnia", usun_linki=True)
     with (sejf / KLOS).open("a") as f:
@@ -249,7 +264,7 @@ def test_api(sejf, tmp_path):
     r = k.put("/ai/wiedza/obsidian", json={"folder": str(sejf / "Klienci"), "zespol": True})
     assert r.status_code == 200 and r.json()["notatek"] == 1 and not r.json()["sejf_obsidian"]
     assert k.get("/ai/wiedza/obsidian", headers={"Origin": "https://zla-strona.example"}).status_code == 403
-    assert oct((ustawienia().katalog_danych / obsidian.PLIK).stat().st_mode & 0o777) == "0o600"
+    tylko_wlasciciel(ustawienia().katalog_danych / obsidian.PLIK)
 
 
 def test_bez_aliasow_yaml():

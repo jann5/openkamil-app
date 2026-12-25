@@ -69,6 +69,11 @@ _LIB = _biblioteka()
 
 
 def _fizyczna() -> int | None:
+    if sys.platform == "win32":
+        from openkamil import windows
+
+        stan = windows.pamiec()
+        return stan and stan[0]
     try:
         return os.sysconf("SC_PHYS_PAGES") * os.sysconf("SC_PAGE_SIZE")
     except (AttributeError, ValueError, OSError):
@@ -219,6 +224,10 @@ class Rodzina:
     znane: dict[int, int] = field(default_factory=dict)  # pid -> chwila startu
 
     def zajete(self) -> int:
+        if sys.platform == "win32":
+            from openkamil import procesy
+
+            return procesy.pamiec(self.pid)  # Windows sam wie, kto należy do programu
         dane = _procesy()
         rss = {p: k for p, _, _, k in dane}
         stany = {p: _zajete(p, rss[p]) for p in self.znane if p in rss}

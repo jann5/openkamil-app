@@ -96,9 +96,13 @@ ZDANIA_SERWERA: dict[str, tuple[str, str]] = {
         "Otwieranie stron na serwerze teraz nie działa.",
         "Opening web pages on the server isn’t working right now.",
     ),
-    "Ekran komputera Kamil widzi tylko przez aplikację OpenKamil na Macu właściciela.": (
+    "Ekran komputera Kamil widzi tylko przez aplikację OpenKamil na komputerze właściciela.": (
         "Kamil na serwerze nie widzi ekranu Twojego komputera.",
         "Kamil on the server can’t see your computer’s screen.",
+    ),
+    "Programy na Windowsie Kamil obsługuje tylko przez aplikację OpenKamil na komputerze właściciela.": (
+        "Kamil na serwerze nie obsługuje programów na Twoim komputerze.",
+        "Kamil on the server can’t work in the apps on your computer.",
     ),
     "Otwórz w aplikacji OpenKamil Wiedza › Źródła wiedzy i wskaż folder sejfu.": (
         "Kamil na serwerze nie widzi folderów z Twojego komputera: wrzuć notatki z sejfu (pliki .md) do rozmowy.",

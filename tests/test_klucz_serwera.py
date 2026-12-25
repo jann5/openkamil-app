@@ -20,6 +20,7 @@ from openkamil.kanaly.teams_centrala import TeamsPrzezCentrale
 from openkamil.poczta import konta
 from openkamil.rutyny.zaczep import Zaczep
 from openkamil.telefon import Telefony
+from tests.system import tylko_wlasciciel
 
 HASLO, BOT, APP, BOT2 = "haslo-skrzynki-7Q", "xoxb-1-tajny-bot", "xapp-1-tajna-aplikacja", "xoxb-2-z-przycisku"
 HASLO_BAZY, TELEGRAM = "haslo-bazy-9W", "123456:token-telegrama"
@@ -121,7 +122,8 @@ def test_sam_katalog_danych_nic_nie_zdradza(dane, serwer, monkeypatch, tmp_path)
     for nazwa, tresc in pliki.items():
         for t in [t.encode() for t in tajne] + [klucz]:
             assert t not in tresc and base64.b64encode(t) not in tresc, nazwa
-        assert (dane / nazwa).stat().st_mode & 0o077 == 0 or nazwa.endswith(".txt")
+        if not nazwa.endswith(".txt"):
+            tylko_wlasciciel(dane / nazwa)
     # Klucz nie leży obok danych w żadnym ze starych miejsc.
     assert not {"klucz-danych", "poczta/klucz"} & set(pliki)
     # Kamil z kluczem czyta po restarcie wszystko, z kluczem kogoś innego nic.

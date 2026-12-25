@@ -89,7 +89,7 @@ def zapisz(katalog: Path, kanal: Kanal, dane: UstawieniaKanalu):
     katalog.mkdir(parents=True, exist_ok=True)
     fd, tmp = tempfile.mkstemp(dir=katalog)
     try:
-        with os.fdopen(fd, "w") as f:
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
             f.write(dane.model_dump_json())
         os.replace(tmp, katalog / f"model-{kanal}.json")
     finally:

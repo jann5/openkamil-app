@@ -84,7 +84,7 @@ def rozdziel(k: Path, tekst: str, dalszy_ciag: bool = False) -> None:
     pliki = [p for p in k.iterdir() if p.is_file()]
     odcisk = hashlib.sha256(tekst.encode()).hexdigest()[:16]
     try:
-        d = json.loads(spis.read_text())
+        d = json.loads(spis.read_text("utf-8"))
         dane, ostatnia, jej = set(d["dane"]), d["ostatnia"], set(d["jej"])
     except (OSError, ValueError, KeyError, TypeError):
         # Rozmowa sprzed tej wersji: nowe są tylko pliki wgrane przed chwilą.
@@ -101,6 +101,7 @@ def rozdziel(k: Path, tekst: str, dalszy_ciag: bool = False) -> None:
     try:
         spis.write_text(
             json.dumps({"dane": sorted(p.name for p in pliki), "ostatnia": odcisk, "jej": sorted(nowe)}),
+            "utf-8",
         )
     except OSError:
         log.warning("nie zapisałem spisu plików zlecenia", exc_info=True)
@@ -124,9 +125,9 @@ def _znowu_dolaczony(p: Path) -> None:
     os.utime(p)
     spis = p.parent.parent / SPIS
     try:
-        d = json.loads(spis.read_text())
+        d = json.loads(spis.read_text("utf-8"))
         d["dane"] = [n for n in d["dane"] if n != p.name]
-        spis.write_text(json.dumps(d))
+        spis.write_text(json.dumps(d), "utf-8")
     except FileNotFoundError:
         pass  # pierwsza wiadomość tej rozmowy jeszcze nie poszła
     except (OSError, ValueError, KeyError, TypeError):
@@ -137,12 +138,12 @@ def wczesniejsze(k: Path, nazwy: list[str]) -> None:
     """Pliki, które wróciły do rozmowy albo przyszły z rozgałęzionej: należą do dawnych wiadomości, nie do następnej."""
     spis = k.parent / SPIS
     try:
-        d = json.loads(spis.read_text())
+        d = json.loads(spis.read_text("utf-8"))
         d["dane"] = sorted({*d["dane"], *nazwy})
     except (OSError, ValueError, KeyError, TypeError):
         d = {"dane": sorted(nazwy), "ostatnia": "", "jej": []}
     try:
-        spis.write_text(json.dumps(d))
+        spis.write_text(json.dumps(d), "utf-8")
     except OSError:
         log.warning("nie zapisałem spisu plików zlecenia", exc_info=True)
 
@@ -261,10 +262,11 @@ def lista() -> list[dict]:
 
 def pokaz_w_folderze(p: Path) -> None:
     """Otwiera Findera (Eksplorator, menedżer plików) z zaznaczonym plikiem."""
+    argv: list[str] | str
     if sys.platform == "darwin":
         argv = ["/usr/bin/open", "-R", str(p)]
     elif sys.platform == "win32":
-        argv = ["explorer", f"/select,{p}"]
+        argv = f'explorer /select,"{p}"'  # Eksplorator nie rozumie cudzysłowu wokół całego „/select,…”
     else:
         argv = ["xdg-open", str(p.parent)]
     try:

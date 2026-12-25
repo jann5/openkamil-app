@@ -1,5 +1,6 @@
-"""Stałe zadanie „30 minut przed każdym spotkaniem”: zegar zagląda do Kalendarza na Macu właściciela albo do
-podłączonego kalendarza osoby (na serwerze), bez modelu AI, i rusza raz dla każdego spotkania, które się zbliża.
+"""Stałe zadanie „30 minut przed każdym spotkaniem”: zegar zagląda do kalendarza na komputerze właściciela albo do
+podłączonego kalendarza osoby, bez modelu AI, i rusza raz dla każdego spotkania, które się zbliża. Zamkniętego Outlooka
+nie otwiera: bierze terminy z ostatniego odczytu (ekran/kalendarz_komputera.py).
 
 Stan to spotkania, które są już w oknie „za chwilę”. Nowe w tym oknie rusza zadanie; to, co z okna znika (zaczęło się,
 odwołane, przesunięte), nie rusza. Przesunięte ma nowy początek, więc przed nową porą kartka przyjdzie jeszcze raz.
@@ -45,7 +46,8 @@ def odcisk(w: dict) -> str:
 
     teraz = _teraz()
     try:
-        lista = spotkanie.nadchodzace(teraz, teraz + timedelta(minutes=_minut(w)), str(w.get("osoba") or ""))
+        osoba, komputer = str(w.get("osoba") or ""), bool(w.get("komputer"))
+        lista = spotkanie.nadchodzace(teraz, teraz + timedelta(minutes=_minut(w)), osoba, komputer)
     except BladPamieci as e:
         raise warunki.BladWarunku(z_bledu(e)) from e
     opisy = {

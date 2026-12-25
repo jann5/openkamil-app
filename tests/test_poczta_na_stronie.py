@@ -1,5 +1,7 @@
 """Maile wysyłane ze strony Gmaila albo Outlooka: ta sama zgoda na całe zadanie co poczta_wyslij."""
 
+from types import SimpleNamespace
+
 import pytest
 
 from openkamil import narzedzia, szkice, zakres, zakres_strona, zgody
@@ -53,7 +55,7 @@ class Poczta(Atrapa):
 
 @pytest.fixture(autouse=True)
 def mac(monkeypatch):
-    monkeypatch.setattr("sys.platform", "darwin")
+    monkeypatch.setattr(npz, "sys", SimpleNamespace(platform="darwin"))  # tylko przeglądarka: pliki idą po systemowemu
     monkeypatch.setattr(npz, "CZEKANIE_NA_WYSLANIE", 0.9)
 
 

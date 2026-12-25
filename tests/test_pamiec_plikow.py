@@ -1,6 +1,5 @@
 """Plik przysłany przed ponownym uruchomieniem OpenKamil dalej trafia do zlecenia: Telegram, Discord i Teams."""
 
-import stat
 import time
 from types import SimpleNamespace
 
@@ -13,6 +12,7 @@ from openkamil.kanaly.telegram import PAMIEC_PLIKOW_S, PlikTg
 from .atrapa_discorda import wiadomosc as dc_wiadomosc
 from .atrapa_teams import aktywnosc, plik_od
 from .atrapa_telegrama import wiadomosc as tg_wiadomosc
+from .system import tylko_wlasciciel
 from .test_discord import Dc, _zalacznik, dc  # noqa: F401  (fixture)
 from .test_pliki_rozmowy import DAWNE, NOWE, linia, podglad
 from .test_teams_pliki import Teams, t  # noqa: F401  (fixture)
@@ -79,7 +79,8 @@ def test_teams_po_restarcie(t, tmp_path):  # noqa: F811
 def test_zapis_jest_zaszyfrowany_i_tylko_dla_wlasciciela():
     pamiec().dodaj([plik("F1")])
     (p,) = folder().iterdir()
-    assert b"tajna" not in p.read_bytes() and stat.S_IMODE(p.stat().st_mode) == 0o600
+    assert b"tajna" not in p.read_bytes()
+    tylko_wlasciciel(p)
     assert pamiec().lista() == [plik("F1", pamiec().lista()[0].czas)]
     assert pamiec("telegram-2").lista() == []  # inny bot, inne pliki
 

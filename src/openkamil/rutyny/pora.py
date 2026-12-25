@@ -9,6 +9,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import sys
 import unicodedata
 from dataclasses import asdict, dataclass, field, fields, replace
 from datetime import UTC, date, datetime, time, timedelta, timezone, tzinfo
@@ -244,6 +245,11 @@ def strefa_komputera() -> str:
     tz = os.environ.get("TZ", "").strip().lstrip(":")
     if tz and _znana(tz):
         return tz
+    if sys.platform == "win32":
+        from openkamil import windows
+
+        if (nazwa := windows.strefa()) and _znana(nazwa):
+            return nazwa
     try:
         cel = str(Path("/etc/localtime").resolve())
         if "zoneinfo/" in cel and _znana(nazwa := cel.split("zoneinfo/", 1)[1]):

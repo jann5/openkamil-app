@@ -471,6 +471,81 @@ const en = {
 
 // Napisy okna internetowego są w osobnym pliku, bo czytają je też jego strony (pasek, okienka logowania).
 const SLOWNIKI = { pl: { ...pl, przegladarka: przegladarka.pl }, en: { ...en, przegladarka: przegladarka.en } };
+
+// Na Windowsie te same napisy z kilkoma podmianami: inne są nazwy, skróty i miejsce ikony. Mac zostaje bez zmian.
+const WINDOWS = {
+  pl: {
+    ikona: {
+      wTle: ['Kamil pracuje dalej', 'Zamknięcie okna go nie wyłącza. Ikona jest obok zegara, czasem pod strzałką „^”. Tam też go wyłączysz.'],
+    },
+    ekran: {
+      wskazowka: 'Zaznacz fragment ekranu. Enter: cały ekran, Esc: rezygnacja',
+      bladOpis: 'Spróbuj jeszcze raz. Możesz też nacisnąć Windows + Shift + S, zaznaczyć fragment i wkleić go w wiadomość (Ctrl+V).',
+    },
+    pliki: {
+      tytul: 'Pliki na komputerze',
+      pytanieDom: 'Udostępnić Kamilowi Twoje pliki na tym komputerze?',
+      opisDom:
+        'Obejmuje również nowe podfoldery. Kamil może czytać dokumenty w Twoich zleceniach, a ich treść może trafić do modelu AI. ' +
+        'Zmiany wymagają zatwierdzenia. Folder AppData i pliki ukryte zostają poza jego zasięgiem. ' +
+        'Wyłączenie pozostawi osobno wskazane foldery.',
+      zlyFolder: 'Wybierz swój folder albo inny dysk. Całego dysku z Windowsem i folderów systemu Kamil nie dostanie.',
+      nieWidzi: 'Kamil nie widzi teraz plików na tym komputerze',
+    },
+    start: {
+      przyczyny: {
+        brak_zapisu: [
+          'Kamil nie może zapisywać w swoim folderze',
+          'Kliknij ten folder prawym przyciskiem, wybierz „Właściwości”, a potem „Zabezpieczenia”, i sprawdź, czy Twoje konto może w nim zapisywać. Potem kliknij „Spróbuj ponownie”. Nic w danych nie zmieniłem. Folder:',
+        ],
+      },
+      autostartOpis:
+        'Kamil będzie pracował w tle od zalogowania do Windowsa: odpisze w Slacku i zrobi stałe zadania, nawet gdy nie otworzysz aplikacji. ' +
+        'Zmienisz to w każdej chwili w menu ikony OpenKamil obok zegara (prawy przycisk myszy).',
+    },
+    wybor: { plikCzyFolder: 'Co Kamil ma obserwować?', plik: 'Plik', folder: 'Folder', anuluj: 'Anuluj' },
+  },
+  en: {
+    ikona: {
+      wTle: ['Kamil keeps working', 'Closing the window doesn’t stop him. His icon is next to the clock, sometimes under the “^” arrow. You can quit him there too.'],
+    },
+    ekran: {
+      wskazowka: 'Select part of the screen. Enter: whole screen, Esc: cancel',
+      bladOpis: 'Try again. You can also press Windows + Shift + S, select an area and paste it into the message (Ctrl+V).',
+    },
+    pliki: {
+      tytul: 'Files on This Computer',
+      pytanieDom: 'Share your files on this computer with Kamil?',
+      opisDom:
+        'This includes new subfolders. Kamil can read documents in your tasks, and their content may go to your AI model. ' +
+        'Changes need your approval. The AppData folder and hidden files stay out of his reach. ' +
+        'Turning this off keeps the folders you added separately.',
+      zlyFolder: 'Choose your own folder or another drive. Kamil doesn’t get the whole Windows drive or system folders.',
+      nieWidzi: 'Kamil can’t see any files on this computer',
+    },
+    start: {
+      przyczyny: {
+        brak_zapisu: [
+          'Kamil can’t save to his folder',
+          'Right-click this folder, choose “Properties”, then “Security”, and check that your account can write to it. Then click “Try Again”. Nothing in your data was changed. Folder:',
+        ],
+      },
+      autostartOpis:
+        'Kamil works in the background from the moment you sign in to Windows: he replies in Slack and runs scheduled tasks, ' +
+        'even when the app isn’t open. You can change this anytime in the OpenKamil icon menu next to the clock (right-click).',
+    },
+    wybor: { plikCzyFolder: 'What should Kamil watch?', plik: 'File', folder: 'Folder', anuluj: 'Cancel' },
+  },
+};
+const naloz = (baza, zmiany) =>
+  Object.fromEntries(
+    [...new Set([...Object.keys(baza), ...Object.keys(zmiany)])].map((k) => {
+      const z = zmiany[k];
+      return [k, z === undefined ? baza[k] : typeof z === 'object' && !Array.isArray(z) ? naloz(baza[k] ?? {}, z) : z];
+    }),
+  );
+const SLOWNIKI_WINDOWS = { pl: naloz(SLOWNIKI.pl, WINDOWS.pl), en: naloz(SLOWNIKI.en, WINDOWS.en) };
+
 const jestJezykiem = (j) => j === 'pl' || j === 'en';
 
 /** Ten sam wybór co w oknie: zapisany, potem język systemu (polski tylko dla polskiego systemu), inaczej angielski. */
@@ -521,6 +596,6 @@ function ustawJezyk(j) {
 }
 
 /** Napisy w bieżącym języku. */
-const t = () => SLOWNIKI[jezyk()];
+const t = () => (process.platform === 'win32' && electronApp() ? SLOWNIKI_WINDOWS : SLOWNIKI)[jezyk()];
 
-module.exports = { SLOWNIKI, wybierzJezyk, jezyk, ustawJezyk, t };
+module.exports = { SLOWNIKI, SLOWNIKI_WINDOWS, wybierzJezyk, jezyk, ustawJezyk, t };

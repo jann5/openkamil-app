@@ -66,12 +66,8 @@ export const kreator: Slownik['kreator'] = {
     wymaganiaWindows: 'Windows 10 or later, 64-bit.',
     wymaganiaMac: 'Mac with Apple silicon (M1 or later), macOS 13 or later.',
     zainstalujTytul: 'Install',
-    zainstalujWindows: 'Open the downloaded file. It installs on its own, no admin rights needed.',
     zainstalujMac: 'Open the downloaded file and drag OpenKamil to your Applications folder.',
-    blokujeWindows: 'Windows blocks the install?',
     blokujeMac: 'Mac won’t open the app?',
-    pomocWindows:
-      'The test version isn’t signed by Microsoft yet. When you see “Windows protected your PC”, click “More info”, then “Run anyway”.',
     pomocMac:
       'The test version isn’t signed by Apple yet. Open System Settings › Privacy & Security and, at the bottom, click “Open Anyway” next to OpenKamil. Your Mac will ask for this computer’s admin password; if you don’t know it, ask your IT person for help.',
     uruchomTytul: 'Start',

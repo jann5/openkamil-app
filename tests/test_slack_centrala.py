@@ -4,7 +4,6 @@ Przekaźnik udaje lista wiadomości, API Slacka udaje lokalny serwer HTTP. Nic n
 """
 
 import json
-import stat
 import threading
 import time
 from urllib.parse import parse_qs, urlsplit
@@ -15,6 +14,7 @@ from openkamil.__main__ import migruj
 from openkamil.config import ustawienia
 from openkamil.kanaly.slack import BEZ_PODGLADOW
 from openkamil.rozmowa import spoznienie
+from tests.system import tylko_wlasciciel
 
 from .atrapa_slacka import ANIA, AtrapaSlacka
 
@@ -125,7 +125,7 @@ def test_przycisk_daje_adres_centrali_z_pokojem_i_jednorazowym_kodem(slack):
     q = parse_qs(u.query)
     assert len(q["pokoj"][0]) == 32 and len(q["n"][0]) == 32 and q["pokoj"] != q["n"]
     assert s.stan()["czeka"] is True
-    assert stat.S_IMODE(s.plik.stat().st_mode) == 0o600
+    tylko_wlasciciel(s.plik)
     s.zamknij()
     # Nowe kliknięcie daje nowy kod; pokój zostaje ten sam.
     assert parse_qs(urlsplit(s.dodaj()).query)["n"] != q["n"]
@@ -578,7 +578,7 @@ def test_zielony_slack_tylko_gdy_wiadomosci_trafiaja_na_ten_komputer(slack, monk
     p.close()
     assert czekaj(lambda: not s._polaczony)
     assert s.stan()["problem"] is None  # krótka przerwa to zwykłe wznowienie
-    monkeypatch.setattr(slack_centrala, "BEZ_PRZEKAZNIKA_S", 0)
+    s._rozlaczony_od -= slack_centrala.BEZ_PRZEKAZNIKA_S + 1
     assert s.stan()["problem"] == "przekaznik"
     s.zamknij()
 

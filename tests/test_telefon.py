@@ -22,6 +22,7 @@ from openkamil.telefon import (
     szyfruj,
     zapisz_wybor,
 )
+from tests.system import tylko_wlasciciel
 
 H = {"X-OpenKamil": "1"}
 
@@ -87,7 +88,7 @@ def test_parowanie_daje_klucz_tylko_po_znaku_hash_i_zapisuje_plik_prywatnie(kami
     pokoj, urz, klucz = para(p["adres"])
     assert len(pokoj) == 32 and urz == p["id"] and len(klucz) == 32
     plik = tmp_path / "telefon.json"
-    assert plik.stat().st_mode & 0o777 == 0o600
+    tylko_wlasciciel(plik)
     assert t.lista()[0]["nazwa"] == "iPhone Ani"
     # Po ponownym uruchomieniu ten sam pokój i ten sam telefon.
     t2 = Telefony(tmp_path, "wss://x", "https://strona.test/start/", lambda a, b, c, d: ("", None, True), lambda: [])
@@ -776,7 +777,7 @@ def test_telefon_dostaje_klucz_wlacza_i_wylacza_powiadomienia(kamil, tmp_path):
     assert t.lista()[0]["powiadomienia"] is True
     zapisane = json.loads((tmp_path / "telefon.json").read_text())["urzadzenia"][urz]["push"]
     assert set(zapisane) == {"endpoint", "p256dh", "auth", "jezyk"}
-    assert (tmp_path / "telefon.json").stat().st_mode & 0o777 == 0o600
+    tylko_wlasciciel(tmp_path / "telefon.json")
     od_telefonu(t, pokoj, urz, klucz, {"id": "w1", "czas": teraz_ms(), "typ": "push_wylacz"})
     assert odpowiedzi(t, pokoj, urz, klucz, 3)[-1] == {"id": "w1", "typ": "odpowiedz", "ok": True}
     assert t.lista()[0]["powiadomienia"] is False

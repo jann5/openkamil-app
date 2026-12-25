@@ -1,6 +1,7 @@
 """Kamil na Macu właściciela: otwiera programy, prosi o zgody macOS i widzi pliki z katalogu domowego.
 
-Bez prawdziwego ekranu: system (open, zgody, bezczynność) podmieniamy, sprawdzamy narzędzia i ich wyniki.
+Bez prawdziwego ekranu: system (open, zgody, bezczynność) podmieniamy, sprawdzamy narzędzia i ich wyniki. Na Windowsie
+te same testy podmieniają menu Start zamiast programów Maca.
 """
 
 import json
@@ -12,11 +13,17 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from openkamil import config, dysk, narzedzia
+from openkamil import config, dysk, dysk_windows, komputer_windows, narzedzia
 from openkamil.ekran import narzedzia_ekranu as ne
+from openkamil.ekran import system as system_komputera
+from openkamil.ekran import windows_apki
 from openkamil.ekran import zgody_mac as zm
 from openkamil.pamiec import BladPamieci, Gdzie
 from openkamil.rozmowa import spoznienie
+
+tylko_powloka_maca = pytest.mark.skipif(sys.platform == "win32", reason="mac_polecenie działa tylko na Macu")
+# Program, który ma każdy komputer z tym systemem, i końcówka, z którą człowiek czasem go podaje.
+PROGRAM, KONCOWKA = ("Microsoft Edge", ".exe") if sys.platform == "win32" else ("Safari", ".app")
 
 
 def _narzedzie(nazwa):
@@ -29,20 +36,25 @@ def _praca(osoba="wlasciciel", **kw):
 
 @pytest.fixture
 def system(monkeypatch):
-    """Mac bez prawdziwego ekranu: zapis wywołań open i stan zgód do ustawienia w teście."""
+    """Komputer bez prawdziwego ekranu: zapis otwartych programów i stan zgód do ustawienia w teście."""
     stan = {"zgody": {zm.DOSTEPNOSC: True, zm.NAGRYWANIE: True}, "otwarte": [], "ustawienia": [], "bezczynnosc": 0.0}
     monkeypatch.setattr(ne, "_zgoda", lambda z: stan["zgody"][z])
-    monkeypatch.setattr(zm, "otworz_program", lambda n: stan["otwarte"].append(n))
+    programy = system_komputera.programy_komputera()  # na Macu to `zm`, na Windowsie moduł z menu Start
+    # Windows mówi jeszcze, czy okno już widać; Mac nie zwraca nic.
+    monkeypatch.setattr(programy, "otworz_program", lambda n: stan["otwarte"].append(n) or system_komputera.windows())
+    monkeypatch.setattr(programy, "programy", lambda: ["Calculator", PROGRAM, "Signal Beta", "LibreOffice"])
     monkeypatch.setattr(zm, "otworz_ustawienia", lambda z: stan["ustawienia"].append(z))
     monkeypatch.setattr(zm, "popros_systemowo", lambda z: None)
     monkeypatch.setattr(zm, "bezczynnosc_s", lambda: stan["bezczynnosc"])
-    monkeypatch.setattr(zm, "programy", lambda: ["Calculator", "Safari", "Signal Beta", "LibreOffice"])
     monkeypatch.setattr(ne.time, "sleep", lambda _s: None)
     return stan
 
 
-def _brak_programu(_n):
-    raise subprocess.CalledProcessError(1, ["/usr/bin/open", "-a", _n])
+def _bez_programu(monkeypatch):
+    def brak(n):
+        raise subprocess.CalledProcessError(1, n)
+
+    monkeypatch.setattr(system_komputera.programy_komputera(), "otworz_program", brak)
 
 
 # --- dostępność narzędzi ---------------------------------------------------------------------------------------------
@@ -74,11 +86,12 @@ def test_bez_ekranu_na_hostingu_i_po_wylaczeniu(monkeypatch):
 
 # --- otwieranie programów --------------------------------------------------------------------------------------------
 def test_otwiera_program_i_mowi_co_dalej(system):
-    wynik = _narzedzie("ekran_otworz_program").wykonaj(_praca(), {"nazwa": "Safari.app"})
-    assert system["otwarte"] == ["Safari"]
-    assert "ekran_drzewo" in wynik and "Safari" in wynik
+    wynik = _narzedzie("ekran_otworz_program").wykonaj(_praca(), {"nazwa": PROGRAM + KONCOWKA})
+    assert system["otwarte"] == [PROGRAM]
+    assert "ekran_drzewo" in wynik and PROGRAM in wynik and "z przodu" in wynik
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="Windows nie ma zgody na dostępność; niżej test, że o nią nie pyta")
 def test_otwarty_program_bez_zgody_dostepnosci_prowadzi_do_prosby(system):
     system["zgody"][zm.DOSTEPNOSC] = False
     wynik = _narzedzie("ekran_otworz_program").wykonaj(_praca(), {"nazwa": "Safari"})
@@ -86,15 +99,24 @@ def test_otwarty_program_bez_zgody_dostepnosci_prowadzi_do_prosby(system):
     assert "ekran_popros_o_zgode" in wynik and "zgoda=dostepnosc" in wynik
 
 
+def test_na_windowsie_otwarty_program_nie_pyta_o_zgode_maca(monkeypatch):
+    monkeypatch.setattr(system_komputera, "windows", lambda: True)
+    monkeypatch.setattr(system_komputera.programy_komputera(), "otworz_program", lambda _n: True)
+    monkeypatch.setattr(ne.time, "sleep", lambda _s: None)
+    monkeypatch.setattr(zm, "jest", lambda _z: False)
+    wynik = _narzedzie("ekran_otworz_program").wykonaj(_praca(), {"nazwa": "Microsoft Edge"})
+    assert "ekran_drzewo" in wynik and "ekran_popros_o_zgode" not in wynik and "macOS" not in wynik
+
+
 def test_brak_programu_podaje_podobne(system, monkeypatch):
-    monkeypatch.setattr(zm, "otworz_program", _brak_programu)
+    _bez_programu(monkeypatch)
     with pytest.raises(BladPamieci) as e:
         _narzedzie("ekran_otworz_program").wykonaj(_praca(), {"nazwa": "signal"})
     assert "Signal Beta" in str(e.value) and "ekran_otworz_program" in str(e.value)
 
 
 def test_brak_programu_bez_podobnych_podaje_liste_i_droge(system, monkeypatch):
-    monkeypatch.setattr(zm, "otworz_program", _brak_programu)
+    _bez_programu(monkeypatch)
     with pytest.raises(BladPamieci) as e:
         _narzedzie("ekran_otworz_program").wykonaj(_praca(), {"nazwa": "Zoom"})
     tekst = str(e.value)
@@ -208,10 +230,12 @@ def test_zgody_poza_macem_to_brak():
 def test_pliki_domyslnie_z_katalogu_domowego(tmp_path, monkeypatch):
     monkeypatch.delenv("OPENKAMIL_EKRAN_KATALOGI", raising=False)
     monkeypatch.delenv("OPENKAMIL_DYSK_FOLDERY", raising=False)
-    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setenv("USERPROFILE" if sys.platform == "win32" else "HOME", str(tmp_path))
     config.ustawienia.cache_clear()
     (tmp_path / "Dokumenty").mkdir()
     (tmp_path / "Dokumenty" / "zamowienia.ods").write_bytes(b"x")
+    # Windows pyta o Dokumenty system, a nie zmienną: tu leżą w folderze domowym, jak na zwykłym koncie.
+    monkeypatch.setattr(ne, "_foldery_czlowieka", lambda: [tmp_path.resolve() / "Dokumenty"])
     assert ne._katalogi() == [tmp_path.resolve()]
     assert ne._sciezka({"sciezka": str(tmp_path / "Dokumenty" / "zamowienia.ods")}).name == "zamowienia.ods"
 
@@ -234,7 +258,9 @@ def test_brak_pliku_podaje_podobne_w_folderze(tmp_path, monkeypatch):
 def test_aplikacja_bez_wyboru_widzi_dom_a_cofniecie_wszystkiego_jest_szanowane(tmp_path, monkeypatch):
     monkeypatch.delenv("OPENKAMIL_EKRAN_KATALOGI", raising=False)
     monkeypatch.setenv("OPENKAMIL_DYSK_FOLDERY", "desktop")
-    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setenv("USERPROFILE" if sys.platform == "win32" else "HOME", str(tmp_path))
+    # Windows pyta o te foldery system, a nie zmienną: tu leżą w folderze domowym, jak na zwykłym koncie.
+    monkeypatch.setattr(dysk_windows, "znany_folder", lambda n: tmp_path / n)
     config.ustawienia.cache_clear()
     plik = Path(config.ustawienia().katalog_danych) / "foldery-mac.json"
     plik.unlink(missing_ok=True)
@@ -243,8 +269,48 @@ def test_aplikacja_bez_wyboru_widzi_dom_a_cofniecie_wszystkiego_jest_szanowane(t
     plik.parent.mkdir(parents=True, exist_ok=True)
     plik.write_text(json.dumps([]))
     assert dysk.foldery() == [] and ne._katalogi() == []
-    with pytest.raises(BladPamieci, match="Pliki na Macu"):
+    with pytest.raises(BladPamieci, match="Pliki na komputerze" if sys.platform == "win32" else "Pliki na Macu"):
         ne._sciezka({"sciezka": str(tmp_path / "a.ods")})
+
+
+def test_pulpit_spoza_domu_na_windowsie_widac_tylko_za_zgoda(tmp_path, monkeypatch):
+    """Pulpit w OneDrive albo na drugim dysku: domyślnie widoczny, a po cofnięciu zamknięty każdą drogą."""
+    dom, pulpit = tmp_path / "dom", tmp_path / "onedrive" / "Desktop"
+    for k in (dom / "Documents", pulpit):
+        k.mkdir(parents=True)
+    (pulpit / "umowa.txt").write_text("treść umowy")
+    monkeypatch.delenv("OPENKAMIL_EKRAN_KATALOGI", raising=False)
+    monkeypatch.setenv("OPENKAMIL_DYSK_FOLDERY", "desktop")
+    monkeypatch.setattr(Path, "home", lambda: dom)
+    monkeypatch.setattr(system_komputera, "windows", lambda: True)
+    monkeypatch.setattr(dysk_windows, "jest", lambda: True)
+    monkeypatch.setattr(dysk_windows, "znany_folder", lambda n: pulpit if n == "Desktop" else dom / n)
+    monkeypatch.setattr(ne, "_foldery_czlowieka", lambda: [(dom / "Documents").resolve(), pulpit.resolve()])
+    config.ustawienia.cache_clear()
+    plik = Path(config.ustawienia().katalog_danych) / "foldery-mac.json"
+    plik.unlink(missing_ok=True)
+    plik.parent.mkdir(parents=True, exist_ok=True)
+    pelna = str(pulpit / "umowa.txt")
+    odczyt = {"polecenie": f"Get-Content -LiteralPath {pelna}"}
+
+    assert dysk.foldery() == [dom, pulpit]
+    assert ne._katalogi() == [dom.resolve(), pulpit.resolve()]
+    assert "treść umowy" in ne._arkusz(None, {"sciezka": pelna})
+    assert dysk.sciezka(pelna).name == "umowa.txt"
+    if sys.platform == "win32":  # ścieżki Windowsa rozumie tylko Windows
+        assert windows_apki.wolno_sciezke(pelna)
+
+    for wybor, powod in (([], "zasobniku obok zegara.*Pliki na komputerze"), ([str(dom)], "poza katalogami")):
+        plik.write_text(json.dumps(wybor))
+        assert pulpit not in dysk.foldery() and pulpit.resolve() not in ne._katalogi()
+        for s in (pelna, "umowa.txt"):  # sama nazwa z tytułu okna też nie otwiera cofniętego Pulpitu
+            with pytest.raises(BladPamieci, match=powod):
+                ne._arkusz(None, {"sciezka": s})
+            with pytest.raises(BladPamieci, match=powod):
+                ne._otworz(None, {"sciezka": s})
+        with pytest.raises(BladPamieci, match="Poza folderami"):
+            dysk.sciezka(pelna)
+        assert not windows_apki.wolno_sciezke(pelna) and not windows_apki.tylko_czyta(odczyt)
 
 
 # --- ostatni krok (wyślij, drukuj, zamknij) i polecenie na Macu: karta, potem dokładnie raz ----------------------
@@ -416,6 +482,7 @@ def test_krok_wymaga_przycisku_albo_skrotu(na_macu):
         assert blad and "albo przycisk" in wynik and not p.szkice
 
 
+@tylko_powloka_maca
 def test_polecenie_tylko_po_karcie_z_dokladnym_poleceniem(na_macu, tmp_path, monkeypatch):
     from openkamil import szkice
 
@@ -431,6 +498,7 @@ def test_polecenie_tylko_po_karcie_z_dokladnym_poleceniem(na_macu, tmp_path, mon
     assert cel.read_text().strip() == "gotowe"
 
 
+@tylko_powloka_maca
 def test_polecenie_z_bledem_i_limitem_czasu(tmp_path, monkeypatch):
     monkeypatch.setattr(ne.Path, "home", lambda: tmp_path)
     r = ne._polecenie(None, {"polecenie": "echo zle >&2; exit 3"})
@@ -439,12 +507,14 @@ def test_polecenie_z_bledem_i_limitem_czasu(tmp_path, monkeypatch):
     assert "przerwane po 1 s" in r
 
 
+@tylko_powloka_maca
 def test_polecenie_widzi_programy_z_homebrew(monkeypatch):
     monkeypatch.setenv("PATH", "/usr/bin:/bin")
     monkeypatch.setattr(ne.Path, "is_dir", lambda self: str(self) == "/opt/homebrew/bin")
     assert ne._srodowisko_polecenia()["PATH"] == "/opt/homebrew/bin:/usr/bin:/bin"
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="odmowa z powłoki Maca; niżej ten sam test z odmową Windowsa")
 def test_odmowa_piaskownicy_wskazuje_narzedzia_na_macu(monkeypatch):
     from openkamil import komputer
 
@@ -454,3 +524,16 @@ def test_odmowa_piaskownicy_wskazuje_narzedzia_na_macu(monkeypatch):
     monkeypatch.setattr(ne, "wlaczone", lambda: False)
     t = komputer.opis_wyniku(w)
     assert "mac_polecenie" not in t and "inną drogą" in t
+
+
+def test_odmowa_piaskownicy_wskazuje_narzedzia_na_windowsie(monkeypatch):
+    from openkamil import komputer
+
+    monkeypatch.setattr(komputer_windows, "WINDOWS", True)
+    w = komputer.Wynik(kod_wyjscia=1, wyjscie="Start-Process : Access is denied", czas_s=0.1)
+    monkeypatch.setattr(ne, "na_komputerze_czlowieka", lambda: True)
+    t = komputer.opis_wyniku(w)
+    assert "ekran_otworz_program" in t and "windows_polecenie" in t and "mac_polecenie" not in t
+    monkeypatch.setattr(ne, "na_komputerze_czlowieka", lambda: False)
+    t = komputer.opis_wyniku(w)
+    assert "windows_polecenie" not in t and komputer_windows.NARZEDZIE_BEZ_OCHRONY in t

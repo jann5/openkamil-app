@@ -4,6 +4,7 @@
 
 from __future__ import annotations
 
+import sys
 from datetime import timedelta
 
 import pytest
@@ -257,6 +258,10 @@ def test_zadanie_z_aplikacji_dostaje_zalaczniki(monkeypatch, tmp_path):
     assert wywolania[0]["zalaczniki"] == tmp_path
 
 
+# pełna ścieżka do czegoś, czego nie ma, w zapisie tego systemu
+NIE_MA = "C:\\nie\\ma\\raport.xlsx" if sys.platform == "win32" else "/nie/ma/raport.xlsx"
+
+
 @pytest.mark.parametrize(
     ("obserwuj", "kiedy", "tekst"),
     [
@@ -264,7 +269,7 @@ def test_zadanie_z_aplikacji_dostaje_zalaczniki(monkeypatch, tmp_path):
         ({"rodzaj": "strona", "adres": "https://a:b@sklep.example"}, None, "bez logowania"),
         ({"rodzaj": "strona", "adres": "sklep.example"}, "jutro o 10", "Obserwowanie działa stale"),
         ({"rodzaj": "plik", "sciezka": "raport.xlsx"}, None, "pełną ścieżką"),
-        ({"rodzaj": "plik", "sciezka": "/nie/ma/raport.xlsx"}, None, "Nie ma pliku ani folderu"),
+        ({"rodzaj": "plik", "sciezka": NIE_MA}, None, "Nie ma pliku ani folderu"),
     ],
 )
 def test_formularz_mowi_co_poprawic(okno, strona, obserwuj, kiedy, tekst):

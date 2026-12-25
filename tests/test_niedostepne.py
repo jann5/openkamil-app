@@ -46,7 +46,7 @@ def test_szukaj_pokazuje_wylaczone_z_droga_wlaczenia():
 
 
 def test_szukaj_bez_trafien_daje_drogi_dalej_a_nie_kopiuj_wklej():
-    tekst = narzedzia._szukaj_w_katalogu(_praca(), {"zapytanie": "zzqx brakujace"})
+    tekst = narzedzia._szukaj_w_katalogu(_praca(), {"zapytanie": "zzqx wwvk"})
     assert tekst == narzedzia.BRAK_W_KATALOGU
     assert "popros_o_mozliwosc" in tekst and "przegladarka_zatwierdz_klik" in tekst
     assert tekst.index("popros_o_mozliwosc") < tekst.index("do skopiowania")  # kopiuj-wklej dopiero na końcu
@@ -91,7 +91,7 @@ def test_kazde_wylaczane_narzedzie_ma_droge_wlaczenia():
 
 
 def test_powody_przegladu_i_odczytu():
-    zapis = next(n for n in narzedzia.NARZEDZIA if n.zapisuje)
+    zapis = next(n for n in narzedzia.NARZEDZIA if n.zapisuje and n.wlaczone is None)
     assert "nie w przeglądzie" in zapis.niedostepne(_praca(przeglad=True))
     assert "tylko czyta" in zapis.niedostepne(_praca(zapis=False))
     assert zapis.niedostepne(_praca()) is None and zapis.dostepne(_praca())

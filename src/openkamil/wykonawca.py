@@ -366,6 +366,8 @@ def _przebieg(
             teksty.append(ev.text)
         elif ev.kind == "tool_call":
             # Tekst sprzed narzędzia to zapowiedź („Sprawdzam stronę…”), nie odpowiedź: do człowieka idzie to, co po nim.
+            if not uzyl and (rusza := getattr(req, "przy_pracy", None)) is not None:
+                rusza()
             uzyl = True
             if ev.data.get("builtin"):
                 if isinstance(we := ev.data.get("input"), dict) and isinstance(we.get("url"), str):
@@ -600,7 +602,7 @@ def wykonaj_tekst(
     `po_rutynie`: stałe zadanie, które to zlecenie kończy po kliknięciu na jego karcie (rutyny/zrodla_wysylki.py).
     `z_linkami`: to samo tło i ta sama historia, ale z linkami do wiadomości; czyta je tylko Kamil w tym zleceniu, a
     nauka i pamięć dostają tekst bez adresów."""
-    poczatek = datetime.now(UTC)
+    poczatek, od = datetime.now(UTC), time.monotonic()
     u = usluga or domyslna_usluga()
     konto = u.konto_do_pracy(dostawca, konto_ai) or u.konto_mimo_odrzucenia(dostawca, konto_ai)
     if konto is None:
@@ -856,6 +858,7 @@ def wykonaj_tekst(
                 internet=u.lokalnie,  # na komputerze człowieka Kamil czyta strony; na naszym serwerze jeszcze nie
                 # Nowa sesja dostaje obrazy z wiadomości; wznowiona już je ma.
                 obrazy=obrazy_wiadomosci.sciezki if widzi_obrazy and sesja is None else (),
+                przy_pracy=lambda: u.konto_dziala(acct),
             )
             if token:
                 narzedzia.dolacz(ad, r, adres, token, zapis=zapis)
@@ -1143,6 +1146,8 @@ def wykonaj_tekst(
             shutil.rmtree(cwd, ignore_errors=True)
         if token:
             narzedzia.zamknij(token)
+    if przerwany is None and not (sterowanie is not None and sterowanie.czy_zatrzymane):
+        u.konto_dziala(acct)
     if uzyty_model and przerwany is None:
         u.zapamietaj_model(ad, acct, model, uzyty_model)
     zrobione = tuple(praca.szkice) if praca is not None else ()
@@ -1170,6 +1175,7 @@ def wykonaj_tekst(
             brakuje=brakuje,
             minuty=minuty,
             model=model,
+            od=od,
             wznowienie=(
                 pytania.Wznowienie(dostawca, sesja, cwd, konto_ai, g is not None and g.zewnetrzna, prowadzi)
                 if sesja
@@ -1730,6 +1736,7 @@ def _przerwana_praca(
     minuty: int,
     wznowienie: pytania.Wznowienie | None,
     model: str | None = None,
+    od: float | None = None,
 ) -> Wynik:
     """Praca stanęła: ten sam opis dla każdego powodu i dostawcy. Gotowe pliki i karty zostają w wyniku."""
     ad, acct, konto_ai = konto
@@ -1742,7 +1749,7 @@ def _przerwana_praca(
         kiedy = odnowa_limitu(ad, acct, dostawca)
         powod = przerwanie.LIMIT if kiedy is not None else powod
     if powod == przerwanie.LOGOWANIE:
-        wynik.polacz_ponownie = u.oznacz_wygasle(dostawca, acct, konto_ai)
+        wynik.polacz_ponownie = u.oznacz_wygasle(dostawca, acct, konto_ai, od)
     czesc, etap = przerwanie.podziel(
         odpowiedz, _polacz([p.ostatni], dostawca), zapowiedz=zachowanie.niedokonczone(odpowiedz)
     )

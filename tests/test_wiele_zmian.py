@@ -2,11 +2,12 @@
 
 import dataclasses
 import json
+import sys
 
 import pytest
 from sqlalchemy import delete, select
 
-from openkamil import config, dysk, karta_zbiorcza, narzedzia, po_zgodzie, roznica, szkice, zgoda
+from openkamil import config, dysk, dysk_windows, karta_zbiorcza, narzedzia, po_zgodzie, roznica, szkice, zgoda
 from openkamil.__main__ import migruj
 from openkamil.db import sesja
 from openkamil.db.modele import ZlecenieWKolejce
@@ -14,6 +15,12 @@ from openkamil.kanaly import slack, teams
 from openkamil.pamiec import BladPamieci, Gdzie
 from openkamil.rozmowa.model import Miejsce
 from openkamil.szkice import Podglad
+
+# tak człowiek widzi Biurko i swój komputer w tym systemie
+WINDOWS = sys.platform == "win32"
+BIURKO, KOMPUTER = ("Pulpit", "komputerze") if WINDOWS else ("Biurko", "Macu")
+# Windows nie pozwala na gwiazdkę w nazwie; tylda to drugi znak, który komunikator mógłby uznać za formatowanie
+PLAN = "plan_~tygodnia~.md" if WINDOWS else "plan_*tygodnia*.md"
 
 
 def praca(watek="1"):
@@ -35,6 +42,7 @@ def biurko(tmp_path, monkeypatch):
     (dom / "Desktop").mkdir(parents=True)
     (dom / ".Trash").mkdir()
     monkeypatch.setattr(dysk.Path, "home", classmethod(lambda cls: dom))
+    monkeypatch.setattr(dysk_windows, "znany_folder", lambda _n: None)  # Pulpit też w tym folderze domowym
     (config.ustawienia().katalog_danych / "foldery-mac.json").write_text(json.dumps([str(dom)]))
     b = dom / "Desktop" / "bałagan"
     b.mkdir()
@@ -75,7 +83,7 @@ def test_dwanascie_plikow_z_folderami_to_jedna_karta_i_cofniecie(biurko):
     assert len(p.szkice) == 1 and "wróc" not in wynik
     karta = szkice.szkic(p.szkice[0])
     assert str(biurko) not in karta.podglad and "/Users" not in karta.podglad and "/" not in karta.podglad
-    assert "Biurko › bałagan" in karta.podglad and "Do folderu Faktury (nowy)" in karta.podglad
+    assert f"{BIURKO} › bałagan" in karta.podglad and "Do folderu Faktury (nowy)" in karta.podglad
     assert "IMG_03.txt → Dokument 3.txt" in karta.podglad
     assert stan(biurko) == przed  # do kliknięcia nic się nie dzieje
 
@@ -183,9 +191,10 @@ def wprost(p, stary, nazwa):
 
 @pytest.mark.parametrize("droga", [osobno, na_liscie, wprost])
 def test_nowa_wersja_pliku_to_jedna_zmiana_i_widac_co_doszlo(biurko, droga):
-    plan = biurko / "plan_*tygodnia*.md"
+    plan = biurko / PLAN
     plan.write_text("# Plan\n- poniedziałek: biuro\n- wtorek: wolne\n")
     plan.chmod(0o640)
+    prawa = plan.stat().st_mode & 0o777  # Windows ma tylko „do odczytu”, więc porównuję z tym, co przyjął
     przed = stan(biurko)
     p = na_osobnosci()
     nowa_wersja(p, "plan.md", "# Plan\n- poniedziałek: dom\n- wtorek: wolne\n- środa: demo o 11\n")
@@ -193,13 +202,13 @@ def test_nowa_wersja_pliku_to_jedna_zmiana_i_widac_co_doszlo(biurko, droga):
     assert not blad, wynik
     assert len(p.szkice) == 1
     karta = szkice.szkic(p.szkice[0])
-    assert karta.tytul == "Zmiana w pliku: plan_*tygodnia*.md"
+    assert karta.tytul == f"Zmiana w pliku: {PLAN}"
     assert "Poprzednia wersja trafi do Kosza" in karta.podglad and "⚠️" not in karta.podglad
     assert "dochodzi: „- środa: demo o 11”" in karta.podglad and "wtorek" not in karta.podglad
     assert "zmienia się: „- poniedziałek: biuro” → „- poniedziałek: dom”" in karta.podglad
     r = szkice.zatwierdz(karta.id, p.kto)
     assert r.ok and "ma nową treść" in r.tekst and "z 2" not in r.tekst
-    assert "środa" in plan.read_text() and plan.stat().st_mode & 0o777 == 0o640
+    assert "środa" in plan.read_text() and plan.stat().st_mode & 0o777 == prawa
     assert not list((config.ustawienia().katalog_danych / "eksport").iterdir())
     assert "w całości" in cofnij(p)[0]
     assert stan(biurko) == przed
@@ -316,7 +325,7 @@ def test_dluga_lista_ma_skrot_i_pelny_plik(biurko):
     ]
     assert not zmien(p, zmiany=zmiany)[1]
     karta = szkice.szkic(p.szkice[0])
-    assert len(karta.podglad) < 2800 and "Pełna lista" in karta.podglad and karta.tytul == "150 zmian na Macu"
+    assert len(karta.podglad) < 2800 and "Pełna lista" in karta.podglad and karta.tytul == f"150 zmian na {KOMPUTER}"
     assert [f.name for f in p.pliki] == [narzedzia.CALA_LISTA]
     assert "Faktura 149.txt" in p.pliki[0].read_text() and "/" not in p.pliki[0].read_text()
     assert szkice.zatwierdz(karta.id, p.kto).ok

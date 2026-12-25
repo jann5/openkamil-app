@@ -34,6 +34,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from openkamil import czynnosci, pomocnicy_stan
+from openkamil.komputer_windows import WINDOWS
 from openkamil.pamiec import BladPamieci
 from openkamil.pomocnicy_pliki import MAX_NAZW
 from openkamil.sterowanie import Sterowanie
@@ -161,6 +162,11 @@ def wolna_pamiec() -> int | None:
             libc = ctypes.CDLL(None)
             blad = libc.sysctlbyname(b"kern.memorystatus_level", ctypes.byref(ile), ctypes.byref(rozmiar), None, 0)
             return ile.value if blad == 0 and 0 < ile.value <= 100 else None
+        if sys.platform == "win32":
+            from openkamil import windows
+
+            stan = windows.pamiec()
+            return stan and stan[1]
         dane = dict(w.split(":", 1) for w in Path("/proc/meminfo").read_text().splitlines() if ":" in w)
         return round(100 * int(dane["MemAvailable"].split()[0]) / int(dane["MemTotal"].split()[0]))
     except (OSError, ValueError, KeyError, AttributeError, ZeroDivisionError):
@@ -788,7 +794,8 @@ def narzedzia() -> list[Narzedzie]:
             "pytanie, jeden dokument i kroki, które od siebie zależą, zrobisz szybciej sam. "
             "Pomocnik czyta internet, pamięć, pocztę, bazy, dysk i wszystkie pliki tego zlecenia (także te, które już "
             "masz z maila albo z dysku i które sam zrobiłeś), liczy na komputerze, robi pliki i zmienia ich kopie. To, "
-            "co zrobi albo pobierze, jest potem w Twoich plikach. Nie widzi rozmowy, nie używa przeglądarki ani programów na Macu, niczego nie wysyła i nie pyta "
+            "co zrobi albo pobierze, jest potem w Twoich plikach. Nie widzi rozmowy, nie używa przeglądarki "
+            f"ani programów na {'komputerze' if WINDOWS else 'Macu'}, niczego nie wysyła i nie pyta "
             "człowieka: to robisz Ty. Wszystkim daj tę samą postać wyniku, wtedy łatwo je złożysz.",
             {
                 "czesci": (

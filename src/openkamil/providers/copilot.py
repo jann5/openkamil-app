@@ -9,12 +9,11 @@ from __future__ import annotations
 import json
 import os
 import re
-import shutil
 import sys
 from datetime import UTC, datetime
 from pathlib import Path
 
-from .accounts import Account
+from .accounts import Account, ZostalyPliki, usun
 from .base import ProviderAdapter, RunRequest, Status
 from .events import Event, classify, error_event, odmowa_tresci
 
@@ -116,7 +115,8 @@ class CopilotAdapter(ProviderAdapter):
 
     def logout(self, acct: Account, timeout: int = 30) -> Status:
         """Program nie ma wylogowania poza rozmową, więc kasujemy katalog, w którym trzyma logowanie i swoje rozmowy."""
-        shutil.rmtree(acct.state_dir, ignore_errors=True)
+        if not usun(acct.state_dir):
+            raise ZostalyPliki(f"{acct.provider}: nie da się usunąć zapisanego logowania")
         acct.state_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
         return self.status(acct, timeout)
 

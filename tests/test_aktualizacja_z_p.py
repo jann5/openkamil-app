@@ -5,6 +5,7 @@ Powrót do p uruchamia jej kod z historii repo; płytka kopia repo (CI) go nie m
 
 # ruff: noqa: S603 (stałe polecenia testu)
 import json
+import os
 import shutil
 import sqlite3
 import subprocess
@@ -27,6 +28,7 @@ from openkamil.poczta import konta
 from openkamil.przypomnienia_listy import Osoba, Zgoda
 from openkamil.rutyny.pora import CODZIENNIE, POLSKA, Pora
 from openkamil.tablica import Uklad
+from tests.system import srodowisko
 from tests.test_aktualizacja_danych import (
     REPO,
     Dane,
@@ -264,15 +266,14 @@ def test_wycofanie_r_czyli_kod_p_z_migracjami_z_r_otwiera_dane_i_pracuje(dane, t
         assert not cel.exists() or cel.read_text() == m.read_text(), m.name  # wydana migracja się nie zmienia
         shutil.copyfile(m, cel)
     ida = [dane.rutyny["aplikacja"], nowe["pytanie"], nowe["przypominanie"]]
-    env = {
-        "PATH": "/usr/bin:/bin",
-        "HOME": str(tmp_path),
-        "PYTHONPATH": f"{wycofanie / 'src'}:{wycofanie}",
-        "PYTHONDONTWRITEBYTECODE": "1",
-        "OPENKAMIL_NARZEDZIE_PROBNE": "1",
-        "OPENKAMIL_KATALOG_DANYCH": str(dane.katalog),
-        "OPENKAMIL_BAZA_URL": f"sqlite:///{dane.baza}",
-    }
+    env = srodowisko(
+        tmp_path,
+        PYTHONPATH=os.pathsep.join((str(wycofanie / "src"), str(wycofanie))),
+        PYTHONDONTWRITEBYTECODE="1",
+        OPENKAMIL_NARZEDZIE_PROBNE="1",
+        OPENKAMIL_KATALOG_DANYCH=str(dane.katalog),
+        OPENKAMIL_BAZA_URL=f"sqlite:///{dane.baza}",
+    )
     meta = json.dumps({"kiedy": dane.kiedy.isoformat(), "ida": ida, "dni": [_dopisek(d) for d in (3, 4, 5, 6)]})
     w = subprocess.run(
         [sys.executable, "-c", DNI_W_P, meta], env=env, cwd=wycofanie, capture_output=True, text=True, timeout=120

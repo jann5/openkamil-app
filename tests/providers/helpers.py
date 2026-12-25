@@ -2,6 +2,7 @@ import atexit
 import functools
 import shlex
 import shutil
+import subprocess
 import sys
 import tempfile
 import threading
@@ -13,7 +14,15 @@ import pytest
 from openkamil.providers import AccountStore, AgyAdapter, ClaudeAdapter, CodexAdapter
 
 HERE = Path(__file__).parent
-FAKE = [sys.executable, str(HERE / "fakes" / "fake_provider.py")]
+
+
+def program_atrapy(plik: str, *argumenty: str) -> list[str]:
+    """Polecenie, które uruchamia atrapę. `-X utf8`: prawdziwe programy AI czytają i piszą UTF-8 na każdym systemie, a
+    Python na Windowsie bierze stronę kodową komputera i gubi polskie litery."""
+    return [sys.executable, "-X", "utf8", *argumenty, str(HERE / "fakes" / plik)]
+
+
+FAKE = program_atrapy("fake_provider.py")
 PROVIDERS_SRC = HERE.parents[1] / "src" / "openkamil" / "providers"
 
 KIND = {"claude": "claude", "codex": "codex", "gemini": "agy"}
@@ -32,15 +41,20 @@ def fake_adapter(provider: str, store: AccountStore):
 
 def atrapa_copilota(katalog: Path) -> list[str]:
     """Udawany `copilot` jako jeden plik do uruchomienia: biblioteka dostaje ścieżkę programu, a nie polecenie."""
+    polecenie = program_atrapy("fake_copilot.py", "-I")
+    if sys.platform == "win32":
+        plik = Path(katalog) / "copilot.cmd"
+        plik.write_text(f"@{subprocess.list2cmdline(polecenie)} %*\n", encoding="utf-8")
+        return [str(plik)]
     plik = Path(katalog) / "copilot"
-    program = shlex.join([sys.executable, "-I", str(HERE / "fakes" / "fake_copilot.py")])
+    program = shlex.join(polecenie)
     plik.write_text(f'#!/bin/sh\nexec {program} "$@"\n')
     plik.chmod(0o755)
     return [str(plik)]
 
 
 def atrapa_groka() -> list[str]:
-    return [sys.executable, "-I", str(HERE / "fakes" / "fake_grok.py")]
+    return program_atrapy("fake_grok.py", "-I")
 
 
 def login_fake(adapter, acct, code="GOOD-CODE"):

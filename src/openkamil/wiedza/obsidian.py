@@ -303,15 +303,31 @@ _blokada = threading.Lock()
 _pamiec: dict[str, tuple[tuple[int, int], Notatka]] = {}  # pełna ścieżka -> ((mtime_ns, rozmiar), notatka)
 
 
-def _czytaj_plik(f: Path) -> str:
-    fd = os.open(f, os.O_RDONLY | os.O_NOFOLLOW | getattr(os, "O_NONBLOCK", 0))
+def _surowy(f: Path) -> bytes:
+    bez_dowiazan = getattr(os, "O_NOFOLLOW", 0)
+    if not bez_dowiazan and f.is_symlink():  # Windows nie ma tej flagi
+        raise BladObsidian("To nie jest zwykły plik notatki.")
+    fd = os.open(f, os.O_RDONLY | bez_dowiazan | getattr(os, "O_NONBLOCK", 0) | getattr(os, "O_BINARY", 0))
     with os.fdopen(fd, "rb") as h:
         if not stat.S_ISREG(os.fstat(h.fileno()).st_mode):
             raise BladObsidian("To nie jest zwykły plik notatki.")
         dane = h.read(MAX_BAJTOW + 1)
     if len(dane) > MAX_BAJTOW:
         raise BladObsidian("Ta notatka jest za duża (ponad 2 MB).")
-    return _nfc(dane.decode("utf-8", errors="replace"))
+    return dane
+
+
+def _czytaj_plik(f: Path) -> str:
+    """Treść notatki z końcami linii „\n”. Programy Windowsa kończą linię dwoma znakami (\r\n), a wtedy koniec bloku kodu
+    czy nagłówka wygląda inaczej i ginęłyby linki oraz tagi. Przy zapisie wraca to, co było w pliku (`_konce_linii`)."""
+    return _nfc(_surowy(f).decode("utf-8", errors="replace")).replace("\r\n", "\n")
+
+
+def _konce_linii(f: Path) -> str:
+    """Czym plik kończy linie: „\r\n”, jeśli tak robi większość z nich."""
+    dane = _surowy(f)
+    windows = dane.count(b"\r\n")
+    return "\r\n" if windows * 2 > dane.count(b"\n") else "\n"
 
 
 def _notatka(root: Path, rel: str, st: os.stat_result) -> Notatka | None:
@@ -697,10 +713,11 @@ def _zapisz_plik(root: Path, rel: str, stan_przed: str, tekst: str) -> None:
             q.mkdir(exist_ok=True)
     elif _skrot(_czytaj_plik(f)) != stan_przed:
         raise BladObsidian("Notatka zmieniła się od podglądu. Przygotuj zmianę ponownie.")
+    konce = "\n" if stan_przed == "nowa" else _konce_linii(f)
     fd, tmp = tempfile.mkstemp(dir=f.parent, prefix=".kamil-", suffix=".tmp")
     try:
-        with os.fdopen(fd, "w", encoding="utf-8", newline="") as h:
-            h.write(tekst)
+        with os.fdopen(fd, "w", encoding="utf-8", newline=konce) as h:
+            h.write(tekst.replace("\r\n", "\n"))
             h.flush()
             os.fsync(h.fileno())
         if stan_przed == "nowa":

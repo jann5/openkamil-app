@@ -1,6 +1,7 @@
 """Wspólna wolna pora: przecięcie zajętych godzin kilku osób, liczone przez kod."""
 
 from datetime import date, datetime
+from zoneinfo import ZoneInfo
 
 import pytest
 
@@ -10,9 +11,12 @@ from tests.test_mac_apki import _ts, call, mac  # noqa: F401
 
 
 class Teraz(datetime):
+    """12:07 w Warszawie. Bez strefy: godzina na zegarze maszyny, a ta może stać w innej strefie niż osoba."""
+
     @classmethod
     def now(cls, tz=None):
-        return cls(2026, 12, 21, 12, 7, tzinfo=tz)
+        t = datetime(2026, 12, 21, 12, 7, tzinfo=ZoneInfo("Europe/Warsaw")).astimezone(tz)
+        return cls.combine(t.date(), t.time(), tzinfo=tz)
 
 
 @pytest.fixture(autouse=True)
@@ -92,6 +96,9 @@ def test_kalendarz_maca_i_wydarzenia_calodniowe(mac, monkeypatch):  # noqa: F811
     from openkamil.ekran import mac_apki
 
     stan, p = mac
+    # Opis narzędzia powstaje przy starcie, więc na Windowsie ma pole Windowsa.
+    na_macu = {n.nazwa: n for n in wolna_pora.narzedzia()}
+    monkeypatch.setattr(narzedzia, "NARZEDZIA", [na_macu.get(n.nazwa, n) for n in narzedzia.NARZEDZIA])
     t, blad = call(p, "wolna_pora", osoby=[OLA], kalendarze_maca=["*"], od="2026-12-22", do="2026-12-22")
     assert not blad  # na Macu zajęte 9–10 i 14–15
     assert "12:00–14:00" in t and "08:00–09:00" in t and "15:00" not in t
@@ -104,7 +111,7 @@ def test_kalendarz_maca_i_wydarzenia_calodniowe(mac, monkeypatch):  # noqa: F811
 
 
 def test_cudzy_mac_brak_danych_i_zle_dane():
-    t, blad = szukaj(kalendarze_maca=["*"])
+    t, blad = szukaj(**{wolna_pora._pole_komputera(): ["*"]})
     assert blad and "podaj w osoby" in t
     assert szukaj()[1]
     t, blad = szukaj(osoby=[{"kto": "Marek"}, OLA], do="2026-12-22")

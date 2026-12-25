@@ -10,6 +10,7 @@ zna tylko GET, POST i DELETE, więc zmiana ma też wersję POST."""
 from __future__ import annotations
 
 import re
+import sys
 from dataclasses import replace
 from datetime import date
 from pathlib import Path
@@ -58,6 +59,7 @@ NIE_ROZUMIEM_KONCA = (
 )
 BEZ_POCZTY = "Żeby Kamil obserwował maile, dodaj najpierw swoją skrzynkę: Ustawienia › Aplikacje i poczta."
 ZLA_SCIEZKA = "Wskaż plik albo folder pełną ścieżką, np. /Users/anna/Dokumenty/raport.xlsx."
+ZLA_SCIEZKA_WINDOWS = "Wskaż plik albo folder pełną ścieżką, np. C:\\Users\\Anna\\Documents\\raport.xlsx."
 OBSERWUJE_STALE = "Obserwowanie działa stale. Napisz, jak często zaglądać, np. „co godzinę” albo „codziennie o 9”."
 
 
@@ -384,7 +386,7 @@ def _warunek(o: Obserwuj) -> dict:
     if o.rodzaj == "plik":
         sciezka = Path((o.sciezka or "").strip().strip("'\"")).expanduser()
         if not (o.sciezka or "").strip() or not sciezka.is_absolute():
-            raise HTTPException(422, ZLA_SCIEZKA)
+            raise HTTPException(422, ZLA_SCIEZKA_WINDOWS if sys.platform == "win32" else ZLA_SCIEZKA)
         if not sciezka.exists():
             raise HTTPException(422, tu(f"Nie ma pliku ani folderu {sciezka} na tym komputerze. Sprawdź, gdzie leży."))
         return {"rodzaj": "plik", "sciezka": str(sciezka), "wskazany": True}

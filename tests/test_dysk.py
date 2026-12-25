@@ -1,11 +1,14 @@
+import errno
 import json
+import os
+import sys
 from datetime import UTC, datetime
 from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
 
-from openkamil import config, dysk, narzedzia, pliki, szkice
+from openkamil import config, dysk, dysk_windows, narzedzia, pliki, szkice
 from openkamil.__main__ import migruj
 from openkamil.pamiec import BladPamieci, Gdzie
 from openkamil.rozmowa.model import Miejsce
@@ -39,9 +42,9 @@ def call(p, tool, **args):
 
 def test_lista_i_import(mac):
     root, p, _ = mac
-    assert str(root) in call(p, "lista")[0]
+    assert str(root) in json.loads(call(p, "lista")[0])["foldery"]
     f = root / "Rok" / "Faktura.csv"
-    assert str(f) in call(p, "lista", folder=str(root), szukaj="FAKT")[0]
+    assert str(f) in [w["sciezka"] for w in json.loads(call(p, "lista", folder=str(root), szukaj="FAKT")[0])["wyniki"]]
     assert "Taxi" in call(p, "otworz", plik=str(f))[0]
     assert not call(p, "otworz", plik=str(f), importuj=True)[1]
     assert (p.katalog_wynikow() / f.name).read_bytes() == f.read_bytes()
@@ -186,17 +189,21 @@ def test_nie_zastapi_istniejacego_celu(mac):
     assert a.read_text() == "A" and b.read_text() == "B"
 
 
-def test_dom(mac):
+def test_dom(mac, monkeypatch):
     root, p, cfg = mac
     dom = root.parent / "Dom"
     dom.mkdir()
     cfg.write_text(json.dumps([str(root), str(dom)]))
-    for n in ("Desktop", "Downloads", "Library", ".ssh"):
-        (dom / n).mkdir()
+    ustawienia = "Library"
+    if sys.platform == "win32":  # tym, czym na Macu jest ~/Library, na Windowsie są foldery ustawień w AppData
+        ustawienia = "AppData/Roaming"
+        monkeypatch.setenv("APPDATA", str(dom / "AppData" / "Roaming"))
+    for n in ("Desktop", "Downloads", ustawienia, ".ssh"):
+        (dom / n).mkdir(parents=True)
         (dom / n / "przyklad.txt").write_text("dane")
     wyniki = json.loads(call(p, "lista", folder=str(dom), szukaj="przyklad")[0])
     assert len(wyniki["wyniki"]) == 2
-    for n in ("Library", ".ssh"):
+    for n in (ustawienia, ".ssh"):
         assert call(p, "otworz", plik=str(dom / n / "przyklad.txt"))[1]
     f = dom / "Downloads" / "przyklad.txt"
     assert call(p, "otworz", plik=str(f))[0] == "dane"
@@ -228,9 +235,14 @@ def test_bez_folderow_mowi_co_kliknac(mac):
     cfg.write_text("[]")
     wynik, blad = call(p, "lista")
     assert not blad
-    assert "nie udostępnił" in wynik and "Pliki na Macu" in wynik and "Folder domowy i podfoldery" in wynik
+    assert "nie udostępnił" in wynik
+    if sys.platform == "win32":
+        assert "Pliki na komputerze" in wynik and "Macu" not in wynik
+    else:
+        assert "Pliki na Macu" in wynik and "Folder domowy i podfoldery" in wynik
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="zgoda na Biurko i Dokumenty to zabezpieczenie macOS")
 def test_macos_bez_zgody_na_biurko(mac, tmp_path, monkeypatch):
     from openkamil import dysk
 
@@ -289,6 +301,14 @@ def kosz(mac, tmp_path, monkeypatch):
     k = tmp_path / "Kosz"
     k.mkdir()
     monkeypatch.setattr(dysk, "kosz", lambda: k)
+    if sys.platform == "win32":  # prawdziwy Kosz sprawdza tests/windows; tu liczy się, że plik trafia do Kosza
+
+        def do_kosza(p):
+            os.rename(p, k / p.name)
+            return k / p.name
+
+        monkeypatch.setattr(dysk_windows, "ma_kosz", lambda _p: True)
+        monkeypatch.setattr(dysk_windows, "do_kosza", do_kosza)
     return k
 
 
@@ -357,6 +377,98 @@ def test_nadpisanie_bez_istniejacego_celu_i_gdy_cel_zmienil_sie(mac, kosz):
     assert cel.read_text() == "ktoś zmienił w międzyczasie" and not list(kosz.iterdir())
 
 
+def _nadpisanie(mac):
+    root, p, _ = mac
+    zrodlo, cel = root / "nowy.csv", root / "Rok" / "Faktura.csv"
+    zrodlo.write_text("nowa treść")
+    call(p, "zmien", akcja="nadpisz", plik=str(zrodlo), cel=str(cel))
+    return p, cel, cel.read_text()
+
+
+def _odmawia_w(monkeypatch, gdzie, cel, *, tylko: str = ""):
+    """Wkładanie pliku na miejsce `cel` się nie udaje (np. trzyma je inny program)."""
+    prawdziwe = getattr(gdzie[0], gdzie[1])
+
+    def odmowa(skad, dokad, *a, **k):
+        if Path(dokad) == cel and Path(skad).name.endswith(tylko):
+            raise PermissionError(13, "zajęte")
+        return prawdziwe(skad, dokad, *a, **k)
+
+    monkeypatch.setattr(*gdzie, odmowa)
+
+
+def test_nadpisanie_przy_pelnym_dysku_nie_rusza_starego_pliku(mac, kosz, monkeypatch):
+    p, cel, stara = _nadpisanie(mac)
+    byl_na_miejscu = []
+
+    def pelny(*_a, **_k):
+        byl_na_miejscu.append(cel.exists())
+        raise OSError(errno.ENOSPC, "No space left on device")
+
+    monkeypatch.setattr(dysk.shutil, "copyfileobj", pelny)
+    odp = szkice.zatwierdz(p.szkice[0], p.kto)
+    assert not odp.ok and "bez zmian" in odp.tekst and "nie ma miejsca" in odp.tekst
+    assert byl_na_miejscu == [True] and cel.read_text() == stara
+    assert not list(kosz.iterdir()) and [f.name for f in cel.parent.iterdir()] == [cel.name]
+
+
+def test_nadpisanie_nieudane_po_odlozeniu_starego_przywraca_go(mac, kosz, monkeypatch):
+    p, cel, stara = _nadpisanie(mac)
+    _odmawia_w(monkeypatch, (dysk, "przenies_bez_nadpisania"), cel, tylko=".nowe")
+    odp = szkice.zatwierdz(p.szkice[0], p.kto)
+    assert not odp.ok and "wrócił na miejsce" in odp.tekst
+    assert cel.read_text() == stara and not list(kosz.iterdir())
+    assert [f.name for f in cel.parent.iterdir()] == [cel.name]
+
+
+def test_nadpisanie_gdy_stary_nie_wraca_mowi_gdzie_jest_i_cofniecie_go_oddaje(mac, kosz, monkeypatch):
+    p, cel, stara = _nadpisanie(mac)
+    with monkeypatch.context() as m:
+        _odmawia_w(m, (dysk, "przenies_bez_nadpisania"), cel)
+        _odmawia_w(m, (os, "replace"), cel)
+        odp = szkice.zatwierdz(p.szkice[0], p.kto)
+    assert not odp.ok and "w Koszu jako „Faktura.csv”" in odp.tekst and "cofnij" in odp.tekst
+    assert not cel.exists() and (kosz / "Faktura.csv").read_text() == stara
+    wynik, blad = call(p, "cofnij")
+    assert not blad and "cofnięte w całości" in wynik
+    assert cel.read_text() == stara
+
+
+def test_nadpisanie_bez_znanej_nazwy_w_koszu_nie_obiecuje_cofniecia(mac, kosz, monkeypatch):
+    p, cel, _ = _nadpisanie(mac)
+    prawdziwe = dysk.do_kosza
+    monkeypatch.setattr(dysk, "do_kosza", lambda f: prawdziwe(f) and None)
+    odp = szkice.zatwierdz(p.szkice[0], p.kto)
+    assert odp.ok and "cofnę" not in odp.tekst
+    wynik, _ = call(p, "cofnij")
+    assert "ręcznie" in wynik
+    assert cel.read_text() == "nowa treść"  # nowej nie wyrzucamy, skoro starej nie umiemy oddać
+
+
+def test_nieudane_cofniecie_nadpisania_mowi_gdzie_jest_stary_plik(mac, kosz):
+    p, cel, _ = _nadpisanie(mac)
+    assert szkice.zatwierdz(p.szkice[0], p.kto).ok
+    cel.write_text("dopisane po zmianie")
+    wynik, _ = call(p, "cofnij")
+    assert "poprzedni plik nadal jest w Koszu jako „Faktura.csv”" in wynik
+    assert cel.read_text() == "dopisane po zmianie"
+
+
+def test_nadpisanie_bez_kosza_nie_mowi_ze_stary_plik_jest_w_koszu(mac, kosz, monkeypatch):
+    root = mac[0]
+    p, cel, _ = _nadpisanie(mac)
+
+    def obok(f):
+        (root / dysk.ODLOZONE).mkdir()
+        os.rename(f, root / dysk.ODLOZONE / f.name)
+        return root / dysk.ODLOZONE / f.name
+
+    monkeypatch.setattr(dysk, "do_kosza", obok)
+    odp = szkice.zatwierdz(p.szkice[0], p.kto)
+    assert odp.ok and "w folderze „Usunięte przez Kamila”" in odp.tekst
+    assert "jest w Koszu" not in odp.tekst
+
+
 def test_brak_dostepu_do_kosza_mowi_co_kliknac(mac, kosz, monkeypatch):
     root, p, _ = mac
     f = root / "Rok" / "Faktura.csv"
@@ -367,7 +479,8 @@ def test_brak_dostepu_do_kosza_mowi_co_kliknac(mac, kosz, monkeypatch):
     monkeypatch.setattr("os.rename", odmowa)
     call(p, "zmien", akcja="usun", plik=str(f))
     odp = szkice.zatwierdz(p.szkice[0], p.kto)
-    assert not odp.ok and "Prywatność i ochrona" in odp.tekst
+    powod = "Windows nie pozwala tego zmienić" if sys.platform == "win32" else "Prywatność i ochrona"
+    assert not odp.ok and powod in odp.tekst
     assert f.exists()
 
 
@@ -442,7 +555,7 @@ def test_szukaj_kilku_slow_pokazuje_najblizsze_i_wlasciwy_folder(mac):
     r = json.loads(call(p, "lista", szukaj="grafiku hotelu A")[0])
     assert [Path(w["sciezka"]).parent.name for w in r["wyniki"]] == ["Hotel A", "Hotel B"] and "podobne" not in r
     r = json.loads(call(p, "lista", szukaj="grafik hotelu A godziny pracowników")[0])
-    assert r["wyniki"] == [] and r["podobne"][0]["sciezka"].endswith("Hotel A/grafik.xlsx")
+    assert r["wyniki"] == [] and Path(r["podobne"][0]["sciezka"]).parts[-2:] == ("Hotel A", "grafik.xlsx")
     assert "Otwórz ten" in r["co_dalej"] and len(r["podobne"]) <= 10
     r = json.loads(call(p, "lista", szukaj="wniosek urlopowy")[0])
     assert "podobne" not in r and r["co_dalej"].startswith(f"Nic nie znaleziono dla „wniosek urlopowy” w: {root}")
@@ -556,7 +669,7 @@ def test_caly_folder_naraz(mac):
     # drugi raz: nic podwójnie; z podfolderami ta sama nazwa dostaje numer i widać, skąd jest
     t, _ = call(p, "otworz", plik=str(k), importuj=True, podfoldery=True)
     assert "nowych plików: 2. Wcześniej wzięte: 5." in t
-    assert "Faktura żółta 1 (2).txt (na dysku: Stare/Faktura żółta 1.txt)" in t
+    assert f"Faktura żółta 1 (2).txt (na dysku: {Path('Stare', 'Faktura żółta 1.txt')})" in t
     assert (p.katalog_wynikow() / "Faktura żółta 1 (2).txt").read_text().startswith("Stara")
     assert not any("tajne" in f.read_text() for f in p.katalog_wynikow().glob("[!.]*") if f.is_file())
     assert not p.pliki  # nic nie idzie do człowieka
@@ -573,6 +686,15 @@ def test_duzy_folder_wchodzi_po_kolei_a_zly_plik_go_nie_zatrzymuje(mac, monkeypa
     (k / "wielki.txt").write_text("x" * 500)
     (k / "zamkniety.txt").write_text("x")
     (k / "zamkniety.txt").chmod(0)
+    if sys.platform == "win32":  # prawa z chmod tu nie działają: odczyt odmawia system
+        otworz = os.open
+
+        def bez_dostepu(sciezka, *a, **kw):
+            if str(sciezka).endswith("zamkniety.txt"):
+                raise PermissionError(13, "odmowa dostępu", str(sciezka))
+            return otworz(sciezka, *a, **kw)
+
+        monkeypatch.setattr(os, "open", bez_dostepu)
     monkeypatch.setattr(dysk, "MAX_PLIKOW", 5)
     monkeypatch.setattr(dysk, "MAX_IMPORT", 400)
     t, blad = call(p, "otworz", plik=str(k), importuj=True)

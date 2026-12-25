@@ -22,6 +22,7 @@ from openkamil.config import ustawienia
 from openkamil.pamiec import Gdzie
 from openkamil.rozmowa.model import Miejsce
 from openkamil.wiedza import mcp
+from tests.system import tylko_wlasciciel
 
 KLUCZ = "klucz-testowy-123"
 
@@ -406,7 +407,7 @@ def test_klucz_sprawdzony_przed_zapisem_i_poza_modelem(atrapa, praca, caplog):
     wynik, blad = call(praca, "crm__search_docs", query="faktura")
     assert not blad and atrapa.wywolania[-1][0] == "/klucz/mcp"
     plik = ustawienia().katalog_danych / rdzen.PLIK
-    assert oct(plik.stat().st_mode & 0o777) == "0o600"
+    tylko_wlasciciel(plik)
     widoczne = plik.read_text() + json.dumps(rdzen.lista()) + wynik + caplog.text
     widoczne += json.dumps(klient_api().get("/ai/aplikacje").json())
     assert KLUCZ not in widoczne

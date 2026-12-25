@@ -11,6 +11,7 @@ from openkamil.__main__ import migruj
 from openkamil.kanaly import karty_tekstowe, teams
 from openkamil.pamiec import WLASCICIEL, BladPamieci, Gdzie, NieWiadomo
 from openkamil.poczta import konta
+from openkamil.przegladarka import narzedzia_przegladarki
 from openkamil.rozmowa.model import Miejsce
 
 KTO = "slack:T1:U0WL"
@@ -58,7 +59,7 @@ def _karta(en: bool = False, kto: str = KTO) -> szkice.WidokSzkicu:
 
 @pytest.mark.parametrize("modul", MODULY)
 @pytest.mark.parametrize("en", [False, True])
-def test_kazdy_brak_mowi_do_czlowieka_a_karta_czeka(swiat, modul, en):
+def test_kazdy_brak_mowi_do_czlowieka_a_karta_czeka(swiat, monkeypatch, modul, en):
     swiat.modul(modul)
     sz = _karta(en)
     swiat.jest = False
@@ -74,6 +75,8 @@ def test_kazdy_brak_mowi_do_czlowieka_a_karta_czeka(swiat, modul, en):
     brak = czego_brakuje.BRAKI[modul]
     model = narzedzia._po_nazwie("probne_zrob") or narzedzia.NARZEDZIA[0]
     if modul == "openkamil.poczta.narzedzia_poczty":  # bez skrzynki Kamil robi pocztę w przeglądarce, nie prosi o nią
+        # przeglądarkę Kamila daje aplikacja (na Macu także bez niej)
+        monkeypatch.setattr(narzedzia_przegladarki, "w_aplikacji", lambda: True)
         assert "w swojej przeglądarce" in model.niedostepne() and str(brak.fakt) not in model.niedostepne()
     else:
         assert model.niedostepne() == brak.dla_modelu and str(brak.fakt) in model.niedostepne()

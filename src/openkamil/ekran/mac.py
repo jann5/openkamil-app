@@ -7,24 +7,19 @@ Pola haseł (AXSecureTextField) nigdy nie są odczytywane: w drzewie mają tylko
 from __future__ import annotations
 
 import plistlib
-import re
 import subprocess
 import time
-from dataclasses import dataclass, field
 from pathlib import Path
 
 import ApplicationServices as AS  # pyobjc-framework-ApplicationServices
 import Quartz  # pyobjc-framework-Quartz
 from AppKit import NSPasteboard, NSPasteboardItem, NSPasteboardTypeString, NSWorkspace  # pyobjc-framework-Cocoa
 
+from openkamil.ekran.wezel import MAX_GLEBOKOSC, MAX_WEZLOW, BladEkranu, Wezel, potrzebne_komorki
+from openkamil.ekran.wezel import tekst as _tekst
+
 HASLO = ("AXSecureTextField",)
 POMIN_ROLE = {"AXUnknown", "AXGrowArea", "AXSplitter", "AXScrollBar", "AXValueIndicator"}
-MAX_WEZLOW = 400
-MAX_GLEBOKOSC = 25
-
-
-class BladEkranu(RuntimeError):
-    pass
 
 
 def zgody() -> dict[str, bool]:
@@ -48,35 +43,8 @@ def _punkt(el) -> tuple[float, float, float, float] | None:  # noqa: ANN001
     return (pt.x, pt.y, sz.width, sz.height)
 
 
-def _tekst(v, limit: int = 120) -> str:  # noqa: ANN001
-    if v is None:
-        return ""
-    s = str(v).replace("\n", " ").strip()
-    return s if len(s) <= limit else s[: limit - 1] + "…"
-
-
 def czy_haslo(el) -> bool:  # noqa: ANN001
     return _attr(el, "AXRole") in HASLO or _attr(el, "AXSubrole") in HASLO
-
-
-@dataclass
-class Wezel:
-    nr: int
-    rola: str
-    nazwa: str
-    wartosc: str
-    ramka: tuple[float, float, float, float] | None
-    el: object = field(repr=False)
-    glebokosc: int = 0
-    haslo: bool = False
-
-    def linia(self) -> str:
-        r = self.ramka
-        gdzie = f" @({int(r[0] + r[2] / 2)},{int(r[1] + r[3] / 2)})" if r else ""
-        if self.haslo:
-            return f"{'  ' * self.glebokosc}[{self.nr}] {self.rola} „{self.nazwa}” (pole hasła, treść pominięta){gdzie}"
-        w = f" = „{self.wartosc}”" if self.wartosc else ""
-        return f"{'  ' * self.glebokosc}[{self.nr}] {self.rola} „{self.nazwa}”{w}{gdzie}"
 
 
 def aplikacja_z_przodu() -> tuple[int, str]:
@@ -150,29 +118,13 @@ def drzewo(pid: int | None = None, maks: int = MAX_WEZLOW) -> tuple[str, list[We
     return naglowek + "\n" + "\n".join(w.linia() for w in wezly), wezly
 
 
-_ADRES = re.compile(r"^([A-Z]{1,3})(\d{1,7})$")
-
-
-def _kolumna(litery: str) -> int:
-    n = 0
-    for c in litery:
-        n = n * 26 + ord(c) - 64
-    return n
-
-
 def _komorki(dzieci: list) -> list:
-    """Arkusz ma na ekranie tysiące komórek: zostają wypełnione oraz dwa puste wiersze pod nimi (tam się dopisuje)."""
-    opis = []
-    for d in dzieci:
-        m = _ADRES.match(str(_attr(d, "AXTitle") or _attr(d, "AXDescription") or ""))
-        if m:
-            opis.append((d, _kolumna(m.group(1)), int(m.group(2)), bool(_tekst(_attr(d, "AXValue")))))
-    pelne = [o for o in opis if o[3]]
-    if not pelne:
-        return [o[0] for o in opis if o[1] <= 6 and o[2] <= 3]
-    max_w = max(o[2] for o in pelne) + 2
-    max_k = max(o[1] for o in pelne) + 1
-    return [o[0] for o in opis if o[2] <= max_w and o[1] <= max_k]
+    return potrzebne_komorki(
+        [
+            (d, str(_attr(d, "AXTitle") or _attr(d, "AXDescription") or ""), bool(_tekst(_attr(d, "AXValue"))))
+            for d in dzieci
+        ]
+    )
 
 
 def element_w_punkcie(x: float, y: float) -> dict:

@@ -30,7 +30,7 @@ from pathlib import Path, PurePosixPath
 
 from sqlalchemy.exc import DBAPIError
 
-from openkamil import komputer, pamiec, pamiec_szukanie, pamiec_tekst
+from openkamil import komputer, pamiec, pamiec_szukanie, pamiec_tekst, sciezki
 from openkamil.pamiec import BladPamieci, Gdzie, WidokProcedury
 from openkamil.zdania_serwera import tu
 
@@ -490,4 +490,4 @@ def sciezka_z_folderu(plik: str) -> str:
         return "/".join(c[2:])
     if len(c) > 1 and c[0] in (komputer.DO_WATKU, komputer.ZALACZNIKI):
         return "/".join(c[1:])
-    return c[-1] if plik.startswith(("/", "~")) else "/".join(c)
+    return c[-1] if plik.startswith("~") or sciezki.pelna(plik) else "/".join(c)

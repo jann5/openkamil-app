@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Czy zbudowana aplikacja naprawdę wstaje: obowiązkowo przed każdą publikacją, po buduj.sh.
 # Bierze aplikację z DMG, uruchamia ją na osobnym profilu (bez pęku kluczy, bez autostartu) i czeka, aż wczyta się okno
-# z ekranem Kamila. Wcześniej sprawdza, czy każda biblioteka działa na najstarszym macOS, który aplikacja obiecuje.
+# z ekranem Kamila. Wcześniej sprawdza, czy każda biblioteka działa na najstarszym macOS, który aplikacja obiecuje,
+# i czy nie ma w niej bibliotek na licencji GPL (x264, x265).
 # Prawdziwych danych OpenKamil nie rusza. Wynik zapisuje obok paczki (suma SHA-256 i zrzut okna):
 # bez niego wydanie.js nie podpisze opisu.
 #
@@ -27,6 +28,7 @@ mkdir "$TMP/dysk"
 hdiutil attach -readonly -nobrowse -quiet -mountpoint "$TMP/dysk" "$DMG"
 ditto "$TMP/dysk/OpenKamil.app" "$TMP/OpenKamil.app"
 node wymagany-system.js "$TMP/OpenKamil.app"
+node bez-gpl.js "$TMP/OpenKamil.app"
 "$TMP/OpenKamil.app/Contents/MacOS/OpenKamil" --user-data-dir="$TMP/profil" --sejf-plik --bez-autostartu \
   --remote-debugging-port=$DEBUG >"$TMP/aplikacja.log" 2>&1 &
 PID=$!

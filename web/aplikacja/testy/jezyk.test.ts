@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import { readdirSync, readFileSync, statSync } from 'node:fs';
-import { join } from 'node:path';
+import { join, sep } from 'node:path';
 import { test } from 'node:test';
+import { fileURLToPath } from 'node:url';
 
 import { kamilNaSerwerze, slownik, slownikNaSerwerze, wybierzJezyk } from '../src/i18n/index.ts';
 import { naSerwerze as serwerEn } from '../src/i18n/en/naSerwerze.ts';
@@ -121,17 +122,18 @@ const bezKomentarzy = (kod: string) =>
   kod.replace(/\/\*[\s\S]*?\*\//g, zostawLinie).replace(/(^|[^:'"`\\])\/\/.*$/gm, '$1');
 
 test('poza słownikami nie ma tekstów po polsku wpisanych na sztywno', () => {
-  const src = new URL('../src/', import.meta.url).pathname;
+  const src = fileURLToPath(new URL('../src/', import.meta.url));
   const zle: string[] = [];
   for (const p of pliki(src)) {
-    if (p.includes('/i18n/')) continue;
+    const nazwa = p.slice(src.length).split(sep).join('/'); // na Windowsie ścieżki mają „\”
+    if (nazwa.startsWith('i18n/')) continue;
     // Linia z komentarzem „i18n-pomin: powód” to nie tekst dla człowieka (np. wzorzec na polską odpowiedź serwera).
     const surowe = readFileSync(p, 'utf8').split('\n');
     const pomin = new Set(surowe.flatMap((l, i) => (l.includes('i18n-pomin:') ? [i, i + 1] : [])));
     bezKomentarzy(surowe.join('\n'))
       .split('\n')
       .forEach((l, i) => {
-        if (POLSKIE.test(l) && !pomin.has(i)) zle.push(`${p.slice(src.length)}:${i + 1}: ${l.trim().slice(0, 100)}`);
+        if (POLSKIE.test(l) && !pomin.has(i)) zle.push(`${nazwa}:${i + 1}: ${l.trim().slice(0, 100)}`);
       });
   }
   assert.deepEqual(zle, []);

@@ -24,6 +24,7 @@ from openkamil.config import ustawienia
 from openkamil.db.modele import Fakt, Rutyna, Szkic, WiadomoscAplikacji, ZgodaStala, ZlecenieWKolejce
 from openkamil.db.polaczenie import sesja, silnik
 from openkamil.pamiec import Gdzie
+from tests.system import tylko_wlasciciel
 
 pytestmark = pytest.mark.tylko_sqlite
 JA = Gdzie(autor="Ja")
@@ -125,7 +126,8 @@ def _wiadomosci():
 def test_raz_na_dobe_i_zostaja_dwie(tmp_path):
     pamiec.zapisz_fakt(JA, "Faktury wysyłamy do Oli.")
     pierwsza = kd.zrob(TERAZ)
-    assert pierwsza.stat().st_mode & 0o777 == 0o600 and pierwsza.parent.stat().st_mode & 0o777 == 0o700
+    tylko_wlasciciel(pierwsza)
+    tylko_wlasciciel(pierwsza.parent)
     assert kd.zrob(TERAZ + timedelta(hours=3)) is None
     druga, trzecia = (kd.zrob(TERAZ + timedelta(days=d)) for d in (1, 2))
     assert kd.kopie() == [trzecia, druga]
@@ -458,7 +460,8 @@ def test_przed_zmiana_ukladu_powstaje_jedna_kopia_starej_bazy():
     _cofnij_uklad()
     stara = _wersja(_plik())
     kopia = kd.przed_migracja(m)
-    assert _wersja(kopia) == stara and kopia.stat().st_mode & 0o777 == 0o600
+    assert _wersja(kopia) == stara
+    tylko_wlasciciel(kopia)
     assert kd.przed_migracja(m) is None and kd.kopie() == [kopia]  # migracja się nie udała i start jest ponawiany
     migruj()
     assert _wersja(_plik()) != stara

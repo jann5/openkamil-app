@@ -1,7 +1,7 @@
 """Wspólna wolna pora dla kilku osób, sal, ekip albo maszyn.
 
-Model źle liczy przecięcia kalendarzy w głowie, więc robi to kod. Zajętość przychodzi z dowolnego źródła: Kalendarz na
-Macu właściciela i podłączony kalendarz osoby czytamy tu sami, a resztę Kamil przepisuje z podłączonej aplikacji, pliku albo z odpowiedzi osób.
+Model źle liczy przecięcia kalendarzy w głowie, więc robi to kod. Zajętość przychodzi z dowolnego źródła: kalendarz na
+komputerze właściciela (Kalendarz na Macu, Outlook na Windowsie) i podłączony kalendarz osoby czytamy tu sami, a resztę Kamil przepisuje z podłączonej aplikacji, pliku albo z odpowiedzi osób.
 Gdy wszyscy razem nie mają czasu, wynik mówi, kogo zabraknie w najlepszych porach, a nie tylko „nie ma”.
 """
 
@@ -14,7 +14,9 @@ from datetime import date, datetime, time, timedelta, tzinfo
 from typing import TYPE_CHECKING
 
 from openkamil import kalendarz_adres
+from openkamil.ekran import kalendarz_komputera
 from openkamil.pamiec import BladPamieci
+from openkamil.zdania_serwera import tu
 
 if TYPE_CHECKING:
     from openkamil.narzedzia import Narzedzie, Praca
@@ -22,7 +24,6 @@ if TYPE_CHECKING:
 MAKS_DNI = 62
 MAKS_PROPOZYCJI = 12
 KROK = timedelta(minutes=15)
-WLASCICIEL_MACA = "Kalendarz na Macu"
 MOJ_KALENDARZ = "Kalendarz osoby, która zleca"
 DNI = ("pon.", "wt.", "śr.", "czw.", "pt.", "sob.", "niedz.")
 
@@ -162,17 +163,18 @@ def _opis(od: datetime, do: datetime) -> str:
     return f"{DNI[od.weekday()]} {od:%Y-%m-%d} {od:%H:%M}–{do:%H:%M}"
 
 
-def _z_maca(p: Praca, od: datetime, do: datetime, nazwy: list[str]) -> tuple[Osoba, list[str]]:
-    """Zajętość z Kalendarza na Macu właściciela i wydarzenia całodniowe, o których trzeba zdecydować osobno."""
-    from openkamil.ekran import mac_apki
-
-    if not (mac_apki.wlaczone() and mac_apki.wlasciciela(p)):
-        raise BladPamieci(
-            "Kalendarz na Macu jest dostępny tylko w zleceniach właściciela tego Maca. Zapytaj osobę o jej zajęte "
-            "godziny albo weź je z podłączonej aplikacji i podaj w osoby."
+def _z_komputera(p: Praca, od: datetime, do: datetime, nazwy: list[str]) -> tuple[Osoba, list[str]]:
+    """Zajętość z kalendarza na komputerze właściciela i wydarzenia całodniowe, o których trzeba zdecydować osobno."""
+    if not kalendarz_komputera.dla(p):
+        czyj = kalendarz_komputera.tekst(
+            "Kalendarz na Macu jest dostępny tylko w zleceniach właściciela tego Maca",
+            tu("Kalendarz na tym komputerze jest dostępny tylko w zleceniach jego właściciela"),
         )
-    wydarzenia = mac_apki.wydarzenia(od, do, nazwy)
-    zwykle = [w for w in wydarzenia if not w.get("caly_dzien")]
+        raise BladPamieci(
+            f"{czyj}. Zapytaj osobę o jej zajęte godziny albo weź je z podłączonej aplikacji i podaj w osoby."
+        )
+    wydarzenia = kalendarz_komputera.wydarzenia(od, do, nazwy)
+    zwykle = [w for w in wydarzenia if not w.get("caly_dzien") and not w.get("wolny")]
     zajete = [
         (datetime.fromtimestamp(w["od"]).astimezone(), datetime.fromtimestamp(w["do"]).astimezone()) for w in zwykle
     ]
@@ -181,7 +183,7 @@ def _z_maca(p: Praca, od: datetime, do: datetime, nazwy: list[str]) -> tuple[Oso
         for w in wydarzenia
         if w.get("caly_dzien")
     ]
-    return Osoba(WLASCICIEL_MACA, zajete), calodniowe
+    return Osoba(kalendarz_komputera.nazwa(), zajete), calodniowe
 
 
 def _z_podlaczonego(p: Praca, od: datetime, do: datetime) -> tuple[Osoba, list[str]]:
@@ -207,6 +209,10 @@ def _z_podlaczonego(p: Praca, od: datetime, do: datetime) -> tuple[Osoba, list[s
         if w["caly_dzien"]
     ]
     return Osoba(MOJ_KALENDARZ, zajete), calodniowe
+
+
+def _pole_komputera() -> str:
+    return kalendarz_komputera.tekst("kalendarze_maca", "kalendarze_komputera")
 
 
 def wolna_pora(p: Praca, a: dict) -> str:
@@ -250,17 +256,17 @@ def _wolna_pora(p: Praca, a: dict) -> str:
         dostepne = _zlacz(_odcinki(x["dostepne"], f"{kto}, dostepne")) if x.get("dostepne") else None
         osoby.append(Osoba(kto, _odcinki(x.get("zajete") or [], f"{kto}, zajete"), dostepne))
     calodniowe: list[str] = []
-    if a.get("kalendarze_maca"):
-        nazwy = [str(n).strip() for n in a["kalendarze_maca"] if str(n).strip() not in ("", "*")]
-        mac, calodniowe = _z_maca(p, od, do, nazwy)
-        osoby.append(mac)
+    if wybrane := a.get(_pole_komputera()):
+        nazwy = [str(n).strip() for n in wybrane if str(n).strip() not in ("", "*")]
+        z_komputera, calodniowe = _z_komputera(p, od, do, nazwy)
+        osoby.append(z_komputera)
     if a.get("moj_kalendarz"):
         moj, dni = _z_podlaczonego(p, od, do)
         osoby.append(moj)
         calodniowe += dni
     if not osoby:
         raise BladPamieci(
-            'Podaj osoby z ich zajętymi godzinami, moj_kalendarz albo kalendarze_maca, np. ["*"]. Nie znasz czyichś godzin: weź je z '
+            f'Podaj osoby z ich zajętymi godzinami, moj_kalendarz albo {_pole_komputera()}, np. ["*"]. Nie znasz czyichś godzin: weź je z '
             "podłączonego kalendarza (narzedzia_szukaj) albo zapytaj tę osobę."
         )
 
@@ -285,9 +291,8 @@ def _wolna_pora(p: Praca, a: dict) -> str:
         najlepsze = [x for x in wszystkie if len(x[2]) == najmniej]
         linie += [f"- {_opis(x, y)}: zajęte: {', '.join(b)}" for x, y, b in najlepsze[:MAKS_PROPOZYCJI]]
         linie.append("Zaproponuj jedną z tych pór albo szukaj dalej: późniejsze do, szersze godziny, krótsze minuty.")
-    bez_danych = [
-        o.kto for o in osoby if not o.zajete and o.dostepne is None and o.kto not in (WLASCICIEL_MACA, MOJ_KALENDARZ)
-    ]
+    z_kalendarza = (kalendarz_komputera.nazwa(), MOJ_KALENDARZ)
+    bez_danych = [o.kto for o in osoby if not o.zajete and o.dostepne is None and o.kto not in z_kalendarza]
     if bez_danych:
         linie.append(
             f"Bez podanych zajętych godzin, więc liczone jako wolne cały czas: {', '.join(bez_danych)}. Gdy ich nie "
@@ -339,11 +344,15 @@ def narzedzia() -> list[Narzedzie]:
                     False,
                     "każda osoba z zajętymi albo dostępnymi godzinami (z podłączonego kalendarza, pliku, wiadomości)",
                 ),
-                "kalendarze_maca": (
+                _pole_komputera(): (
                     {"type": "array", "items": {"type": "string"}},
                     False,
-                    'dolicz zajętość z Kalendarza na Macu właściciela: ["*"] wszystkie albo nazwy z mac_kalendarz, '
-                    "także udostępnione mu kalendarze innych osób",
+                    kalendarz_komputera.tekst(
+                        'dolicz zajętość z Kalendarza na Macu właściciela: ["*"] wszystkie albo nazwy z mac_kalendarz, ',
+                        'dolicz zajętość z klasycznego Outlooka na komputerze właściciela: ["*"] wszystkie albo nazwy z '
+                        "windows_kalendarz, ",
+                    )
+                    + "także udostępnione mu kalendarze innych osób",
                 ),
                 "moj_kalendarz": (
                     "boolean",
@@ -358,9 +367,12 @@ def narzedzia() -> list[Narzedzie]:
                 "przerwa": ("integer", False, "minuty odstępu od innych zajęć, np. na dojazd"),
             },
             wolna_pora,
-            "Godzin, których nie znasz, nie zgaduj: weź je z kalendarza (mac_kalendarz, kalendarz, podłączona aplikacja) albo "
-            "zapytaj osobę (zespol_szukaj, zespol_popros). Człowiekowi podaj 2–3 pory, a po wyborze umów przez "
-            "mac_kalendarz_zmien albo na stronie kalendarza.",
+            "Godzin, których nie znasz, nie zgaduj: weź je z kalendarza "
+            f"({kalendarz_komputera.tekst('mac_kalendarz', 'windows_kalendarz')}, kalendarz, podłączona aplikacja) albo "
+            "zapytaj osobę (zespol_szukaj, zespol_popros). Człowiekowi podaj 2–3 pory, a po wyborze umów "
+            + kalendarz_komputera.tekst(
+                "przez mac_kalendarz_zmien albo na stronie kalendarza.", "na stronie kalendarza."
+            ),
             w_katalogu=True,
             czyta=True,
         )

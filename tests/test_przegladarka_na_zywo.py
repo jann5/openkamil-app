@@ -1,7 +1,7 @@
 """Przeglądarka Kamila na żywo: prawdziwe okno (osobny, tymczasowy profil) i lokalna strona z formularzem.
 
 Dwa okna, ten sam scenariusz:
-- „chrome”: osobne okno Chrome, Edge, Brave albo Chromium (macOS, `kamil serwer` bez aplikacji);
+- „chrome”: osobne okno Chrome, Edge, Brave albo Chromium (macOS i Windows, `kamil serwer` bez aplikacji);
 - „aplikacja”: ukryte okno aplikacji OpenKamil (desktop/przegladarka.js w Electronie, sam, bez reszty aplikacji).
 Każde jest pomijane, gdy go tu nie ma (Electron: desktop/node_modules albo OPENKAMIL_ELECTRON=ścieżka do binarki), i gdy
 ustawiono OPENKAMIL_BEZ_PRZEGLADARKI=1. Strona działa na 127.0.0.1 na losowym porcie; nic nie idzie do internetu. Po
@@ -14,7 +14,6 @@ import hmac
 import json
 import os
 import re
-import select
 import shutil
 import subprocess
 import sys
@@ -36,22 +35,10 @@ from openkamil.przegladarka.okno import Przegladarka, znajdz
 from openkamil.przegladarka.serwer import OknoSerwera
 from openkamil.przegladarka.strona import MASKA
 from openkamil.rozmowa.model import Miejsce
+from tests.okno_na_zywo import DESKTOP, brak_okna, electron, okno_aplikacji, skasuj
 
-DESKTOP = Path(__file__).resolve().parents[1] / "desktop"
-BINARKA = znajdz() if sys.platform == "darwin" else None
-
-
-def _electron() -> Path | None:
-    if os.environ.get("OPENKAMIL_ELECTRON"):
-        return Path(os.environ["OPENKAMIL_ELECTRON"])
-    dist = DESKTOP / "node_modules" / "electron" / "dist"
-    for p in (dist / "Electron.app" / "Contents" / "MacOS" / "Electron", dist / "electron.exe", dist / "electron"):
-        if p.is_file():
-            return p
-    return None
-
-
-ELECTRON = _electron()
+BINARKA = znajdz() if sys.platform in ("darwin", "win32") else None
+ELECTRON = electron()
 pytestmark = pytest.mark.skipif(os.environ.get("OPENKAMIL_BEZ_PRZEGLADARKI") == "1", reason="bez przeglądarki")
 
 ANIA = "slack:T1:UANIA"
@@ -322,6 +309,17 @@ NOWA_FAKTURA = """<!doctype html><html lang="pl"><head><meta charset="utf-8"><ti
 <button style="padding:20px 80px">Wystaw fakturę</button></form></body></html>"""
 
 
+ROZWIJANE = """<!doctype html><meta charset="utf-8"><title>Dostawa</title>
+<label for="kraj">Kraj</label> <select id="kraj"><option value="">Wybierz</option><option>Polska</option><option disabled>Mars</option>
+<option hidden>Ukryta</option><option>Peru</option></select>
+<label for="miasto">Miasto</label> <select id="miasto" onmousedown="if (!this.options.length) this.add(new Option('Lima'))"></select>
+<label for="dzielnica">Dzielnica</label> <select id="dzielnica"></select>
+<label for="kolor">Kolor</label> <select id="kolor" size="3"><option>Czerwony</option><option>Zielony</option></select>
+<p id="slad">Ruszone myszą:</p>
+<script>addEventListener("mousedown", (e) => { if (e.isTrusted) slad.textContent += " " + e.target.closest("select").id; });
+</script>"""
+
+
 class Serwer(BaseHTTPRequestHandler):
     wyslane: list[bytes] = []
     agenci: list[str] = []
@@ -349,6 +347,7 @@ class Serwer(BaseHTTPRequestHandler):
             "/panel": PANEL,
             "/rezerwacja": REZERWACJA,
             "/herbata": HERBATA,
+            "/listy": ROZWIJANE,
             **KASY,
         }
         inne |= {k: STRONA_POCZTY % v for k, v in LISTY.items()}
@@ -372,7 +371,7 @@ def strona():
 
 def _chrome(tmp_path, monkeypatch):
     if BINARKA is None:
-        pytest.skip("okno Chrome: tylko macOS z Chrome, Edge, Brave albo Chromium")
+        brak_okna("okno Chrome: tylko macOS i Windows z Chrome, Edge, Brave albo Chromium")
     profil = tmp_path / "przegladarka-profil"
     # Profil testowy bez tła sieciowego przeglądarki (aktualizacje, synchronizacja): tylko lokalna strona.
     b = Przegladarka(
@@ -381,8 +380,7 @@ def _chrome(tmp_path, monkeypatch):
     monkeypatch.setattr(npz, "_okno", b)
     yield b
     b.zamknij()
-    shutil.rmtree(profil, ignore_errors=True)
-    assert not profil.exists()
+    skasuj(profil)
 
 
 def _serwer(tmp_path, monkeypatch):
@@ -396,41 +394,23 @@ def _serwer(tmp_path, monkeypatch):
 
 def _aplikacja(tmp_path, monkeypatch, flagi=(), przed=None):
     if ELECTRON is None:
-        pytest.skip("okno aplikacji: brak Electrona (npm ci w desktop/ albo OPENKAMIL_ELECTRON)")
+        brak_okna("okno aplikacji: brak Electrona (npm ci w desktop/ albo OPENKAMIL_ELECTRON)")
     dane = tmp_path / "aplikacja-dane"
     dane.mkdir(parents=True, exist_ok=True)
     (dane / "jezyk.json").write_text('{"jezyk":"pl"}', "utf-8")  # niezależnie od języka systemu
     if przed:
         przed(dane)
-    env = {k: v for k, v in os.environ.items() if not k.startswith(("ELECTRON_", "OPENKAMIL_PRZEGLADARKA"))}
-    proces = subprocess.Popen(  # noqa: S603 - Electron z testu i nasz skrypt
-        [str(ELECTRON), str(DESKTOP / "przegladarka.js"), "--przegladarka-sam", f"--dane={dane}", *flagi],
-        stdin=subprocess.DEVNULL,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.DEVNULL,
-        env=env,
-        text=True,
-    )
     try:
-        gotowe, _, _ = select.select([proces.stdout], [], [], 60)
-        assert gotowe, "Electron nie podał mostu w 60 s"
-        most = json.loads(proces.stdout.readline())
-        monkeypatch.setenv("OPENKAMIL_PRZEGLADARKA_MOST", most["adres"])
-        monkeypatch.setenv("OPENKAMIL_PRZEGLADARKA_KLUCZ", most["klucz"])
-        config.ustawienia.cache_clear()
-        b = npz.okno()
-        assert isinstance(b, OknoAplikacji)
-        yield b
-        b.zamknij()
+        with okno_aplikacji(ELECTRON, dane, flagi) as most:
+            monkeypatch.setenv("OPENKAMIL_PRZEGLADARKA_MOST", most["adres"])
+            monkeypatch.setenv("OPENKAMIL_PRZEGLADARKA_KLUCZ", most["klucz"])
+            config.ustawienia.cache_clear()
+            b = npz.okno()
+            assert isinstance(b, OknoAplikacji)
+            yield b
+            b.zamknij()
     finally:
-        proces.terminate()
-        try:
-            proces.wait(15)
-        except subprocess.TimeoutExpired:
-            proces.kill()
-            proces.wait(5)
-        shutil.rmtree(dane, ignore_errors=True)
-    assert proces.returncode is not None and not dane.exists()
+        skasuj(dane)
 
 
 @pytest.fixture(params=["chrome", "aplikacja", "serwer"])
@@ -917,6 +897,28 @@ def test_okienka_innej_strony_na_zywo(okno, strona):  # noqa: ARG001
     zrob("przegladarka_odczyt")
     t = zrob("przegladarka_kliknij", nr=1)
     assert "Wiadomość przyjęta" in t and Serwer.wyslane == [b"osoba=Ania"], t
+
+
+def test_lista_nie_rozwija_sie_na_ekranie_czlowieka(okno, strona):  # noqa: ARG001
+    """Rozwinięta lista to osobne okienko systemu: wyskoczyłaby na ekranie, choć okno Kamila jest schowane."""
+    p = narzedzia.Praca(GDZIE, kto=ANIA, miejsce=WATEK)
+
+    def zrob(nazwa, **arg):
+        tekst, blad = wywolaj(p, nazwa, **arg)
+        assert not blad, tekst
+        return tekst
+
+    t = zrob("przegladarka_otworz", adres=strona.replace("/kontakt", "/listy"))
+    kraj, miasto, dzielnica, kolor = (nr(t, x) for x in ("Kraj", "Miasto", "Dzielnica", "Kolor"))
+    lista = zrob("przegladarka_kliknij", nr=kraj)
+    assert "- Wybierz\n- Polska\n- Peru\n" in lista and f"przegladarka_wpisz z nr {kraj}" in lista, lista
+    tekst, blad = wywolaj(p, "przegladarka_klawisz", klawisz="dol")
+    assert blad and "przegladarka_wpisz" in tekst, tekst
+    assert "- Lima\n" in zrob("przegladarka_kliknij", nr=miasto)  # strona wczytuje pozycje po kliknięciu
+    assert "pusta" in zrob("przegladarka_kliknij", nr=dzielnica)
+    assert "Wybrano „Peru”" in zrob("przegladarka_wpisz", nr=kraj, tekst="Peru")
+    t = zrob("przegladarka_kliknij", nr=kolor)  # lista, którą całą widać na stronie, to zwykły klik
+    assert "Ruszone myszą: kolor" in t.splitlines(), t
 
 
 @pytest.mark.parametrize("okno", ["aplikacja"], indirect=True)

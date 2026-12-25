@@ -141,7 +141,7 @@ def test_skan_na_macu_to_tekst_z_niepewnymi_cyframi_i_strona(tmp_path, system):
     skan = system.skan(oryginal, tmp_path / "umowa.pdf")
     system.zmien = lambda j, nr, t: "450,80" if (j, nr, t) == (1, 1, "450,00") else t
     tekst = pl.czytaj(skan)
-    assert "to skan" in tekst and "na tym Macu" in tekst and "[strona 2]" in tekst
+    assert "to skan" in tekst and ts.gdzie() in tekst and "[strona 2]" in tekst
     assert re.search(r"450,.0 \[NIEPEWNE, może „.*450,.0”\]", tekst)  # obie cyfry na widoku
     glowa = tekst.split("[strona 1]")[0]
     assert "strona 1: „" in glowa and "strona 2: NIP 123-456-78-90 nie ma dobrej cyfry kontrolnej" in glowa

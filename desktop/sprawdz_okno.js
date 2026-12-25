@@ -1,5 +1,6 @@
 // Czy okno uruchomionej aplikacji naprawdę pokazuje ekran Kamila (nie białą stronę): używa tego sprawdz_paczke_mac.sh.
 //   node sprawdz_okno.js <port podglądu> <zrzut.png>   kod 0 = widać ekran, zrzut zapisany
+//   node sprawdz_okno.js <port podglądu> --uruchom-ponownie   przycisk okna: aplikacja zamyka się jak z menu ikony i wstaje
 'use strict';
 
 const fs = require('node:fs');
@@ -29,6 +30,14 @@ async function main() {
       });
       ws.send(JSON.stringify({ id, method, params }));
     });
+  if (zrzut === '--uruchom-ponownie') {
+    // Odpowiedzi może już nie być: aplikacja od razu się zamyka.
+    await Promise.race([
+      wyslij('Runtime.evaluate', { expression: 'window.openkamil.uruchomPonownie()' }),
+      new Promise((ok) => setTimeout(ok, 3000)),
+    ]);
+    return true;
+  }
   const widac = (await wyslij('Runtime.evaluate', { expression: EKRAN, returnByValue: true })).result?.value === true;
   if (widac) {
     await new Promise((ok) => setTimeout(ok, 1000)); // animacja wejścia ekranu

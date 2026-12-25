@@ -1,0 +1,6 @@
+/* Windows: paski przewijania zabierają miejsce i są szerokie, a na Macu chowają się same. Tu wąskie i w kolorze tekstu,
+   więc pasują do jasnego i ciemnego motywu. Znacznik data-system stawia main.tsx. */
+html[data-system='windows'] * {
+  scrollbar-width: thin;
+  scrollbar-color: color-mix(in srgb, currentColor 32%, transparent) transparent;
+}

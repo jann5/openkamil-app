@@ -9,6 +9,7 @@ from fastapi.testclient import TestClient
 from openkamil import zespol as zespol_mod
 from openkamil.rozmowa.model import Miejsce, Odpowiedz, Zlecenie
 from openkamil.zespol import PRZYCISK, Zespol
+from tests.system import tylko_wlasciciel
 
 STRONA = "https://kamil.example.test/start/"
 H = {"X-OpenKamil": "1"}
@@ -138,7 +139,7 @@ def test_imiona_ze_slacka_raz_na_osobe(z):
 
 def test_plik_tylko_dla_wlasciciela(z):
     z.zapamietaj("slack", "T1", "UKOLEGA")
-    assert (z.plik.stat().st_mode & 0o077) == 0
+    tylko_wlasciciel(z.plik)
 
 
 def test_wykonawca_z_bramka(monkeypatch, z):

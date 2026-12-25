@@ -4,14 +4,13 @@
  * testy w testy/menuElementow.test.ts; ikony dokłada ikonyMenu.tsx.
  */
 import { T } from '../i18n/index.ts';
+import { NA_MACU, NA_WINDOWS } from '../ui/system.ts';
 import type { ListaMenu, PozycjaMenu } from './menuLogika.ts';
 
 type Czynnosc = (() => void) | false | null | undefined;
 const poz = (id: string, nazwa: string, onClick: Czynnosc, reszta?: Partial<PozycjaMenu>): PozycjaMenu | false => !!onClick && { id, nazwa, onClick, ...reszta };
 const usuwanie = (id: string, nazwa: string, onClick: Czynnosc) => poz(id, nazwa, onClick, { niebezpieczne: true });
 const M = () => T.menuElementow;
-
-const NA_MACU = typeof navigator !== 'undefined' && /Mac/.test(navigator.userAgent);
 
 /** Rodzaje, z których serwer umie zrobić PDF (src/openkamil/pdf_pliku.py). */
 export const daSieNaPdf = (nazwa: string): boolean => /\.(docx?|odt|rtf|xlsx?|xlsm|ods|pptx?)$/i.test(nazwa);
@@ -21,7 +20,7 @@ export function menuPliku(p: { nazwa: string; zachowany?: boolean }, c: { otworz
   const t = M().plik;
   return [
     poz('otworz', M().otworz, c.otworz),
-    poz('pokaz', NA_MACU ? t.pokaz : T.pliki.pokazWFolderze, c.pokaz),
+    poz('pokaz', NA_MACU || NA_WINDOWS ? t.pokaz : T.pliki.pokazWFolderze, c.pokaz),
     '-',
     poz('podsumuj', t.podsumuj, daj && (() => daj(t.podsumujTekst))),
     poz('popraw', t.poprawZKamilem, daj && (() => daj(t.poprawTekst))),

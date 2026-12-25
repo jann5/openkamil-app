@@ -1,5 +1,6 @@
 """Pliki, które Kamil oddał wcześniej: następne zlecenie w tej rozmowie ma je pod ręką, a z innych je pobierze."""
 
+import os
 import re
 import shutil
 
@@ -50,8 +51,13 @@ def znak(tekst, nazwa):
     return re.search(rf"\[(p[0-9a-f]{{8}})\] „{re.escape(nazwa)}”", tekst).group(1)
 
 
-def test_nastepna_wiadomosc_w_oknie_ma_najnowsza_wersje(tmp_path):
-    w_oknie("a1", [gotowy("1", "ceny.csv", "stare")], [gotowy("2", "ceny.csv", "nowe"), gotowy("2", "opis.txt")])
+@pytest.mark.parametrize("ta_sama_godzina", [False, True])
+def test_nastepna_wiadomosc_w_oknie_ma_najnowsza_wersje(tmp_path, ta_sama_godzina):
+    pliki = [gotowy("1", "ceny.csv", "stare"), gotowy("2", "ceny.csv", "nowe"), gotowy("2", "opis.txt")]
+    if ta_sama_godzina:
+        for f in pliki:
+            os.utime(f, (1_800_000_000, 1_800_000_000))
+    w_oknie("a1", pliki[:1], pliki[1:])
     p = aplikacja(aplikacja="a1")
     assert pod_reka(p) == ["ceny.csv", "opis.txt"]
     assert (p.dawne / "ceny.csv").read_text() == "nowe"

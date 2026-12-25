@@ -21,6 +21,7 @@ import json
 import os
 import queue
 import re
+import runpy
 import sys
 import threading
 import time
@@ -28,7 +29,11 @@ import time
 HERE = os.path.dirname(os.path.abspath(__file__))
 args = sys.argv[1:]
 if "--replay-user-messages" not in args:
-    os.execv(sys.executable, [sys.executable, os.path.join(HERE, "fake_provider.py"), "claude", *args])  # noqa: S606  (atrapa)
+    # W tym samym procesie: `os.exec*` na Windowsie zostawia nowy proces, a ten kończy od razu z kodem 0.
+    zwykla = os.path.join(HERE, "fake_provider.py")
+    sys.argv = [zwykla, "claude", *args]
+    runpy.run_path(zwykla, run_name="__main__")
+    sys.exit(0)
 
 STAN = os.environ.get("CLAUDE_CONFIG_DIR") or os.environ["HOME"]
 DZIENNIK = os.path.join(STAN, "na_zywo.log")

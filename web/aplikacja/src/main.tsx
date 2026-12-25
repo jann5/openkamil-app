@@ -2,6 +2,7 @@ import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import './fonts.css';
 import './styles.css';
+import './ui/windows.css';
 import Konfiguracja from './onboarding/Konfiguracja';
 import PomocKamilowi from './onboarding/PomocKamilowi';
 import StartStrony, { prostyStart } from './onboarding/StartStrony';
@@ -16,6 +17,9 @@ import { urzadzenie } from './onboarding/telefonPwa';
 import Aktualizacja from './ui/Aktualizacja';
 import Powitanie from './ui/Powitanie';
 import { wlaczKlawiature } from './ui/klawiatura';
+import { NA_WINDOWS } from './ui/system';
+
+if (NA_WINDOWS) document.documentElement.dataset.system = 'windows';
 
 // ?ruch włącza animacje także przy ograniczonym ruchu (przeglądarka testowa ma go wyłączonego).
 if (new URLSearchParams(location.search).has('ruch')) document.documentElement.classList.add('force-motion');

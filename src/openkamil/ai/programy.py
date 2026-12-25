@@ -47,6 +47,7 @@ _WINDOWS = (
     "{APPDATA}/npm/node_modules/@openai/codex/node_modules/@openai/codex-win32-x64/vendor/*/{p}/{p}.exe",
     "{APPDATA}/npm/node_modules/@openai/codex/vendor/*/{p}/{p}.exe",
     "{LOCALAPPDATA}/Programs/*/resources/{p}.exe",
+    "{LOCALAPPDATA}/Microsoft/WinGet/Links/{p}.exe",
 )
 # npm: skrypt w bin/ wskazuje pakiet, a w pakiecie leży gotowy program na ten system (Node niepotrzebny).
 _NPM_W_PAKIECIE = (
@@ -114,6 +115,7 @@ def dziala(sciezka: Path, timeout: float = LIMIT_S) -> bool:
             stderr=subprocess.DEVNULL,
             timeout=timeout,
             check=False,
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
         )
     except (OSError, subprocess.SubprocessError):
         return False

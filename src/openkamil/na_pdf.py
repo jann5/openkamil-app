@@ -2,6 +2,8 @@
 
 - LibreOffice, gdy jest zainstalowany: układ jak w oryginale. Arkusz dostaje przedtem druk na szerokość strony, bo bez
   tego tabela szersza niż kartka rozpada się na kilka stron i nie da się jej czytać.
+- Na Windowsie najpierw Word, Excel i PowerPoint z tego komputera (`na_pdf_windows`), potem LibreOffice, a gdy nie ma
+  żadnego, prostszy układ z bibliotek z paczki (`na_pdf_prosty`).
 - Bez niego na Macu: Szybki podgląd macOS zapisany do PDF przez systemowy WebKit, a slajdy jako obrazy. Treść jest cała,
   układ prostszy, więc mówi o tym uwaga.
 
@@ -10,6 +12,8 @@ Plik człowieka zostaje bez zmian: pracujemy na kopii.
 
 from __future__ import annotations
 
+import errno
+import logging
 import re
 import shutil
 import subprocess  # noqa: S404 - tylko LibreOffice i osascript, stałe argv
@@ -23,7 +27,10 @@ from lxml import etree
 
 from openkamil import cudze_pliki, podglad_okna, podglad_plikow, rodzaje_plikow
 from openkamil.pamiec import BladPamieci
+from openkamil.zdania_serwera import tu
 from openkamil.zmiany_wspolne import Paczka
+
+log = logging.getLogger(__name__)
 
 RODZAJE = podglad_plikow.BIURO
 NARAZ = 10  # tyle plików w jednym uruchomieniu LibreOffice
@@ -52,7 +59,24 @@ _SLAJDY = "slajdy z {n} są obrazami, więc tekstu nie da się z nich zaznaczyć
 class Wynik:
     pliki: dict[Path, Path] = field(default_factory=dict)  # plik człowieka -> PDF
     uwagi: list[str] = field(default_factory=list)
-    urwane: list[str] = field(default_factory=list)  # karty, z których macOS pokazał tylko początek
+    urwane: list[str] = field(default_factory=list)  # karty, z których PDF ma tylko początek
+    ciecia: list[str] = field(default_factory=list)  # ile z nich weszło z ilu (prostszy sposób)
+    prosty: bool = False  # układ prostszy niż w oryginale, więc strony mogą się łamać gdzie indziej
+
+
+class Powod(BladPamieci):
+    """Jak zwykły błąd, a `dla_czlowieka` to zdanie do okna aplikacji, gdy znamy powód."""
+
+    def __init__(self, tekst: str, dla_czlowieka: str = "") -> None:
+        super().__init__(tekst)
+        self.dla_czlowieka = dla_czlowieka
+
+
+# Zdania do okna (tłumaczenia w teksty_en).
+HASLO = "Ten plik ma hasło. Otwórz go i zapisz jako PDF w programie, w którym powstał."
+ZEPSUTY = "Ten plik jest uszkodzony. Otwórz go i zapisz jako PDF w programie, w którym powstał."
+NIE_CALY = "PDF nie byłby cały, bo plik jest za długi albo za szeroki. Otwórz go i zapisz jako PDF w programie, w którym powstał."
+NIE_ULOZONY = "Ten plik się otwiera, ale nie umiem rozłożyć go na strony. Otwórz go i zapisz jako PDF w programie, w którym powstał."
 
 
 def umie(plik: Path) -> bool:
@@ -65,7 +89,7 @@ def zamien(pliki: list[Path], tmp: Path, *, przyjmij_zmiany: bool = False, do_wg
     bez tego taki arkusz to błąd, bo człowiek dostałby niepełny plik."""
     w = Wynik()
     program = podglad_plikow._soffice()
-    if program is None and sys.platform != "darwin":
+    if program is None and sys.platform not in ("darwin", "win32"):
         raise BladPamieci(
             f"na tym komputerze nie mam czym zamienić „{pliki[0].name}” na PDF. {RECZNIE}. Gdy ma to działać zawsze, "
             f"wystarczy zainstalować tu bezpłatny LibreOffice.{cudze_pliki.brak_biura()}"
@@ -80,7 +104,11 @@ def zamien(pliki: list[Path], tmp: Path, *, przyjmij_zmiany: bool = False, do_wg
         if kopia.suffix == ".docx":
             _zmiany_worda(kopia, p.name, przyjmij_zmiany, w.uwagi)
         kopie[p] = kopia
+    if sys.platform == "win32":
+        _na_windowsie(program, kopie, tmp, w, do_wgladu)
+        return w
     if program is None:
+        w.prosty = True
         for p, kopia in kopie.items():
             w.pliki[p], urwane = _przez_system(kopia, p)
             if urwane and not do_wgladu:
@@ -98,19 +126,120 @@ def zamien(pliki: list[Path], tmp: Path, *, przyjmij_zmiany: bool = False, do_wg
                 co.append(wzor.format(n=", ".join(nazwy[:5]) + reszta))
         w.uwagi.append(UPROSZCZONY.format(co="; ".join(co)))
         return w
+    gotowe = _przez_libreoffice(program, kopie, tmp, w.uwagi)
+    for p in kopie:
+        if p not in gotowe:
+            raise BladPamieci(f"„{p.name}” się nie otwiera: plik jest uszkodzony albo ma hasło. {RECZNIE}")
+        w.pliki[p] = gotowe[p]
+    return w
+
+
+def _przez_libreoffice(program: str, kopie: dict[Path, Path], tmp: Path, uwagi: list[str]) -> dict[Path, Path]:
+    """plik człowieka -> PDF, tylko dla tych, które się udały. `kopie` po zmianie pokazują na to, co poszło do druku."""
     stare = [k for k in kopie.values() if k.suffix in (".xls", ".ods")]
     nowe = _libreoffice(program, stare, tmp, "xlsx") if stare else {}
     for p, kopia in kopie.items():
         kopie[p] = kopia = nowe.get(kopia, kopia)
         if kopia.suffix in (".xlsx", ".xlsm"):
-            na_szerokosc(kopia, p.name, w.uwagi)
+            na_szerokosc(kopia, p.name, uwagi)
     gotowe = _libreoffice(program, list(kopie.values()), tmp, "pdf")
+    wynik = {}
     for p, kopia in kopie.items():
-        if kopia not in gotowe:
-            raise BladPamieci(f"„{p.name}” się nie otwiera: plik jest uszkodzony albo ma hasło. {RECZNIE}")
-        w.pliki[p] = gotowe[kopia]
-        _policz_strony(kopia, gotowe[kopia], p.name, w.uwagi)
-    return w
+        if kopia in gotowe:
+            wynik[p] = gotowe[kopia]
+            _policz_strony(kopia, gotowe[kopia], p.name, uwagi)
+    return wynik
+
+
+# --- Windows: Office, LibreOffice, a na końcu biblioteki z paczki ------------------------------------------------------
+
+
+def _na_windowsie(program: str | None, kopie: dict[Path, Path], tmp: Path, w: Wynik, do_wgladu: bool) -> None:
+    from openkamil import na_pdf_prosty, na_pdf_windows
+
+    zadania = []  # (plik człowieka, program Office, kopia, PDF)
+    for i, (p, kopia) in enumerate(kopie.items()):
+        # Gdy końcówka z treści nic programowi nie mówi (tabela HTML zapisana jako .xls), decyduje nazwa człowieka.
+        if nazwa := na_pdf_windows.program(kopia.suffix if kopia.suffix in RODZAJE else p.suffix):
+            if kopia.suffix in (".xlsx", ".xlsm"):
+                na_szerokosc(kopia, p.name, w.uwagi)
+            (folder := tmp / f"office{i}").mkdir()
+            zadania.append((p, nazwa, kopia, folder / f"{kopia.stem}.pdf"))
+    udane = na_pdf_windows.zamien([(nazwa, kopia, cel) for _, nazwa, kopia, cel in zadania]) if zadania else set()
+    for p, _, kopia, cel in zadania:
+        if cel in udane:
+            w.pliki[p] = cel
+            _policz_strony(kopia, cel, p.name, w.uwagi)
+    reszta = {p: k for p, k in kopie.items() if p not in w.pliki}
+    if reszta and program:
+        w.pliki |= _przez_libreoffice(program, reszta, tmp, w.uwagi)
+    proste = []
+    for i, (p, kopia) in enumerate(reszta.items()):
+        if p in w.pliki:
+            continue
+        if kopia.suffix == ".zaszyfrowany":
+            raise Powod(f"„{p.name}” ma hasło, więc nie da się go tu zamienić. {RECZNIE}", HASLO)
+        if not na_pdf_prosty.umie(kopia.suffix):
+            raise BladPamieci(
+                tu(
+                    f"„{p.name}” nie dał się zamienić: stary format {kopia.suffix} potrzebuje programu Office albo "
+                    f"LibreOffice, a na tym komputerze nie ma takiego, który by go otworzył. {RECZNIE}, albo jako DOCX "
+                    "czy PPTX. Pomoże też zainstalowanie bezpłatnego LibreOffice"
+                )
+            )
+        cel = tmp / f"prosty{i}" / f"{kopia.stem}.pdf"
+        try:
+            urwane, brak, ciecia = na_pdf_prosty.zrob(kopia, cel)
+        except BladPamieci:
+            raise
+        except Exception as e:  # noqa: BLE001 - plik z zewnątrz: różne wyjątki bibliotek
+            log.info("prostszy PDF: %s", type(e).__name__)
+            raise _czemu(e, p.name) from None
+        if urwane and not do_wgladu:
+            raise Powod(
+                f"„{p.name}”: PDF nie byłby cały ({'; '.join(ciecia[:3])}). Zrób kopię z tym, co potrzebne (np. jeden "
+                f"miesiąc albo podsumowanie), i zamień ją. Gdy ma być wszystko: {RECZNIE[0].lower() + RECZNIE[1:]}",
+                NIE_CALY,
+            )
+        w.pliki[p], w.prosty = cel, True
+        w.urwane += urwane
+        w.ciecia += ciecia
+        nie_ma = f" (bez: {', '.join(brak)})" if brak else ""
+        proste.append(f"„{p.name}”{nie_ma}")
+    if proste:
+        inne = f" i {len(proste) - 5} innych" if len(proste) > 5 else ""
+        w.uwagi.append(
+            tu(
+                f"Na tym komputerze nie było czym otworzyć {', '.join(proste[:5])}{inne} tak jak w oryginale (brak "
+                "programu Office i LibreOffice albo nie dały rady), więc PDF powstał prostszym sposobem: treść jest, ale "
+                "układ, łamanie stron i ramki są inne. Obejrzyj go i powiedz o tym człowiekowi. Gdy wygląd musi być "
+                "identyczny, niech zapisze plik sam (Plik, Zapisz jako, PDF) albo zainstaluje bezpłatny LibreOffice."
+            )
+        )
+
+
+def _czemu(e: Exception, nazwa: str) -> Powod:
+    """Prawdziwy powód, dla którego prostszy sposób nie dał PDF-a. Gdy go nie znamy, mówimy to, a nie zgadujemy."""
+    from openkamil import na_pdf_prosty
+
+    if isinstance(e, na_pdf_prosty.NieUlozony):
+        return Powod(
+            f"„{nazwa}” się otwiera, ale prostszy sposób nie umie rozłożyć go na strony (np. przez bardzo dużą scaloną "
+            f"komórkę). {RECZNIE}",
+            NIE_ULOZONY,
+        )
+    if isinstance(e, OSError) and e.errno == errno.ENOSPC:
+        return Powod(
+            f"„{nazwa}”: nie udało się zapisać PDF-a, bo na dysku nie ma miejsca. Zwolnij miejsce i spróbuj jeszcze raz"
+        )
+    if isinstance(e, (zipfile.BadZipFile, etree.XMLSyntaxError)):
+        return Powod(f"„{nazwa}” jest uszkodzony: nie da się odczytać tego, co ma w środku. {RECZNIE}", ZEPSUTY)
+    if type(e).__name__ == "XLRDError" and "encrypted" in str(e):
+        return Powod(f"„{nazwa}” ma hasło, więc nie da się go tu zamienić. {RECZNIE}", HASLO)
+    return Powod(
+        f"„{nazwa}”: prostszy sposób nie dał rady go zamienić (błąd {type(e).__name__}). To nie musi znaczyć, że plik "
+        f"jest zepsuty. {RECZNIE}"
+    )
 
 
 # --- LibreOffice -------------------------------------------------------------------------------------------------------

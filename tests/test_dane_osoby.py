@@ -16,6 +16,7 @@ from openkamil.kanaly import teams_historia
 from openkamil.pamiec import WLASCICIEL, Gdzie
 from openkamil.rozmowa import dziennik
 from openkamil.rozmowa.model import Miejsce, Rodzaj, Zdarzenie
+from tests.system import tylko_wlasciciel
 
 H = {"X-OpenKamil": "1"}
 APLIKACJA = Gdzie(WLASCICIEL, None, autor="Ja", prywatna=True)
@@ -68,7 +69,7 @@ def test_konto_zapisuje_sie_na_komputerze_tylko_dla_wlasciciela(api):
     api.put("/ai/dane/konto", json={"email": "ania@przyklad.pl"})
     assert api.get("/ai/dane/konto").json() == {"imie": "Ania", "email": "ania@przyklad.pl", "firma": "Piekarnia"}
     plik = ustawienia().katalog_danych / "konto.json"
-    assert plik.stat().st_mode & 0o777 == 0o600
+    tylko_wlasciciel(plik)
     assert api.get("/ai/dane/konto", headers={"Origin": "https://przyklad.pl"}).status_code == 403
     z_sieci = TestClient(api.app, base_url="http://localhost", client=("10.0.0.5", 1), headers=H)
     assert z_sieci.put("/ai/dane/konto", json={"imie": "X"}).status_code == 403

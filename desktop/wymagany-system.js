@@ -86,7 +86,7 @@ function sprawdz(katalog, granica) {
       const system = wymaga(pelna);
       if (!system) continue;
       sprawdzone += 1;
-      if (porownaj(system, granica) > 0) zaNowe.push({ plik: path.relative(katalog, pelna), system });
+      if (porownaj(system, granica) > 0) zaNowe.push({ plik: path.relative(katalog, pelna).split(path.sep).join('/'), system });
     }
   };
   wejdz(katalog);

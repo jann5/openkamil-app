@@ -1,13 +1,13 @@
 """Kreator `openkamil podlacz slack`: link z manifestem, sprawdzenie tokenów, zapis .env."""
 
 import json
-import stat
 import urllib.parse
 
 import pytest
 import yaml
 
 from openkamil.podlaczenie import MANIFEST, NOWA_APLIKACJA, link_nowej_aplikacji, podlacz_slack, zapisz_env
+from tests.system import tylko_wlasciciel
 
 from .atrapa_slacka import AtrapaSlacka
 
@@ -55,7 +55,7 @@ def test_kreator_podpina_slacka_w_trzech_krokach(tmp_path, atrapa):
     assert "https://slack.com/app_redirect?app=AKAMIL&team=T1" in tekst
     env = (tmp_path / ".env").read_text().splitlines()
     assert env == ["OPENKAMIL_BAZA_HASLO=abc", f"SLACK_BOT_TOKEN={BOT}", f"SLACK_APP_TOKEN={APP}"]
-    assert stat.S_IMODE((tmp_path / ".env").stat().st_mode) == 0o600
+    tylko_wlasciciel(tmp_path / ".env")
     assert BOT not in tekst and APP not in tekst  # tokeny nie trafiają na ekran
 
 
@@ -79,4 +79,4 @@ def test_zapis_env_tworzy_plik_tylko_dla_wlasciciela(tmp_path):
     zapisz_env(tmp_path / ".env", {"A": "1"})
     zapisz_env(tmp_path / ".env", {"A": "2", "B": "3"})
     assert (tmp_path / ".env").read_text() == "A=2\nB=3\n"
-    assert stat.S_IMODE((tmp_path / ".env").stat().st_mode) == 0o600
+    tylko_wlasciciel(tmp_path / ".env")

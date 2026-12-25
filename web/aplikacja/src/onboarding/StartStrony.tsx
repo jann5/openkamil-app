@@ -16,7 +16,8 @@ import tloGory from '../assets/tlo-gory.webp';
 import { Tile } from '../ui/Logo';
 import { wAplikacji } from './apiAi';
 import { adresAplikacji } from './dolaczenie';
-import { naTelefonie } from './kamilLokalnie';
+import { naTelefonie, naWindows, PobierzMacaLink, PobierzWindows, PobierzWindowsLink, WINDOWS_GOTOWY } from './kamilLokalnie';
+import { KrokiWindows } from './NaWindows';
 import { pilotAktywny } from './telefon';
 import PasekStrony from './PasekStrony';
 import Rama from './Rama';
@@ -74,6 +75,7 @@ export function ProstyEkran({ tytul, wstep, children }: { tytul: string; wstep: 
 
 function PobierzAplikacje() {
   const t = T.start;
+  const windows = naWindows();
   const oferta = useOferta();
   const [bezWyboru, setBezWyboru] = useState(() => new URLSearchParams(location.search).get('sciezka') === 'komputer');
   const czeka = !bezWyboru && oferta === null;
@@ -103,37 +105,48 @@ function PobierzAplikacje() {
           <div className="ok-account-row">
             <Tile size={22} />
           </div>
-          <h1 id="ok-title">{t.tytul}</h1>
+          <h1 id="ok-title">{WINDOWS_GOTOWY ? t.naWindows.tytul : t.tytul}</h1>
           <p className="ok-intro">{t.wstep}</p>
         </header>
         <div className="ok-inst">
-          {naTelefonie() && <p className="ok-inst-stan">{t.telefon}</p>}
+          {naTelefonie() && <p className="ok-inst-stan">{WINDOWS_GOTOWY ? t.naWindows.telefon : t.telefon}</p>}
           <ol className="ok-inst-kroki">
             <li className="ok-inst-krok">
               <span className="ok-inst-nr" aria-hidden="true">1</span>
               <div className="ok-inst-tresc">
                 <h2>{t.pobierz}</h2>
-                <p>{t.wymagania}</p>
+                <p>{windows ? T.kreator.lokalnie.wymaganiaWindows : t.wymagania}</p>
                 <div className="ok-inst-akcje">
-                  <a className="ok-save ok-pobierz" href={POBIERZ_MAC_ZE_STRONY} download>
-                    <AppleLogo size={17} weight="fill" aria-hidden="true" /> {t.przyciskPobierz}{' '}
-                    <DownloadSimple size={16} aria-hidden="true" />
-                  </a>
+                  {windows ? (
+                    <PobierzWindows />
+                  ) : (
+                    <a className="ok-save ok-pobierz" href={POBIERZ_MAC_ZE_STRONY} download>
+                      <AppleLogo size={17} weight="fill" aria-hidden="true" /> {t.przyciskPobierz}{' '}
+                      <DownloadSimple size={16} aria-hidden="true" />
+                    </a>
+                  )}
+                  {windows ? <PobierzMacaLink /> : WINDOWS_GOTOWY && <PobierzWindowsLink />}
                 </div>
                 <h3 className="ok-start-h">{t.pierwszeOtwarcie}</h3>
-                <p>{t.bezPodpisu}</p>
-                <ol className="ok-kroki-pobierania ok-start-kroki">
-                  {t.kroki.map((k) => (
-                    <li key={k}>{k}</li>
-                  ))}
-                </ol>
+                {windows ? (
+                  <KrokiWindows />
+                ) : (
+                  <>
+                    <p>{t.bezPodpisu}</p>
+                    <ol className="ok-kroki-pobierania ok-start-kroki">
+                      {t.kroki.map((k) => (
+                        <li key={k}>{k}</li>
+                      ))}
+                    </ol>
+                  </>
+                )}
               </div>
             </li>
             <li className="ok-inst-krok">
               <span className="ok-inst-nr" aria-hidden="true">2</span>
               <div className="ok-inst-tresc">
                 <h2>{t.otworz}</h2>
-                <p>{t.masz}</p>
+                <p>{windows ? t.naWindows.masz : t.masz}</p>
                 <div className="ok-inst-akcje">
                   <a className="ok-small ok-pobierz ok-inst-uruchom" href={adresAplikacji()}>
                     <Play size={14} weight="fill" aria-hidden="true" /> {t.przyciskOtworz}
@@ -144,7 +157,7 @@ function PobierzAplikacje() {
             </li>
           </ol>
           <p className="ok-inst-drobne">
-            {t.windows} {t.serwer}{' '}
+            {!WINDOWS_GOTOWY && t.windows} {t.serwer}{' '}
             <a className="ok-inst-inny" href="?sciezka=serwer">
               {sprzedajemy ? T.serwer.wejscia.zobacz : t.serwerLink}
             </a>

@@ -15,7 +15,7 @@ import re
 import secrets
 from collections.abc import Callable
 from dataclasses import replace
-from datetime import date, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 from urllib.parse import urlsplit
@@ -39,6 +39,8 @@ from openkamil import (
 from openkamil.config import ustawienia
 from openkamil.db import sesja
 from openkamil.db.modele import Rutyna
+from openkamil.ekran import kalendarz_komputera
+from openkamil.ekran.kalendarz_komputera import tekst as tekst_komputera
 from openkamil.jezyk_okna import dwa, po_angielsku, polacz
 from openkamil.pamiec import BladDoPoprawki, BladPamieci
 from openkamil.przegladarka import wybor
@@ -133,6 +135,15 @@ SPOTKANIE_NIE_TUTAJ = (
     "zadanie przed każdym spotkaniem czyta Kalendarz na Macu właściciela, więc zakłada je tylko właściciel, na swoim "
     "Macu. Tutaj zaproponuj stałą porę, np. „codziennie o 7:30 przygotuj mnie na dzisiejsze spotkania”: wtedy możesz "
     "wziąć je z podłączonej aplikacji kalendarza"
+)
+SPOTKANIE_NIE_TUTAJ_WINDOWS = (
+    "zadanie przed każdym spotkaniem czyta kalendarz tylko tej osoby, która je zakłada, a to zlecenie zaczęła inna. Niech "
+    "poprosi o nie sama w swojej prywatnej rozmowie z Kamilem. Możesz też zaproponować stałą porę, np. „codziennie o 7:30 "
+    "przygotuj mnie na dzisiejsze spotkania”"
+)
+SPOTKANIE_ALBO_PORA = (
+    "Gdy osoba nie chce podłączać kalendarza, zaproponuj stałą porę, np. „codziennie o 7:30 przygotuj mnie na dzisiejsze "
+    "spotkania”: wtedy zajrzysz na stronę kalendarza w swojej przeglądarce"
 )
 SPOTKANIE_BEZ_KALENDARZA = (
     "zadanie przed każdym spotkaniem potrzebuje podłączonego kalendarza tej osoby, a jeszcze go nie ma. Podłącz go i załóż "
@@ -1003,18 +1014,39 @@ def _warunek(p: Praca, a: dict) -> dict | None:
     return _warunek_poczty(p, a) if a.get("tylko_gdy_nowy_mail") else None
 
 
-def _warunek_spotkania(p: Praca, minut: Any) -> dict:
-    from openkamil.ekran.narzedzia_ekranu import wlaczone, wlasciciela
+def _z_outlooka(osoba: str) -> bool:
+    """Czy zadanie ma czytać Outlooka na tym komputerze. Przy zakładaniu wolno go otworzyć, bo człowiek właśnie o to
+    prosi; bez tego terminy nie byłyby znane, zanim sam go włączy. Z podłączonym kalendarzem (`osoba`) nie trzeba."""
+    from openkamil.ekran import windows_apki
 
-    z_adresu = kalendarz_adres.dostepny()
-    if p.od_innej or not (z_adresu or (wlaczone() and wlasciciela(p))):
-        raise BladPamieci(SPOTKANIE_NIE_TUTAJ)
-    if z_adresu and not kalendarz_adres.podlaczony(p.gdzie.osoba):
+    teraz = datetime.now(UTC)
+    try:
+        kalendarz_komputera.odswiez(teraz, teraz, otworz=not osoba)
+    except windows_apki.OutlookZamkniety:
+        return True
+    except windows_apki.BrakOutlooka as e:
+        if osoba:
+            return False
+        raise BladPamieci(f"{e} {SPOTKANIE_ALBO_PORA}") from e
+    except BladPamieci:
+        if not osoba:
+            raise
+    return True
+
+
+def _warunek_spotkania(p: Praca, minut: Any) -> dict:
+    z_adresu, komputer = kalendarz_adres.dostepny(), kalendarz_komputera.dla(p)
+    if p.od_innej or not (z_adresu or komputer):
+        raise BladPamieci(tekst_komputera(SPOTKANIE_NIE_TUTAJ, SPOTKANIE_NIE_TUTAJ_WINDOWS))
+    osoba = p.gdzie.osoba if z_adresu and kalendarz_adres.podlaczony(p.gdzie.osoba) else ""
+    if not osoba and not komputer:
         raise BladPamieci(f"{SPOTKANIE_BEZ_KALENDARZA}. {kalendarz_adres.JAK_PODLACZYC}")
     if not przed_spotkaniem.NAJMNIEJ <= int(minut) <= przed_spotkaniem.NAJWIECEJ:
         raise BladPamieci(f"przed_spotkaniem_minut: {przed_spotkaniem.ILE_WCZESNIEJ}")
     warunek = {"rodzaj": przed_spotkaniem.RODZAJ, "minut": int(minut)}
-    return {**warunek, "osoba": p.gdzie.osoba} if z_adresu else warunek
+    if z_adresu and komputer and _z_outlooka(osoba) and osoba:
+        warunek["komputer"] = True
+    return {**warunek, "osoba": osoba} if osoba else warunek
 
 
 def _miejsce(p: Praca):
@@ -1550,7 +1582,8 @@ def _zaloz(p: Praca, a: dict) -> str:
         zaczep().start()
         adres_info = "\n" + ADRES_SYGNALU.format(adres=r.get("adres_sygnalu"))
     pierwszy = (
-        "ruszy przed najbliższym spotkaniem (kalendarz sprawdzam kodem, bez zużywania limitu AI, gdy Mac jest włączony)"
+        "ruszy przed najbliższym spotkaniem (kalendarz sprawdzam kodem, bez zużywania limitu AI, gdy "
+        + tekst_komputera("Mac jest włączony)", "komputer jest włączony; zamkniętego Outlooka sam nie otwieram)")
         if przed_spotkaniem.dotyczy(warunek)
         else f"{warunki.opis(warunek)} (sprawdzam kodem, bez zużywania limitu AI; ruszy po pierwszej zmianie od teraz)"
         if warunek and warunek["rodzaj"] != "sygnal"
@@ -2421,7 +2454,12 @@ def narzedzia() -> list[Narzedzie]:
                 "przed_spotkaniem_minut": (
                     "integer",
                     False,
-                    "stałe zadanie rusza tyle minut przed każdym spotkaniem z Kalendarza na Macu właściciela („30 minut "
+                    "stałe zadanie rusza tyle minut przed każdym spotkaniem z "
+                    + tekst_komputera(
+                        "Kalendarza na Macu właściciela",
+                        "klasycznego Outlooka na komputerze właściciela albo z podłączonego kalendarza osoby",
+                    )
+                    + " („30 minut "
                     "przed spotkaniem przygotuj mnie”; bez liczby podaj 30). W tresc napisz, co przygotować",
                 ),
                 "mail_od": ("string", False, "tylko_gdy_nowy_mail: nadawca albo jego fragment, np. „acme.pl”"),

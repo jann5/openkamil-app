@@ -10,6 +10,8 @@ import { Spinner } from './PolaczKonto';
 import { useOferta } from './serweryApi';
 import { GITHUB } from './PasekStrony';
 import { T } from '../i18n';
+import { jestWindows } from '../ui/system';
+import { KrokiWindows } from './NaWindows';
 
 /** Instalator na Maca. Pełny adres, żeby przycisk działał z każdej strony (podgląd, bramka testowa, localhost). */
 export const POBIERZ_MAC = 'https://openkamil.com/pobierz/OpenKamil-mac.dmg';
@@ -20,7 +22,7 @@ export const WINDOWS_GOTOWY = false;
 export const SYSTEMY_APLIKACJI = WINDOWS_GOTOWY ? T.kreator.lokalnie.macAlboWindows : 'Mac';
 
 /** System człowieka z przeglądarki: najpierw pokazujemy jego wersję aplikacji. */
-const naWindows = () => WINDOWS_GOTOWY && /Windows/i.test(navigator.userAgent);
+export const naWindows = () => WINDOWS_GOTOWY && jestWindows(navigator);
 /** Telefon albo tablet: tam aplikacji OpenKamil nie ma, więc Kamil działa tylko na serwerze. iPad udaje Maca, ale ma dotyk. */
 export const naTelefonie = () =>
   /iPhone|iPod|iPad|Android|Mobi/i.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
@@ -123,11 +125,17 @@ function UruchomNaKomputerze({ onZnaleziony }: { onZnaleziony?: () => void }) {
           <span className="ok-inst-nr" aria-hidden="true">2</span>
           <div className="ok-inst-tresc">
             <h2>{L.zainstalujTytul}</h2>
-            <p>{windows ? L.zainstalujWindows : L.zainstalujMac}</p>
-            <details className="ok-inst-pomoc">
-              <summary>{windows ? L.blokujeWindows : L.blokujeMac}</summary>
-              <p>{windows ? L.pomocWindows : L.pomocMac}</p>
-            </details>
+            {windows ? (
+              <KrokiWindows />
+            ) : (
+              <>
+                <p>{L.zainstalujMac}</p>
+                <details className="ok-inst-pomoc">
+                  <summary>{L.blokujeMac}</summary>
+                  <p>{L.pomocMac}</p>
+                </details>
+              </>
+            )}
           </div>
         </li>
         <li className={`ok-inst-krok${klik ? ' is-teraz' : ''}`}>
@@ -184,7 +192,7 @@ function PobierzMaca() {
   );
 }
 
-function PobierzWindows() {
+export function PobierzWindows() {
   return (
     <a className="ok-save ok-pobierz" href={POBIERZ_WINDOWS} download>
       <WindowsLogo size={17} weight="fill" aria-hidden="true" /> {T.kreator.lokalnie.pobierzWindows} <DownloadSimple size={16} aria-hidden="true" />
@@ -192,7 +200,7 @@ function PobierzWindows() {
   );
 }
 
-function PobierzMacaLink() {
+export function PobierzMacaLink() {
   return (
     <a className="ok-inst-inny" href={POBIERZ_MAC} download>
       {T.kreator.lokalnie.alboMac}
@@ -200,7 +208,7 @@ function PobierzMacaLink() {
   );
 }
 
-function PobierzWindowsLink() {
+export function PobierzWindowsLink() {
   return (
     <a className="ok-inst-inny" href={POBIERZ_WINDOWS} download>
       {T.kreator.lokalnie.alboWindows}

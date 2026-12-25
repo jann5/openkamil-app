@@ -21,9 +21,10 @@ import threading
 import time
 from collections.abc import Callable
 from dataclasses import dataclass
-from functools import lru_cache
 from pathlib import Path
 from typing import Any, Protocol
+
+from openkamil.jeden import jeden_na_proces
 
 log = logging.getLogger(__name__)
 
@@ -266,7 +267,7 @@ def wczytaj_whisper(nazwa: str, katalog: Path) -> Model:
     return Whisper(nazwa, katalog)
 
 
-@lru_cache
+@jeden_na_proces
 def mowa() -> Mowa:
     from openkamil.config import ustawienia
 

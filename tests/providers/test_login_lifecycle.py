@@ -1,9 +1,10 @@
 """Logowanie, status, wygaśnięcie, wylogowanie, usunięcie konta, dla każdego z czterech dostawców (CLI udawane)."""
 
-import stat
 import unittest
 
 from helpers import fake_adapter, login_fake, new_store
+
+from tests.system import tylko_wlasciciel
 
 
 class LoginLifecycle(unittest.TestCase):
@@ -28,7 +29,7 @@ class LoginLifecycle(unittest.TestCase):
                     if q.is_file() and q.name in ("auth.json", ".credentials.json", "keyring.json")
                 ]
                 self.assertEqual(len(creds), 1)
-                self.assertEqual(stat.S_IMODE(creds[0].stat().st_mode), 0o600)
+                tylko_wlasciciel(creds[0])
                 self.assertFalse(ad.logout(acct).logged_in)
                 store.wipe(acct)
                 self.assertFalse(acct.root.exists())

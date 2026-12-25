@@ -1,13 +1,14 @@
 """„Przygotuj mnie na spotkanie”: spotkanie z kalendarza i wszystko, co o nim wiemy, w jednym wyniku.
 
-Spotkanie bierzemy z Kalendarza na Macu właściciela, z podłączonego kalendarza osoby (kalendarz_adres.py, na serwerze)
-albo z tego, co poda model (inny kalendarz, słowa osoby). Czego szukać, mówią uczestnicy i tytuł. Same źródła (pamięć, listy, rozmowy, poczta, dysk, notatki) i ich zasady dostępu są
+Spotkanie bierzemy z kalendarza na komputerze właściciela (ekran/kalendarz_komputera.py: Kalendarz na Macu, Outlook na
+Windowsie), z podłączonego kalendarza osoby (kalendarz_adres.py) albo z tego, co poda model (inny kalendarz, słowa osoby). Czego szukać, mówią uczestnicy i tytuł. Same źródła (pamięć, listy, rozmowy, poczta, dysk, notatki) i ich zasady dostępu są
 wspólne z „Co z klientem X?” (`o_kliencie.przejrzyj`), więc osoba nie zobaczy tu niczego, czego nie widzi osobno.
 
 Wynik jest tylko dla osoby, która zleca: na kanale narzędzie odmawia i mówi, gdzie zapytać."""
 
 from __future__ import annotations
 
+import logging
 import re
 from collections.abc import Iterable
 from datetime import datetime, timedelta
@@ -20,6 +21,8 @@ from openkamil.zdania_serwera import tu
 
 if TYPE_CHECKING:
     from openkamil.narzedzia import Narzedzie, Praca
+
+log = logging.getLogger(__name__)
 
 NAZWA = "spotkanie_przygotuj"
 NAPRZOD_DNI = 14  # tyle dni naprzód szukamy najbliższego spotkania; po słowach dalej
@@ -49,6 +52,9 @@ BEZ_KALENDARZA = (
 )
 
 
+NIECZYTANY = "Kalendarza w Outlooku na komputerze teraz nie przeczytałem"
+
+
 # --- które spotkanie --------------------------------------------------------------------------------------------------
 def klucz(w: dict) -> str:
     """Jedno konkretne spotkanie: cykliczne ma w macOS wspólny numer, a przesunięte ma nowy początek."""
@@ -71,32 +77,68 @@ def _to_ja(o: dict, moje: set[str]) -> bool:
 
 def odbedzie_sie(w: dict, moje: set[str]) -> bool:
     """Spotkanie, na które osoba się wybiera: nieodwołane i nieodrzucone przez nią."""
-    if w.get("stan") == ODWOLANE:
+    if w.get("stan") == ODWOLANE or w.get("odrzucone"):
         return False
     return not any(_to_ja(o, moje) and o.get("stan") == NIE_PRZYJDZIE for o in w.get("osoby") or [])
 
 
-def _wydarzenia(osoba: str, od: datetime, do: datetime) -> list[dict]:
-    """Z podłączonego kalendarza osoby, a gdy `osoba` jest pusta, z Kalendarza na Macu właściciela."""
-    from openkamil.ekran import mac_apki
+def _razem(podlaczone: list[dict], z_komputera: list[dict]) -> list[dict]:
+    """Oba kalendarze po kolei. To samo spotkanie bywa w obu: zostaje raz, z podłączonego."""
 
-    if osoba:
-        return kalendarz_adres.wydarzenia(osoba, od, do)
-    return mac_apki.wydarzenia(od, do, [], czas=CZAS_KALENDARZA)
+    def co(w: dict) -> tuple[str, int]:
+        return " ".join(str(w.get("tytul") or "").casefold().split()), int(w["od"])
+
+    sa = {co(w) for w in podlaczone}
+    return sorted([*podlaczone, *(w for w in z_komputera if co(w) not in sa)], key=lambda w: w["od"])
 
 
-def nadchodzace(od: datetime, do: datetime, osoba: str = "") -> list[dict]:
+def _wydarzenia(
+    osoba: str, od: datetime, do: datetime, takze_komputer: bool = False, otworz: bool = False
+) -> tuple[list[dict], BladPamieci | None]:
+    """Z podłączonego kalendarza osoby, a gdy `osoba` jest pusta, z kalendarza na komputerze właściciela.
+    `takze_komputer`: z obu naraz; gdy tego z komputera nie da się teraz przeczytać, drugi wynik mówi czemu. Zamkniętego
+    Outlooka otwieramy dla niego dopiero z `otworz`."""
+    from openkamil.ekran import kalendarz_komputera, windows_apki
+
+    if not osoba:
+        return kalendarz_komputera.wydarzenia(od, do, [], czas=CZAS_KALENDARZA), None
+    lista = kalendarz_adres.wydarzenia(osoba, od, do)
+    if not takze_komputer:
+        return lista, None
+    try:
+        obok = kalendarz_komputera.wydarzenia(od, do, [], czas=CZAS_KALENDARZA, otworz=otworz)
+    except windows_apki.BrakOutlooka:
+        return lista, None
+    except BladPamieci as e:
+        return lista, e
+    return _razem(lista, obok), None
+
+
+def nadchodzace(od: datetime, do: datetime, osoba: str = "", takze_komputer: bool = False) -> list[dict]:
     """Spotkania z kalendarza, które zaczynają się po `od` i najpóźniej o `do`, bez całodniowych i odwołanych.
-    `osoba`: z jej podłączonego kalendarza zamiast z Maca."""
+    `osoba`: z jej podłączonego kalendarza zamiast z komputera; `takze_komputer`: z obu. Niczego nie otwiera na ekranie."""
+    from openkamil.ekran import kalendarz_komputera
+
+    koniec = do + timedelta(seconds=1)
     moje = kalendarz_adres.adresy(osoba) if osoba else _moje_adresy()
+    lista = kalendarz_adres.wydarzenia(osoba, od, koniec) if osoba else []
+    if takze_komputer or not osoba:
+        try:
+            lista = _razem(lista, kalendarz_komputera.do_sprawdzania(od, koniec))
+        except BladPamieci:
+            if not osoba:
+                raise
+            log.info("kalendarz komputera teraz nieczytelny, sprawdzam sam podłączony", exc_info=True)
     return [
         w
-        for w in _wydarzenia(osoba, od, do + timedelta(seconds=1))
+        for w in lista
         if od.timestamp() < w["od"] <= do.timestamp() and not w.get("caly_dzien") and odbedzie_sie(w, moje)
     ]
 
 
-def _z_kalendarza(a: dict[str, Any], osoba: str, moje: set[str]) -> tuple[dict, list[dict], str]:
+def _z_kalendarza(
+    a: dict[str, Any], osoba: str, moje: set[str], takze_komputer: bool = False
+) -> tuple[dict, list[dict], str]:
     """(spotkanie, inne pasujące, uwaga o wyborze)."""
     from openkamil.ekran import mac_apki
 
@@ -105,7 +147,27 @@ def _z_kalendarza(a: dict[str, Any], osoba: str, moje: set[str]) -> tuple[dict, 
     id_, szukaj = str(a.get("id") or "").strip(), " ".join(str(a.get("szukaj") or "").split())
     od = max(mac_apki._czas(a["od"], "od", tu), teraz) if a.get("od") else teraz
     dni = mac_apki.MAKS_DNI if id_ or szukaj else NAPRZOD_DNI
-    wszystkie = _wydarzenia(osoba, od, od + timedelta(days=dni))
+    zakres = (osoba, od, od + timedelta(days=dni), takze_komputer)
+    wszystkie, blad = _wydarzenia(*zakres)
+    if blad is None:
+        return _wybierz(wszystkie, id_, szukaj, od, dni, moje)
+    try:
+        w, inne, uwaga = _wybierz(wszystkie, id_, szukaj, od, dni, moje)
+    except BladPamieci:  # w podłączonym nie ma: dopiero teraz warto otworzyć kalendarz na komputerze
+        wszystkie, blad = _wydarzenia(*zakres, otworz=True)
+        try:
+            return _wybierz(wszystkie, id_, szukaj, od, dni, moje)
+        except BladPamieci as e:
+            raise (BladPamieci(f"{e}. {NIECZYTANY}: {blad}") if blad else e) from blad
+    dalej = "To wynik z podłączonego kalendarza; gdy osobie chodzi o inne spotkanie, sprawdź windows_kalendarz."
+    return w, inne, " ".join(x for x in (uwaga, f"{NIECZYTANY} (jest zamknięty albo zajęty).", dalej) if x)
+
+
+def _wybierz(
+    wszystkie: list[dict], id_: str, szukaj: str, od: datetime, dni: int, moje: set[str]
+) -> tuple[dict, list[dict], str]:
+    from openkamil.ekran import mac_apki
+
     if id_:
         w = next((w for w in wszystkie if id_ in (mac_apki._id(w), klucz(w), w["id"])), None)
         if w is None:
@@ -318,8 +380,8 @@ def _opis(w: dict, moje: set[str]) -> list[str]:
 
 
 def przygotuj(p: Praca, a: dict[str, Any]) -> str:
-    from openkamil.ekran import mac_apki
-    from openkamil.ekran.narzedzia_ekranu import wlaczone, wlasciciela
+    from openkamil.ekran import kalendarz_komputera, mac_apki
+    from openkamil.ekran.narzedzia_ekranu import wlasciciela
 
     if p.od_innej:
         raise BladPamieci(NIE_ZA_KOGOS)
@@ -333,10 +395,10 @@ def przygotuj(p: Praca, a: dict[str, Any]) -> str:
         moje |= kalendarz_adres.adresy(p.gdzie.osoba)
     if a.get("temat") or a.get("osoby"):
         w = _od_modelu(a)
-    elif wlaczone() and wlasciciela(p):
-        w, inne, uwaga = _z_kalendarza(a, "", moje)
     elif z_adresu and kalendarz_adres.podlaczony(p.gdzie.osoba):
-        w, inne, uwaga = _z_kalendarza(a, p.gdzie.osoba, moje)
+        w, inne, uwaga = _z_kalendarza(a, p.gdzie.osoba, moje, kalendarz_komputera.dla(p))
+    elif kalendarz_komputera.dla(p):
+        w, inne, uwaga = _z_kalendarza(a, "", moje)
     else:
         raise BladPamieci(f"{BEZ_KALENDARZA}. {kalendarz_adres.JAK_PODLACZYC}" if z_adresu else BEZ_KALENDARZA)
     encja, nazwy, niepewne = czego_szukac(p, w, [str(x) for x in a.get("tez") or []], moje)
@@ -392,13 +454,15 @@ def przygotuj(p: Praca, a: dict[str, Any]) -> str:
 
 
 def narzedzia() -> list[Narzedzie]:
+    from openkamil.ekran.kalendarz_komputera import tekst
     from openkamil.narzedzia import Narzedzie
 
     return [
         Narzedzie(
             NAZWA,
-            "„Przygotuj mnie na spotkanie”: bierze najbliższe albo wskazane spotkanie z kalendarza (Kalendarz na Macu "
-            "właściciela albo podłączony kalendarz osoby; albo podane przez Ciebie temat i osoby) i jednym ruchem zbiera, kto będzie, co ustalono, co jest otwarte, "
+            "„Przygotuj mnie na spotkanie”: bierze najbliższe albo wskazane spotkanie z kalendarza ("
+            + tekst("Kalendarz na Macu właściciela", "klasyczny Outlook na komputerze właściciela")
+            + " albo podłączony kalendarz osoby; albo podane przez Ciebie temat i osoby) i jednym ruchem zbiera, kto będzie, co ustalono, co jest otwarte, "
             "najnowsze rozmowy, maile i pliki, z linkami. Tylko czyta, tylko dla osoby, która zleca, w rozmowie "
             "prywatnej. Na stałe przed każdym spotkaniem: rutyna_zaloz z przed_spotkaniem_minut.",
             {
@@ -407,7 +471,11 @@ def narzedzia() -> list[Narzedzie]:
                     False,
                     "słowa z tytułu, miejsca, notatek albo osób; bez tego najbliższe spotkanie",
                 ),
-                "id": ("string", False, "id spotkania z tego narzędzia, z mac_kalendarz albo z kalendarz"),
+                "id": (
+                    "string",
+                    False,
+                    f"id spotkania z tego narzędzia, z {tekst('mac_kalendarz', 'windows_kalendarz')} albo z kalendarz",
+                ),
                 "od": ("string", False, "od kiedy szukać, np. 2026-12-22 (domyślnie od teraz)"),
                 "temat": ("string", False, "spotkanie spoza tych kalendarzy: jego tytuł"),
                 "osoby": (

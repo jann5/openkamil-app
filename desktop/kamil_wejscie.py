@@ -20,6 +20,16 @@ if __name__ == "__main__":
         from openkamil.providers.copilot_most import glowna
 
         raise SystemExit(glowna(sys.argv[2:]))
+    elif len(sys.argv) >= 2 and sys.argv[1] == "otworz":
+        # Windows: program dla człowieka otwarty poza drzewem procesów Kamila, bez ładowania serwera.
+        from openkamil.ekran.windows_system import posrednik
+
+        raise SystemExit(posrednik(sys.argv[2:]))
+    elif len(sys.argv) == 3 and sys.argv[1] == "zamknij":
+        # Windows: serwer nie skończył sam, więc aplikacja kończy go z zewnątrz, ale bez okien człowieka.
+        from openkamil.procesy import zakoncz_bez_okien
+
+        zakoncz_bez_okien(int(sys.argv[2]))
     else:
         from openkamil.__main__ import main
 

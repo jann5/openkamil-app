@@ -37,6 +37,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Protocol
 
+from openkamil.komputer_windows import WINDOWS
 from openkamil.wspolne import BEZ_PYTANIA, Element, Pula, normalizuj, tylko_czesc
 from openkamil.zdania_serwera import tu
 
@@ -148,7 +149,7 @@ class Kamile:
 
     def _stan(self) -> dict:
         try:
-            d = json.loads(self._plik().read_text())
+            d = json.loads(self._plik().read_text("utf-8"))
         except (OSError, ValueError):
             d = {}
         d.setdefault("wyslane", {})  # moje prośby do innych Kamili
@@ -163,7 +164,7 @@ class Kamile:
     def _zapisz_stan(self, d: dict) -> None:
         self.katalog.mkdir(parents=True, exist_ok=True)
         fd, tymczasowy = tempfile.mkstemp(dir=self.katalog, prefix=".kamile-")
-        with os.fdopen(fd, "w") as f:
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
             json.dump(d, f, ensure_ascii=False)
         os.chmod(tymczasowy, 0o600)
         os.replace(tymczasowy, self._plik())
@@ -628,7 +629,7 @@ def podglad_oddania(prosba: dict, elementy: list[Element], pliki: list[Path]):
 # Co dalej, gdy koledzy z zespołu nie pomogą. To nie jest usterka: Kamil szuka sam albo pyta człowieka.
 SZUKAJ_SAM = (
     "To nie usterka i nie trzeba o tym pisać człowiekowi. Szukaj sam: rozmowa_szukaj (wcześniejsze wiadomości i "
-    "pliki w Slacku), pliki na Macu (dysk_lista, gdy są udostępnione) i pamięć. Gdy dalej nie ma, zapytaj człowieka, "
+    f"pliki w Slacku), pliki na {'komputerze' if WINDOWS else 'Macu'} (dysk_lista, gdy są udostępnione) i pamięć. Gdy dalej nie ma, zapytaj człowieka, "
     "gdzie to jest, albo poproś, żeby dołączył plik."
 )
 

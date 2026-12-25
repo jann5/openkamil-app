@@ -15,7 +15,11 @@ import sys
 from pathlib import Path
 
 KOD = Path(__file__).resolve().parent.parent / "src" / "openkamil"
-TYLKO_WINDOWS = {"winpty"}  # biblioteki z kodu, których na Macu słusznie nie ma
+# Biblioteki z kodu, których na tym systemie słusznie nie ma.
+TYLKO_WINDOWS = {"winpty", "winreg", "msvcrt", "comtypes", "_winapi"}
+TYLKO_MAC = {"AppKit", "ApplicationServices", "Foundation", "Quartz", "objc", "Vision", "CoreFoundation"}
+TYLKO_UNIX = {"fcntl", "pty", "termios", "tty", "resource", "pwd", "grp"}
+OBCE = {"win32": TYLKO_MAC | TYLKO_UNIX, "darwin": TYLKO_WINDOWS}.get(sys.platform, TYLKO_WINDOWS | TYLKO_MAC)
 
 SKRYPT = """import importlib, json, sys
 from pathlib import Path
@@ -68,7 +72,7 @@ def _wczytuje_sie(modul: str) -> bool:
 
 def spis(kod: Path = KOD, dodatkowe: tuple[str, ...] = ()) -> dict[str, list[str]]:
     moduly, pliki, biblioteki = [], [], set(dodatkowe)
-    for p in sorted(kod.rglob("*")):
+    for p in sorted(kod.rglob("*"), key=lambda p: p.relative_to(kod).parts):
         if not p.is_file() or "__pycache__" in p.parts or p.name.startswith("."):
             continue
         nazwa = _nazwa_modulu(p, kod) if p.suffix == ".py" else None
@@ -79,12 +83,16 @@ def spis(kod: Path = KOD, dodatkowe: tuple[str, ...] = ()) -> dict[str, list[str
         elif not nazwa.endswith("__main__"):
             moduly.append(nazwa)
     # Nieobecna już tutaj nie trafiłaby do spisu po cichu, a w paczce też by jej nie było.
-    brak = {m.split(".")[0] for m in biblioteki if importlib.util.find_spec(m.split(".")[0]) is None} - TYLKO_WINDOWS
+    brak = {m.split(".")[0] for m in biblioteki if importlib.util.find_spec(m.split(".")[0]) is None} - OBCE
     if brak:
         raise SystemExit(
             f"Kod używa bibliotek, których nie ma w zależnościach (pyproject.toml): {', '.join(sorted(brak))}"
         )
-    return {"moduly": [m for m in [*moduly, *sorted(biblioteki)] if _wczytuje_sie(m)], "pliki": pliki}
+    sprawne = [m for m in [*moduly, *sorted(biblioteki)] if _wczytuje_sie(m)]
+    # Moduł Kamila, który nie działa nawet ze źródeł: na innym systemie bywa to słuszne (np. ekran Maca), ale ma być widać.
+    if pominiete := sorted(set(moduly) - set(sprawne)):
+        print(f"Moduły Kamila, które nie wczytują się na tym systemie: {', '.join(pominiete)}", file=sys.stderr)
+    return {"moduly": sprawne, "pliki": pliki}
 
 
 if __name__ == "__main__":

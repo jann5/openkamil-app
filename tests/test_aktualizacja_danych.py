@@ -14,6 +14,7 @@ import sqlite3
 import subprocess
 import sys
 import tarfile
+import threading
 import time
 import urllib.request
 import zipfile
@@ -53,6 +54,7 @@ from openkamil.rozmowa import Rozmowa
 from openkamil.rozmowa.model import Miejsce
 from openkamil.rutyny import harmonogram as har
 from openkamil.rutyny.aplikacja import KanalAplikacji, nieodebrane, wykonawca_aplikacji
+from tests.system import srodowisko
 from tests.test_kolejka_trwala import czekaj_az
 from tests.test_rutyny import KanalZRozmowa, Wykonawca, Zegar
 
@@ -182,6 +184,7 @@ class Swiat:
 
     def __init__(self, dane: Dane, monkeypatch):
         self.zegar, self.k = Zegar(dane.kiedy + timedelta(minutes=5)), None
+        self.pisze = threading.Lock()  # kolejka właśnie mówi o przerwanych zleceniach
         self.kanal, self.wykonawca = KanalZRozmowa(), Wykonawca("Gotowe: wynik.")
         self.kanal.rozmowa_prywatna = lambda _osoba: "D1"
         dopisek = {"plik": "proba.txt", "linia": "dzień", "zgoda_czlowieka": "Rób to bez pytania"}
@@ -225,6 +228,13 @@ class Swiat:
         kol._ustaw(self.k)
         self.k.zarejestruj(Rozmowa(self.kanal, self.wykonawca))
         self.k.zarejestruj(Rozmowa(KanalAplikacji(), wykonawca_aplikacji()))
+        powiadom = self.k._powiadom_przerwane
+
+        def w_calosci() -> None:
+            with self.pisze:
+                powiadom()
+
+        self.k._powiadom_przerwane = w_calosci
         self.k.start()
         self.h = har.Harmonogram(kolejka=self.k, teraz=self.zegar)
         self.krok()
@@ -233,7 +243,8 @@ class Swiat:
         self.h.krok()
 
         def spokoj() -> bool:
-            with sesja() as s:
+            # Znacznik `zakonczono` jest w bazie chwilę przed wiadomością, więc liczy się dopiero po całym obiegu.
+            with self.pisze, sesja() as s:
                 q = s.query(ZlecenieWKolejce)
                 ruch = q.filter(ZlecenieWKolejce.stan.in_(("czeka", "pracuje"))).count()
                 bez_slowa = q.filter_by(stan="przerwane", zakonczono=None).count()
@@ -513,14 +524,13 @@ class Serwer:
             self.port = s.getsockname()[1]
         dom = tmp / "dom"
         dom.mkdir(exist_ok=True)
-        env = {
-            "HOME": str(dom),
-            "PATH": "/usr/bin:/bin",
-            "PYTHONPATH": str(src),
-            "PYTHONDONTWRITEBYTECODE": "1",
-            "OPENKAMIL_KATALOG_DANYCH": str(dane.katalog),
-            "OPENKAMIL_BAZA_URL": f"sqlite:///{dane.baza}",
-        }
+        env = srodowisko(
+            dom,
+            PYTHONPATH=str(src),
+            PYTHONDONTWRITEBYTECODE="1",
+            OPENKAMIL_KATALOG_DANYCH=str(dane.katalog),
+            OPENKAMIL_BAZA_URL=f"sqlite:///{dane.baza}",
+        )
         polecenie = [sys.executable, "-m", "openkamil", "serwer", "--port", str(self.port)]
         self.log = tmp / f"serwer-{self.port}.log"
         with self.log.open("wb") as f:
@@ -561,7 +571,7 @@ def kod_z_historii(commit: str, katalog: Path) -> Path:
     co = ["src", "migrations", "alembic.ini", "tests"]
     w = subprocess.run(["git", "archive", commit, *co], cwd=REPO, capture_output=True)
     if w.returncode:
-        pytest.skip(f"w tej kopii repo nie ma commita {commit} (płytkie pobranie)")
+        pytest.skip(f"ta kopia repo nie ma historii (commit {commit}); bez niej sprawdza to test_stara_baza.py")
     with tarfile.open(fileobj=io.BytesIO(w.stdout)) as t:
         t.extractall(katalog, filter="data")
     return katalog / "src"
@@ -605,7 +615,7 @@ from openkamil.__main__ import KORZEN, migruj
 @event.listens_for(Engine, "after_cursor_execute")
 def prad(_p, _k, polecenie, *_):
     if sys.argv[1] in " ".join(polecenie.split()):
-        os.kill(os.getpid(), signal.SIGKILL)
+        os.kill(os.getpid(), getattr(signal, "SIGKILL", signal.SIGTERM))  # Windows: też od razu, bez sprzątania
 
 kopia_danych.napraw()
 kopia_danych.przed_migracja(KORZEN / "migrations")
@@ -625,17 +635,16 @@ with kopia_danych.zmiana_ukladu(KORZEN / "migrations"):
 )
 def test_prad_gasnie_w_polowie_migracji_i_nastepny_start_ja_konczy(dane, tmp_path, chwila):
     _bez_terminow(dane)
-    env = {
-        "PATH": "/usr/bin:/bin",
-        "HOME": str(tmp_path),
-        "PYTHONPATH": str(REPO / "src"),
-        "PYTHONDONTWRITEBYTECODE": "1",
-        "OPENKAMIL_KATALOG_DANYCH": str(dane.katalog),
-        "OPENKAMIL_BAZA_URL": f"sqlite:///{dane.baza}",
-    }
+    env = srodowisko(
+        tmp_path,
+        PYTHONPATH=str(REPO / "src"),
+        PYTHONDONTWRITEBYTECODE="1",
+        OPENKAMIL_KATALOG_DANYCH=str(dane.katalog),
+        OPENKAMIL_BAZA_URL=f"sqlite:///{dane.baza}",
+    )
     for _ in range(2):  # dwa razy z rzędu
         w = subprocess.run([sys.executable, "-c", PRAD, chwila], env=env, cwd=tmp_path, capture_output=True, text=True)
-        assert w.returncode == -signal.SIGKILL, w.stderr[-3000:]
+        assert w.returncode == (signal.SIGTERM if sys.platform == "win32" else -signal.SIGKILL), w.stderr[-3000:]
         assert (dane.katalog / "migracja-trwa").exists()  # po tym aplikacja wie, co zabiło Kamila
     assert wiersze(dane.baza) == dane.przed  # nic z połowy migracji
     with Serwer(dane, tmp_path, REPO / "src") as s:

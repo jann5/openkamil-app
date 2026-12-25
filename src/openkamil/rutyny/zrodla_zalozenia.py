@@ -10,7 +10,6 @@ Zgoda obejmuje to, co było w zdaniu: ten plik albo ten folder, a cały komputer
 from __future__ import annotations
 
 import json
-import os
 import re
 import unicodedata
 from collections.abc import Collection
@@ -21,7 +20,7 @@ from typing import TYPE_CHECKING, Any
 
 from sqlalchemy import select
 
-from openkamil import powtorki, szkice, zgody
+from openkamil import powtorki, sciezki, szkice, zgody
 from openkamil.db import sesja
 from openkamil.db.modele import Meta, Rutyna, Szkic
 from openkamil.jezyk_okna import dwa, z_przekladem
@@ -66,7 +65,7 @@ class Dopisek:
 
 # --- co podał Kamil ---------------------------------------------------------------------------------------------------
 def _sciezka(s: str) -> str:
-    return unicodedata.normalize("NFC", os.path.realpath(os.path.expanduser(s)))
+    return unicodedata.normalize("NFC", sciezki.prawdziwa(s))
 
 
 def _jedno(tekst: str) -> str:
@@ -80,12 +79,13 @@ def _jedno(tekst: str) -> str:
             "komputer:<pełna ścieżka>; plik z tej rozmowy: dane"
         )
     if r == KOMPUTER and reszta:
-        if not reszta.startswith(("/", "~")):
-            raise BladPamieci(f"zrodla: podaj pełną ścieżkę, np. komputer:/Users/…/{reszta[:60]}")
+        if not (reszta.startswith("~") or sciezki.pelna(reszta)):
+            wzor = "C:\\Users\\…\\" if sciezki.windows() else "/Users/…/"
+            raise BladPamieci(f"zrodla: podaj pełną ścieżkę, np. komputer:{wzor}{reszta[:60]}")
         pelna = _sciezka(reszta)
-        if pelna in ("/", _sciezka("~")):
+        if sciezki.caly_dysk(pelna) or pelna == _sciezka("~"):
             return KOMPUTER
-        return f"{KOMPUTER}:{pelna}{'/' if Path(pelna).is_dir() or reszta.endswith('/') else ''}"
+        return f"{KOMPUTER}:{pelna}{'/' if Path(pelna).is_dir() or sciezki.ukosniki(reszta).endswith('/') else ''}"
     if r == ROZMOWA and reszta:
         m = _KANAL.match(reszta)
         return f"{ROZMOWA}:{(m.group(1) if m else reszta).lstrip('#').casefold()}"
@@ -168,16 +168,16 @@ def _obejmuje(zgoda: str, zrodlo: str) -> bool:
     a, b = zgoda.split(":", 1)[1], zrodlo.split(":", 1)[1]
     if rodzaj(zgoda) == APLIKACJA:
         return a == re.sub(r"[\W_]+", "_", b.casefold()).strip("_")
-    if rodzaj(zgoda) != KOMPUTER or not b.startswith(("/", "~")):
+    if rodzaj(zgoda) != KOMPUTER or not (b.startswith("~") or sciezki.pelna(b)):
         return False
     x, y = _sciezka(a).casefold(), _sciezka(b).casefold()
-    return x == y or (a.endswith("/") and y.startswith(f"{x}/"))
+    return x == y or (a.endswith("/") and sciezki.w_folderze(y, x))
 
 
 def _bez(zrodla: Collection[str], zgody_: Collection[str], tresc: str = "") -> frozenset[str]:
     """Źródła, których nie obejmuje żadna z tych zgód."""
     zostaje = {x for x in zrodla if not any(_obejmuje(z, x) for z in zgody_)}
-    objete = {Path(x.split(":", 1)[1]).name for x in set(zrodla) - zostaje if x.startswith(f"{KOMPUTER}:")}
+    objete = {sciezki.nazwa(x.split(":", 1)[1]) for x in set(zrodla) - zostaje if x.startswith(f"{KOMPUTER}:")}
     # Dysk zapisuje pełną ścieżkę obok tej, którą wpisał Kamil: sama nazwa potwierdzonego pliku to dalej ten plik.
     zostaje -= {f"{KOMPUTER}:{n}" for n in objete}
     if any(rodzaj(z) == KOMPUTER for z in zgody_):  # nazwy zobaczone po drodze liczą się, gdy wychodzą w treści
@@ -316,7 +316,7 @@ def _nazwane(zrodlo: str, en: bool) -> str:
     if zrodlo.startswith(f"{KOMPUTER}:"):
         s = zrodlo.split(":", 1)[1]
         wzor = _FOLDER if s.endswith("/") else _PLIK
-        return wzor[en].format(Path(s).name)
+        return wzor[en].format(sciezki.nazwa(s))
     if zrodlo.startswith(f"{ROZMOWA}:"):
         return _ROZMOWA_Z[en].format(zrodlo.split(":", 1)[1])
     return pochodzenie.po_ludzku({zrodlo}, en)

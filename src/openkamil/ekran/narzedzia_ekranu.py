@@ -5,7 +5,9 @@ wysłanie, druk, zamknięcie albo usunięcie, idzie przez szkic i kliknięcie �
 Cmd+S, ekran_zatwierdz_krok dla każdego innego przycisku albo skrótu). Te przyciski i skróty są zablokowane w
 ekran_kliknij i ekran_klawisz, a błąd od razu mówi, którym narzędziem poprosić o zgodę.
 
-Działa od razu na Macu właściciela (aplikacja OpenKamil, `openkamil serwer` u siebie); OPENKAMIL_EKRAN=0 wyłącza.
+Działa od razu na Macu i Windowsie właściciela (aplikacja OpenKamil, `openkamil serwer` u siebie); OPENKAMIL_EKRAN=0
+wyłącza. System wybiera ekran/system.py. Windows nie ma zgód na czytanie okien, a jego skróty, przyciski i pliki, które
+czekają na „Zatwierdź”, są w ekran/zasady_windows.py.
 Kamil sam otwiera programy (ekran_otworz_program), a brak zgody macOS (Dostępność, Nagrywanie ekranu) nie kończy
 zadania: błąd mówi, żeby poprosić właściciela (ekran_popros_o_zgode), które otwiera właściwe Ustawienia i czeka na
 włączenie. Pliki: z katalogu domowego właściciela albo z katalogów z OPENKAMIL_EKRAN_KATALOGI.
@@ -35,8 +37,11 @@ from fastapi.responses import HTMLResponse
 
 from openkamil import zgody
 from openkamil.config import ustawienia
+from openkamil.ekran import system
+from openkamil.ekran import zasady_windows as zw
 from openkamil.ekran import zgody_mac as zm
 from openkamil.ekran.odczyt_maca import tylko_odczyt
+from openkamil.ekran.wezel import CzlowiekMusi
 from openkamil.jezyk_okna import Dwujezyczny, dwa, polacz, wersja, z_przekladem
 from openkamil.pamiec import WLASCICIEL, BladPamieci
 from openkamil.przegladarka import strona as strona_www
@@ -97,6 +102,16 @@ def wlaczone() -> bool:
     return na_komputerze()
 
 
+def na_komputerze_czlowieka() -> bool:
+    """Komputer człowieka, Mac albo Windows: wspólne narzędzia ekranu. `wlaczone` to tylko Mac."""
+    return wlaczone() or system.na_windowsie()
+
+
+def _tu(mac: str, windows: str) -> str:
+    """Ten sam tekst w słowach systemu, na którym pracuje Kamil."""
+    return windows if system.windows() else mac
+
+
 def wlasciciela(p: Praca) -> bool:
     """Komputer słucha właściciela: zlecenie jego (aplikacja, jego wiadomość w Slacku albo Teams), nie przegląd."""
     return p.gdzie.osoba == WLASCICIEL and not p.przeglad
@@ -104,16 +119,26 @@ def wlasciciela(p: Praca) -> bool:
 
 def _katalogi() -> list[Path]:
     """Katalogi z plikami dla Kamila: z OPENKAMIL_EKRAN_KATALOGI; bez nich to, co właściciel wybrał w menu „Pliki na
-    Macu” (domyślnie jego katalog domowy), a poza aplikacją katalog domowy."""
+    Macu” (domyślnie jego katalog domowy), a poza aplikacją katalog domowy. Na Windowsie także Dokumenty, Pulpit i
+    Pobrane, gdy leżą poza nim (OneDrive, drugi dysk)."""
     u = ustawienia()
-    k = [Path(x).expanduser().resolve() for x in (u.ekran_katalogi or "").split(":") if x.strip()]
+    k = [Path(x).expanduser().resolve() for x in (u.ekran_katalogi or "").split(_tu(":", ";")) if x.strip()]
     if k:
         return k
     if u.dysk_foldery:
         from openkamil import dysk
 
         return [f.resolve() for f in dysk.foldery()]
-    return [Path.home().resolve()]
+    dom = Path.home().resolve()
+    return [dom, *(f for f in _foldery_czlowieka() if not f.is_relative_to(dom))]
+
+
+def _foldery_czlowieka() -> list[Path]:
+    if not system.windows():
+        return []
+    with contextlib.suppress(BladPamieci, RuntimeError, OSError):
+        return [f.resolve() for f in _mac().foldery_czlowieka()]
+    return []
 
 
 BEZ_ZGADYWANIA = (
@@ -123,7 +148,7 @@ BEZ_ZGADYWANIA = (
 
 
 def _zgoda(zgoda: str) -> bool:
-    return zm.jest(zgoda)
+    return system.windows() or zm.jest(zgoda)  # Windows nie ma takich zgód
 
 
 def _gdzie_en(z: zm.Zgoda) -> str:
@@ -173,6 +198,8 @@ def _co_dalej(f: Callable[[Praca, dict], Any]) -> Callable[[Praca, dict], Any]:
             return f(p, a)
         except BladPamieci:
             raise
+        except CzlowiekMusi as e:
+            raise BladPamieci(f"{_CO.get(f.__name__, 'Działanie')} na ekranie nie wyszło: {e}.") from e
         except (RuntimeError, OSError, subprocess.SubprocessError) as e:  # BladEkranu to RuntimeError
             powod = str(e) or type(e).__name__
             if isinstance(e, subprocess.TimeoutExpired):
@@ -186,9 +213,9 @@ def _co_dalej(f: Callable[[Praca, dict], Any]) -> Callable[[Praca, dict], Any]:
     return opakowane
 
 
-def _mac():  # noqa: ANN202 - import tylko na macOS i tylko gdy włączone (pyobjc)
+def _mac():  # noqa: ANN202 - ekran tego systemu; import dopiero tutaj (pyobjc na Macu, comtypes na Windowsie)
     try:
-        from openkamil.ekran import mac
+        return system.modul()
     except ImportError as e:
         raise BladPamieci(
             f"w tej instalacji OpenKamil brakuje modułu ekranu ({e.name or e}). Programy otworzysz dalej przez "
@@ -196,13 +223,22 @@ def _mac():  # noqa: ANN202 - import tylko na macOS i tylko gdy włączone (pyob
             "klikanie wróci po aktualizacji aplikacji OpenKamil (menu ikony OpenKamil › Sprawdź aktualizacje; "
             "z wiersza poleceń: uv sync)."
         ) from e
-    return mac
+
+
+def _programy() -> Any:  # noqa: ANN401
+    return system.programy_komputera()
 
 
 def _drzewo(p: Praca, a: dict) -> str:
     _wymagaj(zm.DOSTEPNOSC)
     mac = _mac()
     pid = mac.pid_aplikacji(a["aplikacja"]) if a.get("aplikacja") else None
+    if system.windows() and a.get("aplikacja") and pid is None:
+        raise BladPamieci(
+            f"program „{a['aplikacja']}” nie ma teraz otwartego okna. Otwarte okna: "
+            f"{', '.join(mac.otwarte_okna()[:20]) or 'żadne'}. Otwórz go przez ekran_otworz_program albo podaj nazwę z "
+            "tej listy."
+        )
     szukaj = (a.get("szukaj") or "").casefold().strip()
     # Z szukaj czytamy więcej elementów: szukane bywa daleko w dużym oknie, a do wyniku idą tylko pasujące.
     tekst, wezly = mac.drzewo(pid, maks=MAX_WEZLOW_SZUKAJ) if szukaj else mac.drzewo(pid)
@@ -229,16 +265,34 @@ def _zrzut(_p: Praca, _a: dict) -> tuple[str, bytes]:
     mac = _mac()
     sc = Path(ustawienia().katalog_danych) / "ekran" / f"zrzut-{int(time.time() * 1000)}.png"
     try:
-        mac.zrzut(sc, 1280)
+        opis = _opis_zrzutu(mac.ekran_zrzutu()) if system.windows() else "Zrzut całego ekranu (1280 px szerokości)."
+        mac.zrzut(sc, SZEROKOSC_ZRZUTU)
         dane = sc.read_bytes()
     except (OSError, subprocess.SubprocessError) as e:
         raise BladPamieci(
             f"zrzut ekranu się nie udał ({e}). Pracuj dalej bez niego: ekran_drzewo czyta okno programu (elementy, "
-            f"nazwy, wartości, położenie). Gdy macOS pyta o zgodę: ekran_popros_o_zgode z zgoda=nagrywanie. {BEZ_ZGADYWANIA}"
+            f"nazwy, wartości, położenie). {_tu('Gdy macOS pyta o zgodę: ekran_popros_o_zgode z zgoda=nagrywanie. ', '')}"
+            f"{BEZ_ZGADYWANIA}"
         ) from e
     finally:
         sc.unlink(missing_ok=True)
-    return "Zrzut całego ekranu (1280 px szerokości).", dane
+    return opis, dane
+
+
+SZEROKOSC_ZRZUTU = 1280
+
+
+def _opis_zrzutu(ekran: tuple[int, int, int, int]) -> str:
+    """Zrzut jest zmniejszony i pokazuje jeden z ekranów, a klik idzie we współrzędne całego pulpitu."""
+    x, y, szer, wys = ekran
+    skala = max(1.0, szer / SZEROKOSC_ZRZUTU)
+    opis = f"Zrzut ekranu, na którym jest okno z przodu ({szer}×{wys} px, tu {round(szer / skala)} px szerokości). "
+    if (x, y, skala) == (0, 0, 1.0):
+        return opis + "Punkt ze zrzutu podaj w ekran_kliknij bez przeliczania."
+    return opis + (
+        f"Punkt ze zrzutu przelicz do ekran_kliknij: x = {x} + {skala:.4g}·x ze zrzutu, y = {y} + {skala:.4g}·y ze zrzutu. "
+        "Pewniejszy jest numer elementu z ekran_drzewo."
+    )
 
 
 def _wezel(p: Praca, nr: int):  # noqa: ANN202
@@ -305,12 +359,25 @@ def _przed_enterem(mac: Any, f: dict) -> str:
             "środku tekstu w ekran_wpisz; pozycję z listy wybierz kliknięciem."
         )
     domyslny = f.get("domyslny") or ""
-    if f.get("rola") != "TextArea" and (OSTATECZNE.match(domyslny) or strona_www.ostateczny(domyslny)):
+    if f.get("rola") != "TextArea" and _ostateczny(domyslny):
         return (
             f"Enter w tym okienku naciska „{domyslny}”, czyli ostateczny krok. Wywołaj ekran_zatwierdz_krok z "
             f"przycisk=„{domyslny}”, {_jak_poprosic(strona_www.skutek(domyslny))}."
         )
+    if guziki := zw.nieznany_enter(f):
+        return (
+            f"Enter może w tym oknie nacisnąć jeden z przycisków ({', '.join(f'„{n}”' for n in guziki[:12])}), a program "
+            "nie mówi który. Do następnego pola przejdź przez tab, a przycisk naciśnij wprost przez ekran_kliknij "
+            "(ostateczny przez ekran_zatwierdz_krok z przycisk). Gdy musi być Enter: ekran_zatwierdz_krok z skrot=enter, "
+            "aplikacja i co, człowiek zatwierdzi go jednym kliknięciem."
+        )
     return ""
+
+
+def _ostateczny(nazwa: str) -> bool:
+    return bool(
+        OSTATECZNE.match(nazwa or "") or strona_www.ostateczny(nazwa) or (system.windows() and zw.ostateczny(nazwa))
+    )
 
 
 def _sprawdz_przycisk(f: dict) -> None:
@@ -322,7 +389,7 @@ def _sprawdz_przycisk(f: dict) -> None:
 def _sprawdz_cel(haslo: bool, nazwa: str, rola: str = "") -> None:
     if haslo:
         raise BladPamieci("pól haseł Kamil nie obsługuje; poproś człowieka")
-    if OSTATECZNE.match(nazwa or "") or (rola in _NACISKANE and strona_www.ostateczny(nazwa)):
+    if OSTATECZNE.match(nazwa or "") or (rola in _NACISKANE and _ostateczny(nazwa)):
         raise BladPamieci(
             f"„{nazwa}” to ostateczny krok (zapis, wysłanie, zakup, druk, usunięcie). Wywołaj ekran_zatwierdz_krok z "
             f"przycisk=„{nazwa}”, {_jak_poprosic(strona_www.skutek(nazwa))}, a Kamil sam go kliknie."
@@ -358,6 +425,8 @@ def _wpisz(_p: Praca, a: dict) -> str:
     tekst = a["tekst"].replace("\r\n", "\n").replace("\r", "\n").replace("\x03", "\n")
     if any(c in tekst for c in " \t\n"):
         _sprawdz_przycisk(f)
+    if system.windows() and tekst[:1] not in ("\t", "\n") and (powod := zw.litera_naciska(f)):
+        raise BladPamieci(powod)
     if "\n" in tekst and _enter_wysyla(mac, f):
         # W rozmowie nie naciskamy Entera: tekst wklejony zachowuje nowe linie i niczego nie wysyła.
         tresc = tekst.rstrip("\n")
@@ -372,10 +441,12 @@ def _wpisz(_p: Praca, a: dict) -> str:
     wpisane, sprawdzone = 0, None
     czesci = [x for x in re.split(r"([\n\t])", tekst) if x]
     for i, czesc in enumerate(czesci):
-        if czesc == "\n" or (" " in czesc and "\t" in czesci[:i]):
+        if czesc == "\n" or ((" " in czesc or (system.windows() and czesc != "\t")) and "\t" in czesci[:i]):
             f = mac.fokus()  # po wpisaniu albo Tabie kursor może stać gdzie indziej
             _sprawdz_przycisk(f)
-            gdzie = (f.get("rola"), f.get("nazwa"), f.get("domyslny"))
+            if system.windows() and czesc != "\n" and (powod := zw.litera_naciska(f)):
+                return f"Wpisane {wpisane} znaków, reszty nie wpisałem: {powod}"
+            gdzie = (f.get("rola"), f.get("nazwa"), f.get("domyslny"), tuple(f.get("nieznany") or ()))
             if czesc == "\n" and gdzie != sprawdzone:
                 if powod := _przed_enterem(mac, f):
                     return f"Wpisane {wpisane} znaków, Entera nie nacisnąłem. {powod}"
@@ -389,7 +460,32 @@ def _wpisz(_p: Praca, a: dict) -> str:
 _ENTER = ("enter", "return")
 
 
+def _sprawdz_skrot_windows(skrot: str) -> None:
+    """Skróty Windowsa z ostatecznym skutkiem. Czyta okno tylko wtedy, gdy skutek zależy od tego, co w nim jest."""
+    if powod := zw.niemozliwy(skrot):
+        raise BladPamieci(powod)
+    if skrot in zw.OSTATECZNE_SKROTY:
+        dalej = "ekran_zatwierdz_i_zapisz" if skrot == zw.ZAPIS else "ekran_zatwierdz_krok"
+        raise BladPamieci(
+            f"{skrot} to ostateczny krok (zapis, druk, usunięcie, zamknięcie). Wywołaj {dalej} (skrot={skrot}, "
+            "aplikacja, co): człowiek zatwierdzi go jednym kliknięciem, a Kamil sam go naciśnie."
+        )
+    ekran, *mody, klawisz = _mac(), *skrot.split("+")
+    if skrot in zw.WYSYLKI and zw.wysyla(skrot, ekran.program_z_przodu()):
+        raise BladPamieci(f"{skrot} tutaj wysłałby wiadomość. " + _po_co_karta(skrot))
+    if klawisz in ("delete", "d") or (len(klawisz) == 1 and mody in ([], ["shift"])):
+        f = ekran.fokus()
+        if powod := zw.usuwa_pozycje(skrot, f) or ("" if mody not in ([], ["shift"]) else zw.litera_naciska(f)):
+            raise BladPamieci(powod)
+    if len(klawisz) == 1 and "alt" in mody and "ctrl" not in mody:
+        for w in zw.pod_litera(skrot, ekran.drzewo(None)[1]):
+            _sprawdz_cel(False, w.nazwa, w.rola)
+
+
 def _klawisz(_p: Praca, a: dict) -> str:
+    if system.windows():
+        a = a | {"skrot": zw.skrot(a["skrot"])}
+        _sprawdz_skrot_windows(a["skrot"])
     skrot = "+".join(x.strip().lower() for x in a["skrot"].split("+"))
     if skrot.replace("command", "cmd") in ZAKAZANE_SKROTY:
         dalej = "ekran_zatwierdz_i_zapisz" if skrot.replace("command", "cmd") == "cmd+s" else "ekran_zatwierdz_krok"
@@ -439,23 +535,33 @@ def _plik_do_okna(p: Praca, nazwa: str) -> Path:
         dostepne = ", ".join(f"„{f.name}”" for f in _pliki_zlecenia(p)[:20]) or "żadnych"
         raise BladPamieci(
             f"nie ma pliku „{nazwa}” w tym zleceniu ani w katalogach udostępnionych Kamilowi. Pliki zlecenia: {dostepne}. "
-            "Podaj pełną ścieżkę pliku (np. z Findera albo z tytułu okna programu)."
+            f"Podaj pełną ścieżkę pliku (np. z {_tu('Findera', 'Eksploratora')} albo z tytułu okna programu)."
         ) from None
 
 
+_BRAK_OKNA_PLIKU = (
+    "nie widzę okna wyboru pliku. Najpierw kliknij w programie „Dołącz”, „Załącz”, „Otwórz” albo spinacz "
+    "(ekran_kliknij), a gdy okno się otworzy, wywołaj to jeszcze raz"
+)
+
+
 def _wybierz_plik(p: Praca, a: dict) -> str:
-    """W otwartym oknie wyboru pliku (dowolny program na Macu): „Idź do folderu” (Cmd+Shift+G), pełna ścieżka,
-    Enter (zaznacza plik), Enter (przycisk okna, np. „Otwórz”)."""
+    """W otwartym oknie wyboru pliku dowolnego programu. Na Macu „Idź do folderu” (Cmd+Shift+G), pełna ścieżka,
+    Enter (zaznacza plik), Enter (przycisk okna, np. „Otwórz”); na Windowsie pole „Nazwa pliku” i „Otwórz”."""
     plik = _plik_do_okna(p, a["plik"])
     _wymagaj(zm.DOSTEPNOSC)
     mac = _mac()
+    if system.windows():
+        try:
+            mac.wybierz_plik(plik)
+        except mac.BrakOknaPliku:
+            raise BladPamieci(_BRAK_OKNA_PLIKU) from None
+        time.sleep(1.0)
+        return f"Wybrano plik „{plik.name}”. Sprawdź przez ekran_drzewo, czy program go dołączył."
     _, wezly = mac.drzewo(None)
     przyciski = [w.nazwa or "" for w in wezly if w.rola == "Button"]
     if not any(_OKNO_PLIKU.search(n) for n in przyciski) or not any(_ANULUJ.match(n) for n in przyciski):
-        raise BladPamieci(
-            "nie widzę okna wyboru pliku. Najpierw kliknij w programie „Dołącz”, „Załącz”, „Otwórz” albo spinacz "
-            "(ekran_kliknij), a gdy okno się otworzy, wywołaj to jeszcze raz"
-        )
+        raise BladPamieci(_BRAK_OKNA_PLIKU)
     mac.klawisz("cmd+shift+g")
     time.sleep(0.6)
     if _POLE_WIADOMOSCI.search(mac.fokus().get("nazwa") or ""):
@@ -470,18 +576,16 @@ def _wybierz_plik(p: Praca, a: dict) -> str:
     return f"Wybrano plik „{plik.name}”. Sprawdź przez ekran_drzewo, czy program go dołączył."
 
 
-def _sciezka(a: dict) -> Path:
-    s = Path(a["sciezka"]).expanduser()
-    if not s.is_absolute():  # sama nazwa z tytułu okna („zamowienia.ods”): szukamy w udostępnionych katalogach
-        s = next((k / s for k in _katalogi() if (k / s).exists()), s)
-    s = s.resolve()
+def _udostepniony(s: Path) -> None:
+    """Plik w folderze, który człowiek dał Kamilowi, i nie ukryty."""
     katalogi = _katalogi()
     if not katalogi:
         from openkamil.dysk import JAK_UDOSTEPNIC
 
         raise BladPamieci(
-            "właściciel cofnął Kamilowi dostęp do plików na Macu. Gdy plik jest potrzebny, napisz mu jednym zdaniem, "
-            f"jak go udostępnić: {JAK_UDOSTEPNIC} Albo niech doda plik w wątku."
+            f"właściciel cofnął Kamilowi dostęp do plików na {_tu('Macu', 'tym komputerze')}. Gdy plik jest potrzebny, "
+            f"napisz mu jednym zdaniem, jak go udostępnić: {_tu(JAK_UDOSTEPNIC, _JAK_UDOSTEPNIC_WINDOWS)} Albo niech doda "
+            "plik w wątku."
         )
     katalog = next((k for k in katalogi if s == k or k in s.parents), None)
     if katalog is None:
@@ -490,11 +594,36 @@ def _sciezka(a: dict) -> Path:
             f"ten plik jest poza katalogami, które człowiek udostępnił Kamilowi ({gdzie}). Poproś właściciela, żeby "
             "przeniósł go tam albo dodał go w wątku; plik z wątku wskażesz przez ekran_wybierz_plik."
         )
-    if any(c.startswith(".") for c in s.relative_to(katalog).parts):
+    czesci = s.relative_to(katalog).parts
+    if system.windows() and (powod := zw.zla_nazwa(czesci)):
+        raise BladPamieci(f"{powod}. Podaj zwykłą nazwę pliku.")
+    kropka = any(c.startswith(".") for c in czesci)
+    if system.windows() and not kropka and zw.ukryte(katalog, czesci):
+        raise BladPamieci(
+            f"„{s.name}” leży w folderze ukrytym (np. AppData z ustawieniami, pocztą i hasłami programów); takich plików "
+            "Kamil nie otwiera. Gdy to zwykły dokument, zapisz go w programie w Dokumentach (Plik → Zapisz jako) i weź "
+            "stamtąd, a ustawienia programu zmień w jego oknie. Gdy potrzebny jest właśnie ten plik, poproś właściciela, "
+            "żeby skopiował go do zwykłego folderu."
+        )
+    if kropka:
         raise BladPamieci(
             "to plik albo folder ukryty (np. .ssh z kluczami, ustawienia programów); takich Kamil nie otwiera. Gdy "
             "właściciel naprawdę chce, niech wskaże go sam albo skopiuje do zwykłego folderu."
         )
+
+
+_JAK_UDOSTEPNIC_WINDOWS = (
+    "Kliknij ikonę OpenKamil w zasobniku obok zegara (gdy jej nie widać, najpierw strzałkę ^), wejdź w „Pliki na "
+    "komputerze” i dodaj folder."
+)
+
+
+def _sciezka(a: dict) -> Path:
+    s = Path(a["sciezka"]).expanduser()
+    if not s.is_absolute():  # sama nazwa z tytułu okna („zamowienia.ods”): szukamy w udostępnionych katalogach
+        s = next((k / s for k in (*_katalogi(), *_foldery_czlowieka()) if (k / s).exists()), s)
+    s = s.resolve()
+    _udostepniony(s)
     if not s.exists():
         poczatek = s.stem[:4].casefold()
         podobne = (
@@ -507,9 +636,23 @@ def _sciezka(a: dict) -> Path:
     return s
 
 
+def _to_by_uruchomilo(s: Path, aplikacja: str | None) -> str:
+    if aplikacja:
+        co = f"{aplikacja} wykonałby „{s.name}” jako program, zamiast go pokazać."
+    else:
+        co = f"Otwarcie „{s.name}” uruchomiłoby go, zamiast pokazać (program, skrypt, dodatek albo skrót)."
+    return (
+        f"{co} Żeby zobaczyć albo zmienić jego treść, otwórz go w edytorze: aplikacja=Notatnik. Żeby go uruchomić, użyj "
+        f"windows_polecenie: {_programy().polecenie_uruchomienia(s, aplikacja)} (właściciel zatwierdza na karcie)."
+    )
+
+
 def _otworz(_p: Praca, a: dict) -> str:
     s = _sciezka(a)
-    zm.otworz_plik(s, a.get("aplikacja") or None)
+    aplikacja = str(a.get("aplikacja") or "").strip() or None
+    if system.windows() and _programy().wykona_plik(s, aplikacja):
+        raise BladPamieci(_to_by_uruchomilo(s, aplikacja))
+    _programy().otworz_plik(s, aplikacja)
     time.sleep(3)
     return f"otwarto {s.name}. Sprawdź okno przez ekran_drzewo."
 
@@ -551,10 +694,43 @@ def _w_programie(a: dict) -> str:
     return dwa("program {}", a["aplikacja"])
 
 
+CEL, ZASTAP = "_cel", "_zastap"  # miejsce nowego pliku i czy coś tam już było, gdy człowiek patrzył na kartę
+
+
+def _cel_zapisu(tekst: str) -> Path:
+    """Gdzie zapisać nowy plik: pełna ścieżka albo sama nazwa (wtedy Dokumenty), w udostępnionych folderach."""
+    s = Path(tekst.strip()).expanduser()
+    if not s.is_absolute():
+        katalogi = _katalogi()
+        dokumenty = next(iter(_foldery_czlowieka()), None)
+        dostepne = dokumenty and any(dokumenty.is_relative_to(k) for k in katalogi)
+        s = (dokumenty if dostepne else katalogi[0] if katalogi else Path.home()) / s
+    s = s.resolve()
+    _udostepniony(s)
+    if s.is_dir() or not s.suffix:
+        raise BladPamieci(f"podaj w sciezka nazwę pliku z rozszerzeniem, np. {s.name or 'Oferta'}.docx")
+    if not s.parent.is_dir():
+        raise BladPamieci(
+            f"nie ma folderu {s.parent}; podaj istniejący folder albo samą nazwę pliku (trafi do Dokumentów)"
+        )
+    return s
+
+
 def _podglad_zapisz(_p: Praca, a: dict) -> Podglad:
+    co = a["co"]
+    if system.windows():
+        a.pop(CEL, None)
+        a.pop(ZASTAP, None)
+        if str(a.get("sciezka") or "").strip():
+            cel = _cel_zapisu(str(a["sciezka"]))
+            a[CEL], a[ZASTAP] = str(cel), cel.exists()
+            zdania = [co, dwa("Plik: {}", str(cel))]
+            if a[ZASTAP]:
+                zdania.append(dwa("Plik o tej nazwie już tam jest i zostanie zastąpiony."))
+            co = polacz(*zdania, sep="\n\n")
     return Podglad(
         f"Zapisać zmiany w programie {a['aplikacja']}",
-        a["co"],
+        co,
         a.get("plik") or None,
         dokad=_w_programie(a),
     )
@@ -566,6 +742,8 @@ def _zapisz(_p: Praca, a: dict) -> str:
     pid = mac.pid_aplikacji(a["aplikacja"])
     if pid is None:
         raise BladPamieci(f"program {a['aplikacja']} nie jest uruchomiony")
+    if system.windows():
+        return _zapisz_na_windowsie(mac, a)
     mac.otworz_aplikacje(a["aplikacja"])
     time.sleep(1.0)
     mac.klawisz("cmd+s")
@@ -573,7 +751,24 @@ def _zapisz(_p: Praca, a: dict) -> str:
     return f"Zapisano w programie {a['aplikacja']}."
 
 
+def _zapisz_na_windowsie(ekran: Any, a: dict) -> str:
+    if a.get(CEL):
+        ekran.zapisz_jako(a["aplikacja"], a[CEL], nadpisz=bool(a.get(ZASTAP)))
+        return f"Zapisano w programie {a['aplikacja']}. Plik: {a[CEL]}"
+    try:
+        ekran.zapisz(a["aplikacja"])
+    except ekran.BrakNazwy:
+        raise BladPamieci(
+            f"to nowy plik i program {a['aplikacja']} pyta, gdzie go zapisać; nic nie zapisałem. Wywołaj "
+            "ekran_zatwierdz_i_zapisz jeszcze raz i podaj w sciezka nazwę pliku z rozszerzeniem (trafi do Dokumentów) "
+            "albo pełną ścieżkę."
+        ) from None
+    return f"Zapisano w programie {a['aplikacja']}."
+
+
 def _skrot(tekst: str) -> str:
+    if system.windows():
+        return zw.skrot(tekst)
     return "+".join(x.strip().lower() for x in tekst.split("+")).replace("command", "cmd")
 
 
@@ -582,7 +777,9 @@ _SYMBOLE = {"ctrl": "⌃", "alt": "⌥", "shift": "⇧", "cmd": "⌘"}  # w kole
 
 
 def _symbole(tekst: str) -> str:
-    """„cmd+shift+p” tak, jak człowiek widzi to w menu programu: ⇧⌘P."""
+    """„cmd+shift+p” tak, jak człowiek widzi to w menu programu: ⇧⌘P, a na Windowsie Ctrl+Shift+P."""
+    if system.windows():
+        return zw.symbole(tekst)
     *mody, klawisz = _skrot(tekst).split("+")
     return "".join(s for m, s in _SYMBOLE.items() if m in mody) + (
         "↩" if klawisz in ("enter", "return") else klawisz.upper() if len(klawisz) == 1 else klawisz.capitalize()
@@ -594,7 +791,7 @@ def _sprawdz_krok(a: dict) -> None:
     if bool(przycisk) == bool(skrot):
         raise BladPamieci(
             "podaj albo przycisk (nazwa przycisku lub pozycji menu z ekran_drzewo, np. „Wyślij”), albo skrot "
-            "(np. cmd+enter, cmd+p), jedno z dwóch"
+            f"(np. {_tu('cmd+enter, cmd+p', 'ctrl+enter, ctrl+p')}), jedno z dwóch"
         )
 
 
@@ -615,12 +812,14 @@ OKIENKO = 600  # tyle znaków ma najwyżej okienko z pytaniem („Na pewno usun�
 def _skutek_kroku(a: dict) -> tuple[str | None, str, str]:
     """Czy krok kupuje, płaci albo trwale usuwa: ta sama ocena, co na stronach. Oddaje też okienko i tekst okna."""
     nazwa, skrot, co = (str(a.get(k) or "").strip() for k in ("przycisk", "skrot", "co"))
-    if skrot and _skrot(skrot) in NA_STALE:
+    if skrot and _skrot(skrot) in (zw.NA_STALE if system.windows() else NA_STALE):
         return zgody.USUN, "", ""
     if skrot and _skrot(skrot).split("+")[-1] in ("enter", "return", "spacja", "space"):
         with contextlib.suppress(Exception):  # Enter naciska przycisk domyślny okienka
             f = _mac().fokus()
             nazwa = f.get("domyslny") or (f.get("nazwa") if f.get("rola") in _NACISKANE else "") or ""
+            if guziki := [] if nazwa else zw.nieznany_enter(f):  # nie wiadomo który: liczy się najpoważniejszy
+                nazwa = next((n for n in guziki if strona_www.skutek(n, co=co)), "")
     if str(a.get("komu") or "").strip() and (not nazwa or _WYSLIJ.match(nazwa)) and not strona_www.skutek(nazwa, co=co):
         return None, "", ""  # wiadomość: rozmowa w oknie może być o zakupach
     tekst = _tekst_okna(a.get("aplikacja") or "")
@@ -646,7 +845,17 @@ def _wysylka(a: dict) -> bool:
         return False
     if a.get("przycisk"):
         return bool(_WYSLIJ.match(a["przycisk"]))
+    if system.windows():
+        return _skrot(a.get("skrot") or "") in zw.WYSYLKI
     return _skrot(a.get("skrot") or "") in ("enter", "return", "cmd+enter", "cmd+return", "cmd+shift+d")
+
+
+def _enter_w_ciemno(skrot: str) -> list[str]:
+    if not system.windows() or _skrot(skrot) != "enter":
+        return []
+    with contextlib.suppress(Exception):  # to tylko dopisek na karcie
+        return zw.nieznany_enter(_mac().fokus())
+    return []
 
 
 def _podglad_krok(_p: Praca, a: dict) -> Podglad:
@@ -656,6 +865,9 @@ def _podglad_krok(_p: Praca, a: dict) -> Podglad:
         jak = dwa("Kamil zrobi to w programie {} przyciskiem „{}”.", a["aplikacja"], a["przycisk"].strip())
     else:
         jak = dwa("Kamil zrobi to w programie {} skrótem klawiszy {}.", a["aplikacja"], _symbole(a["skrot"]))
+        if guziki := _enter_w_ciemno(a["skrot"]):
+            nazwy = ", ".join(guziki[:12])
+            jak = polacz(jak, dwa("Program nie mówi, który przycisk naciśnie Enter. W oknie są: {}.", nazwy), sep=" ")
     tytul = re.split(r"(?<=[.!?])\s|\n", co)[0].rstrip(".")
     a[SKUTEK], okienko, okno = _skutek_kroku(a)
     czesci = [co]
@@ -777,23 +989,33 @@ def _polecenie(_p: Praca, a: dict) -> str:
 
 def _otworz_program(_p: Praca, a: dict) -> str:
     nazwa = str(a.get("nazwa") or "").strip().removesuffix(".app").strip()
-    if not nazwa or nazwa.startswith("-") or "/" in nazwa:
-        raise BladPamieci("podaj samą nazwę programu, np. Signal, Kalkulator, Safari, LibreOffice")
+    if system.windows():
+        nazwa = re.sub(r"\.exe$", "", nazwa, flags=re.I)
+    if not nazwa or nazwa.startswith("-") or "/" in nazwa or (system.windows() and re.search(r"[\\:]", nazwa)):
+        raise BladPamieci(
+            f"podaj samą nazwę programu, np. {_tu('Signal, Kalkulator, Safari, LibreOffice', 'Excel, Outlook, Notatnik')}"
+        )
+    programy, tu = _programy(), _tu("na tym Macu", "na tym komputerze")
     try:
-        zm.otworz_program(nazwa)
+        otwarty = programy.otworz_program(nazwa)
     except subprocess.CalledProcessError:
-        wszystkie = zm.programy()
+        wszystkie = programy.programy()
         podobne = zm.podobne(nazwa, wszystkie)
         if podobne:
             raise BladPamieci(
-                f"na tym Macu nie ma programu o nazwie „{nazwa}”. Podobne zainstalowane: "
+                f"{tu} nie ma programu o nazwie „{nazwa}”. Podobne zainstalowane: "
                 f"{', '.join(podobne)}. Wywołaj ekran_otworz_program jeszcze raz z nazwą, która pasuje."
             ) from None
         raise BladPamieci(
-            f"na tym Macu nie ma programu „{nazwa}” ani podobnego. Zainstalowane programy: "
+            f"{tu} nie ma programu „{nazwa}” ani podobnego. Zainstalowane programy: "
             f"{', '.join(wszystkie[:60]) or 'brak listy'}. Gdy żaden nie pasuje, zapytaj właściciela, czy go "
-            "zainstalować (App Store albo strona producenta) albo jak inaczej to zrobić."
+            f"zainstalować ({_tu('App Store', 'Microsoft Store')} albo strona producenta) albo jak inaczej to zrobić."
         ) from None
+    if system.windows() and not otwarty:
+        return (
+            f"Program „{nazwa}” uruchomiony, ale jego okna jeszcze nie widać z przodu (duże programy startują do minuty). "
+            f"Za chwilę zrób ekran_drzewo z aplikacja={nazwa}; nie uruchamiaj go drugi raz."
+        )
     time.sleep(1.5)
     wynik = f"Otwarto program „{nazwa}” (jest z przodu)."
     if _zgoda(zm.DOSTEPNOSC):
@@ -879,8 +1101,8 @@ def otworz_ustawienia_z_linku(request: Request, co: str = "", bilet: str = "") -
     if not _lokalny(request) or not hmac.compare_digest(bilet.encode(), _BILET.encode()) or co not in zm.ZGODY:
         return _strona(
             "Ten link nie działa",
-            "Link jest nieważny albo otwarto go na innym komputerze. Otwórz go na Macu, na którym pracuje Kamil, albo "
-            "poproś Kamila o nowy.",
+            "Link jest nieważny albo otwarto go na innym komputerze. Otwórz go na "
+            f"{_tu('Macu, na którym', 'komputerze, na którym')} pracuje Kamil, albo poproś Kamila o nowy.",
             ok=False,
             kod=403,
         )
@@ -903,18 +1125,25 @@ def otworz_ustawienia_z_linku(request: Request, co: str = "", bilet: str = "") -
 
 
 def narzedzia() -> list[Narzedzie]:
+    from openkamil.ekran import windows_apki
     from openkamil.narzedzia import Narzedzie
 
-    na_ekranie = "Działa na ekranie komputera właściciela (macOS)."
+    na_ekranie = f"Działa na ekranie komputera właściciela ({_tu('macOS', 'Windows')})."
     return [
+        *windows_apki.narzedzia(),
         Narzedzie(
             "ekran_otworz_program",
-            "Uruchom program na Macu właściciela albo wyciągnij go na przód, jak kliknięcie w Docku (np. Signal, "
-            "Kalkulator, Safari, LibreOffice). Gdy programu nie ma, zwraca podobne zainstalowane programy. Otwarcie "
+            _tu(
+                "Uruchom program na Macu właściciela albo wyciągnij go na przód, jak kliknięcie w Docku (np. Signal, "
+                "Kalkulator, Safari, LibreOffice). ",
+                "Uruchom program na komputerze właściciela albo wyciągnij go na przód, jak kliknięcie na pasku zadań (np. "
+                "Excel, Word, Outlook, Teams, Notatnik, Eksplorator, program do faktur). ",
+            )
+            + "Gdy programu nie ma, zwraca podobne zainstalowane programy. Otwarcie "
             "niczego nie wysyła; potem ekran_drzewo pokaże jego okno. " + na_ekranie,
             {"nazwa": ("string", True, "nazwa programu, np. Signal")},
             _co_dalej(_otworz_program),
-            wlaczone=wlaczone,
+            wlaczone=na_komputerze_czlowieka,
             dla=wlasciciela,
         ),
         Narzedzie(
@@ -947,7 +1176,7 @@ def narzedzia() -> list[Narzedzie]:
             },
             _co_dalej(_drzewo),
             "Numery są ważne do następnego odczytu. Hasła nie są odczytywane.",
-            wlaczone=wlaczone,
+            wlaczone=na_komputerze_czlowieka,
             dla=wlasciciela,
             czyta=True,
         ),
@@ -956,7 +1185,7 @@ def narzedzia() -> list[Narzedzie]:
             "Zrzut ekranu jako obraz, gdy drzewo nie wystarcza (np. wykres, obrazek). " + na_ekranie,
             {},
             _co_dalej(_zrzut),
-            wlaczone=wlaczone,
+            wlaczone=na_komputerze_czlowieka,
             dla=wlasciciela,
             czyta=True,
         ),
@@ -969,7 +1198,7 @@ def narzedzia() -> list[Narzedzie]:
                 "y": ("integer", False, "współrzędna y punktu"),
             },
             _co_dalej(_kliknij),
-            wlaczone=wlaczone,
+            wlaczone=na_komputerze_czlowieka,
             dla=wlasciciela,
         ),
         Narzedzie(
@@ -978,40 +1207,48 @@ def narzedzia() -> list[Narzedzie]:
             + na_ekranie,
             {"tekst": ("string", True, "tekst do wpisania")},
             _co_dalej(_wpisz),
-            wlaczone=wlaczone,
+            wlaczone=na_komputerze_czlowieka,
             dla=wlasciciela,
         ),
         Narzedzie(
             "ekran_wybierz_plik",
-            "Wskaż plik w otwartym oknie „Otwórz / Wybierz plik” dowolnego programu na Macu (np. załącznik w programie "
+            f"Wskaż plik w otwartym oknie „Otwórz / Wybierz plik” dowolnego programu na {_tu('Macu', 'komputerze')} (np. załącznik w programie "
             "pocztowym, plik w formularzu programu): plik z tego zlecenia albo z katalogów udostępnionych Kamilowi. "
             "Najpierw kliknij w programie „Dołącz” albo „Otwórz”, żeby okno się pokazało. " + na_ekranie,
             {"plik": ("string", True, "nazwa pliku z tego zlecenia, np. raport.pdf")},
             _co_dalej(_wybierz_plik),
             "Wybór pliku niczego nie wysyła; wysłanie albo zapis idzie dalej przez zgodę.",
-            wlaczone=wlaczone,
+            wlaczone=na_komputerze_czlowieka,
             dla=wlasciciela,
             pliki=True,
         ),
         Narzedzie(
             "ekran_klawisz",
-            "Naciśnij klawisz albo skrót, np. enter, tab, esc, dol, cmd+z. Zapis, druk, wysłanie i zamykanie idą "
-            "przez zgodę: ekran_zatwierdz_i_zapisz (Cmd+S) albo ekran_zatwierdz_krok. " + na_ekranie,
-            {"skrot": ("string", True, "np. enter, tab, esc, gora, dol, cmd+z, cmd+a")},
+            f"Naciśnij klawisz albo skrót, np. enter, tab, esc, dol, {_tu('cmd', 'ctrl')}+z. Zapis, druk, wysłanie i "
+            f"zamykanie idą przez zgodę: ekran_zatwierdz_i_zapisz ({_tu('Cmd', 'Ctrl')}+S) albo ekran_zatwierdz_krok. "
+            + na_ekranie,
+            {
+                "skrot": (
+                    "string",
+                    True,
+                    "np. enter, tab, esc, gora, dol, "
+                    + _tu("cmd+z, cmd+a", "ctrl+z, ctrl+a, alt+f (menu Plik), win+d (pulpit)"),
+                )
+            },
             _co_dalej(_klawisz),
-            wlaczone=wlaczone,
+            wlaczone=na_komputerze_czlowieka,
             dla=wlasciciela,
         ),
         Narzedzie(
             "ekran_otworz",
-            "Otwórz plik z Maca właściciela (jego katalog domowy, bez plików ukrytych) w domyślnym albo wskazanym "
-            "programie. Sam program bez pliku: ekran_otworz_program. " + na_ekranie,
+            f"Otwórz plik z {_tu('Maca', 'komputera')} właściciela (jego katalog domowy, bez plików ukrytych) w domyślnym "
+            "albo wskazanym programie. Sam program bez pliku: ekran_otworz_program. " + na_ekranie,
             {
                 "sciezka": ("string", True, "ścieżka pliku albo sama nazwa pliku z udostępnionego katalogu"),
                 "aplikacja": ("string", False, "np. LibreOffice"),
             },
             _co_dalej(_otworz),
-            wlaczone=wlaczone,
+            wlaczone=na_komputerze_czlowieka,
             dla=wlasciciela,
         ),
         Narzedzie(
@@ -1020,38 +1257,55 @@ def narzedzia() -> list[Narzedzie]:
             "arkusz .ods, .xlsx, .csv, dokument albo tekst.",
             {"sciezka": ("string", True, "ścieżka pliku albo sama nazwa pliku z tytułu okna")},
             _arkusz,
-            wlaczone=wlaczone,
+            wlaczone=na_komputerze_czlowieka,
             dla=wlasciciela,
             czyta=True,
         ),
         Narzedzie(
             "ekran_zatwierdz_i_zapisz",
-            "Ostatni krok: zapis zmian w programie (Cmd+S). Nie zapisuje od razu: człowiek dostaje przycisk "
+            f"Ostatni krok: zapis zmian w programie ({_tu('Cmd', 'Ctrl')}+S). Nie zapisuje od razu: człowiek dostaje przycisk "
             "„Zatwierdź” z opisem zmian, a zapis wykona się dokładnie raz po kliknięciu. Inny ostatni krok (wyślij, "
             "drukuj, zamknij, usuń, eksportuj): ekran_zatwierdz_krok.",
             {
                 "aplikacja": ("string", True, "program, w którym zapisać, np. LibreOffice"),
                 "co": ("string", True, "co się zmieni, prostym językiem, np. „nowy wiersz 6: Kowalski, 20 szt.”"),
                 "plik": ("string", False, "nazwa pliku, np. zamowienia.ods"),
+                **(
+                    {
+                        "sciezka": (
+                            "string",
+                            False,
+                            "dla nowego pliku albo „Zapisz jako”: nazwa z rozszerzeniem (trafi do Dokumentów) albo "
+                            "pełna ścieżka; brak: zwykły zapis otwartego pliku",
+                        )
+                    }
+                    if system.windows()
+                    else {}
+                ),
             },
             _co_dalej(_zapisz),
             "Po wywołaniu nic więcej nie rób na ekranie; napisz krótko, co czeka na zatwierdzenie.",
             powtarzalne=True,
             podglad=_podglad_zapisz,
-            wlaczone=wlaczone,
+            wlaczone=na_komputerze_czlowieka,
             dla=wlasciciela,
         ),
         Narzedzie(
             "ekran_zatwierdz_krok",
-            "Ostatni krok w programie na Macu, którego nie da się cofnąć: przycisk albo skrót (także Enter), który wysyła, kupuje, drukuje, "
-            "eksportuje, zamyka albo usuwa (np. „Wyślij” w Signalu albo Poczcie, cmd+p, cmd+q). Nie robi go od razu: "
+            f"Ostatni krok w programie na {_tu('Macu', 'komputerze')}, którego nie da się cofnąć: przycisk albo skrót (także Enter), który wysyła, kupuje, drukuje, "
+            f"eksportuje, zamyka albo usuwa (np. „Wyślij” w Signalu albo {_tu('Poczcie, cmd+p, cmd+q', 'Outlooku, ctrl+p, alt+f4')}). "
+            "Nie robi go od razu: "
             "człowiek dostaje kartę z opisem, a po „Zatwierdź” Kamil wyciąga program na przód i sam klika ten przycisk "
             "albo naciska skrót, dokładnie raz. " + na_ekranie,
             {
                 "aplikacja": ("string", True, "program, np. Signal"),
                 "co": ("string", True, "co się stanie, prostym językiem, np. „wyślę Ani w Signalu: Będę o 10”"),
                 "przycisk": ("string", False, "dokładna nazwa przycisku lub pozycji menu z ekran_drzewo, np. Wyślij"),
-                "skrot": ("string", False, "albo skrót zamiast przycisku, np. cmd+enter, cmd+p"),
+                "skrot": (
+                    "string",
+                    False,
+                    f"albo skrót zamiast przycisku, np. {_tu('cmd+enter, cmd+p', 'ctrl+enter, ctrl+p')}",
+                ),
                 "plik": ("string", False, "nazwa pliku, gdy krok dotyczy pliku"),
                 "komu": ("string", False, "gdy krok wysyła wiadomość: do kogo (imię, nazwa rozmowy albo adres)"),
             },
@@ -1060,9 +1314,11 @@ def narzedzia() -> list[Narzedzie]:
             powtarzalne=True,
             podglad=_podglad_krok,
             dzialanie=_dzialanie_krok,
-            w_zakresie="wysyłać wiadomości z programów na Macu",
+            w_zakresie=_tu(
+                "wysyłać wiadomości z programów na Macu", "wysyłać wiadomości z programów na tym komputerze"
+            ),
             w_zakresie_gdy=_wysylka,
-            wlaczone=wlaczone,
+            wlaczone=na_komputerze_czlowieka,
             dla=wlasciciela,
         ),
         Narzedzie(

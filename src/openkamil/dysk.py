@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import contextlib
 import ctypes
+import errno
 import json
 import os
 import shutil
@@ -14,13 +15,14 @@ import threading
 import time
 import unicodedata
 from collections.abc import Callable
+from dataclasses import replace
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from openkamil import karta_zbiorcza, nagrania, obrazy, pliki, roznica, szkice, tabela, trafnosc
+from openkamil import dysk_windows, karta_zbiorcza, nagrania, obrazy, pliki, roznica, szkice, tabela, trafnosc
 from openkamil.config import ustawienia
 from openkamil.czego_brakuje import FOLDERY
-from openkamil.jezyk_okna import Dwujezyczny, dwa, polacz, wersja, z_bledu, z_przekladem
+from openkamil.jezyk_okna import Dwujezyczny, dwa, polacz, wersja, wynik_po_angielsku, z_bledu, z_przekladem
 from openkamil.karta_zbiorcza import ile
 from openkamil.pamiec import WLASCICIEL, BladPamieci
 from openkamil.szkice import Podglad, WidokSzkicu
@@ -59,25 +61,42 @@ def brak_dostepu(p: Praca) -> str:
     )
 
 
+def _rzeczywista(p: Path) -> Path:
+    """Gdzie ścieżka naprawdę prowadzi (po dowiązaniach i złączach)."""
+    return Path(dysk_windows.krotka(dysk_windows.dluga(p).resolve()))
+
+
+def _dla_systemu(t: str) -> str:
+    """Zdanie pisane dla Maca, gdy czyta je człowiek z Windowsem (w obu językach)."""
+    if not dysk_windows.jest():
+        return t
+    pl = t.replace("na Macu", "na komputerze")
+    en = wynik_po_angielsku(t)
+    # Zdanie bez przekładu zostaje po polsku także po „angielskiej” stronie, więc i tam nie mówi o Macu.
+    return z_przekladem(pl, pl if en == t else en.replace("the Mac", "the computer"))
+
+
 def foldery() -> list[Path]:
     u = ustawienia()
+    windows = dysk_windows.jest()
     if u.dysk_foldery == "desktop":
         plik = u.katalog_danych / "foldery-mac.json"
         try:
             lista = json.loads(plik.read_text(encoding="utf-8"))
         except FileNotFoundError:  # właściciel jeszcze nic nie wybrał: jego katalog domowy (menu Pliki na Macu to cofa)
-            lista = [str(Path.home())]
+            lista = [str(k) for k in dysk_windows.domyslne()] if windows else [str(Path.home())]
         except (OSError, ValueError):
             return []
         if not isinstance(lista, list):
             return []
     else:
-        lista = u.dysk_foldery.split(":")
+        lista = u.dysk_foldery.split(";" if windows else ":")  # na Windowsie dwukropek stoi po literze dysku
     return [
         p
         for s in lista
         if isinstance(s, str)
-        if s and (p := Path(s)).is_absolute() and p.is_dir() and not p.is_symlink()
+        if s and (p := Path(s)).is_absolute() and p.is_dir() and not dysk_windows.dowiazanie(p)
+        if not (windows and dysk_windows.za_szeroki(p))
     ]
 
 
@@ -90,9 +109,30 @@ JAK_ZGODA = (
 )
 
 
+def _jak_udostepnic() -> str:
+    if not dysk_windows.jest():
+        return JAK_UDOSTEPNIC
+    return tu(
+        z_przekladem(
+            "Robi to człowiek: w aplikacji OpenKamil, w menu „Pliki na komputerze”, dodaje folder (może być z innego "
+            "dysku albo sieciowy, np. \\\\serwer\\udział).",
+            "A person does this: in the OpenKamil app, in the “Files on This Computer” menu, they add a folder (it can "
+            "be on another drive or on the network, e.g. \\\\server\\share).",
+        )
+    )
+
+
+def stale_foldery() -> dict[Path, str]:
+    """Biurko (na Windowsie Pulpit), Dokumenty i Pobrane tam, gdzie system naprawdę je trzyma, z nazwą dla człowieka."""
+    if not dysk_windows.jest():
+        dom = Path.home()
+        return {dom / n: pl for n, pl in CHRONIONE.items()}
+    return {dysk_windows.folder_czlowieka(n): "Pulpit" if n == "Desktop" else pl for n, pl in CHRONIONE.items()}
+
+
 def _bez_zgody(k: Path) -> bool:
     try:
-        with os.scandir(k) as it:
+        with os.scandir(dysk_windows.dluga(k)) as it:
             next(it, None)
     except PermissionError:
         return True
@@ -104,10 +144,8 @@ def _bez_zgody(k: Path) -> bool:
 def zablokowane(roots: list[Path] | None = None) -> list[Path]:
     """Chronione foldery (Biurko, Dokumenty, Pobrane) w udostępnionych, do których macOS nie wpuszcza Kamila."""
     roots = foldery() if roots is None else roots
-    dom = Path.home()
     wynik: list[Path] = []
-    for n in CHRONIONE:
-        k = dom / n
+    for k in stale_foldery():
         if not k.is_dir():
             continue
         for r in roots:
@@ -119,14 +157,21 @@ def zablokowane(roots: list[Path] | None = None) -> list[Path]:
 
 
 def _nazwa_chronionego(k: Path) -> str:
-    for n, pl in CHRONIONE.items():
-        if k == Path.home() / n or k.is_relative_to(Path.home() / n):
+    for staly, pl in stale_foldery().items():
+        if k == staly or k.is_relative_to(staly):
             return pl
     return k.name
 
 
 def opis_zgody(bez: list[Path]) -> str:
     nazwy = list(dict.fromkeys(_nazwa_chronionego(k) for k in bez))
+    if dysk_windows.jest():
+        return (
+            "Windows nie daje Kamilowi czytać: "
+            + ", ".join(f"{_nazwa_chronionego(k)} ({k})" for k in bez)
+            + ". To uprawnienia tego folderu, nie usterka Kamila. Człowiek otwiera folder w Eksploratorze, klika go "
+            "prawym przyciskiem › Właściwości › Zabezpieczenia i daje swojemu kontu odczyt, albo wskazuje inny folder."
+        )
     return (
         "macOS nie pozwala Kamilowi czytać: "
         + ", ".join(f"{_nazwa_chronionego(k)} ({k})" for k in bez)
@@ -141,7 +186,19 @@ def stan() -> dict:
     return {"foldery": roots, "bez_zgody": zablokowane(roots) if roots else []}
 
 
+_UKRYTE_WINDOWS = frozenset({"appdata", "$recycle.bin", "system volume information", "desktop.ini", "thumbs.db"})
+
+
 def widoczny(n: str) -> bool:
+    if dysk_windows.jest():
+        mala = n.casefold()
+        return (
+            not n.startswith((".", "~$"))  # „~$” to pliki robocze otwartego dokumentu Office
+            and mala not in _UKRYTE_WINDOWS
+            and not mala.startswith("ntuser.")
+            and not mala.endswith((".p12", ".pfx", ".pem", ".key", ".ppk", ".kdbx"))
+            and n.isprintable()
+        )
     return (
         not n.startswith(".")
         and n.casefold() not in {"library", "system", "applications"}
@@ -150,9 +207,17 @@ def widoczny(n: str) -> bool:
     )
 
 
+def _systemowe(p: Path, root: Path) -> bool:
+    """Windows, programy i ustawienia programów, gdy człowiek udostępnił coś nad nimi (np. cały dysk D: albo profil)."""
+    return any(p.is_relative_to(k) and not root.is_relative_to(k) for k in dysk_windows.katalogi_systemowe())
+
+
 def sciezka(s: str, *, cel: bool = False, zajety: bool = False) -> Path:
     """Ścieżka w udostępnionych folderach. `cel`: miejsce na nowy plik (brakujące foldery powstaną razem z nim);
     `zajety`: coś może tam już być, bo woła to zmiana, która to przewiduje."""
+    windows = dysk_windows.jest()
+    if windows and s.startswith(("\\\\?\\", "//?/")):
+        s = dysk_windows.krotka(s.replace("/", "\\"))
     p = Path(s)
     if not p.is_absolute() or ".." in p.parts or not s.isprintable():
         raise BladPamieci("Podaj pełną ścieżkę z dysk_lista.")
@@ -162,14 +227,21 @@ def sciezka(s: str, *, cel: bool = False, zajety: bool = False) -> Path:
         q = root
         for n in p.relative_to(root).parts:
             q = q / n
-            if not widoczny(n) or q.is_symlink():
+            # „:” w nazwie na Windowsie sięga do ukrytego strumienia w pliku.
+            if not widoczny(n) or dysk_windows.dowiazanie(q) or windows and (":" in n or dysk_windows.ukryty(q)):
                 raise BladPamieci("Nie korzystam z ukrytych plików, kluczy ani dowiązań.")
-        if not p.resolve().is_relative_to(root.resolve()) or p.resolve().is_relative_to(
-            ustawienia().katalog_danych.resolve()
-        ):
+            if windows and cel and not dysk_windows.dluga(q).exists() and (lepsza := dysk_windows.zla_nazwa(n)):
+                raise BladPamieci(f"Windows nie przyjmie nazwy „{n}”. Użyj np. „{lepsza}”.")
+        pelna, pelny_root = _rzeczywista(p), _rzeczywista(root)
+        if not pelna.is_relative_to(pelny_root) or pelna.is_relative_to(_rzeczywista(ustawienia().katalog_danych)):
             break
+        if windows and (
+            _systemowe(pelna, pelny_root) or not all(widoczny(n) for n in pelna.relative_to(pelny_root).parts)
+        ):
+            break  # skrócona nazwa (APPDAT~1) albo kropka na końcu nie otwiera tego, czego pełna nazwa nie otwiera
+        zwykla, p = p, dysk_windows.dluga(p)
         if cel:
-            if p == root:
+            if zwykla == root:
                 raise BladPamieci("To cały udostępniony folder. Podaj pełną ścieżkę z nazwą w jego środku.")
             if not (k := _istniejacy(p.parent)).is_dir():
                 raise BladPamieci(f"„{k.name}” to plik, nie folder. Wybierz inne miejsce.")
@@ -195,6 +267,25 @@ TECHNICZNE = {"node_modules", "__pycache__", "site-packages"}  # tysiące plikó
 PACZKI_MACA = (".app", ".bundle", ".framework", ".photoslibrary", ".imovielibrary", ".fcpbundle", ".musiclibrary")
 
 
+def _chodz(root: Path, onerror: Callable[[OSError], None]):
+    """`os.walk`, który na Windowsie przechodzi też ścieżki dłuższe niż 260 znaków."""
+    start = dysk_windows.dluga(root, zawsze=True)
+    for katalog, dirs, files in os.walk(start, onerror=onerror):
+        baza = Path(katalog)
+        yield baza if start == root else root / baza.relative_to(start), dirs, files
+
+
+def _do_przejscia(p: Path, root: Path) -> bool:
+    """Folder, do którego wolno wejść, chodząc po udostępnionym: widoczny, nie dowiązanie ani złącze."""
+    if not widoczny(p.name) or dysk_windows.dowiazanie(p):
+        return False
+    return not (dysk_windows.jest() and (dysk_windows.ukryty(p) or _systemowe(p, root)))
+
+
+def _plik_widoczny(p: Path) -> bool:
+    return widoczny(p.name) and not (dysk_windows.jest() and dysk_windows.ukryty(p))
+
+
 class _Przejscie:
     """Chodzenie po folderach z pamięcią o tym, czego się nie dało przeczytać."""
 
@@ -206,23 +297,22 @@ class _Przejscie:
         self.bez_zgody: list[Path] = []
 
     def _blad(self, e: OSError) -> None:
-        if not e.filename or (self.wskazany and Path(e.filename) in self.zrodla):
-            raise BladPamieci("Brak dostępu do folderu. Sprawdź uprawnienia macOS.") from e
+        gdzie = Path(dysk_windows.krotka(e.filename)) if e.filename else None
+        if gdzie is None or (self.wskazany and gdzie in self.zrodla):
+            system = "Windows" if dysk_windows.jest() else "macOS"
+            raise BladPamieci(f"Brak dostępu do folderu. Sprawdź uprawnienia {system}.") from e
         self.pominiete += 1
         if isinstance(e, PermissionError) and len(self.bez_zgody) < 5:
-            self.bez_zgody.append(Path(e.filename))
+            self.bez_zgody.append(gdzie)
 
     def foldery(self, *, w_glab: bool):
         """(udostępniony folder, folder, nazwy w nim) po kolei; Biurko, Dokumenty i Pobrane najpierw."""
-        dane = ustawienia().katalog_danych.resolve()
+        dane = _rzeczywista(ustawienia().katalog_danych)
         for root in self.zrodla:
-            for katalog, dirs, files in os.walk(root, onerror=self._blad):
-                baza = Path(katalog)
-                widoczne = [
-                    n for n in dirs if widoczny(n) and not (baza / n).is_symlink() and (baza / n).resolve() != dane
-                ]
+            for baza, dirs, files in _chodz(root, self._blad):
+                widoczne = [n for n in dirs if _do_przejscia(baza / n, root) and _rzeczywista(baza / n) != dane]
                 widoczne.sort(key=lambda n: (n not in CHRONIONE, n))
-                yield root, baza, [*widoczne, *sorted(n for n in files if widoczny(n))]
+                yield root, baza, [*widoczne, *sorted(n for n in files if _plik_widoczny(baza / n))]
                 if not w_glab:
                     break
                 self.techniczne += sum(n in TECHNICZNE for n in widoczne)
@@ -249,7 +339,7 @@ class _Przejscie:
 def _stat(f: Path) -> os.stat_result | None:
     """Zwykły plik albo folder; None, gdy to coś innego albo zniknęło w trakcie."""
     try:
-        st = f.lstat()
+        st = dysk_windows.dluga(f).lstat()
     except OSError:
         return None
     return st if stat.S_ISDIR(st.st_mode) or stat.S_ISREG(st.st_mode) else None
@@ -263,7 +353,12 @@ def _data(st: os.stat_result) -> str:
 def _wpis(f: Path, st: os.stat_result) -> dict:
     if stat.S_ISDIR(st.st_mode):
         return {"sciezka": str(f), "folder": True, "zmieniono": _data(st)}
-    return {"sciezka": str(f), "folder": False, "bajty": st.st_size, "zmieniono": _data(st)}
+    return {"sciezka": str(f), "folder": False, "bajty": st.st_size, "zmieniono": _data(st), **_chmura(st)}
+
+
+def _chmura(st: os.stat_result) -> dict:
+    """Plik OneDrive „tylko w chmurze”: widać go bez pobierania, a otwarcie najpierw go ściągnie."""
+    return {"w_chmurze": True} if dysk_windows.jest() and dysk_windows.w_chmurze(st) else {}
 
 
 def _zawartosc(root: Path, od: int) -> str:
@@ -295,7 +390,7 @@ def _drzewo(zrodla: list[Path], od: int, *, wskazany: bool) -> str:
             if st is None or stat.S_ISDIR(st.st_mode):
                 continue
             if od <= razem < od + PLIKOW_DRZEWA:
-                pliki.append({"nazwa": n, "bajty": st.st_size, "zmieniono": _data(st)})
+                pliki.append({"nazwa": n, "bajty": st.st_size, "zmieniono": _data(st), **_chmura(st)})
             razem += 1
             galaz = str(root / wzgledna.parts[0]) if wzgledna.parts else str(root)
             ile[galaz] = ile.get(galaz, 0) + 1
@@ -380,9 +475,18 @@ def _szukaj(zrodla: list[Path], fraza: str, od: int, *, wskazany: bool) -> str:
             "nie po treści. Spróbuj jednego słowa z nazwy albo końcówki (np. .xlsx), innego słowa na to samo, albo "
             "obejrzyj folder bez szukaj"
             + ". Gdy plik leży gdzie indziej, właściciel może udostępnić ten folder. "
-            + JAK_UDOSTEPNIC
+            + _jak_udostepnic()
         )
     return przejscie.wynik(d, " ".join(co_dalej))
+
+
+def _inne_dyski(roots: list[Path]) -> list[str]:
+    """Dyski komputera, na których nie ma żadnego udostępnionego folderu."""
+    return [
+        f"{litera} ({opis})"
+        for litera, opis in dysk_windows.dyski()
+        if not any(r.is_relative_to(litera) for r in roots)
+    ]
 
 
 def lista(p: Praca, a: dict) -> str:
@@ -411,7 +515,8 @@ def _lista(p: Praca, a: dict) -> str:
     if not a.get("folder"):
         s = stan()
         if not s["foldery"]:
-            return "Właściciel nie udostępnił Kamilowi jeszcze żadnego folderu na Macu. " + JAK_UDOSTEPNIC
+            komputer = "komputerze" if dysk_windows.jest() else "Macu"
+            return f"Właściciel nie udostępnił Kamilowi jeszcze żadnego folderu na {komputer}. " + _jak_udostepnic()
         if fraza:
             return _szukaj(s["foldery"], fraza, od, wskazany=False)
         if drzewo:
@@ -420,8 +525,11 @@ def _lista(p: Praca, a: dict) -> str:
         if s["bez_zgody"]:
             wynik["bez_zgody_macos"] = [str(k) for k in s["bez_zgody"]]
             wynik["co_dalej"] = opis_zgody(s["bez_zgody"])
+        if dysk_windows.jest() and (poza := _inne_dyski(s["foldery"])):
+            wynik["inne_dyski"] = poza
+            wynik.setdefault("co_dalej", f"Do dysków z inne_dyski teraz nie zaglądam. {_jak_udostepnic()}")
         return json.dumps(wynik, ensure_ascii=False)
-    root = sciezka(a["folder"])
+    root = Path(dysk_windows.krotka(sciezka(a["folder"])))
     if not root.is_dir():
         raise BladPamieci("Podaj folder.")
     if _bez_zgody(root):
@@ -432,8 +540,10 @@ def _lista(p: Praca, a: dict) -> str:
 
 
 def plik(f: Path) -> list[int]:
-    st = f.lstat()
-    if not stat.S_ISREG(st.st_mode) or st.st_nlink != 1:
+    st = dysk_windows.dluga(f).lstat()
+    # Plik trzymany przez inny program na wyłączność Windows opisuje bez liczby nazw (0).
+    jedna_nazwa = st.st_nlink == 1 or dysk_windows.jest() and st.st_nlink == 0
+    if not stat.S_ISREG(st.st_mode) or not jedna_nazwa:
         raise BladPamieci("Wybierz zwykły plik bez dowiązań.")
     return [st.st_dev, st.st_ino, st.st_size, st.st_mtime_ns, st.st_ctime_ns]
 
@@ -441,16 +551,17 @@ def plik(f: Path) -> list[int]:
 def _nie_korzen(f: Path) -> None:
     if f in foldery():
         raise BladPamieci("To cały udostępniony folder. Wskaż plik albo folder w jego środku.")
-    if f.parent == Path.home() and f.name in CHRONIONE:
-        raise BladPamieci(f"{CHRONIONE[f.name]} to stały folder Maca. Wskaż pliki albo foldery w jego środku.")
-    if ustawienia().katalog_danych.resolve().is_relative_to(f.resolve()):
+    if f in (stale := stale_foldery()):
+        system = "Windowsa" if dysk_windows.jest() else "Maca"
+        raise BladPamieci(f"{stale[f]} to stały folder {system}. Wskaż pliki albo foldery w jego środku.")
+    if _rzeczywista(ustawienia().katalog_danych).is_relative_to(_rzeczywista(f)):
         raise BladPamieci("W tym folderze są dane Kamila, więc go nie przenoszę ani nie usuwam.")
 
 
 def _stan_wpisu(f: Path) -> list[int]:
     """Plik: jak `plik`. Folder: tylko tożsamość (usuwany w całości, zawartość może się zmieniać)."""
-    if f.is_dir() and not f.is_symlink():
-        st = f.lstat()
+    if dysk_windows.dluga(f).is_dir() and not dysk_windows.dowiazanie(f):
+        st = dysk_windows.dluga(f).lstat()
         return [st.st_dev, st.st_ino]
     return plik(f)
 
@@ -459,9 +570,70 @@ def kosz() -> Path:
     return Path.home() / ".Trash"
 
 
-def do_kosza(f: Path) -> Path:
+ODLOZONE = "Usunięte przez Kamila"
+
+
+def _wolne_miejsce(cel: Path, dopisek: str) -> Path:
+    """`cel`, a gdy zajęty: ta sama nazwa z dopiskiem obok."""
+    if not os.path.lexists(dysk_windows.dluga(cel)):
+        return cel
+    return cel.with_name(f"{cel.stem} {dopisek} {os.urandom(2).hex()}{cel.suffix}")
+
+
+def _zajety_plik(f: Path) -> bool:
+    return dysk_windows.jest() and dysk_windows.dluga(f).is_file() and dysk_windows.zajety(f)
+
+
+def _zamknij_najpierw(nazwa: str) -> str:
+    return z_przekladem(
+        f"{nazwa} jest otwarty w innym programie (np. w Excelu albo Wordzie). Zamknij go i poproś jeszcze raz.",
+        f"{nazwa} is open in another program (such as Excel or Word). Close it and ask again.",
+    )
+
+
+def _do_kosza_windows(f: Path) -> Path | None:
+    """Kosz Windowsa, a gdzie nie dałoby się z niego cofnąć (sieć, pendrive, długa ścieżka): folder obok. Nigdy na
+    stałe. None: plik jest w Koszu, ale nie wiemy pod jaką nazwą, więc cofnie go tylko człowiek."""
+    if _zajety_plik(f):
+        raise BladPamieci(_zamknij_najpierw(f.name))
+    if dysk_windows.ma_kosz(f):
+        return dysk_windows.do_kosza(f)
+    krotka = Path(dysk_windows.krotka(f))
+    root = next((r for r in foldery() if krotka.is_relative_to(r)), None)
+    if root is None:
+        raise BladPamieci("Poza folderami właściciela. Sprawdź dysk_lista.")
+    odlozone = root / ODLOZONE
+    if krotka.is_relative_to(odlozone):
+        raise BladPamieci(
+            f"To już leży w folderze „{ODLOZONE}”. Na stałe nic nie kasuję: może to zrobić człowiek w Eksploratorze."
+        )
+    dysk_windows.dluga(odlozone).mkdir(exist_ok=True)
+    cel = dysk_windows.dluga(_wolne_miejsce(odlozone / krotka.name, time.strftime("%H.%M.%S")))
+    os.rename(dysk_windows.dluga(f), cel)
+    return cel
+
+
+def _uwaga_o_usunietym(f: Path, gdzie: Path | None) -> str:
+    if not dysk_windows.jest():
+        return ""
+    if gdzie is None:
+        return z_przekladem(
+            f"{f.name}: jest w Koszu, ale przywrócić go można tylko ręcznie z Kosza",
+            f"{f.name}: it is in the Recycle Bin, but it can only be restored by hand from there",
+        )
+    if gdzie.parent.name != ODLOZONE:
+        return ""
+    return z_przekladem(
+        f"{f.name}: w tym miejscu Kosz nie działa, więc plik leży w folderze „{ODLOZONE}” i nic nie zginęło",
+        f"{f.name}: there is no Recycle Bin there, so the file is in the folder “{ODLOZONE}” and nothing is lost",
+    )
+
+
+def do_kosza(f: Path) -> Path | None:
     """Przenosi plik albo folder do Kosza (nie kasuje na stałe) i zwraca nowe miejsce. Gdy system nie wpuszcza do
     Kosza, odpowiada, co kliknąć."""
+    if dysk_windows.jest():
+        return _do_kosza_windows(f)
     k = kosz()
     cel = k / f.name
     if cel.exists() or cel.is_symlink():
@@ -485,6 +657,9 @@ def do_kosza(f: Path) -> Path:
 
 def przenies_bez_nadpisania(f: Path, cel: Path) -> None:
     """Mac: jeden atomowy rename z RENAME_EXCL, również na dyskach bez twardych dowiązań."""
+    if sys.platform == "win32":  # rename Windowsa sam odmawia, gdy cel istnieje
+        os.rename(f, cel)
+        return
     if sys.platform == "darwin":
         rename = ctypes.CDLL(None, use_errno=True).renamex_np
         rename.argtypes = [ctypes.c_char_p, ctypes.c_char_p, ctypes.c_uint]
@@ -501,11 +676,39 @@ def przenies_bez_nadpisania(f: Path, cel: Path) -> None:
         raise
 
 
+# Windows nie ma dwóch pierwszych (dowiązania sprawdza `sciezka` i numer pliku), a bez O_BINARY zmieniałby końce wierszy.
+_ODCZYT = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0) | getattr(os, "O_BINARY", 0)
+
+
+def _czemu_nie_czytam(f: Path) -> str:
+    """Windows: nazwany powód nieudanego odczytu (plik zajęty, nieściągnięty z chmury). Pusty: inny błąd."""
+    try:
+        if dysk_windows.w_chmurze(dysk_windows.dluga(f).lstat()):
+            return (
+                f"{f.name} jest tylko w chmurze i Windows nie mógł go pobrać. Sprawdź internet i czy OneDrive jest "
+                "zalogowany, potem spróbuj jeszcze raz."
+            )
+        if dysk_windows.blad_otwarcia(f, 0x80000000, 0x7) in dysk_windows.BLEDY_ZAJETOSCI:  # GENERIC_READ
+            return str(_zamknij_najpierw(f.name))
+    except OSError:
+        pass
+    return ""
+
+
 def kopiuj(f: Path, cel: Path, stan: list[int], od: int = 0, ile: int | None = None) -> None:
     """Kopia pliku albo jego kawałka (`od` bajtów od początku, najwyżej `ile` bajtów)."""
-    with os.fdopen(os.open(f, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK), "rb") as src:
+    try:
+        _kopiuj(f, cel, stan, od, ile)
+    except OSError as e:
+        if dysk_windows.jest() and (powod := _czemu_nie_czytam(f)):
+            raise BladPamieci(powod) from e
+        raise
+
+
+def _kopiuj(f: Path, cel: Path, stan: list[int], od: int, ile: int | None) -> None:
+    with os.fdopen(os.open(dysk_windows.dluga(f), _ODCZYT), "rb") as src:
         st = os.fstat(src.fileno())
-        if [st.st_dev, st.st_ino] != stan[:2] or plik(f) != stan:
+        if (stan[1] and [st.st_dev, st.st_ino] != stan[:2]) or plik(f) != stan:
             raise BladPamieci("Plik zmienił się.")
         with tempfile.TemporaryDirectory(dir=cel.parent) as tmp:
             kopia = Path(tmp) / "kopia"
@@ -581,6 +784,9 @@ def wolna_nazwa(p: Praca, nazwa: str) -> str:
     return wolna
 
 
+MAX_Z_CHMURY = 200 * 1024**2  # tyle plików „tylko w chmurze” ściąga jedno branie całego folderu
+
+
 def _pliki_folderu(root: Path, fraza: str, podfoldery: bool) -> tuple[list[Path], list[Path], int]:
     """Zwykłe pliki z folderu (ukryte, klucze i dowiązania pomijamy), foldery bez dostępu i liczba podfolderów, do
     których nie weszliśmy."""
@@ -588,24 +794,22 @@ def _pliki_folderu(root: Path, fraza: str, podfoldery: bool) -> tuple[list[Path]
     znalezione, bez_dostepu, obok = [], [], 0
 
     def blad(e: OSError) -> None:
-        bez_dostepu.append(Path(e.filename or root))
+        bez_dostepu.append(Path(dysk_windows.krotka(e.filename or root)))
 
-    for katalog, dirs, files in os.walk(root, onerror=blad):
-        baza = Path(katalog)
+    goly = Path(dysk_windows.krotka(root))
+    for baza, dirs, files in _chodz(goly, blad):
         dirs[:] = sorted(
             n
             for n in dirs
-            if widoczny(n)
-            and not (baza / n).is_symlink()
-            and (baza / n).resolve() != ustawienia().katalog_danych.resolve()
+            if _do_przejscia(baza / n, goly) and _rzeczywista(baza / n) != _rzeczywista(ustawienia().katalog_danych)
         )
         for n in sorted(files):
-            if not widoczny(n) or (baza / n).is_symlink():
+            if not _plik_widoczny(baza / n) or dysk_windows.dowiazanie(baza / n):
                 continue
             if szukana.pasuje(
-                unicodedata.normalize("NFC", n), unicodedata.normalize("NFC", str(baza.relative_to(root)))
+                unicodedata.normalize("NFC", n), unicodedata.normalize("NFC", str(baza.relative_to(goly)))
             ):
-                znalezione.append(baza / n)
+                znalezione.append(dysk_windows.dluga(baza / n))
         if not podfoldery:
             obok = len(dirs)
             break
@@ -626,6 +830,7 @@ def _importuj_folder(p: Praca, root: Path, a: dict) -> str:
         raise BladPamieci(f"W folderze {root.name} nie ma plików{z_fraza}.{w_podfolderach} Zobacz dysk_lista.")
     cel = p.katalog_wynikow()
     wziete, byly, zostaly, pominiete, razem, brak_miejsca = [], 0, 0, [], 0, False
+    z_chmury, w_chmurze = 0, 0
     for f in znalezione:
         try:
             stan = plik(f)
@@ -637,6 +842,11 @@ def _importuj_folder(p: Praca, root: Path, a: dict) -> str:
             if stan[2] > MAX_IMPORT:
                 pominiete.append(f"{f.name}: ma {_mb(stan[2])}, weź go osobno po częściach (importuj i czesc)")
                 continue
+            if _chmura(dysk_windows.dluga(f).lstat()):
+                if z_chmury + stan[2] > MAX_Z_CHMURY:
+                    w_chmurze += 1
+                    continue
+                z_chmury += stan[2]
             brak_miejsca = brak_miejsca or shutil.disk_usage(cel).free - stan[2] < ZAPAS_DYSKU
             if brak_miejsca or len(wziete) >= MAX_PLIKOW or (wziete and razem + stan[2] > MAX_RAZEM):
                 zostaly += 1
@@ -649,7 +859,8 @@ def _importuj_folder(p: Praca, root: Path, a: dict) -> str:
         p.z_dysku[klucz] = nazwa
         zaznacz(p, f)
         razem += stan[2]
-        wziete.append(nazwa if nazwa == f.name else f"{nazwa} (na dysku: {f.relative_to(root)})")
+        na_dysku = Path(dysk_windows.krotka(f)).relative_to(dysk_windows.krotka(root))
+        wziete.append(nazwa if nazwa == f.name else f"{nazwa} (na dysku: {na_dysku})")
     linie = [
         f"Z folderu {root.name} do zlecenia, nowych plików: {len(wziete)}." + f" Wcześniej wzięte: {byly}." * bool(byly)
     ]
@@ -661,10 +872,16 @@ def _importuj_folder(p: Praca, root: Path, a: dict) -> str:
         linie.append(
             f"Zostało plików: {zostaly}. "
             + (
-                "Na dysku Maca jest za mało miejsca na kopie: powiedz osobie, że trzeba zwolnić kilka GB."
+                f"Na dysku {'komputera' if dysk_windows.jest() else 'Maca'} jest za mało miejsca na kopie: powiedz "
+                "osobie, że trzeba zwolnić kilka GB."
                 if brak_miejsca
                 else "Wywołaj dysk_otworz jeszcze raz tak samo, weźmie następne."
             )
+        )
+    if w_chmurze:
+        linie.append(
+            f"Nie pobierałem z chmury plików: {w_chmurze} (naraz ściągam najwyżej {_mb(MAX_Z_CHMURY)}). Gdy któryś "
+            "jest potrzebny, weź go osobno po nazwie."
         )
     if bez_dostepu:
         linie.append(opis_zgody(bez_dostepu[:5]))
@@ -769,7 +986,7 @@ def zaznacz(p: Praca, f: Path) -> None:
     wysyłką: załącznik do podglądu karty bierze ta sama droga."""
     from openkamil.rutyny.pochodzenie import KOMPUTER
 
-    p.pochodzenie.add(f"{KOMPUTER}:{f}")
+    p.pochodzenie.add(f"{KOMPUTER}:{dysk_windows.krotka(f)}")
 
 
 def wez(p: Praca, s: str) -> Path:
@@ -799,30 +1016,34 @@ _cofanie = threading.Lock()
 
 def _klucz(f: Path | str) -> str:
     """Jedna nazwa dla dysku Maca: wielkość liter i zapis polskich znaków nie robią drugiego pliku."""
+    if dysk_windows.jest():
+        f = dysk_windows.krotka(Path(f))  # Path ujednolica ukośniki
     return unicodedata.normalize("NFC", str(f)).casefold()
 
 
 def po_ludzku(f: Path) -> str:
     """„Biurko › Faktury › maj.pdf” zamiast pełnej ścieżki."""
+    f = Path(dysk_windows.krotka(f))
     dom = Path.home()
-    for n, pl in CHRONIONE.items():
-        if f.is_relative_to(dom / n):
-            return polacz(z_przekladem(pl, n), *f.relative_to(dom / n).parts, sep=" › ")
+    for staly, pl in stale_foldery().items():
+        if f.is_relative_to(staly):
+            return polacz(z_przekladem(pl, staly.name), *f.relative_to(staly).parts, sep=" › ")
     if f.is_relative_to(dom):
         return " › ".join(f.relative_to(dom).parts) or dwa("folder domowy")
     for root in foldery():
         if f.is_relative_to(root):
-            return " › ".join([root.name, *f.relative_to(root).parts])
+            # Cały dysk i udział sieciowy nie mają nazwy folderu, więc stoi tu ich ścieżka.
+            return " › ".join([root.name or str(root).rstrip("\\/"), *f.relative_to(root).parts])
     return f.name
 
 
 def _istniejacy(k: Path) -> Path:
     """Najbliższy folder nadrzędny, który już jest na dysku."""
-    return next(x for x in (k, *k.parents) if x.exists())
+    return next(x for x in (k, *k.parents) if dysk_windows.dluga(x).exists())
 
 
 def _tozsamosc(f: Path) -> list[int]:
-    st = f.lstat()
+    st = dysk_windows.dluga(f).lstat()
     return [st.st_dev, st.st_ino]
 
 
@@ -878,7 +1099,8 @@ def _przygotuj(p: Praca, z: dict, zwolnione: set[str], zrodla: set[str], stare: 
         stare[_klucz(cel)] = z["_stan_celu"]
     else:
         cel = Path(z["cel"])
-        if f is not None and f == cel:
+        # Porównanie napisów: Windows uznaje ścieżki różniące się wielkością liter za równe, a to jest zmiana nazwy.
+        if f is not None and dysk_windows.krotka(f) == str(cel):
             return False
         zajety = _klucz(cel) in zwolnione or (f is not None and _ten_sam(f, cel))
         cel = sciezka(z["cel"], cel=True, zajety=zajety)
@@ -1063,6 +1285,17 @@ def _opis(zmiany: list[dict]) -> Podglad:
 
     if kosz_:
         sekcja(dwa("⚠️ Do Kosza (można przywrócić):"), [_co(z, po_ludzku(Path(z["plik"]))) for z in kosz_])
+    odkladane = [z["plik"] for z in kosz_] + [z["cel"] for z in nadpisane]
+    if dysk_windows.jest() and not all(dysk_windows.ma_kosz(Path(x)) for x in odkladane):
+        linie.append(
+            (
+                z_przekladem(
+                    f"Tam, gdzie Windows nie ma Kosza (np. dysk sieciowy), stary plik trafi do folderu „{ODLOZONE}”.",
+                    f"Where Windows has no Recycle Bin (e.g. a network drive), the old file goes to “{ODLOZONE}”.",
+                ),
+                False,
+            )
+        )
     if nadpisane:
         sekcja(dwa("Zmiany w plikach. Poprzednia wersja trafi do Kosza:"), [_nowa_wersja(z) for z in nadpisane])
     skad = {Path(z["plik"]).parent for z in reszta if z["akcja"] != "zapisz"}
@@ -1128,6 +1361,10 @@ def _skrot(linie: list[tuple[str, bool]], en: bool) -> str:
 
 
 def _tytul(zmiany: list[dict], kosz_: list[dict], nadpisane: list[dict]) -> str:
+    return _dla_systemu(_tytul_maca(zmiany, kosz_, nadpisane))
+
+
+def _tytul_maca(zmiany: list[dict], kosz_: list[dict], nadpisane: list[dict]) -> str:
     if len(zmiany) == 1:
         z = zmiany[0]
         n = Path(z.get("plik") or z["cel"]).name
@@ -1152,8 +1389,23 @@ def _powod(e: Exception) -> str:
         return dwa("w tym miejscu jest już coś o tej nazwie, a nie nadpisuję")
     if isinstance(e, FileNotFoundError):
         return dwa("nie ma już tego pliku")
+    if isinstance(e, dysk_windows.BladKosza):
+        return z_przekladem(
+            f"{e} Zamknij programy, które mogą mieć to otwarte, i spróbuj jeszcze raz",
+            "the Recycle Bin didn’t accept it; close the programs that may have it open and try again",
+        )
+    if isinstance(e, PermissionError) and dysk_windows.jest():
+        return z_przekladem(
+            "Windows nie pozwala tego zmienić: coś z tego jest otwarte w innym programie albo folder chroni "
+            "„Kontrolowany dostęp do folderów” (Zabezpieczenia Windows › Ochrona przed wirusami i zagrożeniami › "
+            "Ochrona przed oprogramowaniem wymuszającym okup). Zamknij program albo dopuść tam OpenKamil",
+            "Windows doesn’t allow this: something here is open in another program, or Controlled folder access "
+            "protects the folder. Close the program or allow OpenKamil there",
+        )
     if isinstance(e, PermissionError):
         return dwa("macOS nie pozwala tego zmienić")
+    if isinstance(e, OSError) and e.errno == errno.ENOSPC:
+        return dwa("na dysku nie ma miejsca. Zwolnij trochę i poproś jeszcze raz")
     if isinstance(e, OSError):
         return e.strerror or dwa("błąd dysku")
     return str(e)
@@ -1161,9 +1413,9 @@ def _powod(e: Exception) -> str:
 
 def _utworz_foldery(k: Path) -> list[Path]:
     """Tworzy brakujące foldery aż do `k`; zwraca utworzone, od najwyższego."""
-    brak = [x for x in (k, *k.parents) if not x.exists()]
+    brak = [x for x in (k, *k.parents) if not dysk_windows.dluga(x).exists()]
     for x in reversed(brak):
-        x.mkdir()
+        dysk_windows.dluga(x).mkdir()
     return brak[::-1]
 
 
@@ -1176,8 +1428,8 @@ def _wykonaj(z: dict, slad: list[dict]) -> str:
         if _stan_wpisu(f) != z["_stan"]:
             raise BladPamieci("Plik zmienił się od podglądu. Przygotuj usunięcie ponownie.")
         w_koszu = do_kosza(f)
-        slad.append({"co": "kosz", "skad": str(f), "jest": str(w_koszu), "stan": _tozsamosc(w_koszu)})
-        return ""
+        slad.append(_krok_kosza(f, w_koszu))
+        return _uwaga_o_usunietym(f, w_koszu)
     f = None
     if op == "nadpisz":
         cel = sciezka(z["cel"])
@@ -1204,7 +1456,8 @@ def _wykonaj(z: dict, slad: list[dict]) -> str:
     nowe = _utworz_foldery(cel if op == "folder" else cel.parent)
     try:
         kroki, uwaga = _zrob(op, f, cel, z)
-    except (OSError, BladPamieci):
+    except (OSError, BladPamieci) as e:
+        slad.extend(getattr(e, "kroki", []))  # nieudana zmiana, po której jest co cofać
         for k in reversed(nowe):
             with contextlib.suppress(OSError):
                 k.rmdir()
@@ -1219,20 +1472,19 @@ def _zrob(op: str, f: Path | None, cel: Path, z: dict) -> tuple[list[dict], str]
         return [], ""
     stan = z["_stan"]
     if op == "nadpisz":
-        stary = do_kosza(cel)
-        try:
-            kopiuj(f, cel, stan)
-        except (OSError, BladPamieci):
-            if not cel.exists():
-                os.replace(stary, cel)  # nie udało się: stary plik wraca na miejsce
-            raise
-        if z.get("_kopia"):  # plik ze zlecenia: uprawnienia zostają takie, jakie miał plik na Macu
-            shutil.copymode(stary, cel)
-            f.unlink(missing_ok=True)
-        return [
-            {"co": "kosz", "skad": str(cel), "jest": str(stary), "stan": _tozsamosc(stary)},
-            {"co": "kopia", "jest": str(cel), "stan": plik(cel)},
-        ], ""
+        if _zajety_plik(cel):
+            return _wersja_obok(f, cel, z)
+        return _nadpisz(f, cel, z)
+    if op == "przenies" and _zajety_plik(f):
+        if _ten_sam(f, cel):
+            raise BladPamieci(_zamknij_najpierw(f.name))
+        kopiuj(f, cel, stan)
+        return [{"co": "kopia", "jest": str(cel), "stan": plik(cel)}], z_przekladem(
+            f"{f.name} jest otwarty w innym programie: w nowym miejscu jest kopia, a oryginał został. Zamknij go i "
+            "poproś, żebym usunął stary",
+            f"{f.name} is open in another program: there is a copy in the new place and the original stayed. Close it "
+            "and ask me to remove the old one",
+        )
     przeniesiono = [{"co": "przeniesiono", "skad": str(f), "jest": str(cel)}]
     if op == "przenies" and f.stat().st_dev == cel.parent.stat().st_dev:
         _przesun(f, cel)
@@ -1250,6 +1502,99 @@ def _zrob(op: str, f: Path | None, cel: Path, z: dict) -> tuple[list[dict], str]
             return kopia, dwa("{}: kopia jest na miejscu, ale nie udało się usunąć źródła", f.name)
         return przeniesiono, ""
     return kopia, ""
+
+
+def _krok_kosza(f: Path, w_koszu: Path | None) -> dict:
+    """Krok śladu dla pliku odłożonego do Kosza. Bez znanej nazwy w Koszu cofnie go tylko człowiek."""
+    if w_koszu is None:
+        return {"co": "reczny", "skad": str(f), "jest": str(f)}
+    return {"co": "kosz", "skad": str(f), "jest": str(w_koszu), "stan": _tozsamosc(w_koszu)}
+
+
+def _gdzie_w_koszu(f: Path | None) -> str:
+    if f is not None and f.parent.name == ODLOZONE:
+        return dwa("w folderze „Usunięte przez Kamila” jako „{}”", f.name)
+    if f is None or f.name.startswith("$R"):  # Kosz Windowsa pokazuje dawną nazwę, nie tę z dysku
+        return dwa("w Koszu")
+    return dwa("w Koszu jako „{}”", f.name)
+
+
+class _StaryZostalOdlozony(BladPamieci):
+    """Nadpisanie się nie udało i stary plik nie wrócił na miejsce. `kroki` pozwalają go cofnąć."""
+
+    def __init__(self, tekst: str, kroki: list[dict]) -> None:
+        super().__init__(tekst)
+        self.kroki = kroki
+
+
+def _nadpisz(f: Path, cel: Path, z: dict) -> tuple[list[dict], str]:
+    """Nowa treść powstaje najpierw obok; stary plik rusza się dopiero, gdy jest zapisana w całości."""
+    nowy = dysk_windows.dluga(cel.with_name(f".kamil-{os.urandom(4).hex()}.nowe"))
+    try:
+        try:
+            kopiuj(f, nowy, z["_stan"])
+            if z.get("_kopia"):  # plik ze zlecenia: uprawnienia zostają takie, jakie miał plik na Macu
+                shutil.copymode(cel, nowy)
+        except (OSError, BladPamieci) as e:
+            powod = dwa("stary plik został bez zmian, bo nowej wersji nie udało się zapisać: {}", _powod(e))
+            raise BladPamieci(powod) from e
+        if plik(cel) != z["_stan_celu"]:  # ktoś zapisał go, gdy powstawała nowa treść
+            raise BladPamieci("Plik docelowy zmienił się od podglądu. Przygotuj zmianę ponownie.")
+        stary = do_kosza(cel)
+        try:
+            przenies_bez_nadpisania(nowy, cel)
+        except OSError as e:
+            _przywroc(stary, cel, e)
+            powod = dwa("stary plik wrócił na miejsce, bo nowej wersji nie udało się tam włożyć: {}", _powod(e))
+            raise BladPamieci(powod) from e
+    finally:
+        with contextlib.suppress(OSError):  # po udanej zmianie nie ma tu już czego sprzątać
+            nowy.chmod(stat.S_IREAD | stat.S_IWRITE)
+            nowy.unlink()
+    if z.get("_kopia"):
+        with contextlib.suppress(OSError):
+            f.unlink(missing_ok=True)
+    nowa = [] if stary is None else [{"co": "kopia", "jest": str(cel), "stan": plik(cel)}]
+    return [_krok_kosza(cel, stary), *nowa], _uwaga_o_usunietym(cel, stary)
+
+
+def _przywroc(stary: Path | None, cel: Path, blad: OSError) -> None:
+    """Nowa treść nie weszła: stary plik wraca na miejsce, a gdy się nie da, mówimy dokładnie, gdzie leży."""
+    if stary is not None:
+        try:
+            przenies_bez_nadpisania(stary, cel)
+        except OSError:
+            pass
+        else:
+            if dysk_windows.jest():
+                with contextlib.suppress(OSError):
+                    dysk_windows.zapomnij_w_koszu(stary)
+            return
+    if stary is None:
+        dalej = dwa("Przywróć go stamtąd ręcznie.")
+    else:
+        dalej = dwa("Nic nie zginęło: napisz „cofnij”, a spróbuję go przywrócić.")
+    tekst = dwa(
+        "nowej wersji nie udało się włożyć na miejsce ({}) i stary plik też tam nie wrócił. Leży {}. {}",
+        _powod(blad),
+        _gdzie_w_koszu(stary),
+        dalej,
+    )
+    raise _StaryZostalOdlozony(tekst, [_krok_kosza(cel, stary)]) from blad
+
+
+def _wersja_obok(f: Path, cel: Path, z: dict) -> tuple[list[dict], str]:
+    """Plik otwarty (np. w Excelu) zostaje nietknięty, a nowa wersja ląduje obok, więc praca nie przepada."""
+    obok = _wolne_miejsce(cel.with_name(f"{cel.stem} (nowa wersja){cel.suffix}"), time.strftime("%H.%M"))
+    kopiuj(f, obok, z["_stan"])
+    if z.get("_kopia"):
+        f.unlink(missing_ok=True)
+    return [{"co": "kopia", "jest": str(obok), "stan": plik(obok)}], z_przekladem(
+        f"{cel.name} jest otwarty w innym programie, więc go nie ruszałem. Nowa wersja leży obok jako „{obok.name}”. "
+        "Po zamknięciu pliku mogę ją podmienić",
+        f"{cel.name} is open in another program, so I didn’t touch it. The new version is next to it as "
+        f"“{obok.name}”. Once the file is closed I can swap it in",
+    )
 
 
 def _przesun(f: Path, cel: Path) -> None:
@@ -1303,8 +1648,11 @@ def _wykonaj_karte(sz: WidokSzkicu) -> str:
         )
     if uwagi:
         czesci.append(polacz(dwa("Uwaga:"), " ", polacz(*uwagi, sep="; "), "."))
-    if slad:
+    reczne = sum(k["co"] == "reczny" for k in slad)
+    if slad and not reczne:
         czesci.append(dwa("Całość cofnę, gdy napiszesz „cofnij”."))
+    elif len(slad) > reczne:
+        czesci.append(dwa("Resztę cofnę, gdy napiszesz „cofnij”."))
     return polacz(*czesci, sep="\n")
 
 
@@ -1313,7 +1661,10 @@ def _podsumowanie(zrobione: list[dict], slad: list[dict]) -> str:
         return sum(z["akcja"] in akcje for z in zrobione)
 
     if len(zrobione) == 1 and policz("nadpisz"):
-        return dwa("{} ma nową treść. Poprzednia wersja jest w Koszu.", Path(zrobione[0]["cel"]).name)
+        nazwa = Path(zrobione[0]["cel"]).name
+        if any(k["co"] == "kosz" and Path(k["jest"]).parent.name == ODLOZONE for k in slad):
+            return dwa("{} ma nową treść. Poprzednia wersja jest w folderze „Usunięte przez Kamila”.", nazwa)
+        return dwa("{} ma nową treść. Poprzednia wersja jest w Koszu.", nazwa)
     nazwy = sum(z["akcja"] == "przenies" and Path(z["plik"]).parent == Path(z["cel"]).parent for z in zrobione)
     nowe = [Path(k["jest"]).name for k in slad if k["co"] == "folder"]
     czesci = [
@@ -1335,14 +1686,18 @@ def _podsumowanie(zrobione: list[dict], slad: list[dict]) -> str:
 
 # --- cofnięcie ------------------------------------------------------------------------------------------------------------
 def _cofnij_krok(k: dict) -> None:
-    jest = Path(k["jest"])
+    if k["co"] == "reczny":
+        raise BladPamieci("jest w Koszu pod nieznaną mi nazwą, więc przywróć go stamtąd ręcznie")
+    jest = dysk_windows.dluga(Path(k["jest"]))
     if k["co"] == "folder":
-        if not jest.is_dir() or jest.is_symlink():
+        if not jest.is_dir() or dysk_windows.dowiazanie(jest):
             return  # ktoś już go usunął albo przeniósł
         sciezka(k["jest"])
-        if set(os.listdir(jest)) - {".DS_Store"}:
+        same = {"desktop.ini", "Thumbs.db"} if dysk_windows.jest() else {".DS_Store"}  # dokłada je sam system
+        if set(os.listdir(jest)) - same:
             raise BladPamieci("folder zostaje, bo są w nim inne pliki")
-        (jest / ".DS_Store").unlink(missing_ok=True)
+        for n in same:
+            (jest / n).unlink(missing_ok=True)
         jest.rmdir()
         return
     if k["co"] == "kopia":
@@ -1365,6 +1720,8 @@ def _cofnij_krok(k: dict) -> None:
     skad = sciezka(k["skad"], cel=True, zajety=True)
     _utworz_foldery(skad.parent)
     _przesun(jest, skad)
+    if k["co"] == "kosz" and dysk_windows.jest():
+        dysk_windows.zapomnij_w_koszu(jest)
 
 
 def cofnij(p: Praca, a: dict) -> str:
@@ -1394,7 +1751,7 @@ def cofnij(p: Praca, a: dict) -> str:
                     "prywatnej albo w aplikacji; tutaj cofnę zmianę, gdy poda numer karty."
                 )
             if not karty:
-                raise BladPamieci("Nie mam zapisanych zmian na Macu, które mogę cofnąć.")
+                raise BladPamieci(_dla_systemu("Nie mam zapisanych zmian na Macu, które mogę cofnąć."))
             raise BladPamieci(
                 "Nie ma takiej karty w tym wątku. Zmiany, które mogę cofnąć (podaj numer w polu karta):\n"
                 + "\n".join(f"- {s.id}: {s.tytul}, {s.utworzono:%d.%m.%Y}" for s in karty[:10])
@@ -1406,7 +1763,10 @@ def cofnij(p: Praca, a: dict) -> str:
                 _cofnij_krok(slad[i])
             except (BladPamieci, OSError) as e:
                 zostaly.insert(0, slad[i])
-                pominiete.append(f"{Path(slad[i].get('skad') or slad[i]['jest']).name}: {_powod(e)}")
+                powod = _powod(e)
+                if slad[i]["co"] == "kosz" and os.path.lexists(slad[i]["jest"]):
+                    powod = f"{powod}; poprzedni plik nadal jest {_gdzie_w_koszu(Path(slad[i]['jest']))}"
+                pominiete.append(f"{Path(slad[i].get('skad') or slad[i]['jest']).name}: {powod}")
             szkice.uzupelnij(sz.id, {SLAD: slad[:i] + zostaly, COFNIETE: True})
     cofniete = ile_bylo - len(zostaly)
     t = f"Karta {sz.id} („{sz.tytul}”): "
@@ -1451,7 +1811,7 @@ def narzedzia() -> list:
         raise BladPamieci("Potrzebna karta zatwierdzenia.")
 
     opcje = dict(w_katalogu=True, wlaczone=wlaczone, pliki=True)
-    return [
+    lista_ = [
         Narzedzie(
             "dysk_lista",
             "Pliki na Macu właściciela (Biurko, Dokumenty, inne udostępnione foldery): lista i wyszukiwanie po nazwie. "
@@ -1541,3 +1901,16 @@ def narzedzia() -> list:
             **opcje,
         ),
     ]
+    if not dysk_windows.jest():
+        return lista_
+    return [replace(n, opis=_o_windowsie(n.opis), wskazowka=_o_windowsie(n.wskazowka)) for n in lista_]
+
+
+_SLOWA_WINDOWSA = (("na Macu", "na komputerze"), ("macOS", "Windows"), ("Biurko", "Pulpit"), ("Biurka", "Pulpitu"))
+
+
+def _o_windowsie(t: str) -> str:
+    """Opisy narzędzi mówią o tym komputerze, na którym Kamil pracuje."""
+    for stare, nowe in _SLOWA_WINDOWSA:
+        t = t.replace(stare, nowe)
+    return t

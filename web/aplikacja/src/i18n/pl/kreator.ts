@@ -69,12 +69,8 @@ export const kreator = {
     wymaganiaWindows: 'Windows 10 lub nowszy, 64-bit.',
     wymaganiaMac: 'Mac z Apple Silicon (M1 i nowsze), macOS 13 lub nowszy.',
     zainstalujTytul: 'Zainstaluj',
-    zainstalujWindows: 'Otwórz pobrany plik. Instaluje się sam, bez uprawnień administratora.',
     zainstalujMac: 'Otwórz pobrany plik i przeciągnij OpenKamil do folderu Programy.',
-    blokujeWindows: 'Windows blokuje instalację?',
     blokujeMac: 'Mac nie chce otworzyć aplikacji?',
-    pomocWindows:
-      'Wersja testowa nie ma jeszcze podpisu Microsoft. Przy „System Windows ochronił ten komputer” kliknij „Więcej informacji”, potem „Uruchom mimo to”.',
     pomocMac:
       'Wersja testowa nie ma jeszcze podpisu Apple. Otwórz Ustawienia systemowe › Prywatność i ochrona i na dole kliknij „Otwórz mimo to” przy OpenKamil. Mac zapyta o hasło administratora tego komputera; jeśli go nie znasz, poproś o pomoc osobę od IT w firmie.',
     uruchomTytul: 'Uruchom',

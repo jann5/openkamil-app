@@ -24,6 +24,8 @@ import time
 from datetime import datetime
 from pathlib import Path
 
+from openkamil.ekran import system
+
 PRZEDROSTEK = "OPENKAMIL_"
 
 
@@ -165,7 +167,7 @@ Zasady:
   Wartości stałe (np. nazwa pliku, cena z pokazu, jeśli wygląda na stałą) zostaw jako stałe albo zmienne z domyślną
   wartością.
 - Nie dodawaj kroków, których nie było w pokazie. Jeśli coś jest niejasne, dopisz „(do potwierdzenia)”.
-- Zapis pliku (Cmd+S), wysłanie albo druk to osobny, ostatni krok i zawsze czeka na „Zatwierdź” człowieka.
+- Zapis pliku ({zapis}), wysłanie albo druk to osobny, ostatni krok i zawsze czeka na „Zatwierdź” człowieka.
 - Na końcu sekcja „Sprawdzenie”: jak po zapisie sprawdzić, że wynik jest dobry (np. wiersz jest w pliku, wartość = ilość ×
   cena).
 
@@ -193,7 +195,11 @@ def procedura(katalog: Path, nazwa: str, wyjscie: Path | None) -> Path:
     _przygotuj()
     nagranie = json.loads((katalog / "nagranie.json").read_text(encoding="utf-8"))
     prompt = POLECENIE_PROCEDURY.format(
-        nazwa=nazwa, sekund=round(nagranie["sekund"]), ile=len(nagranie["kroki"]), kroki=_kroki_tekstem(nagranie)
+        nazwa=nazwa,
+        sekund=round(nagranie["sekund"]),
+        ile=len(nagranie["kroki"]),
+        kroki=_kroki_tekstem(nagranie),
+        zapis="Ctrl+S" if system.windows() else "Cmd+S",
     )
     ad, acct = _dostawca()
     katalog = Path(katalog).resolve()

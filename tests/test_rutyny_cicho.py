@@ -304,7 +304,8 @@ def test_usuniety_kanal_wynik_od_razu_prywatnie_a_nastepna_pora_rusza(usuniety_k
     (tekst,) = kamil.kanal.w_rozmowie("D-U_ANIA")
     assert tekst.startswith("(To wynik stałego zadania „") and "dokąd mam wysyłać" in tekst and "Raport nr 1." in tekst
     assert (rutyna(id_).bledy, rutyna(id_).aktywna) == (0, True)
-    assert przebieg.odczytaj(id_)["wpis"] is False  # osoby na kanale tego wyniku nie znają
+    # Osoby na kanale tego wyniku nie znają. Zapis tego idzie tuż po „gotowe”.
+    czekaj_az(lambda: przebieg.odczytaj(id_)["wpis"] is False)
     dzien(kamil, 1)
     czekaj_az(lambda: stany_rutyny(id_) == ["gotowe"] * 2)
     assert "Raport nr 2." in kamil.kanal.w_rozmowie("D-U_ANIA")[1] and len(kamil.polecenia) == 2

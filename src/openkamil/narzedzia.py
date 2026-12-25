@@ -61,6 +61,8 @@ from openkamil import (
     karta_zbiorcza,
     komputer,
     komputer_siec,
+    komputer_windows,
+    komputer_zgoda,
     kontrola_plikow,
     kursy,
     listy_narzedzia,
@@ -89,6 +91,7 @@ from openkamil import (
     przepisy,
     pytania,
     rodzaje_plikow,
+    sciezki,
     seria,
     slad_pracy,
     specjalisci,
@@ -643,7 +646,7 @@ class Narzedzie:
         if self.nazwa.startswith("dysk_") and p is not None and not dysk.dostep(p):
             if not dysk.wlaczone():
                 return czego_brakuje.FOLDERY.dla_modelu
-            return "foldery Maca są tylko dla zleceń właściciela (nie w przeglądzie po zleceniu)."
+            return f"foldery {_CZEGO} są tylko dla zleceń właściciela (nie w przeglądzie po zleceniu)."
         if self.dla is not None and p is not None and not self.dla(p):
             return self.poza_dla or (
                 "nie w tym zleceniu: dotyczy danych albo komputera właściciela, a zleca ktoś inny (albo ta osoba nie ma "
@@ -895,6 +898,10 @@ ZAKRES = (
     "osoby, fakty o kliencie albo firmie (z encją „klient: …”) idą do zespołu, gdy osoba prosi, żeby je zapamiętać, a Ty "
     "mówisz to wprost w odpowiedzi",
 )
+# Komputer właściciela w opisach narzędzi: „pliki z …” i „programy na …”.
+_CZEGO, _CZYM = ("komputera", "komputerze") if komputer_windows.WINDOWS else ("Maca", "Macu")
+_GDZIE_SKAN = "na Windowsie i na serwerze" if komputer_windows.WINDOWS else "na Macu i na serwerze"
+
 LISTA_TEKSTOW = {"type": "array", "items": {"type": "string"}}
 
 
@@ -2371,7 +2378,7 @@ def _czytaj_kilka(p: Praca, wzory: list) -> str:
     z_nazwy, bledy = [], []
     for w in wzory:
         try:
-            z_nazwy.append(pl.znajdz(w, p.katalogi()).name if str(w).strip().startswith(("/", "~/")) else w)
+            z_nazwy.append(pl.znajdz(w, p.katalogi()).name if sciezki.pelna(str(w).strip()) else w)
         except BladPamieci as e:  # jedna zła ścieżka nie zatrzymuje reszty
             bledy.append(f"{w} ({e})")
     nazwy = pl.lista(p.katalogi())
@@ -3680,7 +3687,9 @@ NARZEDZIA += [
         "Przeczytaj plik z tego zlecenia (załącznik z wątku albo plik, który zrobiłeś): Excel, Word, PDF, PowerPoint, CSV, XML "
         "(także KSeF i JPK), wyciąg z banku, HTML, OpenOffice i każdy inny tekst. Paczka ZIP i zapisany mail (EML) "
         "rozpakują się od razu, a pliki ze środka czytasz tak samo. Zdjęcie albo obraz (JPG, PNG, WEBP, HEIC, GIF, TIFF, BMP: zrzut ekranu, faktura, paragon, wykres, tablica) "
-        "przychodzi w wyniku jako obraz, który widzisz. Skan w PDF i zdjęcie dokumentu dostajesz na Macu i na serwerze także jako tekst, z listą liczb, "
+        "przychodzi w wyniku jako obraz, który widzisz. Skan w PDF i zdjęcie dokumentu dostajesz "
+        + _GDZIE_SKAN
+        + " także jako tekst, z listą liczb, "
         "których nie widać na pewno; gdzie indziej strony skanu oglądasz. Nagranie (MP3, M4A, WAV, MP4: spotkanie, rozmowa, głosówka) "
         "przychodzi jako tekst z czasem wypowiedzi. Wygląd stron (skan, pieczątka, układ) pokaże plik_podglad. "
         "Bez nazwy: lista plików.",
@@ -4176,7 +4185,10 @@ NARZEDZIA += [
     Narzedzie(
         "dokumenty_porownaj",
         "Porównaj dwie wersje dokumentu słowo po słowie: umowa odesłana z poprawkami, aneks, regulamin, oferta, pismo. "
-        "Word, PDF, ODT, RTF, TXT, PowerPoint, także dwa różne rodzaje naraz (Word i PDF). Na Macu i na serwerze także skan i zdjęcie, "
+        "Word, PDF, ODT, RTF, TXT, PowerPoint, także dwa różne rodzaje naraz (Word i PDF). "
+        + _GDZIE_SKAN[0].upper()
+        + _GDZIE_SKAN[1:]
+        + " także skan i zdjęcie, "
         "np. podpisana umowa, która wróciła na papierze, i nasz plik Worda (kilka zdjęć połącz najpierw w jeden "
         "PDF: pdf_strony). Podaje wszystkie różnice z miejscem w dokumencie (było, jest), przeniesione fragmenty i "
         "zmienione numery punktów. Samo nic nie wysyła; z nazwa robi też plik z tabelą różnic dla człowieka.",
@@ -4652,7 +4664,7 @@ def _zrodla_plikow(p: Praca) -> list[Path]:
     from openkamil.przegladarka.narzedzia_przegladarki import pobrane_kamila
 
     zrodla = p.katalogi() if p.gdzie.zewnetrzna else [*p.katalogi(), pobrane_kamila()]
-    if komputer.wlaczone():
+    if komputer.z_folderem():
         zrodla.append(folder := _folder(p))
         if (zespolu := komputer.folder_zespolu(folder)) is not None and zespolu.is_dir():
             zrodla.append(zespolu)
@@ -4661,7 +4673,7 @@ def _zrodla_plikow(p: Praca) -> list[Path]:
 
 def _znajdz_do_wyslania(p: Praca, plik: str) -> tuple[Path, list[int] | None]:
     """Plik do wysłania i (dla pliku z Maca właściciela) jego stan do bezpiecznej kopii."""
-    if plik.startswith(("/", "~")):
+    if plik.startswith("~") or sciezki.pelna(plik):
         if not dysk.dostep(p):
             raise BladPamieci(
                 f"„{plik}” to ścieżka na dysku komputera. {dysk.brak_dostepu(p)} Możesz też wysłać plik z tego "
@@ -4673,7 +4685,7 @@ def _znajdz_do_wyslania(p: Praca, plik: str) -> tuple[Path, list[int] | None]:
         stan = dysk.plik(f)
         dysk.zaznacz(p, f)
         return f, stan
-    zespolu = komputer.folder_zespolu(_folder(p)) if komputer.wlaczone() else None
+    zespolu = komputer.folder_zespolu(_folder(p)) if komputer.z_folderem() else None
     for k in _zrodla_plikow(p):
         if k == zespolu and Path(plik).parts[:1] and Path(plik).parts[0] in komputer.CUDZE:
             continue  # załączniki i wyniki innego wątku
@@ -4682,7 +4694,7 @@ def _znajdz_do_wyslania(p: Praca, plik: str) -> tuple[Path, list[int] | None]:
     from openkamil.przegladarka.narzedzia_przegladarki import pobrane_kamila
 
     dostepne = pl.lista(p.katalogi() if p.gdzie.zewnetrzna else [*p.katalogi(), pobrane_kamila()])
-    mac = " albo pełną ścieżkę z Maca właściciela (dysk_lista)" if dysk.dostep(p) else ""
+    mac = f" albo pełną ścieżkę z {_CZEGO} właściciela (dysk_lista)" if dysk.dostep(p) else ""
     raise BladPamieci(
         f"nie ma pliku „{plik}”. Podaj nazwę pliku z tego zlecenia albo pobranego przez przeglądarkę Kamila, ścieżkę "
         f"względną w folderze Twojego komputera (np. filmy/klip.mp4){mac}. Teraz są: "
@@ -4748,8 +4760,8 @@ NARZEDZIA.append(
         "zrzut, film, PDF, ZIP, dowolny rodzaj. Plik idzie razem z Twoją odpowiedzią, bez karty zgody. Skąd: plik "
         "z tego zlecenia (załącznik albo zrobiony), pobrany przez przeglądarkę Kamila, z folderu Twojego komputera "
         "(ścieżka względna, np. filmy/klip.mp4) albo, w rozmowie z właścicielem w aplikacji, pełna ścieżka z jego "
-        "Maca. Zwraca nazwę i rozmiar; za duży plik: błąd z podpowiedzią, co dalej.",
-        {"plik": ("string", True, "nazwa pliku, ścieżka względna w folderze komputera albo pełna ścieżka z Maca")},
+        f"{_CZEGO}. Zwraca nazwę i rozmiar; za duży plik: błąd z podpowiedzią, co dalej.",
+        {"plik": ("string", True, f"nazwa pliku, ścieżka względna w folderze komputera albo pełna ścieżka z {_CZEGO}")},
         _plik_wyslij,
         "Pliki zapisane przez kod_uruchom i powloka_uruchom w do_watku/ oraz pliki z xlsx_utworz, pdf_… i "
         "docx_dokument idą do rozmowy same: ich tu nie podawaj. Plik dla innej osoby albo na inny kanał to wysyłka "
@@ -4757,6 +4769,11 @@ NARZEDZIA.append(
         pliki=True,
     )
 )
+
+
+_U_WLASCICIELA = f"{_CZYM} właściciela"
+_POWLOKA = "PowerShell" if komputer_windows.WINDOWS else "bash"
+_CURL = "curl.exe" if komputer_windows.WINDOWS else "curl"  # w PowerShellu samo „curl” to inny program
 
 
 def _po_programie(p: Praca, w: komputer.Wynik, program: str) -> str | tuple[str, bytes, str]:
@@ -4795,7 +4812,7 @@ NARZEDZIA.append(
         f"tam też gotowe pliki z wcześniejszych kroków, więc następny program je otworzy. Pliki robocze nazwij tmp_… "
         f"(np. tmp_dane.json, tmp_podglad.png do własnego sprawdzenia) albo .log: zostaną u Ciebie, do wątku nie pójdą, "
         f"a obrazy i tak zobaczysz. Plik usunięty z {komputer.DO_WATKU}/ też nie pójdzie. Internet: publiczne strony i "
-        f"API (urllib, requests); bez dostępu do reszty dysku (pliki na Macu właściciela: dysk_lista) i do sieci lokalnej; limit {komputer.LIMIT_S} s. Pakiety "
+        f"API (urllib, requests); bez dostępu do reszty dysku (pliki na {_U_WLASCICIELA}: dysk_lista) i do sieci lokalnej; limit {komputer.LIMIT_S} s. Pakiety "
         f"spoza listy instalujesz przez powloka_uruchom (pip install).",
         {"kod": ("string", True, "cały program w Pythonie; wynik wypisz przez print()")},
         _kod_uruchom,
@@ -4813,6 +4830,28 @@ NARZEDZIA.append(
 )
 
 MAX_OPIS_W_TLE = 200
+
+
+def _opis_powloki(windows: bool) -> str:
+    if windows:
+        poczatek = (
+            f"Uruchom polecenie powłoki na swoim komputerze, w tym samym folderze zespołu co kod_uruchom. Powłoka: "
+            f"{komputer_windows.OPIS_POWLOKI}. Internet"
+        )
+    else:
+        poczatek = (
+            "Uruchom polecenie powłoki (bash) na swoim komputerze, w tym samym folderze zespołu co kod_uruchom: curl, "
+            "pip install, npm install, node, python, unzip, sort, sed i inne programy systemowe. Internet"
+        )
+    pozniej = "sleep, at, osascript" if not windows else "Start-Sleep, schtasks"
+    return (
+        f"{poczatek}: publiczne "
+        "strony i API (sieć lokalna i inne porty po zgodzie właściciela: powloka_zezwol_adres); pip i npm instalują pakiety do folderu zespołu, więc zostają na kolejne "
+        f"zlecenia. Pliki zapisane w {komputer.DO_WATKU}/ trafią do wątku (poza roboczymi: tmp_…, .log, i usuniętymi stamtąd). Limit {komputer.LIMIT_S} s; dłuższą pracę "
+        f"(duże pobieranie, długie przeliczenie) uruchom z w_tle: true, do {komputer.LIMIT_W_TLE_S // 60} min, a po "
+        f"końcu wrócisz do tego wątku z wynikiem. Plików na {_U_WLASCICIELA} stąd nie widać: do nich służy dysk_lista. "
+        f"Nie do przypomnień i pracy „później” ({pozniej}): to przypomnienie_ustaw albo rutyna_zaloz."
+    )
 
 
 def _powloka_uruchom(p: Praca, a: dict) -> str | tuple[str, bytes, str]:
@@ -4854,28 +4893,22 @@ def _powloka_uruchom(p: Praca, a: dict) -> str | tuple[str, bytes, str]:
     return (
         f"Zadanie „{z.opis}” działa w tle (do {komputer.LIMIT_W_TLE_S // 60} min). Odpowiedz teraz krótko, że "
         "pracujesz nad tym i dasz znać w tym wątku; po końcu dostaniesz wynik i dokończysz zadanie. Pliki zapisane "
-        "w $DO_WATKU trafią wtedy do wątku."
+        f"w {'$env:DO_WATKU' if komputer_windows.WINDOWS else '$DO_WATKU'} trafią wtedy do wątku."
     )
 
 
 NARZEDZIA.append(
     Narzedzie(
         "powloka_uruchom",
-        "Uruchom polecenie powłoki (bash) na swoim komputerze, w tym samym folderze zespołu co kod_uruchom: curl, "
-        "pip install, npm install, node, python, unzip, sort, sed i inne programy systemowe. Internet: publiczne "
-        "strony i API (sieć lokalna i inne porty po zgodzie właściciela: powloka_zezwol_adres); pip i npm instalują pakiety do folderu zespołu, więc zostają na kolejne "
-        f"zlecenia. Pliki zapisane w {komputer.DO_WATKU}/ trafią do wątku (poza roboczymi: tmp_…, .log, i usuniętymi stamtąd). Limit {komputer.LIMIT_S} s; dłuższą pracę "
-        f"(duże pobieranie, długie przeliczenie) uruchom z w_tle: true, do {komputer.LIMIT_W_TLE_S // 60} min, a po "
-        "końcu wrócisz do tego wątku z wynikiem. Plików na Macu właściciela stąd nie widać: do nich służy dysk_lista. "
-        "Nie do przypomnień i pracy „później” (sleep, at, osascript): to przypomnienie_ustaw albo rutyna_zaloz.",
+        _opis_powloki(komputer_windows.WINDOWS),
         {
-            "polecenie": ("string", True, "polecenie albo kilka linii skryptu bash"),
+            "polecenie": ("string", True, f"polecenie albo kilka linii skryptu {_POWLOKA}"),
             "w_tle": ("boolean", False, "true: uruchom w tle i odpowiedz od razu; wynik wróci po końcu"),
             "opis": ("string", False, "przy w_tle: krótko, co robi zadanie (widać w wątku)"),
         },
         _powloka_uruchom,
         "Najpierw spróbuj sam: brakujący pakiet zainstaluj (pip install nazwa) i uruchom jeszcze raz. Stronę albo "
-        "plik pobierz przez curl -L -o plik adres. Błąd: przeczytaj wyjście, popraw polecenie i uruchom ponownie.",
+        f"plik pobierz przez {_CURL} -L -o plik adres. Błąd: przeczytaj wyjście, popraw polecenie i uruchom ponownie.",
         wlaczone=komputer.widoczne,
         pliki=True,
     )
@@ -5152,6 +5185,7 @@ def _narzedzia_ekranu() -> list[Narzedzie]:
 
 
 NARZEDZIA += _narzedzia_ekranu()
+NARZEDZIA.append(komputer_zgoda.narzedzie())
 NARZEDZIA += przegladarka.narzedzia()
 NARZEDZIA += kamile.narzedzia()
 NARZEDZIA += zespol_prosby.narzedzia()
@@ -5378,7 +5412,7 @@ BRAK_W_KATALOGU = (
     "„mail”, „plik”, „baza”); wynik pokazuje też narzędzia wyłączone i jak je włączyć. (2) Usługa bez własnego "
     "narzędzia: przeglądarka Kamila, jeśli ją masz (człowiek loguje się sam, a wysłanie albo inny ostateczny przycisk "
     "zatwierdza na karcie przez przegladarka_zatwierdz_klik). (3) Program albo plik: własny komputer Kamila albo, na "
-    "Macu właściciela, narzędzia ekranu. (4) Brakuje podłączenia albo udostępnienia: popros_o_mozliwosc (karta z "
+    f"{_CZYM} właściciela, narzędzia ekranu. (4) Brakuje podłączenia albo udostępnienia: popros_o_mozliwosc (karta z "
     "tym, co kliknąć; po „Gotowe” wracasz do zadania); usługę z serwerem MCP człowiek podłączy (aplikacje_lista "
     "katalog=true). Dopiero gdy żadna droga nie pasuje, daj gotową treść do "
     "skopiowania i napisz, co by Ci to odblokowało."
@@ -6530,7 +6564,7 @@ NARZEDZIA.append(
         "karta z tym, czemu nie możesz i co kliknąć, a przy Notion, bazie i aplikacjach z listy z przyciskiem "
         "„Połącz…”; po podłączeniu albo „Gotowe” wracasz do zadania. Najpierw narzedzia_szukaj: "
         "pokaże, czy narzędzie jest i czemu jest wyłączone. Proś dopiero, gdy żadna inna droga (przeglądarka, programy "
-        "na Macu, komputer) nie dała wyniku. Poczta działa na jej stronie w przeglądarce, bez podłączania. Do logowania albo kodu na stronie służy "
+        f"na {_CZYM}, komputer) nie dała wyniku. Poczta działa na jej stronie w przeglądarce, bez podłączania. Do logowania albo kodu na stronie służy "
         "przegladarka_pokaz_czlowiekowi, a do kliknięcia ostatecznego przycisku karta zgody.",
         {
             "co": ("string", False, "krótko, czego potrzebujesz, np. „dostęp do skrzynki”; tytuł karty"),

@@ -15,6 +15,7 @@ from __future__ import annotations
 import re
 from datetime import datetime
 
+from openkamil.komputer_windows import WINDOWS
 from openkamil.zdania_serwera import tu
 
 PROMPT = tu("""Jesteś Kamil, pracownik AI w zespole. OpenKamil to darmowy program z jawnym kodem. Pracujesz \
@@ -121,7 +122,7 @@ PRZEGLADARKA_W_APLIKACJI = tu(
     ", okno ukryte w aplikacji OpenKamil (człowiek otworzy je sam: {gdzie}); hasła do stron w sejfie Hasła Kamila."
 )
 PRZEGLADARKA_OKNO = tu(", własne okno na tym komputerze; człowiek loguje się w nim sam.")
-DYSK_TAK = "Foldery na Macu właściciela: tak (narzędzia dysk_*)."
+DYSK_TAK = f"Foldery na {'komputerze' if WINDOWS else 'Macu'} właściciela: tak (narzędzia dysk_*)."
 PAMIEC_TAK = "Pamięć i procedury: odczyt i zapis (pamiec_*, procedura_*)."
 PAMIEC_NIE = (
     f"Pamięć i procedury: tutaj tylko czytanie z tego bloku; zapis {NA_KOMPUTERZE}. Gdy ktoś prosi o zapamiętanie, "

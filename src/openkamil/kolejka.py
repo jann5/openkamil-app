@@ -660,8 +660,10 @@ class KolejkaZlecen:
             return
         # Jeden odczyt bazy: liczone osobno czekające i trwające dałyby dwa razy zlecenie, które właśnie ruszyło, i osoba
         # czytałaby o kolejce, w której nic nie czeka. Odłożone na później (limit konta AI) nie zajmuje miejsca.
+        # Pod tą samą blokadą liczą się prace, które już tylko oddają wynik: zaraz zwolnią miejsce, więc „jest w kolejce”
+        # byłoby nieprawdą. Policzone chwilę po odczycie bazy, mogłyby zdążyć zniknąć i zająć miejsce na niby.
         teraz = _teraz()
-        with sesja() as s:
+        with self._lock, sesja() as s:
             stany = dict(
                 s.execute(
                     select(ZlecenieWKolejce.id, ZlecenieWKolejce.stan).where(
@@ -673,12 +675,10 @@ class KolejkaZlecen:
                     )
                 ).all()
             )
+            konczy = sum(st.skonczone for i, st in self._sterowania.items() if stany.get(i) == PRACUJE)
         if stany.get(id_) != CZEKA:
             return  # już ruszyło
         czeka = sum(stan == CZEKA for stan in stany.values())
-        # Skończona praca, która tylko oddaje wynik, zaraz zwolni miejsce: „jest w kolejce” byłoby już nieprawdą.
-        with self._lock:
-            konczy = sum(st.skonczone for i, st in self._sterowania.items() if stany.get(i) == PRACUJE)
         if len(stany) - konczy > self.naraz and self.dziala:
             tekst = po_ludzku(W_KOLEJCE.format(nr=czeka), zl)
             try:

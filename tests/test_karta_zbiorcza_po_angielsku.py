@@ -2,6 +2,7 @@
 dosłowna, a kliknięcie robi dokładnie to samo co na polskiej karcie."""
 
 import re
+import sys
 from types import SimpleNamespace
 
 import pytest
@@ -42,6 +43,9 @@ def sprawdz(en: bool, tekst: str, *tresc: str) -> None:
     assert bool(POLSKIE.search(tylko_program(tekst, *tresc))) is not en, tylko_program(tekst, *tresc)
 
 
+ZMIANY_PO_ANGIELSKU = "changes on the computer" if sys.platform == "win32" else "changes on the Mac"
+
+
 def test_zmiany_na_macu(biurko, en):  # noqa: F811
     p = test_wiele_zmian.praca()
     (biurko / "stary.txt").write_text("jeden\ndwa\n")
@@ -55,7 +59,7 @@ def test_zmiany_na_macu(biurko, en):  # noqa: F811
     wynik, blad = test_wiele_zmian.zmien(p, zmiany=zmiany)
     assert not blad, wynik
     sz = szkice.szkic(p.szkice[0])
-    assert ("changes on the Mac" in slowa_kart.tytul(sz)) is en
+    assert (ZMIANY_PO_ANGIELSKU in slowa_kart.tytul(sz)) is en
     sprawdz(en, sz.podglad, "bałagan", "Zażółć", "Dokument 3.txt", "IMG_09.txt", "Faktury", "Umowy", "Dokument")
     (biurko / "IMG_00.txt").unlink()  # jedna rzecz się nie uda
     r = szkice.zatwierdz(sz.id, p.kto)

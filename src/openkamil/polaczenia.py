@@ -12,6 +12,7 @@ Usługa to krótki napis: „poczta”, „notion”, „confluence”, „wiedz
 from __future__ import annotations
 
 import logging
+import sys
 from typing import TYPE_CHECKING
 
 from openkamil.jezyk_okna import Dwujezyczny, dwa
@@ -166,7 +167,7 @@ def czego(usluga: str) -> Dwujezyczny | str:
     czym = {
         POCZTA: "skrzynka pocztowa",
         BAZA: "baza danych",
-        FOLDERY: "foldery na Macu",
+        FOLDERY: "foldery na komputerze" if sys.platform == "win32" else "foldery na Macu",
         WIEDZA: "Notion lub Confluence",
     }
     return nazwa(usluga) or dwa(czym[usluga])

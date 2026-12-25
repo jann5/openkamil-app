@@ -280,8 +280,10 @@ def test_bez_mostu_na_macu_zostaje_chrome(monkeypatch, tmp_path):
     assert type(b) is Przegladarka and b.binarka == binarka
 
 
-def test_wlaczone_z_aplikacja_takze_na_windows(monkeypatch, most):
+def test_wlaczone_z_aplikacja_na_kazdym_systemie(monkeypatch, most):
     monkeypatch.setattr(sys, "platform", "win32")
+    assert npz.wlaczone()  # bez aplikacji zostaje Chrome albo Edge, tak jak na Macu
+    monkeypatch.setattr(sys, "platform", "linux")
     assert not npz.wlaczone()
     z_mostem(monkeypatch, most)
     assert npz.wlaczone() and "przegladarka_otworz" in narzedzia.bezposrednie()

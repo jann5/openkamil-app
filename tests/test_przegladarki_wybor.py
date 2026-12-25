@@ -15,6 +15,7 @@ from openkamil.przegladarka import wybor
 from openkamil.przegladarka.przegladarki import BARWY, GLOWNA
 from openkamil.przegladarka.strona import MASKA
 from openkamil.rutyny.pora import rozpoznaj
+from tests.system import tylko_wlasciciel
 from tests.test_przegladarka import ANIA, FORMULARZ, GDZIE, WATEK, Atrapa, nr, wywolaj
 from tests.test_przegladarka_aplikacja import Most, z_mostem
 from tests.test_przegladarka_aplikacja import baza as baza  # noqa: PLC0414 - fixture (czyści ustawienia i bazę)
@@ -248,7 +249,7 @@ def test_usuniecie_tylko_po_karcie(okna):
 def test_usun_moje_dane_czysci_takze_wybory_i_konta(okna, tmp_path):
     npz.dodaj_przegladarke("Firma B")
     wywolaj(zlecenie(), "przegladarki_wybierz", nazwa="Firma B")
-    assert (tmp_path / wybor.PLIK).stat().st_mode & 0o777 == 0o600
+    tylko_wlasciciel(tmp_path / wybor.PLIK)
     npz.wyczysc_przegladarki()
     assert not (tmp_path / wybor.PLIK).exists() and len(npz.przegladarki()) == 1
 

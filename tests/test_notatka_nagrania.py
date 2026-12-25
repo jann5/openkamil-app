@@ -13,6 +13,7 @@ from openkamil import notatka_nagrania as nn
 from openkamil.__main__ import migruj
 from openkamil.pamiec import BladPamieci, Gdzie
 from openkamil.rozmowa.model import Miejsce
+from tests.system import tylko_wlasciciel
 from tests.test_glosowki import Model, wav
 
 ROZMOWA = [
@@ -221,7 +222,7 @@ def test_po_restarcie_rusza_od_miejsca_przerwania(tmp_path, dane, model):
         nagrania.przepisz(p)
     policzone = sum(model.dlugosci)
     [odlozony] = (config.ustawienia().katalog_danych / "pliki" / nagrania.ZAPISY).glob("*")
-    assert odlozony.stat().st_mode & 0o777 == 0o600
+    tylko_wlasciciel(odlozony)
     nagrania._prace.clear()  # nowy program
     model.przed, model.dlugosci = None, []
     z = nagrania.przepisz(p)

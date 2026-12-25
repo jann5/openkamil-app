@@ -3,14 +3,18 @@
 import os
 import subprocess
 import sys
+from types import SimpleNamespace
 
 import pytest
 from helpers import fake_adapter, new_store
 
 from openkamil import podlaczenie_ai as p
+from openkamil.ai import logowanie
 from openkamil.ai.komunikatory import UstawieniaKanalu, WyborPracy, wczytaj, zapisz
-from openkamil.ai.logowanie import BladAi, LogowanieAi
+from openkamil.ai.logowanie import PROGRAMY, BladAi, LogowanieAi
 from openkamil.config import ustawienia
+from openkamil.providers import login
+from openkamil.teksty_en import ZDANIA
 from openkamil.zespol import Zespol
 
 CMD = "docker compose exec kamil openkamil podlacz ai"
@@ -168,6 +172,26 @@ def test_brak_sieci_nie_wypisuje_sladu_bledu_w_oknie(tmp_path):
     assert "Traceback" not in r.stdout + r.stderr
 
 
+@pytest.mark.parametrize(
+    ("system", "pl", "en"),
+    [
+        ("darwin", "Komputer nie uruchomił programu Claude", "The computer didn’t start the {}"),
+        ("linux", "Komputer nie uruchomił programu Claude", "The computer didn’t start the {}"),
+        ("win32", "Windows nie pozwolił uruchomić programu Claude", "Windows didn’t let the {}"),
+    ],
+)
+def test_program_ktory_nie_ruszyl_nie_zrzuca_winy_na_cudzy_system(s, monkeypatch, system, pl, en):
+    def start(_self):
+        raise OSError("brak wolnych terminali")
+
+    monkeypatch.setattr(login.PtyLogin, "start", start)
+    monkeypatch.setattr(logowanie, "sys", SimpleNamespace(platform=system))
+    with pytest.raises(BladAi) as e:
+        s.u.start("claude")
+    assert str(e.value).startswith(pl)
+    assert ZDANIA[str(e.value).replace("Claude", "{}")].startswith(en)
+
+
 def test_blad_logowania_mowi_co_sie_stalo_i_co_wpisac(s, monkeypatch):
     def start(*_a, **_k):
         raise BladAi(502, "Nie udało się pobrać programu Claude: Brak połączenia.")
@@ -201,7 +225,7 @@ def test_serwer_zauwaza_program_pobrany_przez_polecenie(tmp_path, monkeypatch):
     ad = serwer.adaptery["claude"]
     ad.exe = ["claude"]
     assert not serwer._zainstalowany(ad)
-    program = tmp_path / "programy" / "bin" / "claude"
+    program = tmp_path / "programy" / "bin" / PROGRAMY["claude"]
     program.parent.mkdir(parents=True)
     program.write_text("#!/bin/sh\n")
     program.chmod(0o755)

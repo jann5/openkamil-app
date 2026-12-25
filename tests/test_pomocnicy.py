@@ -286,6 +286,9 @@ class Usluga:
     def konto_do_pracy(self, *_):
         return "chatgpt", self.ad, Konto(self.k)
 
+    def konto_dziala(self, _konto):
+        pass
+
     def zapewnij_pelny_program(self, _):
         return None
 

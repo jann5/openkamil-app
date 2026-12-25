@@ -96,7 +96,7 @@ test('dodaj, bez duplikatów, kolejność, odpinanie, nazwa, ikona; zapis przetr
   assert.ok(znowu.usun(b.id));
   assert.ok(!znowu.usun(b.id));
   assert.deepStrictEqual(znowu.lista().map((s) => s.id), [a.id]);
-  assert.strictEqual((fs.statSync(path.join(k, 'przypiete.json')).mode & 0o777).toString(8), '600');
+  if (process.platform !== 'win32') assert.strictEqual((fs.statSync(path.join(k, 'przypiete.json')).mode & 0o777).toString(8), '600');
 });
 
 test('limit liczby stron i odporność na zepsuty plik', () => {

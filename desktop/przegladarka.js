@@ -5,7 +5,7 @@
 // czekają na „Pozwól” człowieka, a czego strona nie dostanie, o tym Kamil dostaje notatkę z drogą dalej.
 'use strict';
 
-const { app, BrowserWindow, Menu, Notification, WebContentsView, dialog, ipcMain, nativeImage, nativeTheme, powerMonitor, session, shell, systemPreferences, webContents } = require('electron');
+const { app, BaseWindow, BrowserWindow, Menu, Notification, WebContentsView, dialog, ipcMain, nativeImage, nativeTheme, powerMonitor, session, shell, systemPreferences, webContents } = require('electron');
 const crypto = require('node:crypto');
 const fs = require('node:fs');
 const http = require('node:http');
@@ -18,11 +18,13 @@ const przypiete = require('./przypiete');
 const przegladarki = require('./przegladarki');
 const pasekPrzegladarek = require('./pasek-przegladarek');
 const { schowajOkno } = require('./chowanie');
+const oknoWTle = require('./okno-w-tle');
 const przejecieOkno = require('./przejecie-okno');
 const profilPrzegladarki = require('./profil-przegladarki');
 const usypianie = require('./usypianie');
 const okienkaStron = require('./okienka-strony');
 const teksty = require('./teksty-aplikacji');
+const { wersjaDlaStron } = require('./windows');
 
 // Napisy dla człowieka idą w języku aplikacji; powody i notatki dla Kamila zostają po polsku (`dlaKamila`).
 const napisy = () => teksty.t().przegladarka;
@@ -61,6 +63,9 @@ let biezaca = GLOWNA; // przeglądarka ostatnio pokazanej karty: w niej człowie
 const ostatniaKarta = new Map(); // id przeglądarki -> karta, którą człowiek oglądał w niej ostatnio
 let przypieteStrony = null; // przypiete.utworz(...) po starcie aplikacji (katalog danych)
 let pasekNaWierzchu = false; // na ekranie startowym pasek (z Nową kartą) przykrywa pustą kartę
+// Gdzie są karty: w oknie przeglądarki, a na Windowsie, gdy go nie widać, w przezroczystym oknie w tle.
+const gdzieKarty = oknoWTle.utworz({ BaseWindow, okno: () => okno, widac: () => otwieramy || oknoWidac(), rozmiar: rozmiarOkna, konczymy: () => konczymy });
+let otwieramy = false; // okno zaraz się pokaże: karty wracają do niego wcześniej, bez pustej strony na chwilę
 let formularzPaska = false; // człowiek dodaje albo zmienia przeglądarkę: pasek na chwilę zajmuje całe okno
 const chronionePorty = new Set(); // most i serwer Kamila: strony w przeglądarce Kamila ich nie dotkną
 
@@ -156,6 +161,7 @@ function szczegoloweWskazowki() {
   }
   const m = /^(\d+)(?:\.(\d+))?(?:\.(\d+))?/.exec(process.getSystemVersion?.() || '');
   if (process.platform === 'darwin' && m) w['Sec-CH-UA-Platform-Version'] = `"${m[1]}.${m[2] || 0}.${m[3] || 0}"`;
+  if (process.platform === 'win32' && m) w['Sec-CH-UA-Platform-Version'] = `"${wersjaDlaStron(m[0]) || ''}"`;
   if (process.platform === 'linux') w['Sec-CH-UA-Platform-Version'] = '""';
   return w;
 }
@@ -332,11 +338,15 @@ function oknoPrzegladarki() {
     podpWidac = false;
   });
   okno.on('resize', ulozWidoki);
-  for (const zd of ['show', 'restore']) okno.on(zd, () => aktywna && obudz(aktywna));
+  // Najpierw karty, potem reszta: poniższe odczytują strony, które mają się już rysować we właściwym oknie.
+  // Zminimalizowane okno wraca na Windowsie jako „restore” albo od razu pełny ekran czy zmaksymalizowane.
+  const wrocilo = ['show', 'restore', 'enter-full-screen', 'leave-full-screen', 'maximize', 'unmaximize'];
+  for (const zd of [...wrocilo, 'hide', 'minimize']) okno.on(zd, przeniesKarty);
+  for (const zd of wrocilo) okno.on(zd, () => oknoWidac() && aktywna && obudz(aktywna));
   for (const zd of ['hide', 'minimize']) okno.on(zd, () => uzyj(aktywna));
   okno.on('hide', () => schowajPodpowiedz());
   okno.on('minimize', () => schowajPodpowiedz());
-  for (const zd of ['show', 'hide', 'minimize', 'restore']) okno.on(zd, wyslijStan);
+  for (const zd of [...wrocilo, 'hide', 'minimize']) okno.on(zd, wyslijStan);
   pasek = new WebContentsView({
     webPreferences: { ...PREFERENCJE_STRONY, preload: path.join(__dirname, 'pasek_preload.js') },
   });
@@ -368,9 +378,16 @@ function naStarcie() {
   return pustyAdres(v.webContents.getURL()) && !v.webContents.isLoading();
 }
 
+/** Rozmiar wnętrza okna. Zminimalizowane na Windowsie ma rozmiar ikony, więc wtedy liczy się ostatni prawdziwy. */
+let ostatniRozmiar = null;
+function rozmiarOkna() {
+  if (!ostatniRozmiar || !okno.isMinimized()) ostatniRozmiar = okno.getContentSize();
+  return ostatniRozmiar;
+}
+
 function ulozWidoki() {
   if (!okno || okno.isDestroyed()) return;
-  const [w, h] = okno.getContentSize();
+  const [w, h] = rozmiarOkna();
   const g = wysokoscPaska();
   const start = naStarcie();
   // Na starcie pasek zajmuje całe okno i leży nad pustą kartą (karta zostaje w oknie, więc Kamil może jej dalej używać).
@@ -381,6 +398,14 @@ function ulozWidoki() {
     pasekNaWierzchu = true;
   }
   karty.get(aktywna)?.setBounds({ x: 0, y: g, width: w, height: Math.max(0, h - g) });
+  gdzieKarty.uloz();
+}
+
+/** Karty tam, gdzie system je teraz rysuje; aktywna na wierzchu pozostałych. */
+function przeniesKarty() {
+  const v = karty.get(aktywna);
+  gdzieKarty.przenies([...[...karty.values()].filter((k) => k !== v), ...(v ? [v] : [])]);
+  ulozWidoki();
 }
 
 function opisKarty(id, v) {
@@ -707,7 +732,7 @@ function nowaKarta(adres = 'about:blank', przyjete = null, przegladarka = biezac
   });
   wc.on('destroyed', () => {
     if (konczymy) return;
-    if (okno && !okno.isDestroyed()) okno.contentView.removeChildView(v); // bez tego zamknięta strona zostaje w oknie
+    gdzieKarty.wyjmij(v); // bez tego zamknięta strona zostaje w oknie
     porzucKarte(id);
     karty.delete(id);
     if (aktywna === id) przelacz(nastepnaKarta(przegladarka));
@@ -730,7 +755,7 @@ function nowaKarta(adres = 'about:blank', przyjete = null, przegladarka = biezac
   });
   if (wTle) {
     // Pod widoczną kartą i paskiem: karta, która nigdy nie była w oknie, ma zerowy rozmiar i strona układa się na 0 px.
-    okno.contentView.addChildView(v, 0);
+    gdzieKarty.osadz(v, 0);
     v.setBounds(karty.get(aktywna).getBounds());
     wyslijStan();
   } else {
@@ -745,7 +770,7 @@ function przelacz(id) {
   const o = oknoPrzegladarki();
   const stara = karty.get(aktywna);
   if (stara && aktywna !== id) {
-    o.contentView.removeChildView(stara);
+    gdzieKarty.wyjmij(stara);
     schowajPodpowiedz();
   }
   if (stara) uzyj(aktywna);
@@ -756,7 +781,7 @@ function przelacz(id) {
     if (oknoWidac()) obudz(id);
     biezaca = przegladarkaKarty.get(v);
     ostatniaKarta.set(biezaca, id);
-    o.contentView.addChildView(v);
+    gdzieKarty.osadz(v);
     if (podp) o.contentView.addChildView(podp); // okienko haseł zostaje nad kartą
     pasekNaWierzchu = false;
     ulozWidoki();
@@ -789,7 +814,7 @@ function fokusAdresu() {
 function zamknijKarte(id) {
   const v = karty.get(id);
   if (!v) return;
-  if (okno && !okno.isDestroyed()) okno.contentView.removeChildView(v);
+  gdzieKarty.wyjmij(v);
   porzucKarte(id);
   karty.delete(id);
   if (!v.webContents.isDestroyed()) v.webContents.close();
@@ -902,7 +927,13 @@ function pokaz(karta = null) {
   if (!aktywna) nowaKarta('about:blank');
   if (process.platform === 'darwin') app.dock.show();
   if (o.isMinimized()) o.restore();
-  o.show();
+  otwieramy = true;
+  try {
+    przeniesKarty();
+    o.show();
+  } finally {
+    otwieramy = false;
+  }
   o.focus();
   if (process.platform === 'darwin') app.focus({ steal: true });
   wyslijStan();

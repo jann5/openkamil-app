@@ -13,6 +13,7 @@ import json
 import re
 from typing import Any
 
+from openkamil import sciezki
 from openkamil.aplikacje import skutki
 
 DLUGOSC = 8  # znaków odcisku; wystarczy, bo porównujemy je tylko w ramach jednej zgody
@@ -126,10 +127,6 @@ def widac(a: dict, komu: bool) -> bool:
     return all(any(rola in role for rola, _ in r.values()) for r in _rekordy(a))
 
 
-def _folder(sciezka: str) -> str:
-    return sciezka.rstrip("/").rpartition("/")[0]
-
-
 def wzory(nazwa: str, rodzaj: str, a: dict, komu: bool, skrzynka: str = "") -> frozenset[str]:
     """Odciski miejsca i rodzaju dla jednego działania. `komu`: działanie ma odbiorcę, więc numer samej rzeczy (inny
     każdego dnia) nie jest miejscem. `skrzynka`: rozwiązana, żeby domyślna i wpisana wprost znaczyły to samo."""
@@ -142,7 +139,7 @@ def wzory(nazwa: str, rodzaj: str, a: dict, komu: bool, skrzynka: str = "") -> f
             pary[".skrzynka"] = skrzynka.casefold()
         if nazwa.startswith("dysk_") or rodzaj.startswith("dysk"):
             if next((v for k, v in pary.items() if k.endswith(".akcja")), "") in _DO_FOLDERU:
-                pary = {k: _folder(v) if k.endswith((".plik", ".cel")) else v for k, v in pary.items()}
+                pary = {k: sciezki.folder(v) if k.endswith((".plik", ".cel")) else v for k, v in pary.items()}
         t = json.dumps([nazwa, rodzaj, sorted(pary.items())], ensure_ascii=False)
         wynik.add(hashlib.sha256(t.encode()).hexdigest()[:DLUGOSC])
     return frozenset(wynik)

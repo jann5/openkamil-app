@@ -6,7 +6,6 @@ Nic nie idzie do internetu.
 
 import json
 import re
-import stat
 import threading
 import time
 from datetime import UTC, datetime, timedelta
@@ -18,6 +17,7 @@ from openkamil.__main__ import migruj
 from openkamil.config import ustawienia
 from openkamil.kanaly.teams import BladTeams, BrakLacza
 from openkamil.siec import moglo_dojsc
+from tests.system import tylko_wlasciciel
 
 TENANT = "tenant-1"
 ANIA = "29:ania"
@@ -183,7 +183,7 @@ def test_przycisk_daje_adres_centrali_z_pokojem_komputera_i_jednorazowym_kodem(c
     assert q["pokoj"] == [s.pokoj] and len(q["n"][0]) == 32
     assert t.stan()["czeka"] and not t.stan()["polaczony"]
     # Plik z kodem tylko dla właściciela, a połączenie z pokojem rusza od razu (to samo co dla Slacka).
-    assert stat.S_IMODE((ustawienia().katalog_danych / "teams_centrala.json").stat().st_mode) == 0o600
+    tylko_wlasciciel(ustawienia().katalog_danych / "teams_centrala.json")
     assert czekaj(lambda: p.adresy and "rola=komputer" in p.adresy[0])
 
 

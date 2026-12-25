@@ -19,6 +19,8 @@ from dataclasses import asdict, dataclass
 from typing import Any
 from urllib.parse import urlsplit
 
+from openkamil import sciezki
+
 log = logging.getLogger(__name__)
 MAX_SZCZEGOLU = 70
 
@@ -123,17 +125,21 @@ NARZEDZIA: dict[str, Zdanie] = {
     "dysk_zmien": _z("Porządkuję pliki", "Organising files", "plik"),
     # komputer
     "kod_uruchom": _z("Liczę", "Doing the calculations"),
+    "komputer_bez_ochrony": _z("Pracuję w programie na komputerze", "Working in an app on the computer", "po_co"),
     "powloka_uruchom": _z("Pracuję na swoim komputerze", "Working on my computer", "opis"),
     "ekran_otworz_program": _z("Otwieram program", "Opening an app", "nazwa"),
     "ekran_otworz": _z("Otwieram w programie", "Opening in an app", "sciezka"),
     "ekran_popros_o_zgode": _z("Czekam na Twoją zgodę na komputerze", "Waiting for your permission on the computer"),
     "mac_polecenie": _z("Pracuję w programie na komputerze", "Working in an app on the computer", "co"),
+    "windows_polecenie": _z("Pracuję w programie na komputerze", "Working in an app on the computer", "co"),
     "kalendarz": _z("Zaglądam do kalendarza", "Checking the calendar", "szukaj"),
     "kalendarz_podlacz": _z("Podłączam kalendarz", "Connecting the calendar"),
     "kalendarz_odlacz": _z("Odłączam kalendarz", "Disconnecting the calendar"),
     "mac_kalendarz": _z("Zaglądam do kalendarza", "Checking the calendar", "szukaj"),
     "mac_kalendarz_zmien": _z("Zmieniam kalendarz", "Updating the calendar", "tytul"),
     "mac_kontakty": _z("Szukam w kontaktach", "Searching contacts", "szukaj"),
+    "windows_kalendarz": _z("Zaglądam do kalendarza", "Checking the calendar", "szukaj"),
+    "windows_kontakty": _z("Szukam w kontaktach", "Searching contacts", "szukaj"),
     # przeglądarka
     "przegladarka_otworz": _z("Otwieram stronę", "Opening a site", "adres"),
     "przegladarka_odczyt": _STRONA,
@@ -196,6 +202,7 @@ GRUPY: tuple[tuple[str, Zdanie], ...] = (
     ("przegladark", _z("Pracuję w przeglądarce", "Working in the browser")),
     ("ekran_", _KOMPUTER),
     ("mac_", _KOMPUTER),
+    ("windows_", _KOMPUTER),
     ("powloka_", _z("Pracuję na swoim komputerze", "Working on my computer")),
     ("poczta_", _z("Pracuję w poczcie", "Working in mail")),
     ("pamiec_", _PAMIEC),
@@ -243,7 +250,7 @@ def _wartosc(nazwa: str, w: Any) -> str:
     if "://" in t:
         return urlsplit(t).hostname or "" if " " not in t else ""
     if nazwa in ("plik", "pliki", "nazwa", "nazwy", "sciezka", "folder", "nowa"):
-        t = t.rstrip("/").rsplit("/", 1)[-1]
+        t = sciezki.nazwa(t)
     if nazwa == "usluga":
         t = t[:1].upper() + t[1:]
     return t if len(t) <= MAX_SZCZEGOLU else t[: MAX_SZCZEGOLU - 1].rstrip() + "…"

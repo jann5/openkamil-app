@@ -3,6 +3,7 @@ restart, nadrabianie po uśpieniu i alarm po porażkach."""
 
 import threading
 from datetime import UTC, datetime, timedelta
+from types import SimpleNamespace
 
 import pytest
 from fastapi.testclient import TestClient
@@ -15,6 +16,7 @@ from openkamil.db.modele import Rutyna, ZlecenieWKolejce
 from openkamil.rozmowa import Rozmowa, spoznienie
 from openkamil.rozmowa.model import Odpowiedz, Zlecenie
 from openkamil.rutyny import harmonogram as har
+from openkamil.rutyny import pora as modul_pory
 from openkamil.rutyny.pora import CODZIENNIE, Pora, rozpoznaj
 from tests.test_kolejka_trwala import Kanal, czekaj_az
 
@@ -150,6 +152,13 @@ def nastepna(id_: int) -> datetime:
 
 
 # --- test „gotowe” z planu: codziennie o 9 na DM, trzy dni bez pytań ------------------------------------------------
+
+
+def test_na_windowsie_strefa_ma_nazwe_wiec_zmiana_czasu_nie_przesuwa_rutyn(monkeypatch):
+    monkeypatch.delenv("TZ")
+    monkeypatch.setattr(modul_pory, "sys", SimpleNamespace(platform="win32"))
+    monkeypatch.setattr("openkamil.windows.strefa", lambda: "Europe/London")
+    assert modul_pory.strefa_komputera() == "Europe/London"
 
 
 def test_codziennie_o_9_na_dm_przez_trzy_dni_bez_pytan(swiat):

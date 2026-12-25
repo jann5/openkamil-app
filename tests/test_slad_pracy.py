@@ -21,6 +21,9 @@ class Usluga:
     def konto_do_pracy(self, dostawca, konto):  # noqa: ARG002
         return "claude", SimpleNamespace(obsluguje_system=True), self.konto
 
+    def konto_dziala(self, _konto):
+        pass
+
     def zapewnij_pelny_program(self, dostawca):  # noqa: ARG002
         return None
 

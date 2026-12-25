@@ -57,7 +57,7 @@ class AgyAdapter(ProviderAdapter):
             entry["headers"] = {"Authorization": f"Bearer {req.mcp_token}"}
         path = d / "mcp_config.json"
         fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-        with os.fdopen(fd, "w") as f:
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
             json.dump({"mcpServers": {"kamil": entry}}, f)
         req.workdir_state["mcp_path"] = str(path)
 

@@ -25,8 +25,8 @@ contextBridge.exposeInMainWorld('openkamil', {
     naNowe: (f) => na('pliki-z-zewnatrz', f),
     odbierz: (limit) => ipcRenderer.invoke('pliki-z-zewnatrz-odbierz', limit),
   },
-  /** „Kawałek ekranu”: człowiek zaznacza coś na ekranie, a obraz przychodzi jak plik z zewnątrz. Tylko Mac, na razie za przełącznikiem. */
-  ...(process.platform === 'darwin' && process.env?.OPENKAMIL_KAWALEK_EKRANU === '1' ? { kawalekEkranu: () => ipcRenderer.send('kawalek-ekranu') } : {}),
+  /** „Kawałek ekranu”: człowiek zaznacza coś na ekranie, a obraz przychodzi jak plik z zewnątrz. Na Macu na razie za przełącznikiem. */
+  ...(process.platform === 'win32' || (process.platform === 'darwin' && process.env?.OPENKAMIL_KAWALEK_EKRANU === '1') ? { kawalekEkranu: () => ipcRenderer.send('kawalek-ekranu') } : {}),
   /** „Znajdź…” z menu Edycja. */
   naZnajdz: (f) => na('znajdz', f),
   /** Ekran aplikacji jest gotowy na prośby (np. „pokaż Hasła” z przeglądarki Kamila albo z linku od Kamila). */
@@ -87,4 +87,6 @@ contextBridge.exposeInMainWorld('openkamil', {
     aktualizuj: () => ipcRenderer.invoke('aktualizuj'),
     naZmiane: (f) => na('aktualizacja', f),
   },
+  // Windows: te same przyciski do ustawień mikrofonu co na Macu, prowadzą do Ustawień Windowsa.
+  ...(process.platform === 'win32' ? { mikrofon: { ustawienia: (co) => ipcRenderer.send('mikrofon-ustawienia', co) } } : {}),
 });

@@ -14,6 +14,7 @@ from openkamil import komputer, komputer_linux, pamiec_procesow
 from openkamil.przegladarka import okno
 
 GB = 1024**3
+unix = pytest.mark.skipif(sys.platform == "win32", reason="Python na Windowsie nie ma wywołań Linuksa")
 
 
 def _grupa(k: Path, plik: str, tresc: str) -> None:
@@ -62,6 +63,7 @@ def test_limit_programu_z_kontenera_a_nie_z_calej_maszyny(monkeypatch, kontener,
     assert pamiec_procesow.limit_automatyczny() == 8 * GB
 
 
+@unix
 def test_pamiec_procesu_z_proc_bez_wspoldzielonych_plikow(tmp_path):
     k = tmp_path / "41"
     k.mkdir()
@@ -74,6 +76,7 @@ def test_pamiec_procesu_z_proc_bez_wspoldzielonych_plikow(tmp_path):
     assert pamiec_procesow._zajete_linux(42, 5, tmp_path) == (5, 0)
 
 
+@unix
 def test_przy_braku_pamieci_kamil_ustepuje_ostatni(monkeypatch):
     p = pamiec_procesow
     assert p.USTEPUJE_PROGRAM > 300 > p.USTEPUJE_ZLECENIE > p.USTEPUJE_OKNO > 0  # 300: karta Chromium, 0: Kamil
@@ -128,6 +131,7 @@ def bwrap(monkeypatch):
     monkeypatch.setattr(komputer_linux, "_wynik", None)
 
 
+@unix
 def test_piaskownica_daje_tylko_to_co_trzeba(tmp_path, bwrap):
     zespol = tmp_path / "dane" / "zespol"
     praca, tmp = zespol / "praca", tmp_path / "dane" / "kod-tmp" / "k1"
@@ -156,6 +160,7 @@ def test_piaskownica_daje_tylko_to_co_trzeba(tmp_path, bwrap):
     assert a[-1] == "/usr/bin/true"
 
 
+@unix
 def test_program_ma_siec_tylko_przez_gniazdo_posrednika(tmp_path, bwrap):
     g = tmp_path / "siec.sock"
     for gniazdo in (None, g):
@@ -174,6 +179,7 @@ def test_bez_bubblewrap_nic_nie_rusza_i_wiadomo_co_doinstalowac(tmp_path, monkey
         p.argv(["/usr/bin/true"])
 
 
+@unix
 def test_brak_zgody_serwera_mowi_co_dalej_i_sprawdza_od_nowa(monkeypatch, bwrap):
     wyniki = iter([subprocess.CompletedProcess([], 1, "", "bwrap: No permissions to create new namespace"), None])
     monkeypatch.setattr(
@@ -187,6 +193,7 @@ def test_brak_zgody_serwera_mowi_co_dalej_i_sprawdza_od_nowa(monkeypatch, bwrap)
     assert komputer_linux.brak([], []) == ""
 
 
+@unix
 def test_przegladarka_na_linuksie_z_path_a_bez_niej_jasne_zdanie(monkeypatch):
     monkeypatch.setattr(pamiec_procesow, "LINUX", True)
     monkeypatch.setattr(okno.shutil, "which", lambda n: "/usr/bin/chromium" if n == "chromium" else None)

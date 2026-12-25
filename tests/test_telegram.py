@@ -3,7 +3,6 @@ karty zgody z przyciskami (inline keyboard), Popraw, pliki w obie strony. Wszyst
 do internetu."""
 
 import json
-import os
 import threading
 import time
 
@@ -20,6 +19,7 @@ from openkamil.pamiec import WLASCICIEL, BladPamieci, Gdzie, NieWiadomo
 from openkamil.rozmowa import Miejsce, Odpowiedz, Zlecenie
 from openkamil.rozmowa.postep import Stan, Widok
 from openkamil.zespol import Zespol
+from tests.system import tylko_wlasciciel
 
 from .atrapa_telegrama import ANIA, BOT, GRUPA, JANEK, OBCY, TOKEN, AtrapaTelegrama, klik, od_kamila, wiadomosc
 
@@ -109,7 +109,7 @@ def test_token_zaszyfrowany_i_plik_tylko_dla_wlasciciela(tg):
     p = config.ustawienia().katalog_danych / "telegram.json"
     surowe = p.read_text(encoding="utf-8")
     assert TOKEN not in surowe and TOKEN.split(":")[1] not in surowe
-    assert oct(os.stat(p).st_mode & 0o777) == "0o600"
+    tylko_wlasciciel(p)
     assert "deleteWebhook" in tg.atrapa.metody()
     s = tg.m.stan()
     assert s["polaczony"] and s["bot"] == "kamil_test_bot"

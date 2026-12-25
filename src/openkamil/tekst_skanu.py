@@ -1,5 +1,5 @@
 """Tekst ze skanu i ze zdjęcia dokumentu, odczytany na tym komputerze: na Macu rozpoznawaniem tekstu z macOS, na
-serwerze Tesseractem w piaskownicy (`tesseract`).
+Windowsie jego wbudowanym rozpoznawaniem (`tekst_skanu_windows`), na serwerze Tesseractem w piaskownicy (`tesseract`).
 
 Nic nie wychodzi z komputera. Odczyt z obrazu bywa błędny, a pewność, którą podaje system, tego
 nie pokazuje. Dlatego każda strona jest czytana dwa razy, w dwóch wielkościach i na dwa sposoby, a liczby, które wyszły
@@ -33,8 +33,10 @@ from datetime import date
 from pathlib import Path
 from typing import Any
 
-from openkamil import tesseract
+from openkamil import tekst_skanu_windows, tesseract
+from openkamil.jezyk_okna import z_przekladem
 from openkamil.pamiec import BladPamieci
+from openkamil.zdania_serwera import tu
 
 log = logging.getLogger(__name__)
 
@@ -115,12 +117,16 @@ class Strona:
 
 
 def mozna() -> bool:
+    if tekst_skanu_windows.jest():
+        return tekst_skanu_windows.mozna()
     if sys.platform == "darwin":
         return os.access(OSASCRIPT, os.X_OK)
     return tesseract.mozna()
 
 
 def gdzie() -> str:
+    if tekst_skanu_windows.jest():
+        return tu("na tym komputerze")
     return "na tym Macu" if sys.platform == "darwin" else "na tym serwerze"
 
 
@@ -179,6 +185,17 @@ def _rozpoznaj(obrazy: list[Path], *, wiersze: bool = False) -> tuple[list[list 
 
 def _uruchom(obrazy: list[Path], *, wiersze: bool = False) -> tuple[list[list | None], bool]:
     """Osobny proces: po pracy oddaje całą pamięć."""
+    if tekst_skanu_windows.jest():
+        try:
+            return tekst_skanu_windows.czytaj(obrazy, wiersze=wiersze)
+        except (OSError, subprocess.SubprocessError, ValueError, KeyError) as e:
+            log.warning("rozpoznawanie tekstu: %s %s", type(e).__name__, (getattr(e, "stderr", b"") or b"")[:600])
+            raise BladOdczytu(
+                z_przekladem(
+                    "rozpoznawanie tekstu Windows teraz nie zadziałało",
+                    "Windows text recognition did not work just now",
+                )
+            ) from e
     if sys.platform != "darwin":
         return tesseract.czytaj(obrazy, wiersze=wiersze)
     try:

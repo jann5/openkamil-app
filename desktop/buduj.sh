@@ -71,6 +71,9 @@ BIBLIOTEKI="$(cd "$REPO" && uv run --managed-python --python-platform aarch64-ap
   --add-data "$REPO/src/openkamil/umiejetnosci_gotowe:openkamil/umiejetnosci_gotowe" \
   --add-data "$BIBLIOTEKI/docx/parts/__init__.py:docx/parts" --add-data "$BIBLIOTEKI/pptx/oxml/__init__.py:pptx/oxml" \
   --distpath "$REPO/desktop/build" --workpath "$TMP/work" --specpath "$TMP" desktop/kamil_wejscie.py)
+# Filmy i zdjęcia HEIC bez bibliotek na licencji GPL (x264, x265), które przychodzą w pakietach av i pillow-heif.
+./biblioteki_bez_gpl.sh build/kamil/_internal
+node bez-gpl.js build/kamil
 node wymagany-system.js build/kamil
 # Żadna biblioteka nie leży w paczce dwa razy (na wierzchu i w folderze swojego pakietu).
 PODWOJNE="$(cd build/kamil/_internal && for f in *.dylib; do [ -L "$f" ] || find . -path "*/.dylibs/$f"; done)"
@@ -89,6 +92,8 @@ printf '%s\n' 'import io, struct' 'from faster_whisper import decode_audio' 'fro
   'b = io.BytesIO(b"RIFF" + struct.pack("<I4s4sIHHIIHH4sI", 36 + len(d), b"WAVE", b"fmt ", 16, 1, 1, 16000, 32000, 2, 16, b"data", len(d)) + d)' \
   'assert len(decode_audio(b)) == 16000' 'get_vad_model()' > "$TMP/mowa.py"
 build/kamil/kamil skrypt "$TMP/mowa.py"
+# Zdjęcie HEIC, filmy i nagrania we wszystkich obiecanych formatach czytają się na podmienionych bibliotekach.
+build/kamil/kamil skrypt "$REPO/desktop/media_paczki.py"
 # Cały kod Kamila, jego biblioteki i pliki są w środku i się wczytują. Bez tego brak wychodzi dopiero u człowieka.
 # shellcheck disable=SC2086
 (cd "$REPO" && uv run --managed-python python desktop/zawartosc_paczki.py $KOMPUTER) > "$TMP/zawartosc.py"
@@ -202,6 +207,7 @@ else
   spakuj_mocniej
 fi
 node wymagany-system.js dist/mac-arm64/OpenKamil.app
+node bez-gpl.js dist/mac-arm64/OpenKamil.app
 ls -la dist/*.dmg
 # Opis wydania do /pobierz/wersja.json (przycisk „Aktualizuj” w aplikacji). Dalej, poza budowaniem:
 #   OPENKAMIL_KLUCZ_PODPISU=<klucz.pem> node wydanie.js podpisz dist/OpenKamil-mac.json

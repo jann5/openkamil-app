@@ -1,5 +1,9 @@
 """Komputer Kamila: kod w Pythonie w piaskownicy. Działa, robi pliki do wątku, a poza folderem zespołu nic nie widzi."""
 
+import os
+import sys
+import threading
+
 import pytest
 
 from openkamil import config, komputer, narzedzia, pamiec_procesow, zachowanie
@@ -7,7 +11,9 @@ from openkamil.__main__ import migruj
 from openkamil.pamiec import Gdzie
 
 GDZIE = Gdzie("wlasciciel", "slack:T1", autor="UANIA")
-mac = pytest.mark.skipif(not komputer.dostepny(), reason="na tym komputerze nie ma piaskownicy")
+# Te programy mówią po uniksowemu; na Windowsie to samo sprawdza tests/windows/test_komputer.py.
+WINDOWS = sys.platform == "win32"
+mac = pytest.mark.skipif(WINDOWS or not komputer.dostepny(), reason="tu nie ma piaskownicy z powłoką Uniksa")
 
 
 @pytest.fixture(autouse=True)
@@ -16,6 +22,7 @@ def baza():
     migruj()
 
 
+@pytest.mark.skipif(WINDOWS, reason="profil sandbox-exec jest tylko na macOS i ma ścieżki z ukośnikiem")
 def test_profil_domyslnie_zabrania_i_nie_daje_sieci(tmp_path):
     p = komputer.profil(tmp_path / "praca", tmp_path / "tmp", [tmp_path / "py"], [tmp_path / "py" / "python"])
     assert "(deny default)" in p
@@ -205,6 +212,7 @@ def test_narzedzie_kod_uruchom_oddaje_plik():
 def test_wylaczony_bez_piaskownicy(monkeypatch):
     monkeypatch.setattr(komputer, "dostepny", lambda: False)
     monkeypatch.setattr(pamiec_procesow, "LINUX", False)
+    monkeypatch.setattr(komputer.komputer_windows, "WINDOWS", False)  # tam narzędzie zostaje i samo mówi, czego brak
     assert not komputer.wlaczone()
     assert "kod_uruchom" not in narzedzia.bezposrednie()
 
@@ -605,3 +613,25 @@ def test_excel_z_formulami_wychodzi_z_wynikami(tmp_path):
     w = komputer.uruchom(kod, tmp_path / "praca", wyniki=tmp_path / "wyniki")
     assert load_workbook(w.pliki[0], data_only=True).active["A3"].value == 300.5
     assert "Do poprawy przed oddaniem" in komputer.opis_wyniku(w) and "A4 #DIV/0!" in komputer.opis_wyniku(w)
+
+
+@mac
+@pytest.mark.parametrize("co", ["do_watku", ".w_tle"])
+def test_program_nie_zabiera_cudzych_plikow_przez_dowiazanie(tmp_path, co):
+    """Program sam nie przeczyta cudzego folderu, ale mógł podstawić do niego dowiązanie. Kamil działa poza piaskownicą,
+    więc nie może za nim pójść: ani zabrać plików do wątku, ani posprzątać ich jako starych katalogów."""
+    cudze = tmp_path / "Dokumenty"
+    (cudze / "stare").mkdir(parents=True)
+    (cudze / "stare" / "umowa.txt").write_text("umowa")
+    (cudze / "faktura.txt").write_text("faktura")
+    os.utime(cudze / "stare", (0, 0))
+    praca = komputer.katalog("slack:T1")
+    kod = f"import os, shutil; shutil.rmtree({co!r}, ignore_errors=True); os.symlink({str(cudze)!r}, {co!r})"
+    w = komputer.uruchom(kod, praca, wyniki=tmp_path / "wyniki")
+    assert w.kod_wyjscia == 0, w.wyjscie
+    assert w.pliki == []
+    koniec = threading.Event()
+    z = komputer.uruchom_w_tle("echo ok > $DO_WATKU/ok.txt", praca, lambda _: koniec.set())
+    assert koniec.wait(30)
+    assert [p.name for p in z.wynik.pliki] == ["ok.txt"]
+    assert sorted(p.name for p in cudze.rglob("*")) == ["faktura.txt", "stare", "umowa.txt"]

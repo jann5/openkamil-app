@@ -13,6 +13,7 @@ const ratunek = require('./ratunek-aktualizacji');
 const przyczynaStartu = require('./przyczyna-startu');
 const blokadaStartu = require('./blokada-startu');
 const raportProblemu = require('./raport-problemu');
+const windows = require('./windows');
 const przekaznik = require('./przekaznik');
 const zaproszenie = require('./zaproszenie');
 const przegladarka = require('./przegladarka');
@@ -21,7 +22,7 @@ const sejf = require('./sejf');
 const { kluczDanych } = require('./klucz-danych');
 const { schowajOkno } = require('./chowanie');
 const { skrzynka, plikiZArgumentow } = require('./pliki-z-zewnatrz');
-const { kawalekEkranu, nazwaObrazu } = require('./kawalek-ekranu');
+const { kawalekEkranu, nazwaObrazu, zaznacz, zaznaczWOknie } = require('./kawalek-ekranu');
 const { sciezkaProgramow } = require('./sciezka-programow');
 const menu = require('./menu-aplikacji');
 const teksty = require('./teksty-aplikacji');
@@ -30,8 +31,9 @@ const T = () => teksty.t();
 // Tryb deweloperski (desktop/dev.sh): Kamil prosto z kodu w src/ (restart po zmianie pliku .py), ekrany z serwera Vite
 // (zmiany widać od razu). Osobna nazwa, katalog danych i port: zainstalowana aplikacja OpenKamil działa obok bez zmian.
 const DEV = !app.isPackaged && process.env.OPENKAMIL_DEV === '1';
-// Wyłączone do pierwszej próby na prawdziwym Macu (wymaga zgody na nagrywanie ekranu). Ten sam warunek jest w preload.js.
-const KAWALEK_EKRANU = process.platform === 'darwin' && process.env.OPENKAMIL_KAWALEK_EKRANU === '1';
+// Na Macu wyłączone do pierwszej próby na prawdziwym komputerze (wymaga zgody na nagrywanie ekranu). Windows takiej zgody nie ma.
+// Ten sam warunek jest w preload.js.
+const KAWALEK_EKRANU = process.platform === 'win32' || (process.platform === 'darwin' && process.env.OPENKAMIL_KAWALEK_EKRANU === '1');
 const REPO = path.join(__dirname, '..');
 if (DEV) {
   app.setName('OpenKamil Dev');
@@ -47,6 +49,8 @@ const SCHEMAT = 'openkamil';
 const NA_WINDOWS = process.platform === 'win32';
 // Start razem z komputerem: na Windows aplikacja dostaje wtedy --w-tle (macOS sam mówi, że to start z logowaniem).
 const AUTOSTART = NA_WINDOWS ? { args: ['--w-tle'] } : {};
+// Wylogowanie i wyłączenie Windowsa nie wysyła „before-quit”: Kamil kończy pracę, zanim system go zabije w pół zapisu.
+if (NA_WINDOWS) windows.przygotuj({ app, koniecSystemu: () => zatrzymajKamila() });
 
 // Przeglądarka Kamila działa w ukrytym oknie aplikacji: strony nie mogą w nim zasypiać (ustawienia przed „ready”).
 przegladarka.przygotuj();
@@ -123,12 +127,7 @@ function uruchomKamila() {
   const log = fs.openSync(logi(), 'a');
   // Środowisko od zera: tylko to, czego potrzebuje system i programy dostawców (bez kluczy i zmiennych z powłoki).
   const systemowe = NA_WINDOWS
-    ? Object.fromEntries(
-        ['PATH', 'SYSTEMROOT', 'WINDIR', 'COMSPEC', 'PATHEXT', 'TEMP', 'TMP', 'USERNAME', 'USERPROFILE', 'APPDATA', 'LOCALAPPDATA',
-          'HOMEDRIVE', 'HOMEPATH', 'PROGRAMDATA', 'PROGRAMFILES', 'PROGRAMFILES(X86)', 'NUMBER_OF_PROCESSORS', 'PROCESSOR_ARCHITECTURE']
-          .map((k) => [k, process.env[k]])
-          .filter(([, v]) => v),
-      )
+    ? windows.srodowisko()
     : {
         // Programy z Homebrew i /usr/local (node, gh, ffmpeg, python) też, żeby Kamil mógł ich używać jak w Terminalu.
         PATH: sciezkaProgramow(),
@@ -157,18 +156,20 @@ function uruchomKamila() {
     ...(kluczBazDanych() ? { OPENKAMIL_KLUCZ_DANYCH: kluczBazDanych() } : {}),
   };
   const serwer = ['serwer', '--host', '127.0.0.1', '--port', String(PORT)];
-  const venv = path.join(REPO, '.venv', 'bin');
+  const venv = path.join(REPO, '.venv', NA_WINDOWS ? 'Scripts' : 'bin');
   const [program, argumenty] = DEV
     ? [path.join(venv, 'watchfiles'), ['--filter', 'python', [path.join(venv, 'python'), '-m', 'openkamil', ...serwer].join(' '), path.join(REPO, 'src')]]
     : [zasob('kamil', NA_WINDOWS ? 'kamil.exe' : 'kamil'), serwer];
   kamil = spawn(program, argumenty, {
     cwd: path.join(dane(), 'dane'),
     env,
-    stdio: ['ignore', log, log],
+    // Windows nie ma sygnału „skończ, proszę”: Kamil kończy pracę, gdy zamkniemy mu wejście (windows.js).
+    stdio: [NA_WINDOWS && !DEV ? 'pipe' : 'ignore', log, log],
     windowsHide: true,
   });
   kamil.on('exit', (kod, sygnal) => {
     fs.closeSync(log);
+    if (kamil?.zamkniety) [kod, sygnal] = [null, 'SIGTERM']; // Windows: zamknęliśmy go sami, to nie awaria
     kamil = null;
     if (konczymy) return;
     try {
@@ -219,8 +220,27 @@ function uruchomKamilaPonownie() {
     ponownyStart = null;
   }
   // Działający, ale głuchy Kamil: kończymy go, a obsługa „exit” uruchomi go ponownie. Bez procesu: start od razu.
-  if (kamil) kamil.kill('SIGTERM');
+  if (kamil) zakonczProces(kamil);
   else uruchomKamila();
+}
+
+/** Windows: czym zakończyć Kamila, który nie skończył na prośbę (polecenie `zamknij` w kamil_wejscie.py). */
+function pomocPrzyZamykaniu() {
+  const pomoc = DEV ? [path.join(REPO, '.venv', 'Scripts', 'python.exe'), path.join(REPO, 'desktop', 'kamil_wejscie.py')] : [zasob('kamil', 'kamil.exe')];
+  return { pomoc: [...pomoc, 'zamknij'], env: { ...windows.srodowisko(), OPENKAMIL_KATALOG_CLI: path.join(dane(), 'programy') } };
+}
+
+/** Koniec procesu Kamila. Windows nie zamyka razem z nim programów, które uruchomił, więc tam robimy to osobno. */
+function zakonczProces(proces) {
+  if (NA_WINDOWS) windows.zamknijDrzewo(proces, pomocPrzyZamykaniu());
+  else proces.kill('SIGTERM');
+}
+
+/** Aplikacja kończy pracę: Kamil też, i nie wstaje ponownie. */
+function zatrzymajKamila() {
+  konczymy = true;
+  if (ponownyStart) clearTimeout(ponownyStart);
+  if (kamil) zakonczProces(kamil);
 }
 
 /** Odpowiedź Kamila uruchomionego przez tę aplikację albo null (nie odpowiada albo to cudzy Kamil). */
@@ -310,6 +330,29 @@ function pokazZaslone(win) {
   return z;
 }
 
+/** Windows: okno mieści się nad paskiem zadań także przy powiększeniu 200%, a w ciemnym motywie nie błyska na jasno. */
+function wygladNaWindowsie() {
+  const { screen, nativeTheme } = require('electron');
+  const miejsce = screen.getDisplayNearestPoint(screen.getCursorScreenPoint()).workAreaSize;
+  return {
+    ...windows.rozmiarOkna(miejsce, { width: 1180, height: 820, minWidth: 820, minHeight: 600 }),
+    ...(nativeTheme.shouldUseDarkColors ? { backgroundColor: '#0e1430' } : {}),
+  };
+}
+
+/** Pierwsze zamknięcie okna na Windowsie: raz mówimy, że Kamil pracuje dalej i gdzie jest jego ikona. */
+function powiedzOZasobniku() {
+  const znacznik = path.join(dane(), 'ikona-obok-zegara');
+  if (fs.existsSync(znacznik) || !Notification.isSupported()) return;
+  fs.writeFileSync(znacznik, new Date().toISOString());
+  const [title, body] = T().ikona.wTle;
+  const n = new Notification({ title, body });
+  n.on('click', () => pokazOkno());
+  n.show();
+}
+
+const liczbaNaPasku = () => windows.pokazLiczbe(okno, ileCzeka, T().ikona.czeka(ileCzeka), nativeImage);
+
 async function pokazOkno() {
   if (process.platform === 'darwin') app.dock.show();
   if (okno) {
@@ -328,8 +371,10 @@ async function pokazOkno() {
     title: 'OpenKamil',
     backgroundColor: '#f1f4fe',
     show: false,
+    ...(NA_WINDOWS ? wygladNaWindowsie() : {}),
     webPreferences: { contextIsolation: true, sandbox: true, nodeIntegration: false, preload: path.join(__dirname, 'preload.js') },
   });
+  if (NA_WINDOWS) okno.on('show', () => liczbaNaPasku()); // schowane okno znika z paska zadań razem z liczbą
   // Nowa strona w oknie: prośby do ekranu (np. „pokaż Hasła”) czekają, aż ekran aplikacji powie, że jest gotowy.
   okno.webContents.on('did-start-navigation', (d) => {
     if (d.isMainFrame && !d.isSameDocument) ekranGotowy = false;
@@ -357,6 +402,7 @@ async function pokazOkno() {
     if (!konczymy) {
       e.preventDefault();
       schowajOkno(okno); // z pełnego ekranu najpierw wychodzi, inaczej Mac zostawia czarny ekran
+      if (NA_WINDOWS) powiedzOZasobniku();
     }
   });
   // Po aktualizacji: Kamil odpowiada i jego ekran jest w oknie, więc poprzednia wersja może zniknąć z dysku.
@@ -474,7 +520,7 @@ async function zapiszRaport(win = null) {
     const tekst = raportProblemu.raport({
       dane: [
         ['wersja', wersja],
-        ['system', `${process.platform === 'darwin' ? 'macOS' : process.platform} ${process.getSystemVersion()}, ${process.arch}`],
+        ['system', `${NA_WINDOWS ? windows.nazwaSystemu(process.getSystemVersion()) : `${process.platform === 'darwin' ? 'macOS' : process.platform} ${process.getSystemVersion()}`}, ${process.arch}`],
         ['pamiec', gb(os.totalmem())],
         ['dysk', dysk],
         ['stan', T().stan[stanKamila]],
@@ -603,9 +649,65 @@ function menuPlikow() {
   ] };
 }
 
+/** Windows: ten sam plik i te same zasady co na Macu, plus Pulpit, Dokumenty i Pobrane przeniesione poza folder domowy. */
+function menuPlikowWindows() {
+  const plik = path.join(dane(), 'dane', 'foldery-mac.json');
+  const dom = app.getPath('home');
+  const znane = ['desktop', 'documents', 'downloads'].map((n) => {
+    try {
+      return app.getPath(n);
+    } catch {
+      return null; // folder wskazuje na odłączony dysk
+    }
+  });
+  function zapisz(lista) {
+    try {
+      fs.mkdirSync(path.dirname(plik), { recursive: true });
+      fs.writeFileSync(`${plik}.tmp`, JSON.stringify(lista), { mode: 0o600 });
+      fs.renameSync(`${plik}.tmp`, plik);
+    } catch {
+      dialog.showErrorBox(T().pliki.tytul, T().pliki.bladZapisu);
+    }
+    odswiezMenu();
+  }
+  let foldery = [];
+  if (!fs.existsSync(plik)) {
+    // Brak pliku to dla Kamila sam folder domowy. Foldery spoza niego trzeba mu zapisać wprost.
+    foldery = windows.domyslneFoldery(dom, znane);
+    if (foldery.length > 1) {
+      try {
+        fs.mkdirSync(path.dirname(plik), { recursive: true });
+        fs.writeFileSync(plik, JSON.stringify(foldery), { mode: 0o600 });
+      } catch {
+        foldery = [dom];
+      }
+    }
+  } else {
+    try {
+      const lista = JSON.parse(fs.readFileSync(plik, 'utf8'));
+      if (Array.isArray(lista)) foldery = lista.filter((f) => typeof f === 'string' && path.isAbsolute(f));
+    } catch { /* uszkodzony plik: nic nie jest udostępnione, tak samo widzi to Kamil */ }
+  }
+  return windows.menuPlikow({
+    dom, znane, foldery, zapisz, odswiez: odswiezMenu, t: T().pliki,
+    okienka: {
+      pytaj: async (opcje) => (await dialog.showMessageBox(opcje)).response,
+      wybierz: async (opcje) => (await dialog.showOpenDialog(opcje)).filePaths,
+      blad: (tytul, tekst) => dialog.showErrorBox(tytul, tekst),
+    },
+  });
+}
+
+/** Czy Kamil startuje razem z komputerem. Windows pozwala to wyłączyć także w Menedżerze zadań i wtedy pole ma być puste. */
+function startujeZKomputerem() {
+  const s = app.getLoginItemSettings(AUTOSTART);
+  return s.openAtLogin && (!NA_WINDOWS || s.executableWillLaunchAtLogin !== false);
+}
+
 function odswiezMenu() {
   if (!tray) return;
-  const start = app.getLoginItemSettings(AUTOSTART).openAtLogin;
+  if (NA_WINDOWS) liczbaNaPasku();
+  const start = startujeZKomputerem();
   const t = T().ikona;
   const stan = T().stan[stanKamila];
   tray.setToolTip(`OpenKamil: ${ileCzeka ? t.czeka(ileCzeka) : stan}`);
@@ -616,7 +718,7 @@ function odswiezMenu() {
       { label: t.otworz, click: () => pokazOkno() },
       ...(KAWALEK_EKRANU ? [{ label: t.kawalekEkranu, click: () => void wezKawalekEkranu() }] : []),
       ...(most ? [{ label: t.oknoInternetowe, click: () => przegladarka.pokaz() }] : []),
-      ...(process.platform === 'darwin' ? [menuPlikow()] : []),
+      ...(process.platform === 'darwin' ? [menuPlikow()] : NA_WINDOWS ? [menuPlikowWindows()] : []),
       { label: t.hasla, click: () => sejf.pokaz() },
       { label: stan, enabled: false },
       { type: 'separator' },
@@ -685,14 +787,17 @@ async function sprawdzRecznie() {
   }
 }
 
-/** Menu aplikacji na Macu (pasek u góry ekranu) w języku okna: szablon w menu-aplikacji.js, napisy w teksty-aplikacji.js. */
+/**
+ * Menu aplikacji w języku okna: na Macu pasek u góry ekranu, na Windowsie ukryte, dla skrótów. Szablony w menu-aplikacji.js,
+ * napisy w teksty-aplikacji.js.
+ */
 function menuAplikacji() {
-  if (process.platform !== 'darwin') return;
+  if (process.platform !== 'darwin' && !NA_WINDOWS) return;
   Menu.setApplicationMenu(
     Menu.buildFromTemplate(
-      menu.szablonMenuMac({
+      menu[NA_WINDOWS ? 'szablonMenuWindows' : 'szablonMenuMac']({
         nazwa: app.name,
-        menuPlikow: menuPlikow(),
+        menuPlikow: NA_WINDOWS ? null : menuPlikow(),
         deweloper: !app.isPackaged,
         akcje: {
           sprawdzAktualizacje: () => void sprawdzRecznie(),
@@ -711,8 +816,7 @@ function menuAplikacji() {
 }
 
 function zakoncz() {
-  konczymy = true;
-  if (kamil) kamil.kill('SIGTERM');
+  zatrzymajKamila();
   app.quit();
 }
 
@@ -790,7 +894,7 @@ ipcMain.handle('pliki-z-zewnatrz-odbierz', (e, limit) => (zEkranu(e) ? plikiZZew
 // „Kawałek ekranu” z menu ikony albo z „+” w polu wiadomości. Zaznacza człowiek; do pola idzie tylko ten kawałek.
 let zPelnegoEkranu = false;
 const wezKawalekEkranu = kawalekEkranu({
-  wolno: () => systemPreferences.getMediaAccessStatus('screen') === 'granted',
+  wolno: () => NA_WINDOWS || systemPreferences.getMediaAccessStatus('screen') === 'granted',
   async popros() {
     const t = T().ekran;
     const opcje = { type: 'info', message: t.zgoda, detail: t.zgodaOpis, buttons: [t.ustawienia, t.nieTeraz], defaultId: 0, cancelId: 1 };
@@ -807,13 +911,15 @@ const wezKawalekEkranu = kawalekEkranu({
       const zaraz = () => setTimeout(gotowe, 250); // okno znika z animacją
       zPelnegoEkranu = Boolean(okno && !okno.isDestroyed() && okno.isFullScreen());
       if (!zPelnegoEkranu) {
-        app.hide();
+        if (NA_WINDOWS) okno?.hide();
+        else app.hide();
         return zaraz();
       }
       okno.once('hide', zaraz);
       schowajOkno(okno);
     }),
   pokaz: () => wrocPoEkranie(),
+  obraz: () => (NA_WINDOWS ? zaznaczWOknie({ screen: require('electron').screen, desktopCapturer, BrowserWindow, wskazowka: T().ekran.wskazowka }) : zaznacz()),
   oddaj(dane) {
     plikiZZewnatrz.dodaj([{ nazwa: nazwaObrazu(T().ekran.nazwaPliku), dane }]);
     wrocPoEkranie();
@@ -882,12 +988,12 @@ ipcMain.on('powiadom', (e, dane) => {
 // Przycisk w oknie aplikacji: pokaż przeglądarkę Kamila (podgląd albo logowanie na stronie).
 ipcMain.on('przegladarka-pokaz', (e) => zOkna(e) && most && przegladarka.pokaz());
 // Dyktowanie bez zgody na mikrofon albo bez mikrofonu: właściwa strona Ustawień systemowych (tylko te dwa adresy).
-const USTAWIENIA_MIKROFONU = {
+const USTAWIENIA_MIKROFONU = NA_WINDOWS ? windows.USTAWIENIA_MIKROFONU : {
   zgoda: 'x-apple.systempreferences:com.apple.preference.security?Privacy_Microphone',
   wejscie: 'x-apple.systempreferences:com.apple.Sound-Settings.extension?input',
 };
 ipcMain.on('mikrofon-ustawienia', (e, co) => {
-  if (!zOkna(e) || process.platform !== 'darwin' || !Object.hasOwn(USTAWIENIA_MIKROFONU, co)) return;
+  if (!zOkna(e) || process.platform === 'linux' || !Object.hasOwn(USTAWIENIA_MIKROFONU, co)) return;
   void shell.openExternal(USTAWIENIA_MIKROFONU[co]);
 });
 // Język z okna (Ustawienia → Ogólne): menu na pasku i menu ikony przechodzą na ten sam język.
@@ -932,7 +1038,14 @@ ipcMain.handle('wiedza-wybierz-plik-bazy', async (e) => {
 ipcMain.handle('rutyny-wybierz-plik', async (e) => {
   if (!zOkna(e)) return null;
   const rodzic = BrowserWindow.fromWebContents(e.sender);
-  const properties = process.platform === 'darwin' ? ['openFile', 'openDirectory'] : ['openFile'];
+  let properties = process.platform === 'darwin' ? ['openFile', 'openDirectory'] : ['openFile'];
+  if (NA_WINDOWS) {
+    const t = T().wybor;
+    const pytanie = { type: 'question', title: 'OpenKamil', message: t.plikCzyFolder, buttons: [t.plik, t.folder, t.anuluj], defaultId: 0, cancelId: 2, noLink: true };
+    const { response } = await dialog.showMessageBox(rodzic, pytanie);
+    if (response === 2) return null;
+    if (response === 1) properties = ['openDirectory'];
+  }
   const opcje = { title: T().wybor.obserwowany, buttonLabel: T().wybor.obserwuj, properties };
   const w = rodzic ? await dialog.showOpenDialog(rodzic, opcje) : await dialog.showOpenDialog(opcje);
   return w.canceled || !w.filePaths.length ? null : w.filePaths[0];
@@ -959,8 +1072,7 @@ app.on('window-all-closed', () => {}); // bez okna aplikacja (i Kamil) działa d
 app.on('before-quit', () => {
   // Człowiek zamyka działającą aplikację: to nie awaria nowej wersji, więc poprzednia nie wraca.
   if (!nieWstal) ratunek.potwierdz(dane(), 'zamknieta');
-  konczymy = true;
-  if (kamil) kamil.kill('SIGTERM');
+  zatrzymajKamila();
 });
 
 app.whenReady().then(async () => {
@@ -1041,6 +1153,7 @@ app.whenReady().then(async () => {
     czyPracuje: kamilPracuje,
   });
   uruchomKamila();
+  if (NA_WINDOWS) windows.czuwanie({ blokada: require('electron').powerSaveBlocker, pracuje: kamilPracuje });
   if (startZeStrony && startZeStrony.startsWith(`${SCHEMAT}://polacz`)) obsluzAdres(startZeStrony);
   if (startZeStrony) zaproszenie.przyjmij(startZeStrony);
   // Start razem z komputerem: bez okna, Kamil pracuje w tle. Ręczne uruchomienie: od razu okno.

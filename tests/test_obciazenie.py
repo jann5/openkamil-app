@@ -124,7 +124,7 @@ def test_odlozone_przez_limit_po_restarcie_dalej_czeka_na_zrobienie(kolejka):
 # odpowiedzi, a zlecenia od 4 wzwyż w trakcie pracy.
 SERWER = textwrap.dedent(
     """
-    import json, sys, time
+    import json, sys, threading, time
     from openkamil import kolejka as kol
     from openkamil.db import sesja
     from openkamil.db.modele import ZlecenieWKolejce
@@ -132,11 +132,12 @@ SERWER = textwrap.dedent(
     from openkamil.rozmowa.model import Rodzaj, Zdarzenie
 
     plik, etap = sys.argv[1], sys.argv[2]
+    wpis = threading.Lock()  # na Windowsie dwa dopiski w tej samej chwili trafiłyby w to samo miejsce pliku
 
     class Kanal:
         nazwa = "slack"
         def odpisz(self, m, tekst, wzmianka, przycisk=None):
-            with open(plik, "a", encoding="utf-8") as f:
+            with wpis, open(plik, "a", encoding="utf-8") as f:
                 f.write(json.dumps([m.watek, tekst]) + "\\n")
             return str(time.time_ns())
         def napisz(self, rozmowa, tekst):
@@ -197,7 +198,9 @@ def test_proces_zabity_w_polowie_dziesieciu_zlecen(tmp_path):
             w = s.query(ZlecenieWKolejce).order_by(ZlecenieWKolejce.id).all()
             if len(w) < 10:  # serwer jeszcze przyjmuje zlecenia: to, czego nie zapisał, nie mogłoby wrócić
                 return False
-            return [x.stan for x in w].count("pracuje") == 3 and '"odpowiedziane": true' in w[1].dane
+            # Odpowiedź wychodzi chwilę przed zapisem „gotowe”, więc samo „trzy pracują” bywa prawdą, zanim ruszy 5.
+            stany_w = ["gotowe", "pracuje", "gotowe", "gotowe", "pracuje", "pracuje", *["czeka"] * 4]
+            return [x.stan for x in w] == stany_w and '"odpowiedziane": true' in w[1].dane
 
     p = uruchom("pierwszy")
     try:

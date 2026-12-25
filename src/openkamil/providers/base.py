@@ -13,11 +13,11 @@ from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field
 from typing import Protocol
 
-from openkamil import pamiec_procesow
+from openkamil import pamiec_procesow, procesy
 from openkamil.siec_firmowa import ukryj
 
 from . import uzycie
-from .accounts import Account, AccountError, AccountStore
+from .accounts import NA_WINDOWS, Account, AccountError, AccountStore
 from .events import Event, error_event
 
 log = logging.getLogger("openkamil.providers")
@@ -132,6 +132,8 @@ class RunRequest:
     grafika: bool = False
     # Tu trafiają adresy, które model otworzył wbudowanym narzędziem dostawcy (odnosniki.py).
     otwarte: list[str] = field(default_factory=list, repr=False, compare=False)
+    # Wołane, gdy model użył pierwszego narzędzia: dostawca przyjął logowanie, praca naprawdę ruszyła.
+    przy_pracy: Callable[[], None] | None = field(default=None, repr=False, compare=False)
 
 
 class ProviderAdapter(ABC):
@@ -256,20 +258,25 @@ class ProviderAdapter(ABC):
         return self.exe + self.login_args()
 
     def login_env(self, acct: Account) -> dict[str, str]:
-        return self._env(acct)
+        return self.store.do_logowania(acct, self._env(acct))
+
+    def _krotkie(self, args: list[str], env: dict[str, str], cwd: str, timeout: int) -> subprocess.CompletedProcess:
+        """Krótkie pytanie do programu dostawcy (stan, zużycie, modele). Po czasie: `subprocess.TimeoutExpired`."""
+        opcje = {"env": env, "cwd": cwd, "text": True, "encoding": "utf-8", "errors": "replace"}
+        if NA_WINDOWS:  # po czasie musi zejść całe drzewo: potomek trzymający wyjście zawiesiłby Kamila na zawsze
+            return procesy.wykonaj(self.polecenie(args), timeout, **opcje)
+        return subprocess.run(  # noqa: S603  (argv z adaptera, bez powłoki, środowisko z allowlisty)
+            self.polecenie(args),
+            capture_output=True,
+            timeout=timeout,
+            stdin=subprocess.DEVNULL,
+            **AccountStore.opcje_procesu(),
+            **opcje,
+        )
 
     def status(self, acct: Account, timeout: int = 30) -> Status:
         try:
-            p = subprocess.run(  # noqa: S603  (argv z adaptera, bez powłoki, środowisko z allowlisty)
-                self.polecenie(self.status_args()),
-                env=self._env(acct),
-                cwd=str(acct.home),
-                capture_output=True,
-                text=True,
-                timeout=timeout,
-                **AccountStore.opcje_procesu(),
-                stdin=subprocess.DEVNULL,
-            )
+            p = self._krotkie(self.status_args(), self._env(acct), str(acct.home), timeout)
         except (OSError, subprocess.TimeoutExpired) as e:
             return _bez_odpowiedzi(self.name, e)
         return self.parse_status(p.returncode, ukryj((p.stdout or "") + (p.stderr or "")))
@@ -278,16 +285,7 @@ class ProviderAdapter(ABC):
         """Czy człowiek ma na tym komputerze własne, zalogowane CLI (domyślna konfiguracja, bez naszych katalogów kont).
         Pyta samo CLI o status; nie dotyka poświadczeń. Tylko dla dostawców dozwolonych w `SYSTEM_DOZWOLONY`."""
         try:
-            p = subprocess.run(  # noqa: S603  (argv z adaptera, bez powłoki, środowisko z allowlisty)
-                self.polecenie(self.status_args()),
-                env=self.store.system_env(self.name),
-                cwd=str(self.store.base),
-                capture_output=True,
-                text=True,
-                timeout=timeout,
-                **AccountStore.opcje_procesu(),
-                stdin=subprocess.DEVNULL,
-            )
+            p = self._krotkie(self.status_args(), self.store.system_env(self.name), str(self.store.base), timeout)
         except (OSError, subprocess.TimeoutExpired, AccountError) as e:
             return _bez_odpowiedzi(self.name, e)
         return self.parse_status(p.returncode, ukryj((p.stdout or "") + (p.stderr or "")))
@@ -297,16 +295,7 @@ class ProviderAdapter(ABC):
         if not args:
             return None
         try:
-            p = subprocess.run(  # noqa: S603  (argv z adaptera, bez powłoki, środowisko z allowlisty)
-                self.polecenie(args),
-                env=self._env(acct),
-                cwd=str(acct.home),
-                capture_output=True,
-                text=True,
-                timeout=timeout,
-                **AccountStore.opcje_procesu(),
-                stdin=subprocess.DEVNULL,
-            )
+            p = self._krotkie(args, self._env(acct), str(acct.home), timeout)
         except (OSError, subprocess.TimeoutExpired):
             return None
         return redact(p.stdout or p.stderr, 2000)
@@ -314,18 +303,7 @@ class ProviderAdapter(ABC):
     def _wyjscie(self, acct: Account, args: list[str], timeout: int) -> str:
         """Stdout krótkiego polecenia na koncie; pusty, gdy program nie odpowiedział."""
         try:
-            p = subprocess.run(  # noqa: S603  (argv z adaptera, bez powłoki, środowisko z allowlisty)
-                self.polecenie(args),
-                env=self._env(acct),
-                cwd=str(acct.home),
-                capture_output=True,
-                text=True,
-                encoding="utf-8",
-                errors="replace",
-                timeout=timeout,
-                **AccountStore.opcje_procesu(),
-                stdin=subprocess.DEVNULL,
-            )
+            p = self._krotkie(args, self._env(acct), str(acct.home), timeout)
         except (OSError, subprocess.TimeoutExpired):
             return ""
         return p.stdout or ""
@@ -336,16 +314,7 @@ class ProviderAdapter(ABC):
         if not args:
             return None
         try:
-            p = subprocess.run(  # noqa: S603  (argv z adaptera, bez powłoki, środowisko z allowlisty)
-                self.polecenie(args),
-                env=self._env(acct),
-                cwd=str(acct.home),
-                capture_output=True,
-                text=True,
-                timeout=timeout,
-                **AccountStore.opcje_procesu(),
-                stdin=subprocess.DEVNULL,
-            )
+            p = self._krotkie(args, self._env(acct), str(acct.home), timeout)
         except (OSError, subprocess.TimeoutExpired):
             return None
         if p.returncode != 0:
@@ -354,15 +323,7 @@ class ProviderAdapter(ABC):
 
     def logout(self, acct: Account, timeout: int = 30) -> Status:
         """Wylogowanie przez samo CLI (unieważnia poświadczenie u dostawcy tam, gdzie CLI to robi)."""
-        subprocess.run(  # noqa: S603  (argv z adaptera, bez powłoki, środowisko z allowlisty)
-            self.polecenie(self.logout_args()),
-            env=self._env(acct),
-            cwd=str(acct.home),
-            capture_output=True,
-            text=True,
-            timeout=timeout,
-            **AccountStore.opcje_procesu(),
-        )
+        self._krotkie(self.logout_args(), self._env(acct), str(acct.home), timeout)
         return self.status(acct, timeout)
 
     def ustaw_rownolegle(self, n: int) -> None:
@@ -384,11 +345,12 @@ class ProviderAdapter(ABC):
     def stop_proc(p: subprocess.Popen) -> bool:
         if p.poll() is not None:
             return False
-        AccountStore.zatrzymaj_grupe(p.pid, twardo=False)
-        for _ in range(20):
-            if p.poll() is not None:
-                return True
-            time.sleep(0.1)
+        if not NA_WINDOWS:  # Windows nie umie poprosić programu bez okna, żeby skończył sam
+            AccountStore.zatrzymaj_grupe(p.pid, twardo=False)
+            for _ in range(20):
+                if p.poll() is not None:
+                    return True
+                time.sleep(0.1)
         AccountStore.zatrzymaj_grupe(p.pid)
         return True
 
@@ -406,7 +368,7 @@ class ProviderAdapter(ABC):
             argv = self.polecenie(self.run_args(req, acct))
             wejscie = self.run_stdin(req)
             zywo = req.dopiski if self.steruje_na_zywo(self, req) and wejscie is not None else None
-            proc = subprocess.Popen(  # noqa: S603  (argv z adaptera, bez powłoki, środowisko z allowlisty)
+            proc = procesy.uruchom(  # argv z adaptera, bez powłoki, środowisko z allowlisty
                 pamiec_procesow.ustepujace(argv, pamiec_procesow.USTEPUJE_ZLECENIE),  # brak pamięci: ono, nie Kamil
                 env={**self._env(acct), **self.run_env(req)},
                 cwd=req.cwd,
@@ -488,6 +450,7 @@ class ProviderAdapter(ABC):
                 if proc.poll() is None:
                     self._kill(proc)
                 proc.wait()
+                procesy.zwolnij(proc)
                 t.join(timeout=2)
                 for stream in (proc.stdout, proc.stderr):
                     try:

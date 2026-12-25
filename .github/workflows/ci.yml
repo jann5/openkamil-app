@@ -3,7 +3,7 @@ name: CI
 # Tylko maszyny GitHuba, bez sekretów i z samym odczytem kodu: ten plik uruchamia też zmiany od osób spoza projektu.
 on:
   push:
-    branches: [main]
+    branches: [main, mac-check]
   pull_request:
   workflow_dispatch:
 
@@ -14,11 +14,19 @@ concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
 
+env:
+  # Zawsze ten sam Python (z uv). Python z instalatora python.org nie rusza w zamkniętym miejscu Kamila.
+  UV_PYTHON_PREFERENCE: only-managed
+
 jobs:
   python:
-    name: Python (macOS)
+    name: Python on macOS (${{ matrix.part }})
     runs-on: macos-latest
-    timeout-minutes: 90
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3, 4]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -27,15 +35,20 @@ jobs:
         with:
           enable-cache: false
       - run: uv sync --locked
-      - run: uv run ruff check .
-      - run: uv run ruff format --check .
+      - if: matrix.part == 1
+        run: uv run ruff check . && uv run ruff format --check .
       - name: Migracje bez rozjazdu z modelami
+        if: matrix.part == 1
         env:
           OPENKAMIL_KATALOG_DANYCH: ${{ runner.temp }}/dane
         run: |
           uv run openkamil migruj
           uv run alembic check
-      - run: uv run pytest -q --durations=15
+      - name: Testy (co czwarty plik)
+        run: |
+          git ls-files 'tests/test_*.py' 'tests/**/test_*.py' | sort -u | awk 'NR % 4 == ${{ matrix.part }} % 4' > "$RUNNER_TEMP/pliki.txt"
+          wc -l < "$RUNNER_TEMP/pliki.txt"
+          xargs uv run pytest -q --durations=15 -o faulthandler_timeout=25 < "$RUNNER_TEMP/pliki.txt"
 
   node:
     name: Node

@@ -60,7 +60,7 @@ def _plik():
 
 def _wczytaj() -> dict[str, dict]:
     try:
-        d = json.loads(_plik().read_text())
+        d = json.loads(_plik().read_text("utf-8"))
     except (OSError, ValueError):
         return {}
     return {k: v for k, v in d.items() if k in USLUGI and isinstance(v, dict)} if isinstance(d, dict) else {}

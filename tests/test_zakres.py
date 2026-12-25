@@ -5,6 +5,7 @@ import json
 import re
 import smtplib
 from datetime import UTC, datetime, timedelta
+from types import SimpleNamespace
 
 import pytest
 
@@ -1110,7 +1111,8 @@ def test_seria_dzieli_sie_gdy_mija_czas(poczta, arkusz, monkeypatch):
     p = praca("wysyłaj codziennie oferty do osób z klienci.csv")
     zgoda_na_liste(p)
     zegar = iter(range(0, 10_000, 40))
-    monkeypatch.setattr(zakres_seria.time, "monotonic", lambda: next(zegar))
+    # Tylko zegar serii: na Windowsie z `time.monotonic` korzystają w tym czasie także inne części programu.
+    monkeypatch.setattr(zakres_seria, "time", SimpleNamespace(monotonic=lambda: next(zegar)))
     t = seria(p, arkusz, *osoby(5))
     assert len(poczta) == 2 and "Nie ruszone: 3." in t and zakres_seria.DALEJ in t
 

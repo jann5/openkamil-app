@@ -6,6 +6,7 @@ Prawdziwy JS na prawdziwej stronie sprawdza test_przegladarka_na_zywo.py.
 """
 
 import json
+import subprocess
 import sys
 import threading
 from pathlib import Path
@@ -21,6 +22,7 @@ from openkamil.przegladarka import okno as okno_mod
 from openkamil.przegladarka.cdp import BladCDP, Polaczenie
 from openkamil.przegladarka.strona import MASKA, ostateczny, pola_na_karcie
 from openkamil.rozmowa.model import Miejsce
+from tests.okno_na_zywo import pierwsza_linia
 
 ANIA = "slack:T1:UANIA"
 GDZIE = Gdzie("wlasciciel", "slack:T1", autor="UANIA")
@@ -715,6 +717,19 @@ def test_znajdz_przegladarke(tmp_path):
         p.parent.mkdir(parents=True)
         p.write_text("")
     assert okno_mod.znajdz([tmp_path]).name == "Google Chrome"
+
+
+def test_okno_ktorego_juz_nie_ma_nie_ma_tez_kart(tmp_path):
+    b = okno_mod.Przegladarka(tmp_path / "chrome", tmp_path / "profil")
+    b._ws = "ws://127.0.0.1:9/devtools/browser/x"  # nikt tam nie słucha: okno zgasło z ostatnią kartą
+    assert b.karty() == [] and not b.dziala()
+
+
+def test_most_okna_jest_pod_pusta_linia():
+    for wypisze, wynik in (("\\n  \\n{}\\nreszta", "{}\n"), ("\\n", "")):
+        p = subprocess.Popen([sys.executable, "-c", f"print('{wypisze}')"], stdout=subprocess.PIPE, text=True)  # noqa: S603
+        assert pierwsza_linia(p, 20) == wynik
+        p.communicate()
 
 
 def test_brak_przegladarki_czytelny_blad(monkeypatch, praca):

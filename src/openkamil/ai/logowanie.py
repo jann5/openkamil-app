@@ -40,12 +40,12 @@ import tempfile
 import threading
 import time
 from dataclasses import dataclass, field, replace
-from functools import lru_cache
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
 from openkamil.ai import instalator, programy
 from openkamil.config import ustawienia
+from openkamil.jeden import jeden_na_proces
 from openkamil.providers import (
     AccountError,
     AccountStore,
@@ -61,7 +61,7 @@ from openkamil.providers import (
     policy,
     uzycie,
 )
-from openkamil.providers.accounts import SYSTEM_DOZWOLONY
+from openkamil.providers.accounts import SYSTEM_DOZWOLONY, ZostalyPliki
 from openkamil.providers.base import Busy, RunRequest, Status
 from openkamil.providers.lokalny import SERWERY, BladLokalny
 from openkamil.zdania_serwera import tu
@@ -245,9 +245,22 @@ class Sesja:
     timer: threading.Timer | None = field(default=None, repr=False)
 
 
+ZOSTALO_PO_KONCIE = (
+    "Nie udało się usunąć wszystkich plików konta {}, bo używa ich inny program. "
+    "Zamknij programy AI i spróbuj jeszcze raz."
+)
+NIE_URUCHOMIL_SIE = "Komputer nie uruchomił programu {}. Zamknij niepotrzebne programy i spróbuj jeszcze raz."
+NIE_URUCHOMIL_WINDOWS = (
+    "Windows nie pozwolił uruchomić programu {}. Zwykle blokuje go antywirus albo zasady firmy: "
+    "zezwól na niego i spróbuj jeszcze raz."
+)
+
+
 def _powod_bledu_instalacji(e: Exception) -> str:
     """Zdanie dla człowieka. Pełny dysk i brak praw to nie kłopot z siecią: ponowne pobieranie nic by nie dało."""
     nr = e.errno if isinstance(e, OSError) else None
+    if getattr(e, "winerror", None) in (225, 226, 1260):  # antywirus znalazł „wirusa”, usunął plik albo zasady firmy
+        return "Antywirus albo zasady firmy zablokowały ten program. Zezwól na niego i spróbuj jeszcze raz."
     if nr in (errno.ENOSPC, errno.EDQUOT):
         return "Na dysku brakuje miejsca. Zwolnij około 1 GB."
     if nr in (errno.EACCES, errno.EPERM, errno.EROFS):
@@ -329,6 +342,10 @@ class LogowanieAi:
         # konta, pyta dostawcę jeszcze raz (`konto_mimo_odrzucenia`). Klucz: katalog konta. Tu tylko konta
         # z tego komputera; konta z własnym katalogiem mają znacznik na dysku (_zapisz_wygaslo).
         self._wygasle: set[str] = set()
+        # Odrzucone konta, na których właśnie idzie ta jedna próba. Dla człowieka dalej są do „Połącz ponownie”: samo
+        # próbowanie to jeszcze nie połączenie. Znikają, gdy praca na koncie ruszy (konto_dziala).
+        self._w_probie: set[str] = set()
+        self._nowe_logowanie: dict[str, float] = {}  # katalog konta -> kiedy (monotonic) człowiek zaczął nowe logowanie
 
     # --- pomocnicze -----------------------------------------------------------------------------
     @property
@@ -390,7 +407,7 @@ class LogowanieAi:
                 continue
             for d in sorted(katalog.iterdir()):
                 znacznik = d / "OWNER"
-                if not (znacznik.exists() and znacznik.read_text().strip() == osoba):
+                if not (znacznik.exists() and znacznik.read_text("utf-8").strip() == osoba):
                     continue
                 if d.name == osoba.lower():
                     yield api_id, d.name
@@ -450,6 +467,14 @@ class LogowanieAi:
     def _czy_wygaslo(self, acct) -> bool:
         return acct.root.as_posix() in self._wygasle or (not acct.system and (acct.root / ZNAK_WYGASLO).exists())
 
+    def _do_polaczenia(self, acct) -> bool:
+        """Co widzi człowiek: konto odrzucone, także w trakcie kolejnej próby, której wyniku jeszcze nie ma."""
+        return self._czy_wygaslo(acct) or acct.root.as_posix() in self._w_probie
+
+    def konto_dziala(self, acct) -> None:
+        """Praca na koncie ruszyła albo się udała: próba po odrzuceniu skończona dobrze."""
+        self._w_probie.discard(acct.root.as_posix())
+
     def _zapisz_wygaslo(self, acct) -> None:
         """Konto z własnym katalogiem: znacznik na dysku, bo działający serwer i polecenie `openkamil podlacz ai` to dwa
         procesy, a po ponownym uruchomieniu to logowanie dalej nie działa. Konto z tego komputera (logowanie samego
@@ -463,6 +488,7 @@ class LogowanieAi:
         self._wygasle.add(acct.root.as_posix())
 
     def _usun_wygaslo(self, acct) -> None:
+        self._w_probie.discard(acct.root.as_posix())
         self._wygasle.discard(acct.root.as_posix())
         (acct.root / ZNAK_WYGASLO).unlink(missing_ok=True)
 
@@ -590,6 +616,22 @@ class LogowanieAi:
         self._sprzatnij_nowe(s)
         self._przywroc_z_komputera(s)
 
+    def _zamknij_dokonczone(self, dostawca: str) -> None:
+        """Logowania, które już zrobiły swoje, nie mogą zatrzymać następnego. Okno przestaje pytać o stan, gdy tylko konto
+        jest połączone, a program dostawcy potrafi skończyć się chwilę później, więc nikt by ich nie zamknął aż do limitu
+        czasu. Trwające logowanie zostaje: jego konto nie jest jeszcze zalogowane."""
+        with self._lock:
+            sesje = [(k, s) for k, s in self._sesje.items() if k.startswith(f"{dostawca}/")]
+        for klucz, s in sesje:
+            if not s.login.skonczone():
+                ad, acct, _ = self._konto(dostawca, None, klucz.split("/", 1)[1], utworz=False)
+                if acct is None or acct.system:
+                    continue
+                st = self._sprawdz(ad, acct)
+                if not (st.sprawdzone and st.logged_in):
+                    continue
+            self._zakoncz(klucz, s)
+
     def _przywroc_z_komputera(self, s: Sesja) -> None:
         """Nieudane albo anulowane „Połącz ponownie”: konto dalej bierze logowanie z tego komputera, jak przedtem."""
         if s.z_komputera is None:
@@ -649,11 +691,13 @@ class LogowanieAi:
         st = self._sprawdz(ad, acct)
         return st.sprawdzone and not st.logged_in
 
-    def oznacz_wygasle(self, dostawca: str, acct, konto: str | None = None) -> str:
+    def oznacz_wygasle(self, dostawca: str, acct, konto: str | None = None, od: float | None = None) -> str:
         """Dostawca odrzucił logowanie w trakcie zlecenia. Zwraca id konta w aplikacji („dostawca/konto”) do przycisku
-        „Połącz ponownie”."""
-        self._zapisz_wygaslo(acct)
-        log.info("konto %s: dostawca odrzucił logowanie, czeka na ponowne połączenie", dostawca)
+        „Połącz ponownie”. `od`: kiedy (monotonic) ruszyła ta praca. Gdy człowiek zaczął nowe logowanie już po tym,
+        odmowa dotyczy starego, więc nowego nie oznaczamy."""
+        if od is None or od >= self._nowe_logowanie.get(acct.root.as_posix(), od):
+            self._zapisz_wygaslo(acct)
+            log.info("konto %s: dostawca odrzucił logowanie, czeka na ponowne połączenie", dostawca)
         return f"{dostawca}/{self._id_konta(self.wlasciciel, konto)[0]}"
 
     def konto_mimo_odrzucenia(self, dostawca: str | None, konto: str | None = None):
@@ -662,6 +706,7 @@ class LogowanieAi:
         w = self.odrzucone_a_zalogowane(dostawca, konto)
         if w is not None:
             self._usun_wygaslo(w[2])
+            self._w_probie.add(w[2].root.as_posix())
             log.info("konto %s: było odrzucone, próbuję jeszcze raz", w[0])
         return w
 
@@ -742,7 +787,7 @@ class LogowanieAi:
         if powod is not None or acct is None:
             return out
         st = self._sprawdz(ad, acct)
-        wygaslo = self._czy_wygaslo(acct)
+        wygaslo = self._do_polaczenia(acct)
         out.update(
             zalogowany=st.logged_in and not wygaslo,
             # Konto istnieje, a logowania nie ma: do „Połącz ponownie”. Brak odpowiedzi programu to nie brak logowania.
@@ -770,7 +815,7 @@ class LogowanieAi:
             return StanKonta(dostawca, o, True, False, konto=aid, logowanie_w_toku=w_toku)
         st = self._sprawdz(ad, acct)
         return StanKonta(
-            dostawca, o, True, st.logged_in and not self._czy_wygaslo(acct), None, st.identity, st.method, st.expires_at, w_toku, konto=aid
+            dostawca, o, True, st.logged_in and not self._do_polaczenia(acct), None, st.identity, st.method, st.expires_at, w_toku, konto=aid
         )  # fmt: skip
 
     def modele(self, dostawca: str, konto: str | None = None, odswiez: bool = False) -> dict:
@@ -986,6 +1031,7 @@ class LogowanieAi:
         if wybor is None:
             return "auth"
         _, ad, acct = wybor
+        od = time.monotonic()
         model = "haiku" if dostawca == "claude" else None
         with tempfile.TemporaryDirectory(prefix="kamil-proba-") as tmp:
             req = RunRequest(prompt="Odpowiedz jednym słowem: ok", cwd=tmp, model=model, max_seconds=60)
@@ -1003,7 +1049,9 @@ class LogowanieAi:
                 return None
         blad = bledy[0] if bledy else None if dziala else "other"
         if blad == "auth":
-            self._zapisz_wygaslo(acct)
+            self.oznacz_wygasle(dostawca, acct, konto, od)
+        elif blad is None:
+            self.konto_dziala(acct)
         return blad
 
     def status(self, dostawca: str, konto: str | None = None) -> dict:
@@ -1041,10 +1089,13 @@ class LogowanieAi:
         if powod is not None:
             raise BladAi(403 if "warunki" in powod else 503, powod)
         self._zapewnij_program(prov)
+        klucz = f"{dostawca}/{self._id_konta(self.wlasciciel, konto)[0]}"
+        self._zamknij_dokonczone(dostawca)
+        if klucz in self._sesje:  # zanim cokolwiek zmienimy w koncie
+            raise BladAi(409, "Logowanie tego konta już trwa. Dokończ je albo anuluj.")
         nowe = not self._katalog(prov, self._id_konta(self.wlasciciel, konto)[1]).exists()
         ad, acct, aid = self._konto(dostawca, None, konto)
-        wygaslo = self._czy_wygaslo(acct)
-        klucz = f"{dostawca}/{aid}"
+        wygaslo = self._do_polaczenia(acct)
         polaczone, z_komputera = self._sprawdz(ad, acct).logged_in, None
         if acct.system and (wygaslo or not polaczone):
             # „Połącz ponownie” przy koncie, które brało logowanie z tego komputera (np. z Claude Code człowieka): dostaje
@@ -1059,6 +1110,7 @@ class LogowanieAi:
             # „Połącz ponownie”: dostawca odrzucił stare logowanie, które wciąż leży na dysku. Czyścimy je przez CLI
             # (jak „Wyloguj”), żeby nowe „Zezwól” zapisało świeże. Nazwa konta i jego ustawienia zostają.
             ad.logout(acct)
+        self._nowe_logowanie[acct.root.as_posix()] = time.monotonic()
         self._usun_wygaslo(acct)  # od teraz o stanie konta znowu decyduje dostawca
         (acct.root / POLACZONE).unlink(missing_ok=True)  # „połączone” dopiero po udanym nowym logowaniu
         # „adres” i „aplikacja”: CLI czeka na powrót na pętli zwrotnej tego komputera (ChatGPT zawsze na porcie 1455, więc
@@ -1098,6 +1150,11 @@ class LogowanieAi:
             sesja.timer.daemon = True
             sesja.timer.start()
             adres = login.wait_for_url(20)
+        except OSError as e:  # system odmówił uruchomienia
+            log.warning("logowanie %s: program się nie uruchomił", klucz, exc_info=True)
+            self._zakoncz(klucz, sesja)
+            zdanie = NIE_URUCHOMIL_WINDOWS if sys.platform == "win32" else NIE_URUCHOMIL_SIE
+            raise BladAi(502, zdanie.format(nazwa)) from e
         except Exception:
             self._zakoncz(klucz, sesja)
             raise
@@ -1404,6 +1461,7 @@ class LogowanieAi:
             raise BladAi(409, f"Na tym komputerze nie ma zalogowanego programu {nazwa}. Zaloguj się zwykłą drogą.")
         nowe = not self._katalog(prov, self._id_konta(self.wlasciciel, konto)[1]).exists()
         ad, acct, aid = self._konto(dostawca, None, konto)
+        self._nowe_logowanie[acct.root.as_posix()] = time.monotonic()
         self._usun_wygaslo(acct)  # nowe „Zezwól”: o stanie konta znowu decyduje dostawca
         if not acct.system and self._sprawdz(ad, acct).logged_in:
             raise BladAi(409, f"To konto {nazwa} jest już połączone. Wyloguj je albo wybierz inny identyfikator konta.")
@@ -1434,15 +1492,19 @@ class LogowanieAi:
         if acct is not None:
             self._usun_wygaslo(acct)
             (acct.root / POLACZONE).unlink(missing_ok=True)
-            if acct.system:
-                # Konto z tego komputera to własne logowanie człowieka (np. Claude Code): Kamil tylko przestaje z niego
-                # korzystać. Wylogowanie przez CLI wylogowałoby człowieka z jego własnego programu, więc go nie robimy.
-                self.store.wipe(acct)
-            else:
-                if self._powod_niedostepny(dostawca) is None:
-                    ad.logout(acct)  # wylogowanie zawsze przez CLI
-                if usun or dostawca == LOKALNY:  # bez logowania „wyloguj” znaczy to samo co „usuń”
+            try:
+                if acct.system:
+                    # Konto z tego komputera to własne logowanie człowieka (np. Claude Code): Kamil tylko przestaje z
+                    # niego korzystać. Wylogowanie przez CLI wylogowałoby człowieka z jego programu, więc go nie robimy.
                     self.store.wipe(acct)
+                else:
+                    if self._powod_niedostepny(dostawca) is None:
+                        ad.logout(acct)  # wylogowanie zawsze przez CLI
+                    if usun or dostawca == LOKALNY:  # bez logowania „wyloguj” znaczy to samo co „usuń”
+                        self.store.wipe(acct)
+            except ZostalyPliki as e:
+                log.warning("wylogowanie %s/%s: zostały pliki", dostawca, aid, exc_info=True)
+                raise BladAi(503, ZOSTALO_PO_KONCIE.format(self._wpis(dostawca)[1])) from e
         log.info("wylogowano %s/%s", dostawca, aid)
         return self._status_dict(dostawca, konto)
 
@@ -1454,7 +1516,7 @@ class LogowanieAi:
                 self._zakoncz(k, s)
 
 
-@lru_cache
+@jeden_na_proces
 def domyslna_usluga() -> LogowanieAi:
     """Usługa zbudowana z ustawień serwera (jedna na proces)."""
     u = ustawienia()

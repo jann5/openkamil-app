@@ -4,6 +4,7 @@ Strony poczty są lokalne (127.0.0.1) i udają różne układy; żaden test nie 
 
 import json
 import threading
+import time
 from datetime import datetime, timedelta
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from types import SimpleNamespace
@@ -18,6 +19,7 @@ from openkamil.przegladarka.okno import Przegladarka
 from openkamil.rutyny import poczta_na_stronie as pns
 from openkamil.rutyny import warunki
 from openkamil.rutyny.pora import CO_MINUT, Pora
+from tests.okno_na_zywo import brak_okna
 from tests.test_przegladarka_na_zywo import BINARKA, pytestmark  # noqa: F401
 from tests.test_rutyny import START, rutyna, swiat, zaloz  # noqa: F401
 from tests.test_rutyny_poczta import _api, nowe_maile, zegar  # noqa: F401
@@ -67,10 +69,11 @@ def okno(monkeypatch):
     monkeypatch.setattr(npz, "okno", lambda *_a: b)
     monkeypatch.setattr(wybor, "z_kontami", lambda **_k: [{"id": "glowna"}])
     monkeypatch.setattr(wybor, "konta", lambda _id: [{"strona": GMAIL, "login": ""}, {"strona": "facebook.com"}])
-    monkeypatch.setattr(pns, "SWIEZE_S", 0.0)
+    monkeypatch.setattr(pns, "SWIEZE_S", -1.0)  # zawsze od nowa, także gdy zegar nie zdążył drgnąć
     monkeypatch.setattr(pns, "CZAS_STRONY_S", 0.05)
     monkeypatch.setattr(pns, "CZAS_KARTY_S", 0.05)
-    monkeypatch.setattr(pns.time, "sleep", lambda _s: None)
+    # Bez przerw tylko ten plik: kolejka i czekanie w testach muszą oddawać czas innym wątkom.
+    monkeypatch.setattr(pns, "time", SimpleNamespace(monotonic=time.monotonic, sleep=lambda _s: None))
     return b
 
 
@@ -313,7 +316,7 @@ def _webmail(maile, godz):
 @pytest.fixture
 def strona(tmp_path, monkeypatch):
     if BINARKA is None:
-        pytest.skip("okno Chrome: tylko macOS z Chrome, Edge, Brave albo Chromium")
+        brak_okna("okno Chrome: tylko macOS i Windows z Chrome, Edge, Brave albo Chromium")
     s = SimpleNamespace(html="")
 
     class H(BaseHTTPRequestHandler):
@@ -335,8 +338,7 @@ def strona(tmp_path, monkeypatch):
     monkeypatch.setattr(npz, "okno", lambda *_a: b)
     monkeypatch.setattr(pns, "skrzynki", lambda: [("glowna", "127.0.0.1")])
     monkeypatch.setattr(pns, "_adres", lambda _h: f"http://127.0.0.1:{serwer.server_port}/")
-    monkeypatch.setattr(pns, "SWIEZE_S", 0.0)
-    monkeypatch.setattr(pns, "CZAS_STRONY_S", 6.0)
+    monkeypatch.setattr(pns, "SWIEZE_S", -1.0)  # zawsze od nowa, także gdy zegar nie zdążył drgnąć
     pns._ostatnie.clear()
     pns._puste.clear()
     yield s

@@ -278,7 +278,7 @@ def test_plik_ktory_kamil_wzial_z_dysku_pyta_a_plik_od_osoby_nie(poczta, arkusz,
     [k] = karty(p)
     assert "z pliku „klienci.csv” na komputerze" in k.podglad
     [skad] = pliki_zadania.zrodla(id_)
-    assert skad.endswith("/Desktop/klienci.csv")
+    assert narzedzia.Path(skad).parts[-2:] == ("Desktop", "klienci.csv")
     calosc(p, id_, FAKTURY)
     bieg = uruchom(id_)  # plik jest w załącznikach, więc niczego nie musi otwierać
     mail(bieg, "a@firma.pl")

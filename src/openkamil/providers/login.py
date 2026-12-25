@@ -8,12 +8,15 @@ macOS i Linux: `pty.fork`. Windows: ConPTY przez pywinpty (wyjście czyta osobny
 
 from __future__ import annotations
 
+import contextlib
 import os
 import re
 import signal
 import sys
 import threading
 import time
+
+from openkamil import procesy
 
 NA_WINDOWS = sys.platform == "win32"
 if not NA_WINDOWS:
@@ -76,10 +79,13 @@ class PtyLogin:
         self.pid, self.fd = pid, fd
 
     def _start_windows(self) -> None:
-        from winpty import PtyProcess  # tylko Windows
+        from winpty import PtyProcess, WinptyError  # tylko Windows
 
         # Szeroki terminal: adres logowania nie łamie się na kilka linii.
-        self._win = PtyProcess.spawn(self.argv, cwd=self.cwd, env=self.env, dimensions=(40, 2000))
+        try:
+            self._win = PtyProcess.spawn(self.argv, cwd=self.cwd, env=self.env, dimensions=(40, 2000))
+        except WinptyError as e:  # zwykły Exception z numerem błędu tylko w treści
+            raise OSError(f"Windows nie uruchomił programu: {e}") from e
         self.pid = self._win.pid
         threading.Thread(target=self._czytaj_windows, args=(self._win,), daemon=True, name="logowanie").start()
 
@@ -148,13 +154,16 @@ class PtyLogin:
         return m.group(0) if m else None
 
     def submit_code(self, code: str) -> None:
-        """Przekazuje kod do CLI. Kod nie jest przechowywany ani logowany."""
+        """Przekazuje kod do CLI. Kod nie jest przechowywany ani logowany. Gdy CLI zdążyło się skończyć, nic nie robi:
+        kod wyjścia poda `wait_result`."""
         self._pump(0)
         self._znacznik = len(self._buf)
         if NA_WINDOWS:
-            self._win.write(code.strip() + "\r\n")
-        else:
-            os.write(self.fd, (code.strip() + "\n").encode())
+            with contextlib.suppress(EOFError, OSError):
+                self._win.write(code.strip() + "\r")  # klawisz Enter; „\n” po nim byłoby drugim, pustym kodem
+        elif self.fd is not None:
+            with contextlib.suppress(OSError):
+                os.write(self.fd, (code.strip() + "\n").encode())
         del code
 
     def wait_result(self, timeout: float = 30) -> tuple[str, int | None]:
@@ -176,6 +185,10 @@ class PtyLogin:
     def kod_odrzucony(self) -> bool:
         """Czy po ostatnim wysłanym kodzie CLI napisało, że go nie przyjmuje."""
         return _ODRZUCONY.search(self._buf[self._znacznik :]) is not None
+
+    def skonczone(self) -> bool:
+        """Czy program logowania już się zakończył. Nie czeka."""
+        return self._reap() is not None
 
     def wait_done(self, timeout: float = 30) -> int | None:
         end = time.time() + timeout
@@ -202,6 +215,8 @@ class PtyLogin:
         with self._lock:
             if NA_WINDOWS:
                 if self._win is not None and self._win.isalive():
+                    # Z dziećmi: program z npm to skrypt, a loguje dopiero to, co on uruchomi. Przeglądarka zostaje.
+                    procesy.zakoncz_bez_okien(self._win.pid)
                     try:
                         self._win.terminate(force=True)
                     except OSError:

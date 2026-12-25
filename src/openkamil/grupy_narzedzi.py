@@ -35,7 +35,8 @@ NARZEDZIA: dict[str, str] = {
         poczta_szukaj poczta_wyslij poczta_zalacznik skrzynka_zgoda
     """,
     "kalendarz": """
-        kalendarz kalendarz_odlacz kalendarz_podlacz mac_kalendarz mac_kalendarz_zmien spotkanie_przygotuj wolna_pora
+        kalendarz kalendarz_odlacz kalendarz_podlacz mac_kalendarz mac_kalendarz_zmien spotkanie_przygotuj
+        windows_kalendarz wolna_pora
     """,
     "rozmowy": """
         discord_napisz slack_napisz teams_napisz telegram_napisz wpis_popraw wpis_usun
@@ -57,7 +58,8 @@ NARZEDZIA: dict[str, str] = {
         arkusz_czytaj ekran_drzewo ekran_klawisz ekran_kliknij ekran_otworz ekran_otworz_program ekran_popros_o_zgode
         ekran_wpisz ekran_wybierz_plik ekran_zatwierdz_i_zapisz ekran_zatwierdz_krok ekran_zrzut
         mac_kontakty mac_polecenie mac_powiadom mac_schowek
-        powloka_adresy powloka_uruchom powloka_zatrzymaj powloka_zezwol_adres
+        komputer_bez_ochrony powloka_adresy powloka_uruchom powloka_zatrzymaj powloka_zezwol_adres
+        windows_kontakty windows_polecenie windows_powiadom windows_schowek
     """,
     "bazy": "baza_lista baza_schemat baza_zapytanie baza_zmien",
     "notatki": "obsidian_czytaj obsidian_dopisz obsidian_szukaj obsidian_zapisz",
