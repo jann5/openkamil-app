@@ -29,8 +29,8 @@ test('zatrzymuje biblioteki po nazwie, także z sumą w nazwie i jako dowiązani
   const k = paczka(t, { 'av/.dylibs/libx264.165.dylib': program(), 'a/libx265-0f3c.215.dylib': program() });
   fs.symlinkSync('nie/ma', path.join(k, 'libx265.dylib'));
   assert.deepStrictEqual(sprawdz(k).klopoty.sort(), [
-    'a/libx265-0f3c.215.dylib: nazwa',
-    'av/.dylibs/libx264.165.dylib: nazwa',
+    `${path.join('a', 'libx265-0f3c.215.dylib')}: nazwa`,
+    `${path.join('av', '.dylibs', 'libx264.165.dylib')}: nazwa`,
     'libx265.dylib: nazwa',
   ]);
 });

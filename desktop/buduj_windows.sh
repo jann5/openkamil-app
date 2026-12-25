@@ -32,6 +32,8 @@ PY="$REPO/.venv/Scripts/python.exe"
 BIBLIOTEKI="$REPO/.venv/Lib/site-packages"
 # Filmy i zdjęcia HEIC bez bibliotek na licencji GPL (x264, x265), które przychodzą w pakietach av i pillow-heif.
 "$PY" media_podmien.py "$BIBLIOTEKI" "$OPENKAMIL_MEDIA"
+# Próbki od razu, zanim ruszy długie pakowanie; niżej jeszcze raz w spakowanym programie.
+"$PY" media_paczki.py
 # Tylko na Windowsie: terminal do logowania (winpty), strefy czasowe (Windows ich nie ma) i obsługa okien (comtypes).
 WINDOWS="--collect-all winpty --collect-data tzdata"
 if [ -d "$BIBLIOTEKI/comtypes" ]; then WINDOWS="$WINDOWS --collect-submodules comtypes"; fi

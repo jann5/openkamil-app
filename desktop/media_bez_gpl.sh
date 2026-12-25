@@ -88,6 +88,8 @@ cmake_buduj() { # katalog opcje...
 }
 cmake_buduj "$TMP/libde265" -DENABLE_SDL=OFF -DENABLE_DECODER=OFF -DENABLE_ENCODER=OFF
 WYLACZ=()
+# Pod nazwą z zerami libheif sam nie znajdzie dekodera i po cichu zbuduje się bez niego.
+[ "$SYSTEM" = linux ] || WYLACZ+=("-DLIBDE265_LIBRARY=$(ls "$TMP"/h/lib/libde265*.dll.a)" "-DLIBDE265_INCLUDE_DIR=$TMP/h/include")
 for o in X265 X265_PLUGIN LIBDE265_PLUGIN OPENJPH_DECODER OPENJPH_ENCODER OpenH264_DECODER OpenH264_ENCODER \
   HEADER_COMPRESSION AOM_DECODER AOM_ENCODER RAV1E DAV1D SvtEnc KVAZAAR JPEG_DECODER JPEG_ENCODER OpenJPEG_DECODER \
   OpenJPEG_ENCODER LIBSHARPYUV EXAMPLES EXAMPLE_HEIF_VIEW GDK_PIXBUF; do WYLACZ+=("-DWITH_$o=OFF"); done
@@ -113,6 +115,14 @@ else
     for f in "$TMP/${para% *}"/lib/*.so.*; do [ -L "$f" ] || cp "$f" "$CEL/${para#* }/$(krotka "$f")"; done
   done
   strip --strip-unneeded "$CEL"/av/*.so.* "$CEL"/pillow_heif/*.so.*
+fi
+# Bez dekodera HEVC (libde265) zdjęcia HEIC się nie otworzą: libheif ma go wołać, a plik o tej nazwie ma leżeć obok.
+if [ "$SYSTEM" = windows ]; then zaleznosci() { x86_64-w64-mingw32-objdump -p "$1" | sed -n 's/.*DLL Name: //p'; }
+else zaleznosci() { readelf -d "$1" | sed -n 's/.*(NEEDED).*\[\(.*\)\]/\1/p'; }; fi
+DEKODER="$(zaleznosci "$(ls "$CEL"/pillow_heif/libheif*)" | grep '^libde265' || true)"
+if [ -z "$DEKODER" ] || [ ! -f "$CEL/pillow_heif/$DEKODER" ]; then
+  echo "libheif zbudował się bez dekodera zdjęć HEIC (libde265)." >&2
+  exit 1
 fi
 cp "$TMP/ffmpeg/COPYING.LGPLv2.1" "$CEL/licencje/FFmpeg-LGPL-2.1.txt"
 cp "$TMP/libheif/COPYING" "$CEL/licencje/libheif-LGPL-3.0.txt"
