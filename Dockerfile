@@ -1,5 +1,5 @@
 # Serwer zespołu OpenKamil: API + bot w Slacku. Bez sekretów w obrazie; tokeny przychodzą z ENV.
-FROM ghcr.io/astral-sh/uv:python3.12-bookworm-slim
+FROM ghcr.io/astral-sh/uv:python3.12-bookworm-slim AS podstawa
 
 ENV UV_COMPILE_BYTECODE=1 \
     UV_LINK_MODE=copy \
@@ -11,10 +11,30 @@ ENV UV_COMPILE_BYTECODE=1 \
 
 WORKDIR /app
 
-# Najpierw zależności (warstwa cache), potem kod.
+# Biblioteki filmów i zdjęć HEIC bez x264 i x265 (licencja GPL), które przychodzą w gotowych pakietach av i pillow-heif.
+# Budują się raz (ok. 10 minut), potem leżą w pamięci podręcznej Dockera, aż zmieni się ten skrypt.
+FROM podstawa AS media
+COPY desktop/media_bez_gpl.sh /media/
+RUN /media/media_bez_gpl.sh linux /media/linux && apt-get install -y --no-install-recommends patchelf
+
+# Zależności (warstwa cache) z podmienionymi bibliotekami. Osobny etap: żadna warstwa gotowego obrazu nie ma x264 ani x265.
+FROM media AS zaleznosci
 COPY pyproject.toml uv.lock .python-version ./
 RUN uv sync --locked --no-dev --no-install-project
+COPY desktop/media_podmien.py /media/
+RUN .venv/bin/python /media/media_podmien.py .venv/lib/python3.12/site-packages /media/linux && \
+    .venv/bin/python -c 'import av, pillow_heif'
 
+# Ta sama kontrola co w aplikacji na Maca i Windowsa. Obraz bierze biblioteki stąd, więc bez niej się nie zbuduje.
+FROM node:24-bookworm-slim AS kontrola
+COPY desktop/bez-gpl.js /
+COPY --from=zaleznosci /app/.venv /app/.venv
+RUN node /bez-gpl.js /app/.venv
+
+FROM podstawa
+COPY --from=kontrola /app/.venv ./.venv
+COPY --from=media /media/linux/licencje ./licencje
+COPY pyproject.toml uv.lock .python-version ./
 COPY src ./src
 COPY migrations ./migrations
 COPY alembic.ini README.md ./

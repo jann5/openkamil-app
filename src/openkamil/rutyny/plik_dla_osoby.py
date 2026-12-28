@@ -13,10 +13,10 @@ from datetime import datetime
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from openkamil import dysk, po_zgodzie, rutyny, wysylka_plikow, zgody
+from openkamil import czekanie_na_system, dysk, po_zgodzie, rutyny, wysylka_plikow, zgody
 from openkamil.db import sesja
 from openkamil.db.modele import Rutyna
-from openkamil.jezyk_okna import dwa, polacz, wersja, wynik_po_angielsku, z_przekladem
+from openkamil.jezyk_okna import dwa, polacz, wersja, wynik_po_angielsku, z_bledu, z_przekladem
 from openkamil.pamiec import BladPamieci
 from openkamil.rozmowa.model import Miejsce
 from openkamil.rutyny import odbiorca_pliku, zgody_rutyn
@@ -180,6 +180,9 @@ def wyslij(rozmowa: Rozmowa, id_: int, warunek: dict, odcisk: str, teraz: dateti
     nazwa = Path(warunek["sciezka"]).name
     try:
         f = _plik(warunek["sciezka"])
+    except czekanie_na_system.CzekaNaZgode as e:  # plik jest, a następna próba za kwadrans
+        po_uruchomieniu(id_, ok=False, blad=z_bledu(e), rozmowa=rozmowa, teraz=teraz, warunek=True)
+        return 0
     except BladPamieci:
         po_uruchomieniu(id_, ok=False, blad=dwa(NIEUDOSTEPNIONY, nazwa), rozmowa=rozmowa, teraz=teraz, warunek=True)
         return 0
@@ -284,6 +287,7 @@ def narzedzia() -> list[Narzedzie]:
             wykonaj,
             podglad=podglad,
             tylko_karta=True,
+            skutek=zgody.Skutek(wybor="stałe dawanie Twojego pliku innej osobie potwierdzasz na karcie"),
             wraca=False,  # klik zakłada wysyłanie i na tym prośba się kończy
             dla=lambda p: bool(osoba(p)) and dysk.dostep(p),
         )

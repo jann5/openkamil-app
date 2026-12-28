@@ -15,7 +15,8 @@ WATEK = Miejsce("slack", "T1", "C1", "1.1")
 SLACK = (
     "slack_napisz rozmowa_szukaj rozmowa_cala ustalenia_z_rozmowy kanal_odpowiedz kanal_wiedza kanal_wiedza_wlacz "
     "nowa_osoba_wyslij lista_przypominaj tablica_stan tablica_wystaw tablica_zamknij zbierz_odpowiedzi zbieranie_stan "
-    "zbieranie_zakoncz zastepstwo_sprawy zastepstwo_przekaz"
+    "zbieranie_zakoncz zastepstwo_sprawy zastepstwo_przekaz slack_kanal slack_kanal_pokaz zadanie_przydziel "
+    "zadanie_stan"
 ).split()
 
 
@@ -113,5 +114,5 @@ def test_co_z_klientem_nie_pokazuje_dawnych_rozmow_specjaliscie_od_poczty(monkey
     )
     q = SimpleNamespace(p=praca(("poczta",)), prywatnie=True, takze_prywatne=False)
     w = o_kliencie.przejrzyj(q)
-    assert set(czytane) == {"Pamięć i ustalenia", "Listy", "Poczta"}
+    assert set(czytane) == {"Pamięć i ustalenia", "Rozliczenie i następny krok", "Listy", "Poczta"}
     assert any(u.startswith("Rozmowy z Kamilem: nie sprawdzam") for u in w.uwagi)

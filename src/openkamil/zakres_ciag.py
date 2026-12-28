@@ -117,7 +117,7 @@ def _nowe(p: Praca, z: Zakres, kiedy: datetime) -> datetime | None:
     strefa = (
         rutyny.strefa_komputera() if w_aplikacji else narzedzia_rutyn._strefa(narzedzia_rutyn._kanal(m.kanal), osoba)
     )
-    prywatna = w_aplikacji or narzedzia_rutyn._prywatna(m.kanal, m.rozmowa)
+    prywatna = w_aplikacji or narzedzia_rutyn._moja_prywatna(p, m)
     pora, tresc = _pora(kiedy, strefa), f"Dokończ zadanie: {z.zgoda.cytat or z.zgoda.opis}"
     nazwa = rutyny.nazwa_z_tresci(f"Reszta zadania: {z.zgoda.opis}")
     id_ = rutyny.zaloz(

@@ -1,0 +1,94 @@
+<!doctype html>
+<html lang="pl">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'self' 'unsafe-inline'">
+<meta name="color-scheme" content="light dark">
+<title>OpenKamil</title>
+<style>
+  /* Pasek na wierzchu podczas zadania z drugiego komputera. Barwy jak w zgody-maca.html. */
+  :root {
+    --biel: #ffffff; --atrament: #0d0d0d; --drugi: #5d5d5d; --linia: rgb(0 0 0 / 0.1); --hover: rgb(0 0 0 / 0.06);
+    --akcent: #2340e8; --na-akcencie: #ffffff; --stop: #c81e1e; --stop-tlo: #fdecec; --cien: 0 4px 12px rgb(0 0 0 / 0.18), 0 1px 2px rgb(0 0 0 / 0.1);
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --biel: #1f1f1f; --atrament: #ececec; --drugi: #b4b4b4; --linia: rgb(255 255 255 / 0.14); --hover: rgb(255 255 255 / 0.1);
+      --akcent: #8fa0ff; --na-akcencie: #10142b; --stop: #ff9b9b; --stop-tlo: #442020; --cien: 0 4px 12px rgb(0 0 0 / 0.5), 0 1px 2px rgb(0 0 0 / 0.4);
+    }
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; background: transparent; color: var(--atrament); overflow: hidden; user-select: none; cursor: default;
+    font: 13px/1.4 -apple-system, system-ui, 'Segoe UI', Helvetica, Arial, sans-serif; -webkit-font-smoothing: antialiased; }
+  #obszar { padding: 8px 14px 16px; }
+  .pasek { background: var(--biel); border: 1px solid var(--linia); border-radius: 14px; box-shadow: var(--cien); -webkit-app-region: drag; }
+  .wiersz + .wiersz { border-top: 1px solid var(--linia); }
+  .glowny { display: flex; align-items: center; gap: 8px; min-height: 42px; padding: 6px 8px 6px 14px; }
+  .kropka { flex: none; width: 8px; height: 8px; border-radius: 4px; background: var(--akcent); animation: praca 1.6s ease-in-out infinite; }
+  .pyta .kropka { background: none; border: 2px solid var(--akcent); animation: none; }
+  @keyframes praca { 50% { opacity: 0.35; } }
+  .opis { flex: 1; min-width: 0; }
+  .tekst { display: block; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .uwaga { display: block; color: var(--drugi); font-size: 12px; }
+  button { flex: none; height: 28px; padding: 0 12px; border: 0; border-radius: 14px; background: none; color: var(--drugi); font: inherit; font-weight: 600;
+    -webkit-app-region: no-drag; }
+  button:hover { background: var(--hover); }
+  button.stop { background: var(--stop-tlo); color: var(--stop); }
+  button.zacznij { background: var(--akcent); color: var(--na-akcencie); }
+  button.stop:hover, button.zacznij:hover { filter: brightness(0.95); }
+  button.pokaz { padding: 0 8px; font-weight: 500; }
+  button:disabled { opacity: 0.5; }
+  button:focus-visible { outline: 2px solid var(--akcent); outline-offset: 2px; }
+  .tresc { max-height: 200px; margin: 0 8px 10px 30px; overflow-y: auto; color: var(--drugi); -webkit-app-region: no-drag; user-select: text; }
+  .tresc h2 { margin: 4px 0 2px; font-size: 12px; font-weight: 600; }
+  .tresc p { margin: 0 0 6px; color: var(--atrament); white-space: pre-wrap; overflow-wrap: anywhere; }
+  @media (prefers-reduced-motion: reduce) { .kropka { animation: none; } }
+</style>
+</head>
+<body>
+<div id="obszar"><main class="pasek" id="pasek" role="status"></main></div>
+<script>
+  const el = (nazwa, klasa, tekst) => Object.assign(document.createElement(nazwa), { className: klasa, textContent: tekst || '' });
+  function przycisk(klasa, tekst, numer, co) {
+    const b = el('button', klasa, tekst);
+    b.type = 'button';
+    b.dataset.id = `${co}-${numer}`;
+    b.addEventListener('click', () => drugiKomputer[co](numer));
+    return b;
+  }
+  function wiersz(w, t) {
+    const cale = el('section', w.pyta ? 'wiersz pyta' : 'wiersz');
+    const glowny = el('div', 'glowny');
+    const opis = el('div', 'opis');
+    const tekst = el('span', 'tekst', w.tekst);
+    tekst.title = w.tekst;
+    opis.append(tekst);
+    if (w.uwaga) opis.append(el('span', 'uwaga', w.uwaga));
+    const pokaz = przycisk('pokaz', w.tresc ? t.ukryj : t.pokaz, w.numer, 'tresc');
+    pokaz.setAttribute('aria-expanded', String(Boolean(w.tresc)));
+    const stop = przycisk('stop', w.pyta ? t.odrzuc : t.zatrzymaj, w.numer, 'zatrzymaj');
+    stop.disabled = w.zatrzymuje;
+    glowny.append(el('span', 'kropka'), opis, pokaz);
+    if (w.pyta) glowny.append(przycisk('zacznij', t.zacznij, w.numer, 'zacznij'));
+    glowny.append(stop);
+    cale.append(glowny);
+    if (w.tresc) {
+      // Słowa człowieka osobno od tego, co dopisał Kamil: widać, o co naprawdę poprosił.
+      const tresc = el('div', 'tresc');
+      if (w.tresc.slowa.length) tresc.append(el('h2', '', t.twojeSlowa), ...w.tresc.slowa.map((s) => el('p', '', s)));
+      if (w.tresc.opis) tresc.append(el('h2', '', t.opisKamila), el('p', '', w.tresc.opis));
+      cale.append(tresc);
+    }
+    return cale;
+  }
+  drugiKomputer.naStan(({ wiersze, t }) => {
+    const bylo = document.activeElement?.dataset?.id;
+    document.documentElement.lang = t.jezyk;
+    document.getElementById('pasek').replaceChildren(...wiersze.map((w) => wiersz(w, t)));
+    if (bylo) document.querySelector(`[data-id="${CSS.escape(bylo)}"]`)?.focus();
+    drugiKomputer.wysokosc(document.getElementById('obszar').offsetHeight);
+  });
+  drugiKomputer.gotowe();
+</script>
+</body>
+</html>

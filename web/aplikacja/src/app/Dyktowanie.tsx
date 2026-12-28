@@ -5,6 +5,7 @@ import { useCallback, useEffect, useRef, useSyncExternalStore, type MouseEvent }
 import { apiAi, wAplikacji } from '../onboarding/apiAi';
 import { trescBledu } from '../onboarding/bledyApi';
 import { pilotAktywny } from '../onboarding/telefon';
+import { mostZgod } from '../onboarding/zgodyMaca';
 import { jezyk, T } from '../i18n';
 import { ArrowUp, Check, CircleNotch, X } from '../ui/ikony';
 import { bladMikrofonu, czasNagrania, jestDzwiek, MAX_SEKUND, mikrofony, napisCzasu, napisPrzepisywania, nazwaNagrania, poziom, typNagrania, type Mikrofony } from './dyktowanieLogika';
@@ -181,7 +182,10 @@ async function zacznij(klucz: string) {
     nagrywaj(klucz, strumien);
   } catch (e) {
     strumien?.getTracks().forEach((s) => s.stop());
-    ustaw(klucz, { ...PUSTY, blad: bladMikrofonu(e) });
+    const blad = bladMikrofonu(e);
+    // Aplikacja z obrazu dysku: lista w Ustawieniach nic nie da, najpierw folder Aplikacje.
+    const przenies = blad === D.brakZgody && (await mostZgod()?.stan().catch(() => null))?.przenies;
+    ustaw(klucz, { ...PUSTY, blad: przenies ? T.dostepMaca.przenies : blad });
   } finally {
     rusza = false;
   }

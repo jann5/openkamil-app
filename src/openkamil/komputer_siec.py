@@ -7,7 +7,7 @@ między sprawdzeniem a połączeniem (DNS rebinding) nic nie da. Odmawia:
 - metadanych chmury i adresów łącza (169.254.0.0/16, fd00:ec2::254), sieci operatora (100.64/10), multicastu,
   adresów zarezerwowanych i dokumentacyjnych; adres IPv4 schowany w IPv6 (::ffff:…, 64:ff9b::…) sprawdzamy jak IPv4,
 - portów innych niż strony WWW (80, 443, 8080, 8443).
-Wyjątek: adres `nazwa:port`, na który właściciel zgodził się kartą (`dozwolone`, tylko w aplikacji na jego
+Wyjątek: adres `nazwa:port` albo całe urządzenie `nazwa:*`, na które właściciel zgodził się kartą (`dozwolone`, tylko w aplikacji na jego
 komputerze), może być w sieci lokalnej, na tym komputerze albo na innym porcie. Metadanych chmury, adresów łącza,
 multicastu i portów samego Kamila (`chronione`) nie odblokuje żadna zgoda.
 Gdy choć jeden adres nazwy jest wewnętrzny, odmawia całej nazwy. Limity: jednoczesne połączenia, bajty w sumie, czas
@@ -26,17 +26,31 @@ import socket
 import tempfile
 import threading
 from collections.abc import Callable
+from contextvars import ContextVar
 from pathlib import Path
-from typing import NoReturn
+from typing import TYPE_CHECKING, NoReturn
 from urllib.parse import urlsplit
 
 from openkamil import siec_firmowa
 from openkamil.zdania_serwera import tu
 
+if TYPE_CHECKING:
+    from openkamil.klucz_w_programie import Uslugi
+
 log = logging.getLogger(__name__)
 
 PORTY = frozenset({80, 443, 8080, 8443})
+# Tymi portami wychodzą maile, więc żadna szeroka zgoda ich nie obejmuje: potrzebują własnej karty.
+PORTY_POCZTY = frozenset({25, 465, 587, 2525})
+PUBLICZNY = "publiczny "  # przed kluczem: ten port wolno, ale tylko pod adresem w publicznym internecie
 ZADNA_ZGODA = "tego nie odblokuje żadna zgoda"
+# Czy program z tego zlecenia może oddać treść temu hostowi (obce_miejsce.py). None: nikt tego nie pilnuje.
+WOLNO_WYSLAC: ContextVar[Callable[[str], bool] | None] = ContextVar("wolno_wyslac", default=None)
+WOLNO_BAJTOW = 8 * 1024  # tyle bez pytania: powitanie szyfrowania, nagłówki i zwykłe zapytania
+NOWE_MIEJSCE = (
+    "przerwano wysyłanie treści do serwisu, na który ta osoba jeszcze się nie zgodziła. Wywołaj narzedzia_wywolaj z "
+    f"nazwa=miejsce_zgoda i po „Zatwierdź” powtórz (inaczej {ZADNA_ZGODA})"
+)
 MAX_NAGLOWEK = 64 * 1024
 MAX_POLACZEN = 32
 MAX_BAJTOW = 1024 * 1024 * 1024  # na jedno uruchomienie, w obie strony
@@ -128,6 +142,19 @@ def klucz(host: str, port: int) -> str:
     return f"[{host}]:{int(port)}" if ":" in host else f"{host}:{int(port)}"
 
 
+def urzadzenie(host: str) -> str:
+    """Zgoda na całe urządzenie w sieci, na każdy jego port (poza pocztą): `nazwa:*`."""
+    return klucz(host, 0)[:-1] + "*"
+
+
+def klucz_zgody(adres: str) -> str:
+    """Postać, w której zgoda leży na dysku: `nazwa:port`, `nazwa:*` albo `publiczny nazwa:port`."""
+    przed, reszta = (PUBLICZNY, adres[len(PUBLICZNY) :]) if adres.startswith(PUBLICZNY) else ("", adres)
+    if reszta.endswith(":*"):
+        return urzadzenie(reszta[:-2])
+    return przed + klucz(*host_port(reszta))
+
+
 def _rozwiaz(host: str, port: int) -> list[tuple[int, tuple]]:
     return [(r[0], r[4]) for r in socket.getaddrinfo(host, port, type=socket.SOCK_STREAM, proto=socket.IPPROTO_TCP)]
 
@@ -154,10 +181,14 @@ class Posrednik:
         chronione: frozenset[int] = frozenset(),
         firmowy: Callable[[str, str], siec_firmowa.Wyjscie | None] = siec_firmowa.wyjscie,
         gniazdo: bool = False,
+        uslugi: Uslugi | None = None,
+        wolno_wyslac: Callable[[str], bool] | None = None,
     ):
         self.porty, self.max_bajtow, self.max_polaczen, self.bez_ruchu_s = porty, max_bajtow, max_polaczen, bez_ruchu_s
         self.dozwolone, self.chronione = dozwolone, chronione
         self._rozwiaz, self._czy_wolno, self._firmowy = rozwiaz, czy_wolno, firmowy
+        self.uslugi = uslugi  # usługi z kluczem dla tego programu (klucz_w_programie.py)
+        self._wolno_wyslac = wolno_wyslac
         self.hosty: list[str] = []
         self.odmowy: list[str] = []
         self.bajty = 0
@@ -237,8 +268,13 @@ class Posrednik:
             if len(czesci) != 3:
                 raise Odmowa("niepoprawne zapytanie")
             metoda, adres, wersja = czesci
+            wyslane = len(reszta)
+            if self.uslugi is not None and (trasa := self.uslugi.trasa(adres)) is not None:
+                self.uslugi.obsluz(self, klient, trasa, metoda, wersja, linie[1:], reszta)
+                return
             if metoda.upper() == "CONNECT":
                 host, port = host_port(adres)
+                self._pilnuj_wysylki(host, wyslane, 0)
                 cel, firma = self._polacz(host, port, "https")
                 if firma is not None:
                     self._tunel(cel, firma, host, port)
@@ -250,7 +286,9 @@ class Posrednik:
                 u = urlsplit(adres)
                 if u.scheme.lower() != "http" or not u.hostname:
                     raise Odmowa("przez pośrednika idą adresy http:// i tunel dla https://")
-                cel, firma = self._polacz(u.hostname, u.port or 80, "http")
+                host = u.hostname
+                self._pilnuj_wysylki(host, max(wyslane, _zapowiedziane(linie[1:])), 0)
+                cel, firma = self._polacz(host, u.port or 80, "http")
                 sciezka = (u.path or "/") + (f"?{u.query}" if u.query else "")
                 if firma is not None:  # pośrednik firmy chce pełnego adresu; prowadzi tam, gdzie sprawdziliśmy
                     sciezka = f"http://{klucz(u.hostname, u.port or 80).removesuffix(':80')}{sciezka}"
@@ -271,7 +309,7 @@ class Posrednik:
                 )
                 self._licz(len(prosba) + len(reszta))
                 cel.sendall(prosba + reszta)
-            self._przekazuj(klient, cel, zostalo)
+            self._przekazuj(klient, cel, zostalo, host, wyslane)
         except Odmowa as e:
             self._odpowiedz(klient, 403, str(e))
         except (OSError, ValueError) as e:
@@ -304,8 +342,10 @@ class Posrednik:
     def _polacz(self, host: str, port: int, schemat: str) -> tuple[socket.socket, siec_firmowa.Wyjscie | None]:
         """Połączenie z celem albo z pośrednikiem firmy, przez który trzeba do niego wyjść."""
         host = host.strip().strip("[]").rstrip(".").lower()
-        zgoda = bool(host) and klucz(host, port) in self.dozwolone
-        if port not in self.porty and not zgoda:
+        jeden_port = bool(host) and klucz(host, port) in self.dozwolone
+        cale = bool(host) and not jeden_port and port not in PORTY_POCZTY and urzadzenie(host) in self.dozwolone
+        zgoda = jeden_port or cale
+        if port not in self.porty and not zgoda and PUBLICZNY + klucz(host, port) not in self.dozwolone:
             self._odmow(host, f"port {port} (wolno {', '.join(map(str, sorted(self.porty)))})", port)
         if not host:
             self._odmow(host, "pusty adres")
@@ -319,6 +359,8 @@ class Posrednik:
         if zgoda:
             if any(not za_zgoda(str(a[1][0])) for a in adresy):
                 self._odmow(host, f"metadane chmury albo adres łącza: {ZADNA_ZGODA}")
+            if cale and any(lokalny(str(a[1][0])) for a in adresy):  # nazwa z sieci nagle prowadzi do tego komputera
+                self._odmow(host, "adres wewnętrzny (ten komputer, sieć lokalna albo chmura)", port)
             if port in self.chronione and any(lokalny(str(a[1][0])) for a in adresy):
                 self._odmow(host, tu(f"port samego Kamila na tym komputerze: {ZADNA_ZGODA}"))
         elif any(not self._czy_wolno(str(a[1][0])) for a in adresy):
@@ -384,8 +426,18 @@ class Posrednik:
                     self.odmowy.append(LIMIT)
                 raise Odmowa(LIMIT)
 
-    def _przekazuj(self, a: socket.socket, b: socket.socket, zostalo: int | None = None) -> None:
-        para = {a: b, b: a}
+    def _pilnuj_wysylki(self, host: str, wyslane: int, odebrane: int) -> None:
+        """Pobieranie wysyła mało, a odbiera dużo. Odwrotnie jest, gdy program oddaje plik: to wolno tylko tam, gdzie
+        osoba się zgodziła."""
+        if self._wolno_wyslac is None or wyslane <= WOLNO_BAJTOW or wyslane <= 1.5 * odebrane:
+            return
+        if not self._wolno_wyslac(host):
+            self._odmow(host, NOWE_MIEJSCE)
+
+    def _przekazuj(
+        self, a: socket.socket, b: socket.socket, zostalo: int | None = None, host: str = "", wyslane: int = 0
+    ) -> None:
+        para, odebrane = {a: b, b: a}, 0
         sel = selectors.DefaultSelector()
         try:
             for s in para:
@@ -409,6 +461,12 @@ class Posrednik:
                         if not dane:
                             continue
                     self._licz(len(dane))
+                    if zrodlo is a:
+                        wyslane += len(dane)
+                        if host:
+                            self._pilnuj_wysylki(host, wyslane, odebrane)
+                    else:
+                        odebrane += len(dane)
                     cel = para[zrodlo]
                     cel.setblocking(True)
                     cel.settimeout(self.bez_ruchu_s)
@@ -433,6 +491,14 @@ class Posrednik:
             )
         except OSError:
             pass
+
+
+def _zapowiedziane(naglowki: list[bytes]) -> int:
+    """Ile bajtów treści zapowiada zapytanie http://, żeby zatrzymać je, zanim cokolwiek wyjdzie."""
+    pola = [ln.partition(b":") for ln in naglowki]
+    return max(
+        (int(w) for n, _, w in pola if n.strip().lower() == b"content-length" and w.strip().isdigit()), default=0
+    )
 
 
 def _dlugosc_tresci(naglowki: list[bytes]) -> int:

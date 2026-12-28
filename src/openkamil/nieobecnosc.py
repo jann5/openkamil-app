@@ -23,7 +23,7 @@ from typing import TYPE_CHECKING, Any
 
 from sqlalchemy import select
 
-from openkamil import czego_brakuje, listy, o_kliencie, pamiec, szkice
+from openkamil import czego_brakuje, listy, o_kliencie, pamiec, szkice, zgody
 from openkamil.jezyk_okna import dwa, polacz
 from openkamil.pamiec import WLASCICIEL, BladPamieci
 from openkamil.wspolne import normalizuj
@@ -541,7 +541,7 @@ def _tylko_swoje(p: Praca) -> None:
 def _z_pamieci(p: Praca) -> Iterator[Sprawa]:
     for f in _widoczne_fakty(p, True):
         if f.rodzaj == "ustalenie" and not f.zrobione:
-            yield Sprawa(f"u{f.id}", f.linia().split(") ", 1)[-1], prywatna=f.zakres != "zespol")
+            yield Sprawa(f"u{f.id}", f.tresc(), prywatna=f.zakres != "zespol")
 
 
 def _z_list(p: Praca) -> Iterator[Sprawa]:
@@ -788,8 +788,8 @@ def narzedzia() -> list[Narzedzie]:
         ),
         Narzedzie(
             PRZEKAZ,
-            "Przekaż sprawy osobie, która zastępuje: jedna wiadomość prywatna w Slacku albo Teams z listą spraw. Zawsze "
-            "przygotowuje kartę z całą treścią, a wiadomość idzie dopiero po kliknięciu.",
+            "Przekaż sprawy osobie, która zastępuje: jedna wiadomość prywatna w Slacku albo Teams z listą spraw. Idzie od "
+            "razu, gdy zlecenie nazwało tę osobę; w innym razie czeka na kartę z całą treścią.",
             {
                 "komu": ("string", True, "kto zastępuje: imię i nazwisko albo <@U…>"),
                 "sprawy": (
@@ -815,9 +815,9 @@ def narzedzia() -> list[Narzedzie]:
             },
             _przekaz,
             "Do opisów nie wkładaj niczego z poczty ani z prywatnych zapisów, o czym osoba nie powiedziała, że ma iść "
-            "dalej. Karta czeka na zgodę: nie pisz, że sprawy są już przekazane.",
+            "dalej. Napisz, że sprawy są przekazane, dopiero gdy wynik mówi, że wiadomość poszła.",
             podglad=_podglad,
-            tylko_karta=True,
+            skutek=lambda _p, a: zgody.do_ludzi(zgody.imiona(a["_nazwa"], a.get("komu"), a["_osoba"])),
             wraca=False,
             nowosc="przekazanie",
         ),

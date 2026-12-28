@@ -5,7 +5,7 @@ import { test } from 'node:test';
 import {
   adresPolaczenia, adresZakupu, CZEKAMY_NA_ZAPLATE_MS, krokZakupu,
   czytajPolaczenie,
-  BEZ_ZGOD, CISZA_MS, OFERTA_WYLACZONA, STANY, adresSerwerow, adresStripe, brakujaceZgody, coZeZwrotem, maDaneNaSerwerze, poUmowie, wRezygnacji, czytajOferte, czytajPaczke, czytajSerwery, czytajStan, czytajWejscie, czyKilkaMinut, czekaNaRezygnacje, dodajDni, dzienPlatnosci, kawalkiZdania, kwota, minalCzasNaZaplate, mozeKupowac, mozeZrezygnowac, nastepnaPoZakupie, nieOdpowiada, opisSerwera, opisSprzetu, opisTutaj, mozeOdpowiedziec, poOdmowieZakupu, pokazywanySerwer, poprawnaPara, STRONA_PLATNOSCI_MS,
+  BEZ_ZGOD, CISZA_MS, zrobiKopie, OFERTA_WYLACZONA, STANY, adresSerwerow, adresStripe, brakujaceZgody, coZeZwrotem, maDaneNaSerwerze, poUmowie, wRezygnacji, czytajOferte, czytajPaczke, czytajSerwery, czytajStan, czytajWejscie, czyKilkaMinut, czekaNaRezygnacje, dodajDni, dzienPlatnosci, kawalkiZdania, kwota, minalCzasNaZaplate, mozeKupowac, mozeZrezygnowac, nastepnaPoZakupie, nieOdpowiada, opisSerwera, opisSprzetu, opisTutaj, mozeOdpowiedziec, poOdmowieZakupu, pokazywanySerwer, poprawnaPara, STRONA_PLATNOSCI_MS,
   type Serwer,
 } from '../src/onboarding/serwery.ts';
 import { serwer as pl } from '../src/i18n/pl/serwer.ts';
@@ -15,7 +15,8 @@ const zrodlo = (sciezka: string) => readFileSync(new URL(sciezka, import.meta.ur
 const TERAZ = Date.parse('2026-03-10T12:00:00Z');
 const minutyTemu = (n: number) => new Date(TERAZ - n * 60_000).toISOString();
 const serwer = (z: Partial<Serwer> = {}): Serwer => ({
-  id: 's1', stan: 'dziala', wersja: null, ostatniPuls: minutyTemu(1), ostatniaKopia: null, oplaconyDo: null, konczySie: null, nastepna: null, doZaplaty: null, dluzej: false, odstapienieDo: null, odstapienieZwrot: null, odstapiono: null, zwrotDo: null, wznowienie: z.stan === 'wstrzymany' || z.stan === 'do_usuniecia', zwrot: null, rezygnacjaZwrot: null, zwrotSamOd: null, zwrotZlecony: false, spor: null, sprzet: null, polecenie: null, ...z,
+  id: 's1', stan: 'dziala', wersja: null, ostatniPuls: minutyTemu(1), ostatniaKopia: null, oplaconyDo: null, konczySie: null, nastepna: null, doZaplaty: null, dluzej: false, odstapienieDo: null, odstapienieZwrot: null, odstapiono: null, zwrotDo: null, wznowienie: z.stan === 'wstrzymany' || z.stan === 'do_usuniecia', zwrot: null, rezygnacjaZwrot: null, zwrotSamOd: null, zwrotZlecony: false, spor: null, sprzet: null, polecenie: null,
+  historia: { dzialal: true, wznowienie: false, ruszyl: !['oplacone', 'uruchamianie', 'blad'].includes(z.stan ?? '') }, dane: { do: null }, przyciski: ['uruchom_ponownie', 'zrob_kopie', 'pobierz_dane', 'usun_dane'], adresDoPoprawy: null, ...z,
 });
 const PLAN = { id: 'm', nazwa: 'Co miesiąc', cena_netto: 12345, waluta: 'pln', okres: 'miesiac' };
 
@@ -39,8 +40,9 @@ test('po końcu umowy: „Kup nowy serwer” i kwota zwrotu zamiast „Opłać i
   const z = (stan: string, x: object = {}) => czytajSerwery([{ id: 'k', stan, wznowienie: false, zwrot: null, rezygnacja_zwrot: null, ...x }])![0];
   const oddano = { kwota: 14900, waluta: 'pln', stan: 'oddano' };
   // Odstąpienie i serwer, który ani razu nie ruszył: w obu nie ma czego wznawiać.
-  const odstapil = z('do_usuniecia', { odstapiono: '2026-03-09T10:00:00Z', ostatnia_kopia: '2026-03-08T10:00:00Z', zwrot: { ...oddano, stan: 'oddajemy' } });
-  const nieRuszyl = z('do_usuniecia', { zwrot: oddano });
+  const odstapil = z('do_usuniecia', { odstapiono: '2026-03-09T10:00:00Z', dane: { do: '2026-03-23T10:00:00Z' }, zwrot: { ...oddano, stan: 'oddajemy' } });
+  // Zgłoszenie maszyny sprzed sprzedaży nie znaczy, że są na niej czyjeś dane.
+  const nieRuszyl = z('do_usuniecia', { zwrot: oddano, ostatni_puls: '2026-03-08T10:00:00Z', historia: { dzialal: false, wznowienie: false, ruszyl: false }, dane: null });
   assert.deepEqual([odstapil, nieRuszyl].map((s) => [opisSerwera(s, TERAZ).opis, opisSerwera(s, TERAZ).glowny, coZeZwrotem(s), maDaneNaSerwerze(s), poUmowie(s)]), [
     ['odstapiono', 'kup', 'czeka', true, true],
     ['zakonczona', 'kup', 'oddano', false, true],
@@ -57,8 +59,8 @@ test('po końcu umowy: „Kup nowy serwer” i kwota zwrotu zamiast „Opłać i
   // Rezygnacja: kwota tylko wtedy, gdy podała ją centrala, bez zgadywania po stanie i kopii.
   assert.deepEqual([z('blad', { rezygnacja_zwrot: { kwota: 14900, waluta: 'pln' } }), z('blad'), z('uruchamianie'), z('dziala'), z('wstrzymany')].map(wRezygnacji), ['zwrot', 'bezOplat', 'doKonca', 'doKonca', 'bezOplat']);
   // Opłacony powrót to „Wznawiamy”, pierwszy zakup to „Szykujemy”.
-  const kopia = { ostatnia_kopia: '2026-03-08T10:00:00Z' };
-  assert.deepEqual([z('oplacone', kopia), z('uruchamianie', { ...kopia, dluzej: true }), z('oplacone')].map((s) => opisSerwera(s, TERAZ).opis), ['wznawiamy', 'wznawiamy_dluzej', 'szykujemy']);
+  const powrot = { historia: { dzialal: true, wznowienie: true, ruszyl: false } };
+  assert.deepEqual([z('oplacone', powrot), z('uruchamianie', { ...powrot, dluzej: true }), z('oplacone', { ostatnia_kopia: '2026-03-08T10:00:00Z' })].map((s) => opisSerwera(s, TERAZ).opis), ['wznawiamy', 'wznawiamy_dluzej', 'szykujemy']);
 });
 
 test('oferta: wszystko niejasne znaczy „sprzedaż wyłączona”, czyli dzisiejszy zapis na listę', () => {
@@ -187,10 +189,13 @@ test('następna i zaległa płatność: kwota z centrali albo nic, a zrezygnowa�
   for (const stan of ['zalegla_platnosc', 'wstrzymany', 'oplacone', 'uruchamianie', 'blad'] as const) assert.equal(mozeZrezygnowac(serwer({ stan, konczySie: minutyTemu(-99) })), true, stan);
   assert.equal(mozeZrezygnowac(serwer()), true);
   for (const po of [{ konczySie: minutyTemu(-99) }, { stan: 'do_usuniecia' }, { stan: 'usuniety' }] as const) assert.equal(mozeZrezygnowac(serwer(po)), false);
+  // Serwer stoi po awarii: jak przy działającym, z datą końca nie ma już z czego rezygnować.
+  const stojacy = { stan: 'blad', historia: { dzialal: true, wznowienie: false, ruszyl: true } } as const;
+  assert.deepEqual([mozeZrezygnowac(serwer(stojacy)), mozeZrezygnowac(serwer({ ...stojacy, konczySie: minutyTemu(-99) }))], [true, false]);
   // Powrót ze Stripe: dopóki nie ma daty końca, ekran potwierdza rezygnację zamiast pokazywać następną płatność.
   assert.equal(czekaNaRezygnacje(serwer()), true);
   for (const po of [{ konczySie: minutyTemu(-99) }, { stan: 'zalegla_platnosc', konczySie: minutyTemu(-99) }, { stan: 'usuniety' }] as const) assert.equal(czekaNaRezygnacje(serwer(po)), false);
-  assert.match(zrodlo('../src/onboarding/TwojSerwer.tsx'), /s\.nastepna && s\.stan === 'dziala' && !potwierdzana/);
+  assert.match(zrodlo('../src/onboarding/TwojSerwer.tsx'), /s\.nastepna && wUmowie && !potwierdzana/);
   // Panel nie chowa rachunków, gdy główny przycisk to „Popraw płatność”.
   assert.match(zrodlo('../src/onboarding/TwojSerwer.tsx'), /if \(zPieniedzmi\) czynnosci\.push\(rachunki\)/);
   // Rachunki i odstąpienie są też wtedy, gdy dane właśnie znikają.
@@ -219,7 +224,7 @@ test('kupuje się na stronie: aplikacja i localhost tylko czytają ofertę', () 
 });
 
 test('oferta czytana z aplikacji na komputerze idzie bez własnego nagłówka, reszta z nim', () => {
-  assert.match(zrodlo('../src/onboarding/serweryApi.ts'), /mozeKupowac\(wAplikacji\(\), location\.origin\) \? \{ 'X-OpenKamil': '1' \} : \{\}/);
+  assert.match(zrodlo('../src/onboarding/serweryApi.ts'), /mozeKupowac\(wOknie\(\), location\.origin\) \? \{ 'X-OpenKamil': '1' \} : \{\}/);
 });
 
 const KLIK = '0b7e2c1a-4d5f-4a6b-8c9d-0e1f2a3b4c5d';
@@ -436,4 +441,65 @@ test('termin samodzielnego zwrotu: zdanie z datą tylko wtedy, gdy centrala ją 
   assert.equal(z({}), null);
   assert.equal(z({ zwrot_sam_od: null }), null);
   assert.equal(z({ zwrot_sam_od: '2026-03-20T12:00:00Z' }), '2026-03-20T12:00:00Z');
+});
+
+test('historia serwera, dane i przyciski: tylko z centrali, a nieznane znika', () => {
+  const [s] = czytajSerwery([{ id: 's', stan: 'dziala', historia: { dzialal: true, wznowienie: 'tak', ruszyl: true }, dane: { do: 'jutro' }, przyciski: ['usun_dane', 'sformatuj', 'uruchom_ponownie'] }])!;
+  assert.deepEqual([s.historia, s.dane, s.przyciski], [{ dzialal: true, wznowienie: false, ruszyl: true }, { do: null }, ['uruchom_ponownie', 'usun_dane']]);
+  const [bez] = czytajSerwery([{ id: 's', stan: 'blad', ostatnia_kopia: '2026-03-08T10:00:00Z', ostatni_puls: '2026-03-08T10:00:00Z' }])!;
+  assert.deepEqual([maDaneNaSerwerze(bez), bez.przyciski, opisSerwera(bez, TERAZ).opis], [false, [], 'blad']);
+});
+
+test('działający serwer, który zamilkł na dłużej: „Kamil teraz nie pracuje”, a ponowne uruchomienie zostaje', () => {
+  const ruszyl = { dzialal: true, wznowienie: false, ruszyl: true };
+  const stoi = (x: Partial<Serwer> = {}) => opisSerwera(serwer({ stan: 'blad', historia: ruszyl, przyciski: ['uruchom_ponownie'], ...x }), TERAZ);
+  assert.deepEqual(stoi(), { opis: 'stoi', ton: 'zle', glowny: 'uruchom' });
+  assert.equal(stoi({ przyciski: [] }).glowny, 'napisz');
+  assert.deepEqual(stoi({ polecenie: { co: 'uruchom_ponownie', stan: 'blad' } }), { opis: 'cisza_po_restarcie', ton: 'zle', glowny: 'napisz' });
+  assert.match(pl.panel.stan.stoi.nazwa, /^Kamil teraz nie pracuje$/);
+  // Nowa maszyna w miejsce zepsutej: to nie jest pierwszy start po zakupie.
+  assert.equal(opisSerwera(serwer({ stan: 'uruchamianie', historia: ruszyl }), TERAZ).opis, 'restart');
+});
+
+test('wznowiony serwer, który nie rusza: panel i okno „Zrezygnuj” mówią, że dawne dane czekają', () => {
+  const powrot = { dzialal: true, wznowienie: true, ruszyl: false };
+  assert.equal(opisSerwera(serwer({ stan: 'blad', historia: powrot }), TERAZ).opis, 'blad_wznowienie');
+  for (const t of [pl, en]) assert.match(t.panel.stan.blad_wznowienie.opis + t.panel.pytanieRezygnacja.bezpieczne(14), /(bezpieczne|safe)[^]*14[^]*(bezpieczne|safe)[^]*14/);
+  // Po zwrocie nie piszemy „Opłacony okres się skończył”, skoro serwer w tej umowie nie pracował.
+  assert.equal(opisSerwera(serwer({ stan: 'do_usuniecia', historia: powrot }), TERAZ).opis, 'nie_ruszyl');
+  assert.equal(opisSerwera(serwer({ stan: 'do_usuniecia' }), TERAZ).opis, 'do_usuniecia');
+});
+
+test('jedno zdanie o stanie naraz: trwający restart i przyjęte odstąpienie zastępują poprzedni stan', () => {
+  const czeka = { co: 'uruchom_ponownie', stan: 'czeka' } as const;
+  for (const x of [{}, { ostatniPuls: minutyTemu(30) }, { stan: 'blad', historia: { dzialal: true, wznowienie: false, ruszyl: true } }] as Partial<Serwer>[])
+    assert.deepEqual(opisSerwera(serwer({ ...x, polecenie: czeka }), TERAZ), { opis: 'restart', ton: 'czeka', glowny: null });
+  // Stripe nie odpowiada, więc centrala ma jeszcze „działa”, ale odstąpienie już przyjęła.
+  const zwrot = { kwota: 14900, waluta: 'PLN', stan: 'oddajemy' } as const;
+  for (const stan of ['dziala', 'blad', 'uruchamianie', 'zalegla_platnosc'] as const) {
+    const s = serwer({ stan, odstapiono: minutyTemu(1), zwrot, polecenie: czeka });
+    assert.deepEqual(opisSerwera(s, TERAZ), { opis: 'konczymy_zwrot', ton: 'czeka', glowny: null });
+    assert.equal(mozeZrezygnowac(s), false);
+    // O zwrocie w toku nie mówimy, gdy pieniądze oddaje bank albo nic nie wraca.
+    assert.deepEqual([{ ...s, spor: 'trwa' as const }, { ...s, zwrot: null }].map((x) => opisSerwera(x, TERAZ).opis), ['konczymy', 'konczymy']);
+  }
+  assert.equal(pl.panel.stan.konczymy_zwrot.nazwa, 'Umowa zakończona, zwrot w toku');
+  // Każda czynność z listy zdejmuje zdanie po poprzedniej, a jej przycisk zależy od centrali.
+  const t = zrodlo('../src/onboarding/TwojSerwer.tsx');
+  assert.doesNotMatch(t, /ikona: \w+, onClick: \(\) => setOkno\(/);
+  for (const co of ['uruchom_ponownie', 'usun_dane', 'pobierz_dane']) assert.ok(t.includes(`moze(s, '${co}')`), co);
+  // Przycisk znika, gdy serwer zamilknie, ale otwarte okno i pobieranie w nim zostają.
+  assert.ok(t.includes(`okno === 'pobierz' && maDane ?`));
+});
+
+test('„Zrób kopię teraz” tylko przy serwerze, który odpowiada, a czekająca kopia nie blokuje restartu', () => {
+  assert.equal(zrobiKopie(serwer(), TERAZ), true);
+  for (const x of [{ stan: 'blad' }, { ostatniPuls: minutyTemu(9) }, { przyciski: [] }] as Partial<Serwer>[]) assert.equal(zrobiKopie(serwer(x), TERAZ), false);
+  assert.ok(zrodlo('../src/onboarding/TwojSerwer.tsx').includes(`wyl: trwa === 'uruchom_ponownie'`));
+});
+
+test('zapłacony serwer, który nie wraca: płatność jest przyjęta, a okna rezygnacji nie mają dwuznacznego „Cancel”', () => {
+  assert.match(pl.panel.stan.blad_wznowienie.opis, /Płatność jest przyjęta, nie płać drugi raz/);
+  assert.match(en.panel.stan.blad_wznowienie.opis, /payment is in, don’t pay again/);
+  assert.deepEqual([en.panel.pytanieRezygnacja.zostaw, en.panel.pytanieOdstap.zostaw], ['Keep the server', 'Keep the contract']);
 });

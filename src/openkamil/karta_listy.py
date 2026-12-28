@@ -10,7 +10,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from openkamil import dla_zespolu, dwa_teksty, listy, pamiec, powtorki, seria, szkice
+from openkamil import dla_zespolu, dwa_teksty, listy, pamiec, powtorki, seria, szkice, zgody
 from openkamil.db import sesja
 from openkamil.db.modele import Lista
 from openkamil.jezyk_okna import z_przekladem
@@ -24,7 +24,6 @@ if TYPE_CHECKING:
 
 NAZWA = "lista_kto_widzi"
 ZESPOL = "zespol"
-EN = "_en"  # język karty: wynik ma być w tym samym
 STAD = "_stad"  # w argumentach karty: kto widział listę, gdy karta powstała (zakres, klucz)
 
 _TYTUL = ("Czy listę „{n}” ma widzieć cały zespół?", "Should the whole team see the “{n}” list?")
@@ -65,7 +64,11 @@ def _blad(tekst: tuple[str, str], n: str) -> BladPamieci:
     return BladPamieci(z_przekladem(*(t.format(n=n) for t in tekst)))
 
 
-def _podglad(w: listy.Widok, en: bool) -> Podglad:
+def _podglad(w: listy.Widok) -> Podglad:
+    return szkice.w_obu(lambda en: _w_jednym(w, en))
+
+
+def _w_jednym(w: listy.Widok, en: bool) -> Podglad:
     return Podglad(
         _TYTUL[en].format(n=w.nazwa),
         f"{_TERAZ[w.zakres][en]} {_PO[en]}",
@@ -96,7 +99,7 @@ def zapytaj(p: Praca, w: listy.Widok) -> str:
             f"Lista „{w.nazwa}” nie jest wspólna ({kto}), bo zespół ma już inną listę o tej nazwie. Zapytaj osobę, czy "
             "wpisy mają trafić na tamtą (lista_zapisz), czy ta ma mieć inną nazwę (lista_zmien)."
         )
-    wystaw(p, NAZWA, "lista", w, _podglad(w, p.en), _BEZ_ZMIAN[w.zakres][p.en].format(n=w.nazwa))
+    wystaw(p, NAZWA, "lista", w, _podglad(w), _BEZ_ZMIAN[w.zakres][p.en].format(n=w.nazwa))
     return _co_dalej(w)
 
 
@@ -122,7 +125,6 @@ def wystaw(p: Praca, narzedzie: str, pole: str, w: listy.Widok | specjalisci.Wid
         szkice.wycofaj(sz.id, p.zlecajacy, "to samo pytanie stoi niżej")
     argumenty = {
         pole: w.id,
-        EN: p.en,
         STAD: [w.zakres, w.klucz],
         dwa_teksty.PO_ODMOWIE: nie,
         **powtorki.znacznik(p.zlecenie, f"{narzedzie}:{w.id}", p.aplikacja),
@@ -155,7 +157,7 @@ def _wykonaj(p: Praca, a: dict) -> str:
             raise _blad(_ZAJETA, w.nazwa)
         listy.zmien(p.gdzie, w, dla_zespolu=True, slowa=())
         listy_narzedzia._tablica(w.id)
-    return _ZROBIONE[bool(a.get(EN))].format(n=w.nazwa)
+    return z_przekladem(*(t.format(n=w.nazwa) for t in _ZROBIONE))
 
 
 def _podglad_z_bazy(p: Praca, a: dict) -> Podglad:
@@ -163,7 +165,7 @@ def _podglad_z_bazy(p: Praca, a: dict) -> Podglad:
         x = s.get(Lista, a["lista"])
         if x is None or x.zakres not in _TERAZ:
             raise _blad(_NIE_MA, "")
-        return _podglad(listy._widok(x), p.en)
+        return _podglad(listy._widok(x))
 
 
 def narzedzia() -> list[Narzedzie]:
@@ -178,6 +180,7 @@ def narzedzia() -> list[Narzedzie]:
             w_katalogu=True,
             podglad=_podglad_z_bazy,
             tylko_karta=True,
+            skutek=zgody.Skutek(wybor="kto to zobaczy, wybierasz na karcie"),
             wraca=False,  # kliknięcie jest już wynikiem
             dla=lambda p: False,  # cel karty, nie narzędzie modelu
         )

@@ -6,7 +6,9 @@
 - Na kanał wynik idzie tylko, gdy osoba sama go wybrała, a Kamil tam jest. Inaczej odpisuje prywatnie i mówi, jak go
   zaprosić, więc prośba nie przepada.
 - `/kamil stop` zatrzymuje ostatnie zlecenie tej osoby.
-- `/kamil ustawienia`, `/kamil model …` i nazwy pozostałych ustawień: slack_ustawienia.py.
+- `/kamil ustawienia`, `/kamil model …`, `/kamil usage` i nazwy pozostałych ustawień: slack_ustawienia.py.
+- `/usage`, `/model` i `/effort` (`SKROTY`) to te same rzeczy bez „/kamil” na początku. Są osobno, bo listę komend widać
+  w Slacku zaraz po wpisaniu „/”, więc nie trzeba ich znać na pamięć.
 
 To zwykłe zlecenie (te same zgody, limity i kolejka co przy wiadomości), tylko zaczęte z innego miejsca. „Kiedy” to
 ta sama kolejka z godziną startu, więc zaplanowane zlecenie przetrwa restart, widać je na Biurku i da się zatrzymać.
@@ -46,6 +48,8 @@ log = logging.getLogger(__name__)
 
 KANAL = slack.KANAL
 KOMENDA = "/kamil"
+# Komendy z własną nazwą, te same co w manifeście. Nazwa to `ZUZYCIE` albo słowo ustawienia ze spisu (ustawienia_osoby.py).
+SKROTY = ("/usage", "/model", "/effort")
 SKROT = "zlec_kamilowi"  # callback_id skrótu w manifeście
 OKNO = "zlec_kamilowi_okno"
 POLE_CO, POLE_KIEDY, POLE_GDZIE = "co", "kiedy", "gdzie"
@@ -338,7 +342,17 @@ def zarejestruj(app: App, rozmowa: Rozmowa) -> None:
             adres=body.get("response_url") or "",
         )
         nr = body.get("trigger_id") or ""
-        if not tekst:
+        nazwa = str(body.get("command") or "").strip().lower()
+        if ustawienia_osoby.pyta_o_zuzycie(nazwa[1:] if nazwa in SKROTY else tekst):
+            from openkamil.kanaly import slack_ustawienia
+
+            slack_ustawienia.zuzycie_z_komendy(rozmowa, client, p, nr)
+        elif nazwa in SKROTY:
+            from openkamil.kanaly import slack_ustawienia
+
+            wpis = ustawienia_osoby.z_nazwy(nazwa[1:], tekst)
+            slack_ustawienia.z_komendy(rozmowa, client, replace(p, tekst="", cytat=""), wpis, nr)
+        elif not tekst:
             _otworz(rozmowa, client, p, nr)
         elif _czy_stop(tekst):
             rozmowa.uruchom(lambda: _zatrzymaj(rozmowa, p))

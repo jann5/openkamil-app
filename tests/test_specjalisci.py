@@ -470,6 +470,7 @@ def test_sprawa_przechodzi_dalej_z_plikami_i_tymi_samymi_slowami(zlec):
             f = p.katalog_wynikow() / "koszt.txt"
             f.write_text("100", encoding="utf-8")
             narzedzia._oddaj(p, f)
+            uzyj(p, "plik_wyslij", plik="koszt.txt", powod="wyliczenie kosztu")
             p.szkice.append(5)
             t = uzyj(p, "specjalista_oddaj", komu="Marketing", polecenie="Napisz post o koszcie 100 zł.")
             assert "Marketing" in t
@@ -492,6 +493,36 @@ def test_sprawa_przechodzi_dalej_z_plikami_i_tymi_samymi_slowami(zlec):
     assert w.ok and w.tekst == "**Księgowość:** Koszt to 100 zł.\n\n**Marketing:** Post: tanio!"
     assert [x.name for x in w.pliki] == ["koszt.txt"] and w.szkice == (5,)
     assert slad_pracy.przekazanie(slad_pracy.klucz(Sterowanie(7), OLA.osoba, KANAL)) == {}
+
+
+@pytest.mark.parametrize(
+    ("pierwszy", "drugi", "dochodzi"),
+    [
+        ([], ["dane.csv"], ["dane.csv"]),  # nie wskazał, więc rozstrzyga następny
+        (["dane.csv"], None, ["dane.csv"]),  # wskazał, a następny się nie wtrąca
+        (["dane.csv"], [], []),  # następny wie, że to był tylko półprodukt
+        ([], [], []),
+    ],
+)
+def test_o_plikach_poprzednika_moze_postanowic_nastepny(zlec, pierwszy, drugi, dochodzi):
+    zaloz()
+    zaloz("Marketing")
+
+    def model(p, prompt):  # noqa: ARG001
+        if kto(p) == "Księgowość":
+            f = p.katalog_wynikow() / "dane.csv"
+            f.write_text("100", encoding="utf-8")
+            narzedzia._oddaj(p, f)
+            if pierwszy:
+                uzyj(p, "plik_wyslij", pliki=pierwszy, powod="wyliczenie")
+            uzyj(p, "specjalista_oddaj", komu="Marketing", polecenie="Napisz post.")
+            return "Policzone."
+        if drugi is not None:
+            uzyj(p, "plik_wyslij", pliki=drugi, powod="wyliczenie")
+        return "Post gotowy."
+
+    w = zlec("Księgowość: policz i napisz post", model)
+    assert w.ok and "Post gotowy." in w.tekst and [x.name for x in w.pliki] == dochodzi
 
 
 def test_kamil_oddaje_bez_wlasnej_czesci_i_watek_ma_nowego_prowadzacego(zlec):

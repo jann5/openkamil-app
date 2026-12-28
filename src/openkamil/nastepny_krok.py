@@ -21,11 +21,12 @@ import logging
 import time
 from collections.abc import Collection
 from dataclasses import asdict, dataclass, replace
+from pathlib import Path
 from typing import TYPE_CHECKING
 
 from sqlalchemy import delete, or_, select, update
 
-from openkamil import co_dalej, nowosci, poprawka
+from openkamil import co_dalej, krok_a_wynik, nowosci, poprawka
 from openkamil.db import sesja
 from openkamil.db.modele import Meta, ZdarzenieRozmowy
 from openkamil.jezyk_okna import z_przekladem
@@ -228,14 +229,17 @@ def _schowaj(rozmowa: Rozmowa, m: Miejsce, osoba: str) -> None:
         rozmowa.kanal.schowaj_kroki(m, p.nr, tekst, None if p.prywatna else osoba)
 
 
-def _pokaz(rozmowa: Rozmowa, zl: Zlecenie, nr: str, tekst: str, pliki: list[str]) -> None:
+def _pokaz(rozmowa: Rozmowa, zl: Zlecenie, nr: str, tekst: str, pliki: tuple[Path, ...]) -> None:
     from openkamil.kolejka import zleca_po_angielsku  # tu, bo oba moduły sięgają po warstwę rozmowy
     from openkamil.przegladarka import zgoda_skrzynki
 
     m, osoba = zl.miejsce, zl.zlecajacy
     # Sama osoba napisała te słowa, więc adres z nich może wrócić w podpowiedzi. Zlecenie z kliknięcia nie ma jej słów.
     prosba = zl.wlasne or przytoczone.bez(zl.tekst) or zl.tekst
-    kroki = co_dalej.podpowiedz(lambda system, tresc: poprawka.zapytaj(system, tresc, m.kanal), prosba, tekst, pliki)
+    # Na kanale nazwa pliku i szukane słowa zostają poza pytaniem: napis na przycisku widzą tam wszyscy.
+    czynnosci = zl.sterowanie.zrobione(szczegol=bool(zl.prywatna)) if hasattr(zl.sterowanie, "zrobione") else ()
+    oddane = krok_a_wynik.z_pracy(pliki, czynnosci, bool(zl.prywatna))
+    kroki = co_dalej.podpowiedz(lambda system, tresc: poprawka.zapytaj(system, tresc, m.kanal), prosba, tekst, oddane)
     kroki = [k for k in kroki if len(k) <= MAX_KROKU]
     if program := zgoda_skrzynki.przycisk(m, osoba, zleca_po_angielsku(zl)):
         kroki = [program, *(k for k in kroki if k != program)][:MAX_KROKOW]
@@ -258,7 +262,7 @@ def po_odpowiedzi(rozmowa: Rozmowa, zl: Zlecenie, odpowiedz: str | Odpowiedz, nr
     if not zl.zlecajacy or not hasattr(rozmowa.kanal, "pokaz_kroki"):
         return
     pokaz = _skonczone(zl, odpowiedz) and wlaczone(m.kanal)
-    pliki = [p.name for p in odpowiedz.pliki] if isinstance(odpowiedz, Odpowiedz) else []
+    pliki = tuple(odpowiedz.pliki) if isinstance(odpowiedz, Odpowiedz) else ()
 
     def obok() -> None:
         try:

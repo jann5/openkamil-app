@@ -180,7 +180,7 @@ function SlackNaZywo({ ustaw, toast }: PropsKom) {
             </li>
           </ol>
           {!czekam && prosbaWyslana() && <p>{T.kreator.slack.poZgodzie}</p>}
-          <button type="button" className="ka-pill kk-go" disabled={czekam && !nieDodano} onClick={dodaj}>
+          <button type="button" className="ka-pill kk-go" data-cel="polacz" disabled={czekam && !nieDodano} onClick={dodaj}>
             {czekam && !nieDodano ? <CircleNotch size={16} className="ka-spin" /> : <BrandColor id="slack" size={16} />}
             {czekam && !nieDodano ? t.slack.czekam : t.slack.dodaj}
           </button>
@@ -383,7 +383,7 @@ function TeamsNaZywo({ ustaw, toast }: PropsKom) {
               <span>{t.teams.krok3Opis}</span>
             </li>
           </ol>
-          <button type="button" className="ka-pill kk-go" disabled={czekam} onClick={dodaj}>
+          <button type="button" className="ka-pill kk-go" data-cel="polacz" disabled={czekam} onClick={dodaj}>
             {czekam ? <CircleNotch size={16} className="ka-spin" /> : <BrandColor id="teams" size={16} />}
             {czekam ? t.teams.czekam : t.teams.dodaj}
           </button>
@@ -882,7 +882,7 @@ function NaKomputerze({ id, dziala = false }: { id: KomId; dziala?: boolean }) {
           </span>
           <p>{dziala ? N.czatDziala(k.w) : N.czatOpis(k.w)}</p>
           {!dziala && (
-            <a className="ka-pill kk-go" href={adresPolaczenia('czat')}>
+            <a className="ka-pill kk-go" data-cel="polacz" href={adresPolaczenia('czat')}>
               {N.czat}
             </a>
           )}
@@ -935,7 +935,7 @@ function KomunikatorMakieta({ id, stan, ustaw, firma, toast }: PropsKom) {
               <span>{m.krok3Opis}</span>
             </li>
           </ol>
-          <button type="button" className="ka-pill kk-go" disabled={laczy} onClick={() => setZgoda(true)}>
+          <button type="button" className="ka-pill kk-go" data-cel="polacz" disabled={laczy} onClick={() => setZgoda(true)}>
             {laczy ? <CircleNotch size={16} className="ka-spin" /> : <BrandColor id={id} size={16} />}
             {laczy ? m.laczy : k.przycisk}
           </button>

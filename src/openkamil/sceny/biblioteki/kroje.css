@@ -1,0 +1,19 @@
+/* Kroje pod ręką, z polskimi literami. Działają bez sieci w CSS, na canvasie i w literach 3D (studio.js). */
+@font-face{font-family:'Bebas Neue';font-weight:400;src:url(kroje/BebasNeue-400.ttf) format('truetype')}
+@font-face{font-family:'Caveat';font-weight:400;src:url(kroje/Caveat-400.ttf) format('truetype')}
+@font-face{font-family:'Caveat';font-weight:700;src:url(kroje/Caveat-700.ttf) format('truetype')}
+@font-face{font-family:'Fraunces';font-weight:400;src:url(kroje/Fraunces-400.ttf) format('truetype')}
+@font-face{font-family:'Fraunces';font-weight:700;src:url(kroje/Fraunces-700.ttf) format('truetype')}
+@font-face{font-family:'Great Vibes';font-weight:400;src:url(kroje/GreatVibes-400.ttf) format('truetype')}
+@font-face{font-family:'Inter';font-weight:400;src:url(kroje/Inter-400.ttf) format('truetype')}
+@font-face{font-family:'Inter';font-weight:600;src:url(kroje/Inter-600.ttf) format('truetype')}
+@font-face{font-family:'Inter';font-weight:800;src:url(kroje/Inter-800.ttf) format('truetype')}
+@font-face{font-family:'JetBrains Mono';font-weight:400;src:url(kroje/JetBrainsMono-400.ttf) format('truetype')}
+@font-face{font-family:'JetBrains Mono';font-weight:700;src:url(kroje/JetBrainsMono-700.ttf) format('truetype')}
+@font-face{font-family:'Outfit';font-weight:300;src:url(kroje/Outfit-300.ttf) format('truetype')}
+@font-face{font-family:'Outfit';font-weight:500;src:url(kroje/Outfit-500.ttf) format('truetype')}
+@font-face{font-family:'Outfit';font-weight:800;src:url(kroje/Outfit-800.ttf) format('truetype')}
+@font-face{font-family:'Space Grotesk';font-weight:400;src:url(kroje/SpaceGrotesk-400.ttf) format('truetype')}
+@font-face{font-family:'Space Grotesk';font-weight:700;src:url(kroje/SpaceGrotesk-700.ttf) format('truetype')}
+@font-face{font-family:'Unbounded';font-weight:500;src:url(kroje/Unbounded-500.ttf) format('truetype')}
+@font-face{font-family:'Unbounded';font-weight:800;src:url(kroje/Unbounded-800.ttf) format('truetype')}

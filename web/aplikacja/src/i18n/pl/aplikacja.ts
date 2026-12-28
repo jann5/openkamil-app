@@ -4,7 +4,7 @@ import { kilkaNazw, liczba } from './odmiana.ts';
 export const aplikacja = {
   status: { 'w-toku': 'Pracuje', czeka: 'Czeka na Ciebie', gotowe: 'Gotowe' },
   czekaNaDecyzje: 'Czeka na decyzję',
-  sr: { pracuje: 'Pracuje: ', mnie: 'Czeka na Ciebie: ', decyzja: 'Czeka na decyzję: ', gotowe: 'Gotowe: ' },
+  sr: { pracuje: 'Pracuje: ', mnie: 'Czeka na Ciebie: ', decyzja: 'Czeka na decyzję: ', gotowe: 'Gotowe: ', zatrzymane: 'Zatrzymane: ' },
   dostep: {
     ja: { nazwa: 'Tylko ja', opis: 'Nikt poza Tobą go nie zobaczy.' },
     wybrane: { nazwa: 'Wybrane osoby', opis: 'Tylko osoby z listy niżej.' },
@@ -30,7 +30,7 @@ export const aplikacja = {
   szkicZTelegramaDzis: 'Szkic z Telegrama, dziś',
   szkicZDiscordaDzis: 'Szkic z Discorda, dziś',
   dzis: 'dziś',
-  sekcje: { zlecenia: 'Zlecenia', zaplanowane: 'Zaplanowane', pliki: 'Pliki', komunikator: 'Komunikatory', ustawienia: 'Ustawienia', wiedza: 'Wiedza' },
+  sekcje: { zlecenia: 'Zlecenia', zaplanowane: 'Zaplanowane', panele: 'Panele', pliki: 'Pliki', komunikator: 'Komunikatory', ustawienia: 'Ustawienia', wiedza: 'Wiedza' },
   projektPrzykladu: 'Faktury i koszty',
   kontoPrzykladu: { nazwa: 'Firmowe', login: 'konto firmowe' },
   twojeKonto: 'Twoje konto',
@@ -71,6 +71,8 @@ export const aplikacja = {
     przerwane: (tytul: string) => `Kamil nie skończył: ${tytul}`,
   },
   usunietoZlecenie: 'Usunięto zlecenie.',
+  /** „Usuń moje dane” zrobione na innym urządzeniu. */
+  usunietoGdzieIndziej: 'Twoje dane zostały usunięte, więc dawne rozmowy zniknęły też stąd.',
   usunietoZleceniePliki: 'Usunięto zlecenie. Jego pliki nadal są na ekranie Pliki.',
   polaczonoDysk: 'Połączono ponownie z Dyskiem Google.',
   polaczonoKonto: (ai: string) => `Połączono konto ${ai}. Kamil pracuje teraz na nim.`,
@@ -102,6 +104,21 @@ export const aplikacja = {
     niePolaczono: 'Nie połączono',
     nieDociera: 'Wiadomości tu nie docierają',
     limit: (ai: string, opis: string) => `Limit ${ai}: ${opis}`,
+  },
+  pasek: {
+    wszystkie: 'Wszystkie miejsca',
+    otwarte: (miejsce: string) => `Otwarte: ${miejsce}`,
+    ukryj: 'Ukryj z paska',
+    wyzej: 'Przesuń wyżej',
+    nizej: 'Przesuń niżej',
+    domyslny: 'Przywróć domyślny pasek',
+    ukryto: (miejsce: string) => `Ukryto ikonę: ${miejsce}. Znajdziesz to pod „…”.`,
+    przywrocono: 'Pasek ma znowu domyślny układ.',
+    naPasku: (miejsce: string) => `Na pasku: ${miejsce}`,
+    pokaz: 'Pokaż na pasku',
+    zdejmij: 'Ukryj z paska',
+    brakMiejsca: 'Nie mieści się w tym oknie',
+    dodajHaslo: 'Dodaj hasło',
   },
   udostepnij: 'Udostępnij',
   udostepnijZlecenie: 'Udostępnij zlecenie',
@@ -310,6 +327,16 @@ export const aplikacja = {
     otworz: 'Otwórz',
     polaczPoczte: 'Zaloguj się do poczty, a Kamil przejrzy ją za Ciebie',
   },
+  /** Długie programy, które Kamil zostawił działające (ekran główny). */
+  programyWTle: {
+    naglowek: 'Działa w tle',
+    od: (skad: string, kiedy: string) => `${skad}, od ${kiedy}`,
+    wKolejce: (skad: string) => `${skad}, czeka na wolne miejsce`,
+    wAplikacji: 'Aplikacja',
+    zatrzymaj: 'Zatrzymaj',
+    zatrzymajTo: (opis: string) => `Zatrzymaj program: ${opis}`,
+    nieUdaloSie: 'Nie udało się zatrzymać programu. Spróbuj jeszcze raz.',
+  },
   /** Zlecenia z komunikatorów przerwane restartem albo limitem konta AI (ekran główny). */
   przerwaneZlecenia: {
     naglowek: 'Przerwane zlecenia',
@@ -330,6 +357,10 @@ export const aplikacja = {
     /** Co dostaje Kamil po „Dokończ” (w wątku widać samo słowo). Ten sam sens co nota w kolejce zleceń z komunikatorów. */
     dokonczPolecenie:
       'Dokończ poprzednie zlecenie z tej rozmowy. Praca została przerwana albo skończyła się błędem. Zacznij od sprawdzenia, co już zrobiono: pliki, wpisy, wiadomości i szkice czekające na zatwierdzenie. Nie powtarzaj tego. Zrób tylko resztę i na końcu powiedz, co było już gotowe, a co dopiero teraz zrobiłeś.',
+    /** Pod pracą, którą człowiek sam zatrzymał. */
+    wznow: 'Wznów',
+    wznowPolecenie:
+      'Wróć do poprzedniego zlecenia z tej rozmowy i zrób je do końca. Praca została zatrzymana przyciskiem. Zacznij od sprawdzenia, co już zrobiono: pliki, wpisy, wiadomości i szkice czekające na zatwierdzenie. Nie powtarzaj tego. Zrób tylko resztę i na końcu powiedz, co było już gotowe, a co dopiero teraz zrobiłeś.',
     archiwum: 'To zlecenie jest w archiwum. Nie widać go na liście.',
     przywroc: 'Przywróć',
     pliki: 'Pliki',

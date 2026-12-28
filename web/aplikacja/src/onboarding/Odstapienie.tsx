@@ -4,13 +4,13 @@
 import { useState } from 'react';
 import { T } from '../i18n';
 import { Pytanie } from './TwojSerwer';
-import { DNI_NA_POWROT, kwota, type Serwer } from './serwery';
+import { DNI_NA_POWROT, kwota, maDaneNaSerwerze, type Serwer } from './serwery';
 import { kodBledu, odstap, tekstBledu } from './serweryApi';
 
 export default function Odstapienie({ s, bezDanych, onWejscie, onZmiana, onClose }: { s: Serwer; bezDanych: boolean; onWejscie: () => void; onZmiana: () => void; onClose: () => void }) {
   const O = T.serwer.panel.pytanieOdstap;
   // To, co człowiek przeczytał przed kliknięciem, zostaje na ekranie, choć stan serwera już się zmienił.
-  const [ruszyl] = useState(() => !!s.ostatniaKopia || (s.stan !== 'oplacone' && s.stan !== 'uruchamianie'));
+  const [saDane] = useState(() => maDaneNaSerwerze(s));
   const [zwrot] = useState(() => s.odstapienieZwrot && kwota(s.odstapienieZwrot.kwota, s.odstapienieZwrot.waluta));
   const [spor] = useState(() => s.spor);
   const [bez] = useState(bezDanych);
@@ -34,7 +34,7 @@ export default function Odstapienie({ s, bezDanych, onWejscie, onZmiana, onClose
     );
   };
   const oZwrocie = spor ? T.serwer.panel.zwrot[spor === 'trwa' ? 'spor' : 'bank'] : O.zwrot(zwrot);
-  const oDanych = ruszyl && !bez ? [O.dane(DNI_NA_POWROT)] : [];
+  const oDanych = saDane && !bez ? [O.dane(DNI_NA_POWROT)] : [];
   if (gotowe)
     return (
       <Pytanie tytul={O.gotowe} anuluj={T.wspolne.zamknij} onClose={onClose}>
@@ -46,7 +46,7 @@ export default function Odstapienie({ s, bezDanych, onWejscie, onZmiana, onClose
       </Pytanie>
     );
   return (
-    <Pytanie tytul={O.tytul} przycisk={O.przycisk} grozne wyl={trwa} onTak={tak} onClose={onClose}>
+    <Pytanie tytul={O.tytul} anuluj={O.zostaw} przycisk={O.przycisk} grozne wyl={trwa} onTak={tak} onClose={onClose}>
       <ul className="ok-serwer-punkty">
         {[bez ? O.poUsunieciu : O.stop, oZwrocie, ...oDanych, O.potwierdzenie].map((p) => (
           <li key={p}>{p}</li>

@@ -1,14 +1,14 @@
 """Co telefon może robić na ekranach aplikacji: ta sama treść co w oknie na komputerze, ale tylko z zamkniętej listy.
 
-Telefon pokazuje te same ekrany co okno aplikacji (rozmowy, Pliki, Zaplanowane, Pamięć, Firma, Umiejętności, Zgody). Żądanie
-ekranu jedzie zaszyfrowane przez przekaźnik (telefon.py), a komputer pyta o nie sam siebie pod własnym lokalnym adresem.
-Dzięki temu sprawdzanie danych, błędy i język są takie same jak w oknie.
+Telefon pokazuje te same ekrany co okno aplikacji (rozmowy, Pliki, Zaplanowane, Panele i karta klienta, Pamięć, Firma,
+Umiejętności, Zgody). Żądanie ekranu jedzie zaszyfrowane przez przekaźnik (telefon.py), a komputer pyta o nie sam siebie
+pod własnym lokalnym adresem. Dzięki temu sprawdzanie danych, błędy i język są takie same jak w oknie.
 
 Lista jest zamknięta: czego na niej nie ma, tego telefon nie zrobi. Nie ma na niej logowania kont AI, tokenów
 komunikatorów, haseł, poczty, parowania telefonów, wylogowania, „Usuń moje dane” ani zmiany swobody Kamila.
 
 Na serwerze jednej osoby nie ma okna aplikacji, więc urządzenie właściciela sparowane przez jego konto na
-stronie dostaje jeszcze DOZWOLONE_NA_SERWERZE: połączenie konta AI, Slacka, Teams, Telegrama i Discorda, pocztę (skrzynki
+stronie dostaje jeszcze DOZWOLONE_NA_SERWERZE: połączenie konta AI (na własnym serwerze także adres modelu w jego sieci), Slacka, Teams, Telegrama i Discorda, pocztę (skrzynki
 właściciela, skrzynkę Kamila, logowanie na stronie poczty), kalendarz, przełączniki „bez pytania”, podłączane aplikacje,
 Notion i Confluence, bazy danych oraz listę urządzeń z odłączaniem. Kod bota i hasło aplikacji jadą zaszyfrowane kluczem tej pary, a serwer zapisuje je od razu zaszyfrowane.
 Nowego urządzenia z tej listy dodać się nie da: parowanie idzie tylko przez konto na stronie. Nie ma też na niej logowania
@@ -31,6 +31,7 @@ log = logging.getLogger(__name__)
 CZAS_ODPOWIEDZI_S = 40  # telefon czeka 45 s, więc zdąży dostać zdanie o błędzie zamiast ciszy
 MAX_SCIEZKA = 2000
 MAX_ODPOWIEDZ = 8 * 1024 * 1024  # większej odpowiedzi telefon nie dostanie (jest w aplikacji na komputerze)
+NA_KOMPUTERZE = "na_komputerze"  # X-Krok: okno Kamila z innego komputera mówi wtedy, na którym to zrobić
 TYLKO_NA_KOMPUTERZE = tu("To zrobisz w aplikacji OpenKamil na komputerze.")
 NIE_NA_SERWERZE = "Tego nie da się jeszcze zrobić na serwerze."
 ZA_DUZA = tu("Odpowiedź jest za duża dla telefonu. Zobacz ją w aplikacji OpenKamil na komputerze.")
@@ -39,6 +40,8 @@ MILCZY = "Kamil nie odpowiedział. Spróbuj jeszcze raz za chwilę."
 
 _NR = r"[0-9]{1,12}"
 _ROZMOWA = r"[A-Za-z0-9_-]{1,64}"
+_FORMULARZ = "/formularze/[A-Za-z0-9_-]{1,40}"
+_KOMPUTER = "/drugi-komputer/przyjmuje/[0-9a-f]{16}"
 # metoda -> dozwolone ścieżki pod /ai (całe, bez parametrów po „?”)
 DOZWOLONE: dict[str, tuple[str, ...]] = {
     "GET": (
@@ -57,6 +60,7 @@ DOZWOLONE: dict[str, tuple[str, ...]] = {
         "/umiejetnosci",
         "/umiejetnosci/gotowe",
         "/specjalisci/gotowi",
+        "/specjalisci/prowadzi",  # sama nazwa przy rozmowie z tej aplikacji
         "/zgody",
         "/zgody/swoboda",
         "/zgody/dziennik",
@@ -65,8 +69,13 @@ DOZWOLONE: dict[str, tuple[str, ...]] = {
         "/rozmowy/(spis|tresc)",
         f"/zlecenie/{_ROZMOWA}/postep",
         f"/zadania/{_NR}",
+        f"/panele(/{_NR}(/raport)?)?",
+        "/klienci(/karta)?",
+        _FORMULARZ,  # także „osoby”
+        "/drugi-komputer",
     ),
     "POST": (
+        f"{_FORMULARZ}(/wypelniam)?",
         "/podpowiedz-serwera",
         "/rozmowy",
         f"/zlecenie/{_ROZMOWA}/zatrzymaj",
@@ -74,7 +83,7 @@ DOZWOLONE: dict[str, tuple[str, ...]] = {
         "/rutyny",
         f"/rutyny/{_NR}/(wstrzymaj|wznow|zmien|pliki/do-zlecenia)",
         "/pamiec/fakty",
-        f"/pamiec/fakty/{_NR}(/(zapomnij|cofnij|zakres|zrobione))?",
+        f"/pamiec/fakty/{_NR}(/(zapomnij|cofnij|zakres|zrobione|przypnij))?",
         "/pamiec/procedury(/przywroc)?",
         "/pamiec/pliki(/cofnij)?",
         "/pamiec/kopia/(wczytaj|odswiez)",
@@ -83,10 +92,15 @@ DOZWOLONE: dict[str, tuple[str, ...]] = {
         f"/firma/cennik/{_NR}/przywroc",
         "/umiejetnosci(/import)?",
         "/umiejetnosci/gotowe/[a-z0-9-]{1,80}",
+        f"/umiejetnosci/{_NR}/wlaczona",
         "/specjalisci/gotowi/[a-z0-9-]{1,80}",
         f"/zgody/{_NR}/cofnij",
         f"/zadania/{_NR}/(zatrzymaj|zmien)",
         f"/zlecenia/{_NR}/dokoncz",
+        f"/panele/{_NR}/(odswiez|usun|przywroc|cofnij)",
+        f"/listy/{_NR}/(wiersz|cofnij)",  # odhaczenie kroku na karcie klienta; samego ekranu list telefon nie ma
+        f"{_KOMPUTER}/potwierdz",
+        "/drugi-komputer/zadania/zatrzymaj",
     ),
     "PUT": ("/dane/konto",),
     "DELETE": (
@@ -96,6 +110,7 @@ DOZWOLONE: dict[str, tuple[str, ...]] = {
         f"/umiejetnosci/{_NR}",
         "/specjalisci/gotowi/[a-z0-9-]{1,80}",
         f"/rozmowy/{_ROZMOWA}",
+        _KOMPUTER,
     ),
 }
 _AI = "(claude|chatgpt|copilot|grok)"
@@ -110,7 +125,8 @@ DOZWOLONE_NA_SERWERZE: dict[str, tuple[str, ...]] = {
     "GET": (
         "",
         "/konta",
-        f"/{_AI}/(status|modele)",
+        f"/({_AI}|lokalny)/(status|modele)",
+        "/lokalne/adres",
         "/slack",
         "/teams",
         "/telegram",
@@ -133,7 +149,9 @@ DOZWOLONE_NA_SERWERZE: dict[str, tuple[str, ...]] = {
     ),
     "POST": (
         f"/{_AI}/(logowanie|kod)",
+        "/lokalne/adres",
         "/slack/dodaj",
+        "/pokaz(/[A-Za-z0-9_-]{32}/(strona|obraz|ruch|koniec))?",
         "/teams/dodaj",
         "/telegram",
         "/discord(/ponow)?",
@@ -163,6 +181,7 @@ DOZWOLONE_NA_SERWERZE: dict[str, tuple[str, ...]] = {
     "PATCH": (f"/poczta/{_SKRZYNKA}", _BAZA),
     "DELETE": (
         f"/{_AI}/logowanie",
+        "/lokalne/adres/[a-z]{1,20}",
         "/slack",
         "/teams",
         "/telegram",
@@ -244,13 +263,15 @@ def zapytaj_siebie(metoda: str, sciezka: str, cialo: object, jezyk: str) -> Odpo
         log.info("telefon: serwer Kamila nie odpowiedział na %s (%s)", metoda, type(e).__name__)
         return blad(503, MILCZY, jezyk)
     if len(r.content) > MAX_ODPOWIEDZ:
-        return blad(413, ZA_DUZA_SERWER if ustawienia().serwer_osoby else ZA_DUZA, jezyk)
+        if ustawienia().serwer_osoby:
+            return blad(413, ZA_DUZA_SERWER, jezyk)
+        return blad(413, ZA_DUZA, jezyk, NA_KOMPUTERZE)
     return Odpowiedz(r.status_code, r.content, r.headers.get("X-Krok"))
 
 
-def blad(status: int, zdanie: str, jezyk: str = "pl") -> Odpowiedz:
+def blad(status: int, zdanie: str, jezyk: str = "pl", krok: str | None = None) -> Odpowiedz:
     """Odmowa w tym samym kształcie co błąd serwera, więc ekran pokaże ją tak samo."""
-    return Odpowiedz(status, json.dumps({"detail": w_jezyku(zdanie, jezyk)}).encode())
+    return Odpowiedz(status, json.dumps({"detail": w_jezyku(zdanie, jezyk)}).encode(), krok)
 
 
 def w_jezyku(zdanie: str, jezyk: object) -> str:

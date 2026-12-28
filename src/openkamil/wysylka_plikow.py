@@ -17,6 +17,11 @@ NIE_DOSZLY = tu(
     "Uwaga: nie udało mi się wysłać pliku do wątku ({powod}). Plik {nazwy} jest zapisany w OpenKamil na komputerze, "
     "na którym pracuję."
 )
+# Na początku wiadomości, która dalej mówi o załączniku.
+BEZ_ZALACZNIKA = tu(
+    "Uwaga: załącznika tu nie ma, bo plik nie doszedł ({powod}). Jest w OpenKamil na komputerze, na którym pracuję, na "
+    "ekranie Pliki: {nazwy}."
+)
 NIEPEWNE = (
     "Uwaga: nie wiem, czy doszło: {nazwy}. {kto} tego nie potwierdził, a drugi raz nie wysyłam, żeby nie było podwójnie. "
     "Zajrzyj do {gdzie} i jeśli czegoś brakuje, poproś mnie o to jeszcze raz."
@@ -113,6 +118,14 @@ def dla_czlowieka(powod: str, pliki: tuple[Path, ...]) -> Dwujezyczny:
             )
         )
     return polacz(*zdania, sep="\n\n")
+
+
+def w_wiadomosci(powod: str, pliki: tuple[Path, ...]) -> Dwujezyczny:
+    """To samo na początku wiadomości, która dalej mówi o załączniku."""
+    if isinstance(powod, NieDoszly) and (powod.poszly or powod.niepewne):
+        return dla_czlowieka(powod, pliki)  # część jest albo mogła dojść: los każdego pliku osobno
+    slowa = z_przekladem(str(powod), po_angielsku(str(powod)))
+    return _zdanie(BEZ_ZALACZNIKA, powod=slowa, nazwy=", ".join(p.name for p in pliki))
 
 
 def na_pozniej(powod: str, pliki: tuple[Path, ...]) -> tuple[tuple[Path, ...], Dwujezyczny | str]:

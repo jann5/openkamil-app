@@ -41,11 +41,16 @@ export const menuElementow: Slownik['menuElementow'] = {
     skad: 'How I know this, and history',
     przywroc: 'Restore',
     zapomnij: 'Forget',
+    przypnij: 'Always remember',
+    przypnijOpis: 'Kamil will read this in every task',
+    odepnij: 'Unpin',
   },
   umiejetnosc: {
     uzyj: 'Use in a conversation',
     podglad: 'View content',
     wersje: 'Change history',
+    wylacz: 'Turn off',
+    wlacz: 'Turn on',
     przywrocono: 'The skill is back.',
   },
   lista: {
@@ -56,6 +61,7 @@ export const menuElementow: Slownik['menuElementow'] = {
     przypomnijWiersz: (wiersz, lista) => `Remind me about “${wiersz}” from the list “${lista}”. When: `,
   },
   polaczenie: {
+    polacz: 'Connect',
     sprawdz: 'Check connection',
     ponownie: 'Reconnect',
     domyslne: 'Set as default',

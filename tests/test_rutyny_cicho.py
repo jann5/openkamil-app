@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import urllib.error
 from datetime import UTC, datetime, timedelta
+from pathlib import Path
 
 import pytest
 
@@ -304,7 +305,8 @@ def test_usuniety_kanal_wynik_od_razu_prywatnie_a_nastepna_pora_rusza(usuniety_k
     (tekst,) = kamil.kanal.w_rozmowie("D-U_ANIA")
     assert tekst.startswith("(To wynik stałego zadania „") and "dokąd mam wysyłać" in tekst and "Raport nr 1." in tekst
     assert (rutyna(id_).bledy, rutyna(id_).aktywna) == (0, True)
-    assert przebieg.odczytaj(id_)["wpis"] is False  # osoby na kanale tego wyniku nie znają
+    # Osoby na kanale tego wyniku nie znają. Zapis tego idzie tuż po „gotowe”.
+    czekaj_az(lambda: przebieg.odczytaj(id_)["wpis"] is False)
     dzien(kamil, 1)
     czekaj_az(lambda: stany_rutyny(id_) == ["gotowe"] * 2)
     assert "Raport nr 2." in kamil.kanal.w_rozmowie("D-U_ANIA")[1] and len(kamil.polecenia) == 2
@@ -414,7 +416,10 @@ def test_narzedzia_tylko_w_uruchomieniu_stalego_zadania(kamil):
 @pytest.mark.parametrize("pole", ["szkice", "pytania", "prosby", "pliki"])
 def test_gdy_czlowiek_ma_cos_dostac_cisza_jest_odmowiona(kamil, pole):
     p = w_uruchomieniu(zaloz())
-    getattr(p, pole).append("x")
+    if pole == "pliki":
+        p.wybor.wskaz(Path("raport.pdf"))
+    else:
+        getattr(p, pole).append("x")
     t, blad = zrob(p, "rutyna_bez_wiadomosci", co_sprawdzone="nic")
     assert blad and "osoba musi coś dostać" in t and p.cisza is None
 

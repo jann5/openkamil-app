@@ -42,6 +42,7 @@ const zamkniecie = (r) => r.webSocket?.druga?.zamkniete ?? null;
 const P = await import('./przekaznik.js');
 const S = await import('./slack.js');
 const T = await import('./teams.js');
+const { LIMIT_KASOWANIA_MS, OD_PRZENIESIENIA } = await import('./ue.js');
 const { adresIp, policz } = await import('./limity.js');
 
 function gniazdo() {
@@ -160,9 +161,9 @@ function centrala() {
   return env;
 }
 
-async function polacz(env, nr, { ip = '203.0.113.7', rola = 'komputer', token = TOKEN, urz = '0'.repeat(16) } = {}) {
+async function polacz(env, nr, { ip = '203.0.113.7', rola = 'komputer', token = TOKEN, urz = '0'.repeat(16), dopisek = '' } = {}) {
   const q = rola === 'komputer' ? `rola=komputer&token=${token}` : `rola=telefon&urzadzenie=${urz}`;
-  const req = new Request(`https://openkamil.com/przekaznik/${pokoj(nr)}?${q}`, {
+  const req = new Request(`https://openkamil.com/przekaznik/${pokoj(nr)}?${q}${dopisek}`, {
     headers: { upgrade: 'websocket', 'cf-connecting-ip': ip },
   });
   return P.przekaznik(req, env);
@@ -224,6 +225,25 @@ test('pusty pokój: zły albo brakujący token, nieznana rola i telefon do nieis
   assert.equal(tel.status, 101);
   assert.equal(zamkniecie(tel), null);
   assert.equal((await polacz(env, 7, { token: 'z'.repeat(40) })).status, 403, 'obcy token do istniejącego pokoju');
+});
+
+test('poczekalnia: obcy z jednego adresu nie zamyka drogi innym, a nic nie czeka w skrzynce', async () => {
+  const env = centrala();
+  const k = await polacz(env, 5, { dopisek: '&poczekalnia=1' });
+  const komputer = k.webSocket.druga;
+  const tel = (ip, urz) => polacz(env, 5, { rola: 'telefon', ip, urz });
+  for (let i = 0; i < P.POCZEKALNIA_ADRES; i++) assert.equal(zamkniecie(await tel('198.51.100.1')), null);
+  for (let i = 0; i < P.POCZEKALNIA_RAZEM; i++) assert.equal(zamkniecie(await tel('198.51.100.1')).kod, P.KOD_LIMIT);
+  const ja = await tel('198.51.100.2', 'b'.repeat(16));
+  assert.equal(zamkniecie(ja), null, 'odrzucone próby jednego adresu nie zużywają wspólnego limitu');
+  const p = env.PRZEKAZNIK.jurisdiction('eu').get(ident(pokoj(5), 'eu'));
+  const ile = komputer.wyslane.length;
+  await p.webSocketMessage(ja.webSocket.druga, JSON.stringify({ dane: 'prośba' }));
+  await p.webSocketMessage(ja.webSocket.druga, JSON.stringify({ dane: 'x'.repeat(P.POCZEKALNIA_WIADOMOSC + 1) }));
+  assert.deepEqual(komputer.wyslane.slice(ile).map((w) => JSON.parse(w).dane), ['prośba']);
+  komputer.readyState = 3; // komputer zasnął
+  await p.webSocketMessage(ja.webSocket.druga, JSON.stringify({ dane: 'później' }));
+  assert.equal(bazaPokoju(env, 5).prepare('SELECT COUNT(*) AS n FROM skrzynka').get().n, 0);
 });
 
 test('jeden pokój: najwyżej POLACZENIA_KOMPUTERA i POLACZENIA_TELEFONU na 10 minut', async () => {
@@ -310,15 +330,17 @@ test('istniejący pokój przechodzi do UE sam: token, kolejka i rozmowy Teams zo
   assert.ok(!wpis, 'licznik nowych pokoi z tego adresu nietknięty');
 });
 
-test('rejestr Slacka i Teams: kopia do UE raz, stara kopia zostaje jako zapas', async () => {
+test('rejestr Slacka i Teams: kopia do UE raz, potem stary rejestr skasowany', async () => {
   const env = centrala();
   const st = env.SLACK_REJESTR.get(env.SLACK_REJESTR.idFromName('zespoly'));
   await st.ctx.czeka;
-  st.ustaw('T0ZESPOL', pokoj(1));
-  st.ustawOsobe('T0ZESPOL', 'UANIA', pokoj(2));
   const tst = env.TEAMS_REJESTR.get(env.TEAMS_REJESTR.idFromName('organizacje'));
   await tst.ctx.czeka;
-  tst.ustaw('tenant-abc', pokoj(3));
+  await wChwili(PRZED, () => {
+    st.ustaw('T0ZESPOL', pokoj(1));
+    st.ustawOsobe('T0ZESPOL', 'UANIA', pokoj(2));
+    tst.ustaw('tenant-abc', pokoj(3));
+  });
   env.SLACK_REJESTR.zapomnij();
   env.TEAMS_REJESTR.zapomnij();
 
@@ -329,7 +351,8 @@ test('rejestr Slacka i Teams: kopia do UE raz, stara kopia zostaje jako zapas', 
   const trej = T.rejestrTeams(env);
   await trej.ctx.czeka;
   assert.equal(trej.pobierz('tenant-abc'), pokoj(3));
-  assert.equal(env.SLACK_REJESTR.bazy.get('-/zespoly').prepare('SELECT COUNT(*) AS n FROM zespoly').get().n, 1, 'zapas zostaje');
+  assert.deepEqual(tabele(env.SLACK_REJESTR.bazy.get('-/zespoly')), [], 'stary rejestr Slacka skasowany');
+  assert.deepEqual(tabele(env.TEAMS_REJESTR.bazy.get('-/organizacje')), [], 'stary rejestr Teams skasowany');
 
   // Zmiana w UE po przeniesieniu nie jest nadpisywana starą kopią przy kolejnym starcie.
   rej.ustaw('T0ZESPOL', pokoj(9));
@@ -340,6 +363,206 @@ test('rejestr Slacka i Teams: kopia do UE raz, stara kopia zostaje jako zapas', 
   // Obiekt w UE nie oddaje swoich danych.
   assert.equal(znowu.kopiaDoUe(), null);
   assert.equal(await S.pokojKomputera(env, pokoj(1)).oddajDoUe(), null);
+});
+
+const REJESTRY = [
+  { klasa: S.SlackRejestr, ns: 'SLACK_REJESTR', nazwa: 'zespoly', klucz: 'T0ZESPOL', wUe: (env) => S.rejestr(env) },
+  { klasa: T.TeamsRejestr, ns: 'TEAMS_REJESTR', nazwa: 'organizacje', klucz: 'tenant-abc', wUe: (env) => T.rejestrTeams(env) },
+];
+
+/** Rejestry biorą `czas` z Date.now(): zapis „o tej godzinie”. */
+async function wChwili(czas, f) {
+  const teraz = Date.now;
+  Date.now = () => czas;
+  try {
+    return await f();
+  } finally {
+    Date.now = teraz;
+  }
+}
+const PRZED = OD_PRZENIESIENIA - 1000;
+const PO = OD_PRZENIESIENIA + 1000;
+
+/** Zapis w starym rejestrze (bez jurysdykcji), jak robiła to wersja sprzed przeniesienia. */
+async function wStarym(env, r, czas, zapis) {
+  env[r.ns].zapomnij();
+  const st = env[r.ns].get(env[r.ns].idFromName(r.nazwa));
+  await st.ctx.czeka;
+  await wChwili(czas, () => zapis(st));
+  env[r.ns].zapomnij();
+}
+
+/** Stary rejestr z jednym wpisem sprzed przeniesienia. */
+const zalozStary = (env, r) => wStarym(env, r, PRZED, (st) => st.ustaw(r.klucz, pokoj(1)));
+
+/** Świeży start rejestru w UE (jak po wdrożeniu). */
+async function start(env, r) {
+  env[r.ns].zapomnij();
+  const rej = r.wUe(env);
+  await rej.ctx.czeka;
+  return rej;
+}
+
+/** Stan po wersji z USUN_STARE_REJESTRY = false: kopia jest w UE, stary rejestr nadal ma dane, nie ma znacznika. */
+async function skopiowanyBezKasowania(env, r) {
+  await zalozStary(env, r);
+  const prawdziwe = r.klasa.prototype.usunPoPrzeniesieniu;
+  r.klasa.prototype.usunPoPrzeniesieniu = async () => {};
+  try {
+    await start(env, r);
+  } finally {
+    r.klasa.prototype.usunPoPrzeniesieniu = prawdziwe;
+  }
+  env[r.ns].bazy.get(`eu/${r.nazwa}`).exec("DELETE FROM ue WHERE k = 'stary_usuniety'");
+}
+
+/** Podmienia kopiowanie (gdy podane) i liczy kasowania; `przywroc` oddaje prawdziwe metody. */
+function podglad(r, kopia) {
+  const { kopiaDoUe, usunPoPrzeniesieniu } = r.klasa.prototype;
+  const p = { kasowan: 0, przywroc: () => Object.assign(r.klasa.prototype, { kopiaDoUe, usunPoPrzeniesieniu }) };
+  if (kopia) r.klasa.prototype.kopiaDoUe = kopia;
+  r.klasa.prototype.usunPoPrzeniesieniu = function () {
+    p.kasowan++;
+    return usunPoPrzeniesieniu.call(this);
+  };
+  return p;
+}
+
+const staraBaza = (env, r) => env[r.ns].bazy.get(`-/${r.nazwa}`);
+
+test('rejestr: błąd kopiowania do UE niczego nie kasuje, udana kopia przy następnym starcie dopiero kasuje', async () => {
+  const bledy = [
+    () => {
+      throw new Error('stary rejestr nie odpowiada'); // nie da się odczytać starego
+    },
+    () => Object.fromEntries(REJESTRY.map((r) => [r.nazwa, [{ nie_ma_takiej_kolumny: 1 }]])), // nie da się zapisać w UE
+  ];
+  for (const r of REJESTRY) {
+    for (const blad of bledy) {
+      const env = centrala();
+      await zalozStary(env, r);
+      const zepsute = podglad(r, blad);
+      try {
+        await assert.rejects(r.wUe(env).ctx.czeka);
+        assert.equal(zepsute.kasowan, 0);
+        assert.equal(staraBaza(env, r).prepare(`SELECT pokoj FROM ${r.nazwa}`).get().pokoj, pokoj(1), 'stary rejestr nietknięty');
+      } finally {
+        zepsute.przywroc();
+      }
+      env[r.ns].zapomnij();
+      const rej = r.wUe(env);
+      await rej.ctx.czeka;
+      assert.equal(rej.pobierz(r.klucz), pokoj(1));
+      assert.deepEqual(tabele(staraBaza(env, r)), []);
+    }
+  }
+});
+
+test('rejestr skopiowany przed włączeniem kasowania: kasuje stary bez ponownej kopii, kolejny start nie kasuje znowu', async () => {
+  for (const r of REJESTRY) {
+    const env = centrala();
+    await skopiowanyBezKasowania(env, r);
+    const bazaUe = () => env[r.ns].bazy.get(`eu/${r.nazwa}`);
+    bazaUe().exec(`DELETE FROM ${r.nazwa}`); // firma odłączona już po przeniesieniu
+    assert.ok(tabele(staraBaza(env, r)).includes(r.nazwa));
+
+    const po = podglad(r);
+    try {
+      assert.ok(!(await start(env, r)).pobierz(r.klucz), 'odłączona firma nie wraca ze starej kopii');
+      assert.equal(po.kasowan, 1);
+      assert.deepEqual(tabele(staraBaza(env, r)), []);
+      await start(env, r);
+      assert.equal(po.kasowan, 1, 'drugi start nie kasuje ponownie');
+      // Skasowane, ale znacznik się nie zapisał: ponowne kasowanie pustego rejestru nie wywraca startu.
+      bazaUe().exec("DELETE FROM ue WHERE k = 'stary_usuniety'");
+      await start(env, r);
+      assert.equal(po.kasowan, 2);
+    } finally {
+      po.przywroc();
+    }
+  }
+});
+
+test('rejestr: błąd kasowania nie zatrzymuje rejestru, następny start kasuje', async (t) => {
+  const dziennik = t.mock.method(console, 'error', () => {});
+  for (const r of REJESTRY) {
+    const env = centrala();
+    await zalozStary(env, r);
+    const prawdziwe = r.klasa.prototype.usunPoPrzeniesieniu;
+    r.klasa.prototype.usunPoPrzeniesieniu = async () => {
+      throw new Error('stary rejestr nie odpowiada');
+    };
+    try {
+      assert.equal((await start(env, r)).pobierz(r.klucz), pokoj(1), 'rejestr działa i ma dane');
+      assert.equal(staraBaza(env, r).prepare(`SELECT pokoj FROM ${r.nazwa}`).get().pokoj, pokoj(1));
+    } finally {
+      r.klasa.prototype.usunPoPrzeniesieniu = prawdziwe;
+    }
+    assert.equal((await start(env, r)).pobierz(r.klucz), pokoj(1));
+    assert.deepEqual(tabele(staraBaza(env, r)), [], 'następny start kasuje');
+  }
+  assert.equal(dziennik.mock.callCount(), REJESTRY.length);
+});
+
+test('rejestr: zawieszone kasowanie nie trzyma startu dłużej niż limit', async (t) => {
+  t.mock.method(console, 'error', () => {});
+  for (const r of REJESTRY) {
+    const env = centrala();
+    await zalozStary(env, r);
+    const prawdziwe = r.klasa.prototype.usunPoPrzeniesieniu;
+    let wisi = false;
+    r.klasa.prototype.usunPoPrzeniesieniu = () => {
+      wisi = true;
+      return new Promise(() => {});
+    };
+    t.mock.timers.enable({ apis: ['setTimeout'] });
+    try {
+      const startuje = start(env, r);
+      while (!wisi) await new Promise(setImmediate);
+      t.mock.timers.tick(LIMIT_KASOWANIA_MS);
+      assert.equal((await startuje).pobierz(r.klucz), pokoj(1));
+    } finally {
+      t.mock.timers.reset();
+      r.klasa.prototype.usunPoPrzeniesieniu = prawdziwe;
+    }
+    await start(env, r);
+    assert.deepEqual(tabele(staraBaza(env, r)), [], 'następny start kasuje');
+  }
+});
+
+test('stary rejestr z wierszem nowszym niż przeniesienie zostaje, w dzienniku sama liczba', async (t) => {
+  const dziennik = t.mock.method(console, 'warn', () => {});
+  const zapisy = {
+    zespoly: [(st) => st.ustaw('T0NOWY', pokoj(4)), (st) => st.ustawOsobe('T0NOWY', 'UNOWA', pokoj(4)), (st) => st.ustawPule('T0NOWY', 'UNOWA', 'Imię', 'opis')],
+    organizacje: [(st) => st.ustaw('tenant-nowy', pokoj(4)), (st) => st.ustawOsobe('tenant-nowy', 'osoba-nowa', pokoj(4))],
+  };
+  for (const r of REJESTRY) {
+    for (const zapis of zapisy[r.nazwa]) {
+      const env = centrala();
+      await skopiowanyBezKasowania(env, r);
+      await wStarym(env, r, PO, zapis); // po cofnięciu wersji
+      const wszystko = () => tabele(staraBaza(env, r)).sort().map((n) => [n, staraBaza(env, r).prepare(`SELECT * FROM ${n}`).all()]);
+      const przed = wszystko();
+      dziennik.mock.resetCalls();
+      assert.equal((await start(env, r)).pobierz(r.klucz), pokoj(1), 'rejestr działa');
+      await start(env, r);
+      assert.deepEqual(wszystko(), przed, 'nic nie skasowane');
+      assert.deepEqual(
+        dziennik.mock.calls.map((c) => c.arguments),
+        Array(2).fill([`Stary rejestr ${r.nazwa} zostaje, wierszy nowszych niż przeniesienie: 1`]),
+      );
+    }
+  }
+});
+
+test('świeży kod parowania Teams nie ma `czas` i nie blokuje kasowania', async () => {
+  const r = REJESTRY[1];
+  const env = centrala();
+  await skopiowanyBezKasowania(env, r);
+  await wStarym(env, r, PO, (st) => st.nowyKod(pokoj(4), 'j'.repeat(32), Math.floor(PO / 1000) + 1800));
+  assert.equal(staraBaza(env, r).prepare('SELECT COUNT(*) AS n FROM kody').get().n, 1);
+  await start(env, r);
+  assert.deepEqual(tabele(staraBaza(env, r)), []);
 });
 
 async function sha(t) {

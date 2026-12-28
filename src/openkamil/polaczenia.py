@@ -19,6 +19,7 @@ from openkamil.zdania_serwera import tu
 
 if TYPE_CHECKING:
     from openkamil.czego_brakuje import Brak
+    from openkamil.narzedzia import Praca
 
 log = logging.getLogger(__name__)
 
@@ -32,7 +33,7 @@ _MODULY = {  # moduł warunku `wlaczone` narzędzia (jak w czego_brakuje.BRAKI) 
     "openkamil.dysk": FOLDERY,
 }
 _NAZWY = {  # jak model może nazwać usługę w polu `usluga`
-    POCZTA: ("poczta", "skrzynka", "mail", "email", "e-mail", "gmail", "outlook"),
+    POCZTA: ("poczta", "skrzynka", "mail", "email", "e-mail", "gmail", "outlook", "mailbox", "inbox"),
     OBSIDIAN: ("obsidian",),
     BAZA: ("baza", "baza danych"),
     FOLDERY: ("foldery", "dysk", "pliki"),
@@ -85,6 +86,15 @@ def rozpoznaj(tekst: str) -> str:
         if t in (id_.casefold(), str(r.get("nazwa") or "").casefold()):
             return APLIKACJA + id_
     return t if t in _zrodla() else ""
+
+
+def nazwy() -> list[tuple[str, str]]:
+    """(usługa, jedna z jej nazw): wszystko, co umie rozpoznać `rozpoznaj`."""
+    from openkamil.aplikacje import rdzen
+
+    wynik = [(u, n) for u, ns in _NAZWY.items() for n in ns]
+    wynik += [(APLIKACJA + i, str(n)) for i, r in rdzen.rekordy().items() for n in (r.get("nazwa"), i) if n]
+    return wynik + [(i, u.nazwa) for i, u in _zrodla().items()]
 
 
 # --- co jest podłączone ---------------------------------------------------------------------------------------------------
@@ -216,28 +226,52 @@ def ekran(usluga: str) -> str:
     return "aplikacje" if usluga.startswith(APLIKACJA) else _EKRANY.get(usluga, "wiedza")
 
 
-def krok(usluga: str) -> Dwujezyczny:
-    """Ta sama droga słowami, gdy przycisk nie może otworzyć aplikacji."""
+def brak(usluga: str) -> Brak | None:
+    """Co jest nie tak i co kliknąć, gdy tej usługi nie ma."""
     from openkamil import czego_brakuje
 
-    brak: Brak | None
     if usluga.startswith(APLIKACJA):
         from openkamil.aplikacje import rdzen
 
         r = _aplikacja(usluga) or {}
-        brak = czego_brakuje.logowania(nazwa(usluga), klucz=r.get("logowanie") == rdzen.KLUCZ)
-    elif usluga in _zrodla():
-        brak = czego_brakuje.uslugi(nazwa(usluga))
-    else:
-        modul = next((m for m, u in _MODULY.items() if u == usluga), "")
-        brak = czego_brakuje.modulu(modul)
-    return brak.tu().krok if brak is not None else dwa(tu("Otwórz aplikację OpenKamil."))
+        return czego_brakuje.logowania(nazwa(usluga), klucz=r.get("logowanie") == rdzen.KLUCZ)
+    if usluga in _zrodla():
+        return czego_brakuje.uslugi(nazwa(usluga))
+    return czego_brakuje.modulu(next((m for m, u in _MODULY.items() if u == usluga), ""))
 
 
-def jak_uzyc(usluga: str) -> str:
+def krok(usluga: str) -> Dwujezyczny:
+    """Ta sama droga słowami, gdy przycisk nie może otworzyć aplikacji."""
+    b = brak(usluga)
+    return b.tu().krok if b is not None else dwa(tu("Otwórz aplikację OpenKamil."))
+
+
+def nadal_brakuje(czego: str) -> Brak | None:
+    """Po „Gotowe”: czego dalej nie widać (`czego`: usługa albo nazwa narzędzia). None: jest, nie da się sprawdzić albo
+    usługa była podłączona już wcześniej, a człowiek zrobił w niej coś innego (np. udostępnił stronę)."""
+    if not czego:
+        return None
+    try:
+        if czego in _NAZWY or czego in _zrodla() or _aplikacja(czego) is not None:
+            if czego == POCZTA:
+                if _przegladarka():  # poczta działa też na swojej stronie, bez podłączonej skrzynki
+                    return None
+                sprawdz_logowania()
+            jest = bool(stan(czego))
+            return None if jest else brak(czego)
+        from openkamil import narzedzia
+
+        b = narzedzia.nadal_brakuje(czego)
+        return b if b is not None and b.tu().do_podlaczenia else None
+    except Exception:  # noqa: BLE001  (błąd odczytu nie zatrzyma pracy: Kamil i tak sprawdzi to sam)
+        log.warning("sprawdzenie po „Gotowe”: %s", czego, exc_info=True)
+        return None
+
+
+def jak_uzyc(usluga: str, p: Praca | None = None) -> str:
     """Dla Kamila, gdy wraca do zadania: czego teraz użyć. Pusty napis: wystarczy narzedzia_szukaj."""
     if usluga != POCZTA:
         return ""
     from openkamil.poczta import konta, narzedzia_poczty
 
-    return "" if konta.lista() else narzedzia_poczty.bez_skrzynki()
+    return "" if konta.lista() else narzedzia_poczty.bez_skrzynki(p)

@@ -67,6 +67,15 @@ export const naSerwerze: Nakladka = {
     formularz: { serwerPrzyklad: 'e.g. db.company.com (must be reachable from the internet)' },
   },
   zgody: { swoboda: { zmianaNaKomputerze: 'The server’s owner changes this.' } },
+  konta: {
+    lokalny: {
+      nazwa: 'Model in your network',
+      dziala: 'runs in your network',
+      wylaczony: 'not responding, check that it is running',
+      odlaczyc: (nazwa) => `Disconnect “${nazwa}”? The model stays where it is, Kamil stops working on it.`,
+      uzycie: (program) => `${program} runs in your network and has no limit. How fast it works depends on the hardware it runs on.`,
+    },
+  },
   zaplanowane: {
     wAplikacjiOpisBezSlacka: 'An entry in tasks. Works without Slack.',
     wAplikacjiOpis: 'An entry in tasks.',

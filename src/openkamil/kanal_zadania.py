@@ -60,7 +60,8 @@ def _pisze_w_slacku(p: Praca) -> bool:
 
 
 def _sprawdz(p: Praca, kanaly: Iterable[str], zapytaj: str) -> Uwaga:
-    from openkamil.kanaly import slack_kanal
+    from openkamil.kanaly import slack_dostep, slack_kanal, slack_wpis
+    from openkamil.narzedzia import _klucz_w_slacku
 
     niesprawdzone = []
     for kanal in dict.fromkeys(kanaly):
@@ -73,6 +74,11 @@ def _sprawdz(p: Praca, kanaly: Iterable[str], zapytaj: str) -> Uwaga:
                 f"więc nic nie zapisałem. {slack_kanal.podpowiedz(s.cel.nazwa, s.kanaly)} {zapytaj}"
             )
         if s.co == slack_kanal.BEZ_KAMILA:
+            if slack_dostep.wejdzie(slack_wpis.klient(slack_wpis._zespol_z(_klucz_w_slacku(p))), s.cel.adres):
+                raise BladPamieci(
+                    f"Kamila nie ma na kanale {s.cel.mrkdwn}, więc nic nie zapisałem. "
+                    f"{slack_dostep.jak_wejsc(s.cel.mrkdwn)} {zapytaj}"
+                )
             raise BladPamieci(
                 f"Kamila nie ma na kanale {s.cel.mrkdwn}, więc nic nie zapisałem: wpis i tak by tam nie przeszedł. "
                 f"Napisz osobie wprost, co zrobić: „Dodaj mnie na {s.cel.mrkdwn}: napisz na kanale /invite @Kamil, "

@@ -1,0 +1,32 @@
+{
+  "name": "openkamil-konto",
+  "main": "worker.js",
+  "compatibility_date": "2026-12-01",
+  "workers_dev": false,
+  "preview_urls": false,
+  "keep_vars": true,
+  "triggers": {
+    "crons": [
+      "17 * * * *"
+    ]
+  },
+  "d1_databases": [
+    {
+      "binding": "BAZA",
+      "database_name": "openkamil-konto",
+      "database_id": "WPISZ_PO_ZALOZENIU_BAZY_W_UE",
+      "migrations_dir": "migrations"
+    }
+  ],
+  "send_email": [
+    {
+      "name": "POCZTA"
+    }
+  ],
+  "vars": {
+    "KONTO": "wylaczone",
+    "STRONA_URL": "https://openkamil.com",
+    "POCZTA_OD": "konto@openkamil.com",
+    "MAILE_NA_GODZINE": "300"
+  }
+}

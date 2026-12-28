@@ -408,6 +408,17 @@ def test_aplikacja_wie_kto_prowadzi_rozmowe(api):
     assert api.get("/ai/specjalisci/prowadzi").status_code == 422
 
 
+def test_telefon_wie_kto_prowadzi_rozmowe_z_aplikacji_i_nic_wiecej(api):
+    """Inaczej ekran rozmowy na telefonie i drugim komputerze pytał na próżno przy każdym otwarciu."""
+    assert telefon_api.dozwolone("GET", "/specjalisci/prowadzi?rozmowa=z1")
+    assert not telefon_api.dozwolone("POST", "/specjalisci/prowadzi?rozmowa=z1")
+    api.post("/ai/specjalisci/gotowi/kadry")
+    x = specjalisci.widoczni(Gdzie(WLASCICIEL, None))[0]
+    specjalisci.ustaw_prowadzacego("slack:C1:123.4", x.id)  # rozmowa z kanału, nie z aplikacji
+    for rozmowa in ("slack:C1:123.4", "C1:123.4"):
+        assert api.get("/ai/specjalisci/prowadzi", params={"rozmowa": rozmowa}).json() == {"nazwa": None}
+
+
 def jeden(nazwa):
     return next(x for x in specjalisci.widoczni(OLA_DM) if x.nazwa == nazwa)
 

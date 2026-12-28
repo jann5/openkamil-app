@@ -9,6 +9,7 @@ import { Biblioteka, CircleNotch, File as Plik, Folder, FolderPlus, Historia, Is
 import { BladWczytania } from './BladWczytania';
 import { Segmenty, UstGrupa, UstWiersz } from './czesci';
 import { trescBledu } from '../onboarding/bledyApi';
+import { mostAplikacji } from '../onboarding/gdzie';
 import { pasujeDo } from '../ui/szukanie';
 import { LOKALIZACJA, T } from '../i18n';
 
@@ -60,7 +61,7 @@ const OPIS_ZRODLA: Record<RodzajZrodla, string> = U.opisZrodla;
 const rozmiar = (b: number) => (b >= 1024 * 1024 ? `${(b / 1024 / 1024).toLocaleString(LOKALIZACJA, { minimumFractionDigits: 1, maximumFractionDigits: 1 })} MB` : `${Math.max(1, Math.round(b / 1024))} KB`);
 
 type Most = { wspolne?: { wybierzFolder?: () => Promise<string | null> } };
-const wybierzFolder = () => (window as unknown as { openkamil?: Most }).openkamil?.wspolne?.wybierzFolder?.();
+const wybierzFolder = () => mostAplikacji<Most>()?.wspolne?.wybierzFolder?.();
 
 type Props = { toast: (t: string) => void; kreator?: boolean; onDalej?: () => void };
 export function UdostepnioneZespolowi(props: Props) {
@@ -139,7 +140,7 @@ function UstawieniaPuli({ toast, kreator, onDalej }: Props) {
     );
   }
 
-  const maMost = Boolean((window as unknown as { openkamil?: Most }).openkamil?.wspolne?.wybierzFolder);
+  const maMost = Boolean(mostAplikacji<Most>()?.wspolne?.wybierzFolder);
   const typyDoWyboru = Object.entries(stan.typy);
   const widoczne = rzeczy?.filter((r) => pasujeDo(r.nazwa, szukaj)) ?? [];
 

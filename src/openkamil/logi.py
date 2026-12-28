@@ -12,6 +12,8 @@ from openkamil.siec_firmowa import ukryj
 
 # Nazwy parametrów, których wartości są sekretem albo jednorazowym kodem (porównanie bez wielkości liter).
 SEKRETNE = ("kod", "code", "state", "token", "access_token", "id_token", "refresh_token", "sekret", "bilet", "haslo")
+# Pytania aplikacji co dwie sekundy: udane odpowiedzi zapełniłyby dziennik, więc zostają w nim tylko błędy.
+CO_CHWILE = ("/ai/drugi-komputer/pasek",)
 CZAS = "%Y-%m-%d %H:%M:%S"
 
 _PARAMETR = re.compile(r"([?&](?:" + "|".join(SEKRETNE) + r")=)[^&#\s]*", re.IGNORECASE)
@@ -27,6 +29,8 @@ class BezSekretowWAdresie(logging.Filter):
 
     def filter(self, record: logging.LogRecord) -> bool:
         args = record.args
+        if isinstance(args, tuple) and len(args) >= 5 and args[2] in CO_CHWILE and args[4] == 200:
+            return False
         if isinstance(args, tuple) and len(args) >= 3 and isinstance(args[2], str):
             record.args = (*args[:2], bez_sekretow(args[2]), *args[3:])
         elif isinstance(record.msg, str) and "?" in record.msg:

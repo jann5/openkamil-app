@@ -91,6 +91,7 @@ import {
   SunHorizon,
   Obraz,
   Oko,
+  Paleta,
   Receipt,
   ListaKrokow,
   ChartBar,
@@ -100,6 +101,8 @@ import { CoNowego, kawalekEkranu, useLiczbaNaIkonie, useProsbyAplikacji, usePrze
 import { BrandColor, type BrandId } from '../ui/Brand';
 import { Tile } from '../ui/Logo';
 import { TekstKamila } from '../ui/TekstKamila';
+import { KartaProjektu } from './KartaProjektu';
+import { projektyZTekstu } from './podgladLogika';
 import { AI_NAME, TASKS, TEAMS_GOTOWY, type Setup, type TaskId, type UstawSetup } from '../onboarding/data';
 import { oknoOtwarte, tloZamyka, useLater, useOkno } from '../onboarding/parts';
 import {
@@ -123,7 +126,9 @@ import { MenuElementu } from './MenuElementu';
 import { bezWiadomosci, doMiejsca, prosbaPrzed, zCalaOdpowiedzia, zWiadomoscia, plikiProsby, type PlikZRozmowy } from './menuTresci';
 import { MenuKamila, MenuMojej, MenuZaznaczenia, type ModelDoWyboru, type Powiedz } from './MenuWiadomosci';
 import { przestanCzytac } from './czytanieNaGlos';
-import { MenuKomunikatora } from './MenuKomunikatora';
+import { czynnosciKomunikatora, MenuKomunikatora } from './MenuKomunikatora';
+import type { ListaMenu } from './menuLogika';
+import { IkonaPaska, PasekBoczny, pozPrzywroc, useUkladPaska, ZMenu, type Miejsce } from './PasekBoczny';
 import { menuZadania } from './menuElementow';
 import { skoczDo } from './ikonyMenu';
 import { doPowiadomienia, ileNaCiebie, noweWyniki, obserwujNowe, odczytany, oznaczNowy, skonczone, zapomnijNowe } from './noweWyniki';
@@ -133,7 +138,9 @@ import { doZwiniecia, MAX_WIADOMOSC, MAX_ZADANIE, plikZTekstu } from './dlugiTek
 import { MAX_PLIKOW, nazwaWklejonego, plikiZPrzeniesienia, wklejonePliki } from './plikiDoPola';
 import { sluchajPlikow } from './upuszczonyPlik';
 import { Miniatura } from './Miniatura';
-import { bezTresci, doBiblioteki, type PlikZlecenia, toObraz, wyslijPliki, zUwagami } from './plikiZlecenia';
+import { KafelekFormularza } from './Formularz';
+import { zFormularzami } from './formularzLogika';
+import { bezTresci, doBiblioteki, folderFiltra, type PlikZlecenia, toObraz, wyslijPliki, zUwagami } from './plikiZlecenia';
 import { Kontekst, useKamil, WYSILEK, type KamilCtx, type PlikBiblioteki, type Wysilek } from './kontekst';
 import {
   DodajKonto,
@@ -156,12 +163,15 @@ import { klopotKonta, kolejkaWyboru, kontoOkna, idWybranego } from './wyborKonta
 import { kontaNaStart, napisModelu, pytajONazwe, trzebaPolaczyc } from './pierwszeKonto';
 import { PierwszeKonto } from '../onboarding/PierwszeKonto';
 import { idKonta, kiedyOdnowi, nazwaProgramu, nazwaWysilku, okno, opisLimitu, ustalWybor, wczytajKonta, wczytajLimity, zapamietajKonto, zapamietajWybory, zapamietaneKonto, zapamietaneWybory, type WyborModelu } from './kontaAi';
-import { apiAi, BladApi, MODEL_PLANU, wAplikacji, type ApiAi, type WyborPracy, type ModelAi, type PlikNaDysku, type PodlaczonaAplikacja, type UsunietyPlik, type SzkicApi, type ProsbaApi, type PrzebiegZlecenia, type WynikZlecenia, type ZapamietaneApi } from '../onboarding/apiAi';
+import { NOWA_KARTA } from './nowaKarta';
+import { apiAi, BladApi, MODEL_PLANU, wAplikacji, wOknie, type ApiAi, type WyborPracy, type ModelAi, type PlikNaDysku, type PodlaczonaAplikacja, type UsunietyPlik, type SzkicApi, type ProsbaApi, type PrzebiegZlecenia, type WynikZlecenia, type ZapamietaneApi } from '../onboarding/apiAi';
 import { KafelekPolacz } from './KafelekPolacz';
 import { zProsba } from './polaczWRozmowie';
+import { mozeWznowic, stanUruchomienia, stanZlecenia, type StanZlecenia } from './stanZlecenia';
 import { KafelekProsby } from './Przejmij';
+import { PokazKamilowi } from './PokazKamilowi';
 import { usePolaczenia } from './usePolaczenia';
-import { ZdanieZEkranem } from './OtworzEkran';
+import { EkranZOdpowiedzi, ZdanieZEkranem } from './OtworzEkran';
 import { usePlikZKomputera } from './plikZKomputera';
 import { ZalogujPoczte } from './ZalogujPoczte';
 import { WIADOMOSC_PO_GOTOWE } from './przejecieLogika';
@@ -173,29 +183,41 @@ import { adresPolaczenia } from '../onboarding/serwery';
 import { paraSerwera } from '../onboarding/serweryApi';
 import { KLUCZ_ZLECEN_TELEFONU, pilot, pilotAktywny, przejmieszStad, serwerWlasciciela, tekstPostepu, TEKST_ETAPU, type EtapZlecenia, type PostepZlecenia, type StanPilota, type WyborNaKomputerze } from '../onboarding/telefon';
 import { OknoTelefonu, PasekPilota } from './PolaczTelefon';
+import DodajTelefon from '../konto/DodajTelefon';
+import { useLaczenie } from '../konto/laczenie';
+import KartaZmiany from '../konto/KartaZmiany';
+import { EkranLaczeniaNad, OknaLaczenia, useEkranLaczenia } from '../konto/OknaLaczenia';
+import { kolorPaska } from '../onboarding/telefonEkran';
 import { ustawKolorPaska } from '../onboarding/telefonPwa';
+import { powiedzOknu, tloAplikacji } from './tloOkna';
 import { wlaczoneUmiejetnosci } from './Umiejetnosci';
 import { MenuSpecjalistow, useProwadzi, ZnaczekProwadzi } from './SpecjalistaPola';
 import { czySpecjalista, doSpecjalisty, idSpecjalisty, wybranySpecjalista } from './specjalistaWybor';
-import { dokladnoscZalecana, limitZnany, modelZalecany, napisWysilku, nazwaUmiejetnosci, umiejetnoscZNazwy, NARZEDZIA_PLUSA, tekstZUmiejetnosci, zNarzedziami } from './drobiazgi';
+import { dokladnoscZalecana, limitZnany, modelDoZlecenia, modelZalecany, napisWysilku, nazwaUmiejetnosci, umiejetnoscZNazwy, NARZEDZIA_PLUSA, tekstZUmiejetnosci, zNarzedziami } from './drobiazgi';
 import { KOM, Komunikator, type KomId, type StanKom } from './Komunikatory';
 import { polaczenie, type Polaczenie } from './stanKomunikatora';
 import { coObserwuje } from './obserwuj';
+import { PROPOZYCJE } from './Propozycje';
+import { ileWczesniej } from './przedSpotkaniem';
 import { KIEDY, nazwaZadania, NOWE_OBSERWOWANIE, PanelRutyn, RutynaWidok, stoiNaZywo, zApi, type Rutyna, type ZmianaPlikow } from './Zaplanowane';
+import { KolumnaPaneli, Panele, usePanele } from './Panele';
+import { PANEL_Z_LINKU } from './panelZLinku';
 import { IkonaRodzaju, PanelPlikow, PlikiWidok, rozmiar, UsunieteWidok, WyborPliku, type FiltrPlikow } from './Pliki';
 import { PodgladPliku, type PlikDoPodgladu } from './PodgladPliku';
 import { poUsunieciu, pytanieUsuniecia } from './zadanieProgramu';
 import { ZapytajOFragment } from './ZapytajOFragment';
 import { KopiujOdpowiedz, useCzystaKopia } from './KopiujOdpowiedz';
 import { ZapiszOdpowiedz } from './ZapiszOdpowiedz';
+import { ProgramyWTle } from './ProgramyWTle';
 import { PrzerwaneZlecenia } from './PrzerwaneZlecenia';
 import { Szukaj } from './Szukaj';
 import { EkranSerwera, nazwaWejscia, PodpowiedzSerwera, SerwerPodReka, useNakladkaSerwera, WejscieSerwera } from './SerwerPodReka';
 import { otworzZnajdz, Znajdz } from './Znajdz';
 import { mozeDokonczyc, msgZPilota, odtworz, ROZMOWY_USUNIETE, szkiceWWatkach } from './historiaRozmow';
-import type { PamiecSynchronizacji } from './synchronizacjaRozmow';
+import type { PamiecSynchronizacji, SynchronizacjaRozmow } from './synchronizacjaRozmow';
+import { corazMniej } from '../onboarding/pamiecKomputera';
 import { ROZMOWY_NA_TELEFONIE, useWspolneRozmowy } from './wspolneRozmowy';
-import { IKONA_WIEDZY, stronaWiedzy, WiedzaNav, WiedzaStrona, type StronaWiedzy } from './Wiedza';
+import { IKONA_WIEDZY, stronaWiedzy, WIEDZA_NAV, WiedzaNav, WiedzaStrona, type StronaWiedzy } from './Wiedza';
 import { CoDalej, zapamietajDoCoDalej, zapomnijCoDalej } from './CoDalej';
 import { useMiejsceCzytania } from './miejsceCzytania';
 import { useRozwinDlaSzukania, useSzukaneWRozmowie, ZWINIETY, type Szukane } from './szukaneWRozmowie';
@@ -203,7 +225,8 @@ import { bezStaregoDzis, opisSkad } from './skadZlecenie';
 import { wezPierwsze } from './pierwszeZadanie';
 import { ILE_ZADAN, zadaniaNaStart, type IdZadania } from './zadaniaStart';
 import { T, jezyk } from '../i18n';
-import { krokiPracy, liniePracy, tekstCzynnosci, type Czynnosc } from './czynnosci';
+import { czynnosc, krokiPracy, liniePracy, tekstCzynnosci, type Czynnosc } from './czynnosci';
+import { zKrokiem } from './krokNaZywo';
 import { skrot } from '../ui/klawiatura';
 import { trescBledu } from '../onboarding/bledyApi';
 import './app.css';
@@ -220,8 +243,8 @@ type StanBledu = 'czeka' | 'trwa' | 'ok' | 'pominiete';
 
 type Msg =
   | { id: number; kto: 'ty'; tekst: string; pliki?: Plik[]; /** Narzędzia wybrane w „+” (Sieć, Głębokie badanie…). */ narzedzia?: string[] }
-  | { id: number; kto: 'kamil'; tekst: string; rutyna?: { id: string; kiedy: string }; plik?: { nazwa: string; rodzaj: string }; polacz?: string; /** Zlecenie o maile bez podłączonej skrzynki: przycisk „Połącz Gmail / Outlook” (true) albo, z przeglądarką Kamila, „Zaloguj się do Gmaila / Outlooka” ({ zadanie }). */ poczta?: boolean | { zadanie: string }; /** Szkice do zgody (karty Zatwierdź / Odrzuć / Popraw pod odpowiedzią). */ szkice?: number[]; /** Gotowe pliki Kamila na tym komputerze (kafelek „Pobierz” / „Pokaż w folderze”). */ pliki?: PlikNaDysku[]; /** Co Kamil zapamiętał w tym zleceniu („cofniete”: już cofnięte). */ pamiec?: (Omit<ZapamietaneApi, 'zakres'> & { zakres: ZapamietaneApi['zakres'] | 'cofniete'; przeniesiony?: boolean })[]; /** Kamil prosi o pomoc na stronie: kafelek „Przejmij przeglądarkę”. */ prosby?: ProsbaApi[]; /** Jak pracował Kamil: kroki, czas, model (zwijane pod odpowiedzią). */ przebieg?: PrzebiegZlecenia & { zatrzymane?: boolean }; /** Praca urwała się albo nie wyszła: przycisk „Dokończ” pod wiadomością. */ dokoncz?: boolean; /** Zabrakło połączonego konta AI: od kiedy prośba czeka (sekundy epoki). Po połączeniu Kamil sam ją kończy. */ czekaNaKonto?: number; /** Zadania, które Kamil robi od teraz sam: „Zmień” i „Zatrzymaj”. */ zadania?: number[] }
-  | { id: number; kto: 'pracuje'; tekst: string; /** Kroki, które Kamil zgłosił po drodze (okno aplikacji). */ kroki?: string[]; /** Zadanie bez pytania, które właśnie ruszyło: „Zatrzymaj” działa w połowie pracy. */ zadania?: number[] }
+  | { id: number; kto: 'kamil'; tekst: string; rutyna?: { id: string; kiedy: string }; plik?: { nazwa: string; rodzaj: string }; polacz?: string; /** Zlecenie o maile bez podłączonej skrzynki: przycisk „Połącz Gmail / Outlook” (true) albo, z przeglądarką Kamila, „Zaloguj się do Gmaila / Outlooka” ({ zadanie }). */ poczta?: boolean | { zadanie: string }; /** Szkice do zgody (karty Zatwierdź / Odrzuć / Popraw pod odpowiedzią). */ szkice?: number[]; /** Gotowe pliki Kamila na tym komputerze (kafelek „Pobierz” / „Pokaż w folderze”). */ pliki?: PlikNaDysku[]; /** Co Kamil zapamiętał w tym zleceniu („cofniete”: już cofnięte). */ pamiec?: (Omit<ZapamietaneApi, 'zakres'> & { zakres: ZapamietaneApi['zakres'] | 'cofniete'; przeniesiony?: boolean })[]; /** Kamil prosi o pomoc na stronie: kafelek „Przejmij przeglądarkę”. */ prosby?: ProsbaApi[]; /** Kamil prosi o kilka rzeczy naraz: formularz pod odpowiedzią. */ formularze?: string[]; /** Jak pracował Kamil: kroki, czas, model (zwijane pod odpowiedzią). */ przebieg?: PrzebiegZlecenia & { zatrzymane?: boolean }; /** Praca urwała się albo nie wyszła: przycisk „Dokończ” pod wiadomością. */ dokoncz?: boolean; /** Zabrakło połączonego konta AI: od kiedy prośba czeka (sekundy epoki). Po połączeniu Kamil sam ją kończy. */ czekaNaKonto?: number; /** Zadania, które Kamil robi od teraz sam: „Zmień” i „Zatrzymaj”. */ zadania?: number[] }
+  | { id: number; kto: 'pracuje'; tekst: string; /** Kroki, które Kamil zgłosił po drodze (okno aplikacji). */ kroki?: string[]; /** Zadanie bez pytania, które właśnie ruszyło: „Zatrzymaj” działa w połowie pracy. */ zadania?: number[]; /** Formularze, na które można odpisać, zanim Kamil skończy. */ formularze?: string[] }
   | { id: number; kto: 'osoba'; autor: string; tekst: string }
   | { id: number; kto: 'blad'; stan: StanBledu };
 
@@ -300,12 +323,12 @@ function pamiecTelefonu(): PamiecTelefonu {
     return { watki: [], pamiec: null };
   }
 }
-/** Pamięć przeglądarki jest mała: gdy się nie mieści, zostaje połowa najnowszych i tak dalej. */
-function zapamietajNaTelefonie(watki: Zlecenie[], pamiec: (w: Zlecenie[]) => PamiecSynchronizacji) {
-  for (let ile = ROZMOWY_NA_TELEFONIE; ile > 0; ile = Math.floor(ile / 2)) {
+/** Pamięć przeglądarki jest mała: gdy się nie mieści, zostaje połowa najnowszych i tak dalej, ale zawsze to, czego
+ *  komputer jeszcze nie ma (pamiecKomputera.ts). */
+function zapamietajNaTelefonie(watki: Zlecenie[], sync: SynchronizacjaRozmow<Zlecenie>) {
+  for (const w of corazMniej(watki, ROZMOWY_NA_TELEFONIE, (z) => sync.niepotwierdzona(z))) {
     try {
-      const w = watki.slice(0, ile);
-      localStorage.setItem(KLUCZ_ZLECEN_TELEFONU, JSON.stringify({ watki: w, pamiec: pamiec(w) }));
+      localStorage.setItem(KLUCZ_ZLECEN_TELEFONU, JSON.stringify({ watki: w, pamiec: sync.pamiec(w) }));
       return;
     } catch {
       /* pełna albo zablokowana */
@@ -319,15 +342,16 @@ const POWTORZ = KIEDY;
 const ta = T.aplikacja;
 const TU = T.pliki.usuwanie;
 const TZ = T.pliki.zachowywanie;
+const TF = T.pliki.foldery;
 
-const STATUS_TXT: Record<Status, string> = ta.status;
+const STATUS_TXT: Record<StanZlecenia, string> = { ...ta.status, zatrzymane: ta.watek.zatrzymane };
 
 const DOSTEP: Record<Dostep, { nazwa: string; opis: string }> = ta.dostep;
 
 const osoba = (id: string, s: Setup) => (id === 'ty' ? s.imie || ta.ty : ZESPOL.find((o) => o.id === id)?.krotko ?? id);
 const pelne = (id: string, s: Setup) => (id === 'ty' ? s.imie || ta.ty : ZESPOL.find((o) => o.id === id)?.imie ?? id);
 
-/** Imię z profilu na tym komputerze (Ustawienia › Profil), wczytane raz na całą aplikację; puste, gdy go nie ma. */
+/** Imię z profilu na tym komputerze (Ustawienia › Konto), wczytane raz na całą aplikację; puste, gdy go nie ma. */
 let imieZKonta: Promise<string> | null = null;
 
 /** Twoje imię: z ustawień aplikacji, a gdy go tam nie ma, z profilu na komputerze. Puste, gdy nikt go nie podał. */
@@ -392,7 +416,7 @@ function zPrzykladu(p: PrzykladZlecenia, s: Setup, dolaczam = false): Zlecenie {
   };
 }
 
-function StatusIkona({ status, mnie = true, cicho }: { status: Status; /** false: czeka na kogoś innego z zespołu */ mnie?: boolean; /** obok jest widoczny napis stanu, więc bez tekstu dla czytnika */ cicho?: boolean }) {
+function StatusIkona({ status, mnie = true, cicho }: { status: StanZlecenia; /** false: czeka na kogoś innego z zespołu */ mnie?: boolean; /** obok jest widoczny napis stanu, więc bez tekstu dla czytnika */ cicho?: boolean }) {
   if (status === 'w-toku')
     return (
       <>
@@ -405,6 +429,13 @@ function StatusIkona({ status, mnie = true, cicho }: { status: Status; /** false
       <>
         <i className={`ka-dot${mnie ? '' : ' is-inni'}`} aria-hidden="true" />
         {!cicho && <span className="ka-sr">{mnie ? ta.sr.mnie : ta.sr.decyzja}</span>}
+      </>
+    );
+  if (status === 'zatrzymane')
+    return (
+      <>
+        <Stop size={14} weight="fill" className="ka-stop-icon" aria-hidden="true" />
+        {!cicho && <span className="ka-sr">{ta.sr.zatrzymane}</span>}
       </>
     );
   return (
@@ -481,6 +512,12 @@ function poczatek(s: Setup): Zlecenie[] {
   return [pierwsze, koszty, zPrzykladu(OFERTA, s)];
 }
 
+/** Zapis pracy do rozmowy. Zatrzymane, zanim Kamil zaczął, nie ma kroków, ale nadal jest zatrzymane. */
+function przebiegWyniku(w: WynikZlecenia): (PrzebiegZlecenia & { zatrzymane?: boolean }) | undefined {
+  if (!w.przebieg && !w.zatrzymane) return undefined;
+  return { ...(w.przebieg ?? { kroki: [], sekundy: 0, model: null, wysilek: null }), zatrzymane: w.zatrzymane };
+}
+
 /** Zlecenie czeka na człowieka: pytanie, zgoda albo zerwane połączenie. */
 function czekaNaCzlowieka(z: Zlecenie): boolean {
   if (z.msgs.some((m) => m.kto === 'blad' && m.stan === 'czeka')) return true;
@@ -552,7 +589,7 @@ function tytulZ(tekst: string, max = 60): string {
 /* ---------- aplikacja ---------- */
 
 /** Sekcje w kolumnie ikon. Każda ma swój panel; lista zleceń jest tylko w „Zleceniach”. */
-type Sekcja = 'zlecenia' | 'zaplanowane' | 'pliki' | 'wiedza' | 'komunikator' | 'ustawienia';
+type Sekcja = 'zlecenia' | 'zaplanowane' | 'panele' | 'pliki' | 'wiedza' | 'komunikator' | 'ustawienia';
 interface Projekt {
   id: string;
   nazwa: string;
@@ -562,12 +599,13 @@ interface Projekt {
 const SEKCJE: { id: Exclude<Sekcja, 'komunikator' | 'ustawienia'>; nazwa: string; ikona: ReactNode }[] = [
   { id: 'zlecenia', nazwa: ta.sekcje.zlecenia, ikona: <ChatsCircle size={20} /> },
   { id: 'zaplanowane', nazwa: ta.sekcje.zaplanowane, ikona: <Kalendarz size={20} /> },
+  { id: 'panele', nazwa: ta.sekcje.panele, ikona: <ChartBar size={20} /> },
   { id: 'pliki', nazwa: ta.sekcje.pliki, ikona: <Biblioteka size={20} /> },
   { id: 'wiedza', nazwa: ta.sekcje.wiedza, ikona: IKONA_WIEDZY },
 ];
-/** ⌘1–⌘5 przełączają sekcje w kolejności kolumny ikon (lista w Ustawienia › Ogólne › Skróty klawiszowe). */
+/** ⌘1–⌘5 mają stałe miejsca, także gdy ktoś przestawi albo ukryje ikony na pasku (lista w Ustawienia › Ogólne › Skróty klawiszowe). */
 const SKROTY_SEKCJI: Record<string, Sekcja> = { '1': 'zlecenia', '2': 'zaplanowane', '3': 'pliki', '4': 'wiedza', '5': 'ustawienia' };
-const TYTUL: Record<Sekcja, string> = { zlecenia: 'OpenKamil', zaplanowane: ta.sekcje.zaplanowane, pliki: ta.sekcje.pliki, wiedza: ta.sekcje.wiedza, komunikator: ta.sekcje.komunikator, ustawienia: ta.sekcje.ustawienia };
+const TYTUL: Record<Sekcja, string> = { zlecenia: 'OpenKamil', zaplanowane: ta.sekcje.zaplanowane, panele: ta.sekcje.panele, pliki: ta.sekcje.pliki, wiedza: ta.sekcje.wiedza, komunikator: ta.sekcje.komunikator, ustawienia: ta.sekcje.ustawienia };
 
 const PANEL_MIN = 220;
 const PANEL_MAX = 420;
@@ -585,7 +623,7 @@ function zapisz(klucz: string, wartosc: string) {
 /** Wczytuje zapis i łączy go z domyślnymi wartościami także o jeden poziom głębiej (np. nowe przełączniki w powiadomieniach). */
 /** Telefon-pilot zaczyna z motywem jak w systemie (ciemny wieczorem) i Enterem jako nową linią, jak w aplikacjach
  *  na telefon: wysyła się strzałką, a dyktowanie z klawiatury nie wyśle zlecenia w połowie. */
-const prefsNaStart = (): Prefs => (pilotAktywny() ? { ...PREFS_START, motyw: 'system', enter: false } : PREFS_START);
+const prefsNaStart = (): Prefs => (pilotAktywny() && !wOknie() ? { ...PREFS_START, motyw: 'system', enter: false } : PREFS_START);
 
 function wczytaj<T extends object>(klucz: string, start: T): T {
   try {
@@ -610,7 +648,7 @@ export type StartAplikacji = { sekcja: 'ustawienia'; strona: StronaUst };
 
 export default function Aplikacja({ s, set, start }: { s: Setup; set: UstawSetup; start?: StartAplikacji }) {
   // Start na dawnej stronie Ustawień, która jest dziś w Wiedzy (np. pamięć), otwiera Wiedzę.
-  const [sekcja, setSekcja] = useState<Sekcja>(start && stronaWiedzy(start.strona) ? 'wiedza' : (start?.sekcja ?? 'zlecenia'));
+  const [sekcja, setSekcja] = useState<Sekcja>(PANEL_Z_LINKU ? 'panele' : start && stronaWiedzy(start.strona) ? 'wiedza' : (start?.sekcja ?? 'zlecenia'));
   const [glowny, setGlowny] = useState<'watek' | 'zespol' | 'uzycie'>('watek');
   const [strona, setStrona] = useState<StronaUst>(start?.strona ?? 'ogolne');
   const [stronaW, setStronaW] = useState<StronaWiedzy>((start && stronaWiedzy(start.strona)) || 'pamiec');
@@ -697,7 +735,7 @@ export default function Aplikacja({ s, set, start }: { s: Setup; set: UstawSetup
     if (sekcja !== 'zaplanowane' || rutynaId) setWzorZadania(null);
   }, [sekcja, rutynaId]);
   const [podgladPliku, setPodgladPliku] = useState<(PlikDoPodgladu & { zlecenie?: string }) | null>(null);
-  const [filtrPlikow, setFiltrPlikow] = useState<FiltrPlikow>('wszystkie');
+  const [wybranyFiltr, setFiltrPlikow] = useState<FiltrPlikow>('wszystkie');
   // Projekt przykładowy tylko w podglądzie; prawdziwy Kamil (aplikacja, telefon) zaczyna bez niego.
   const [projekty, setProjekty] = useState<Projekt[]>(() => (prawdziwyKamil() ? [] : [{ id: 'p-koszty', nazwa: ta.projektPrzykladu, otwarty: true }]));
   const [filtr, setFiltr] = useState<'moje' | 'zespol'>('moje');
@@ -846,6 +884,7 @@ export default function Aplikacja({ s, set, start }: { s: Setup; set: UstawSetup
   const odswiezWyborRef = useRef(odswiezWybor);
   odswiezWyborRef.current = odswiezWybor;
   // false: zamknięte, true: nowe konto, KontoAI: ponowne logowanie tego konta.
+  const [pokazuje, setPokazuje] = useState(false);
   const [dodajKonto, setDodajKontoOkno] = useState<boolean | KontoAI>(false);
   // Kamil na serwerze: logowanie do konta AI ma własny ekran, który umie je przeprowadzić z połączonej przeglądarki.
   const setDodajKonto = (co: boolean | KontoAI) => {
@@ -906,20 +945,26 @@ export default function Aplikacja({ s, set, start }: { s: Setup; set: UstawSetup
     return () => m.removeEventListener('change', f);
   }, []);
   const serwer = useNakladkaSerwera();
-  const ciemny = prefs.motyw === 'ciemny' || (prefs.motyw === 'system' && systemCiemny);
+  const ekranLaczenia = useEkranLaczenia(stanPilota);
+  const noweLaczenie = useLaczenie().dane !== null;
+  const jakSystem = prefs.motyw === 'system';
+  const ciemny = prefs.motyw === 'ciemny' || (jakSystem && systemCiemny);
   useEffect(() => {
     document.documentElement.style.colorScheme = ciemny ? 'dark' : 'light';
     ustawKolorPaska(ciemny); // pasek stanu na sparowanym telefonie
-    document.body.style.background = ciemny ? '#212121' : '';
-    document.documentElement.style.background = ciemny ? '#212121' : '';
+    const tlo = pilotAktywny() && !wOknie() ? kolorPaska(ciemny) : tloAplikacji(ciemny);
+    document.body.style.background = tlo;
+    document.documentElement.style.background = tlo;
+    powiedzOknu(tlo, jakSystem);
     return () => {
       document.documentElement.style.colorScheme = '';
       document.body.style.background = '';
       document.documentElement.style.background = '';
     };
-  }, [ciemny]);
+  }, [ciemny, jakSystem]);
 
   const toast = useCallback((tekst: string, cofnij?: () => void) => setKomunikat((k) => ({ tekst, cofnij, n: (k?.n ?? 0) + 1 })), []);
+  const pasek = useUkladPaska(toast);
   useEffect(() => {
     if (!komunikat) return;
     const t = setTimeout(() => setKomunikat(null), komunikat.cofnij ? 6000 : 3200);
@@ -960,6 +1005,26 @@ export default function Aplikacja({ s, set, start }: { s: Setup; set: UstawSetup
     },
     komunikat: bladZapisu,
     nieZapisano: () => bladZapisu(ta.nieZapisanoRozmowy),
+    przerwane: ta.przerwane,
+    poWyczyszczeniu: (kiedy, ids) => {
+      for (const id of ids) {
+        zapiszNiewyslany(id, null);
+        DODATKI_POLA.delete(id);
+      }
+      setAktywne((a) => (a && ids.includes(a) ? null : a));
+      zapomnijNowe();
+      pilot.zapomnijSprzed(kiedy);
+      if (ids.length) toast(ta.usunietoGdzieIndziej);
+    },
+    // Kroki własnego zlecenia telefon dostaje osobno (postepPilota).
+    pisze: (p) => {
+      if (p.rozmowa !== cudzaPraca) return;
+      ustawTeraz(p.rozmowa, czynnosc(p.teraz));
+      zmien(p.rozmowa, (z) => {
+        const msgs = zKrokiem(z.msgs, p);
+        return msgs ? { msgs } : {};
+      });
+    },
   });
   // Pusta lista przed pierwszą odpowiedzią Kamila nie znaczy, że zleceń nie ma.
   const czekaNaRozmowy = rozmowyWspolne && !rozmowy.wczytane && !zlecenia.length;
@@ -1090,8 +1155,26 @@ export default function Aplikacja({ s, set, start }: { s: Setup; set: UstawSetup
         : {},
     );
   };
+  /** Kamil prosi o dane jeszcze w trakcie pracy: formularz staje pod „Kamil pracuje…”, a gdy okno jest w tle, przychodzi powiadomienie. */
+  const formularzeWPracy = (zid: string, ids: string[] = []) => {
+    const z = stanOkna.current.zlecenia.find((x) => x.id === zid);
+    const nowe = ids.some((f) => !znaneFormularze.current.has(f));
+    ids.forEach((f) => znaneFormularze.current.add(f));
+    zmien(zid, (x) => {
+      const msgs = zFormularzami(x.msgs, ids);
+      return msgs ? { msgs } : {};
+    });
+    if (nowe && z && !z.wyciszone && !document.hasFocus() && prefsRef.current.powiadamiaj && (wOknie() || !pilotAktywny()))
+      powiadom(T.formularz.powiadomienie(z.tytul), T.formularz.powiadomienieTresc, zid, otworzZPowiadomienia);
+  };
+  const znaneFormularze = useRef(new Set<string>());
   const wynikPilota = (zid: string, mid: number, w: WynikZlecenia, uwagi: string[] = []) => {
     ustawTeraz(zid);
+    // Praca na komputerze stanęła i ruszy sama: dalej „pracuje”, a kroki i wynik przyjdą z rozmowy na komputerze.
+    if (w.wraca) {
+      zmien(zid, (z) => (z.pilot === `${zid}.${mid}` ? { pilot: undefined } : {}));
+      return void rozmowy.teraz();
+    }
     zapiszSzkice(w.szkice ?? []);
     void apiAi.pliki().then(setPlikiDysku, () => undefined); // nowy plik Kamila od razu na liście „Pliki”
     const id = `${zid}.${mid}`;
@@ -1101,7 +1184,7 @@ export default function Aplikacja({ s, set, start }: { s: Setup; set: UstawSetup
         ? {}
         : {
             pilot: z.pilot === id ? undefined : z.pilot,
-            status: w.ok && !w.szkice?.length && !w.prosby?.length ? 'gotowe' : 'czeka',
+            status: w.ok && !w.szkice?.length && !w.prosby?.length && !w.formularze?.length ? 'gotowe' : 'czeka',
             msgs: z.msgs.map((m) =>
               m.id === mid
                 ? {
@@ -1111,6 +1194,8 @@ export default function Aplikacja({ s, set, start }: { s: Setup; set: UstawSetup
                     szkice: w.szkice?.length ? w.szkice.map((x) => x.id) : undefined,
                     pliki: w.pliki?.length ? w.pliki : undefined,
                     prosby: w.prosby?.length ? w.prosby : undefined,
+                    formularze: w.formularze?.length ? w.formularze : undefined,
+                    przebieg: przebiegWyniku(w),
                     dokoncz: (!w.ok && !w.zatrzymane) || undefined,
                   }
                 : m,
@@ -1149,7 +1234,9 @@ export default function Aplikacja({ s, set, start }: { s: Setup; set: UstawSetup
   }, []);
   // Telefon pamięta rozmowy i wspólne wersje: po każdej zmianie na ekranie i po każdym uzgodnieniu z komputerem.
   useEffect(() => {
-    if (pilotAktywny()) zapamietajNaTelefonie(zlecenia, (w) => rozmowy.sync.pamiec(w));
+    if (!pilotAktywny()) return;
+    pilot.epoka = rozmowy.sync.epoka;
+    zapamietajNaTelefonie(zlecenia, rozmowy.sync);
   }, [zlecenia, rozmowy.uzgodnione, rozmowy.sync]);
   // Odpowiedź przyszła razem z rozmową z komputera: na osobny wynik z przekaźnika już nie czekamy.
   useEffect(() => {
@@ -1162,6 +1249,18 @@ export default function Aplikacja({ s, set, start }: { s: Setup; set: UstawSetup
   // Otwarta rozmowa, w której Kamil pracuje na zlecenie z innego urządzenia: jego kroki, a po końcu od razu odpowiedź.
   const otwarta = zlecenia.find((z) => z.id === aktywne);
   const cudzaPraca = rozmowyWspolne && otwarta?.status === 'w-toku' && !otwarta.pilot && !praceStad.current.has(otwarta.id) && otwarta.msgs.some((m) => m.kto === 'pracuje') ? otwarta.id : null;
+  // Telefon dostaje kroki swojej pracy z przekaźnika. O formularz, na który można odpisać już w trakcie, pyta komputer.
+  const mojaZTelefonu = rozmowyWspolne && otwarta?.pilot && otwarta.msgs.some((m) => m.kto === 'pracuje') ? otwarta.id : null;
+  useEffect(() => {
+    if (!mojaZTelefonu) return;
+    const co = window.setInterval(() => {
+      if (document.visibilityState === 'visible') void apiAi.postepZlecenia(mojaZTelefonu).then((p) => p.pracuje && formularzeWPracy(mojaZTelefonu, p.formularze), () => undefined);
+    }, 8000);
+    return () => window.clearInterval(co);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [mojaZTelefonu]);
+  // Kroki na żywo przychodzą same, a pytanie przynosi resztę: formularze i zadania.
+  const coIlePraca = wAplikacji() ? 2500 : rozmowy.naZywo ? 8000 : 4000;
   useEffect(() => {
     if (!cudzaPraca) return;
     let bezPracy = 0;
@@ -1177,6 +1276,7 @@ export default function Aplikacja({ s, set, start }: { s: Setup; set: UstawSetup
             return void rozmowy.teraz();
           }
           bezPracy = 0;
+          formularzeWPracy(cudzaPraca, p.formularze);
           if (!p.kroki.length && !p.zadania?.length) return;
           zmien(cudzaPraca, (z) => {
             const i = z.msgs.map((m) => m.kto).lastIndexOf('pracuje');
@@ -1191,8 +1291,13 @@ export default function Aplikacja({ s, set, start }: { s: Setup; set: UstawSetup
       );
     };
     pytaj();
-    const t = window.setInterval(pytaj, wAplikacji() ? 2500 : 4000);
+    const t = window.setInterval(pytaj, coIlePraca);
     return () => window.clearInterval(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [cudzaPraca, coIlePraca]);
+  // Odpowiedź na żywo wyprzedza pytanie o postęp: ostatnia czynność nie może wrócić przy następnym zleceniu.
+  useEffect(() => {
+    if (cudzaPraca) return () => ustawTeraz(cudzaPraca);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [cudzaPraca]);
   // Konta AI na komputerze z odpowiedzi komputera (bez danych logowania).
@@ -1237,6 +1342,8 @@ export default function Aplikacja({ s, set, start }: { s: Setup; set: UstawSetup
 
   // Rozmowa, którą człowiek ma przed oczami: otwarta, a okno Kamila jest na wierzchu.
   const widoczna = sekcja === 'zlecenia' && glowny === 'watek' ? aktywne : null;
+  const { otwartaRozmowa } = rozmowy;
+  useEffect(() => otwartaRozmowa(widoczna), [otwartaRozmowa, widoczna]);
   const stanOkna = useRef({ zlecenia, widoczna });
   stanOkna.current = { zlecenia, widoczna };
   const patrzy = (id: string) => document.hasFocus() && stanOkna.current.widoczna === id;
@@ -1296,7 +1403,13 @@ export default function Aplikacja({ s, set, start }: { s: Setup; set: UstawSetup
     otworzZlecenie: poSerwerze(otworzZPowiadomienia),
     znajdz: () => void (serwer.otwarta || otworzZnajdz() || oknoOtwarte() || setSzukaj(true)),
     napraw: poSerwerze(naprawPolaczenie),
-    pokazEkran: poSerwerze((st) => idzUstawienia(st as StronaUst)), // nazwy ekranów pilnuje desktop/main.js
+    // Nazw ekranów pilnuje desktop/main.js.
+    pokazEkran: poSerwerze((st, panel) => {
+      if (st !== 'panele') return idzUstawienia(st as StronaUst);
+      setSekcja('panele');
+      if (panel) panele.wybierz(panel);
+      void panele.odswiez(); // panel mógł powstać przed chwilą
+    }),
     dajPliki: (pliki, uwaga) => {
       serwer.zamknij();
       doWidocznegoPola(pliki.map((f) => ({ nazwa: f.name, rozmiar: f.size, plik: f })), undefined, uwaga);
@@ -1314,7 +1427,7 @@ export default function Aplikacja({ s, set, start }: { s: Setup; set: UstawSetup
     const w = ustalWybor(katalogi[aktywneKonto] ?? [], zapis) ?? { model: { slug: zapis?.model ?? null }, wysilek: zapis?.wysilek ?? null };
     // Konta, którego już nie ma, też nie podmieniamy: Kamil odpowie, że trzeba je połączyć.
     const [dostawca, konto] = aktywneKonto.split('/');
-    return { dostawca: dostawca as ApiAi, konto, model: w.model.slug, wysilek: w.wysilek };
+    return { dostawca: dostawca as ApiAi, konto, model: modelDoZlecenia(zapis, w.model.slug), wysilek: w.wysilek };
   };
   // Telefon: bez własnego wyboru i bez katalogu (komputer jeszcze nie odpowiedział) zostawiamy wybór komputerowi.
   const wyborDlaKomputera = (raz?: string): WyborNaKomputerze | undefined => {
@@ -1326,6 +1439,9 @@ export default function Aplikacja({ s, set, start }: { s: Setup; set: UstawSetup
   };
   // Ekran „Pliki”: prawdziwe pliki zleceń z dysku komputera (bez przykładów), także na telefonie. Odświeżamy po każdym zleceniu.
   const [plikiDysku, setPlikiDysku] = useState<PlikNaDysku[]>([]);
+  // Folder znika z ostatnim plikiem (także gdy pliki przełożył Kamil): wtedy widać wszystkie pliki.
+  const folderZnikl = folderFiltra(wybranyFiltr) !== '' && !plikiDysku.some((p) => p.folder === folderFiltra(wybranyFiltr));
+  const filtrPlikow: FiltrPlikow = folderZnikl ? 'wszystkie' : wybranyFiltr;
   const odswiezPliki = useCallback(() => {
     if (wAplikacji() || ekranyGotowe) void apiAi.pliki().then(setPlikiDysku, () => undefined);
     if (wAplikacji() && !pilotAktywny()) void apiAi.usunietePliki().then(setUsunietePliki, () => undefined);
@@ -1359,6 +1475,23 @@ export default function Aplikacja({ s, set, start }: { s: Setup; set: UstawSetup
       if (n < 1) return { bledy };
       const tekst = tak ? (n > 1 ? TZ.zachowanoKilka(n) : TZ.zachowano(nazwa)) : TZ.jakInne(n);
       return { bledy, tekst, cofnij: () => zachowajPliki(klucze, !tak) };
+    });
+  // `zFolderu`: ruch całego folderu („Zmień nazwę”, „Rozwiąż”), a nie pojedynczych plików.
+  const przeniesPliki = (klucze: string[], folder: string, zFolderu?: string) =>
+    void poPlikach(async () => {
+      const { bledy, wczesniej } = await apiAi.plikiDoFolderow(Object.fromEntries(klucze.map((k) => [k, folder])));
+      const zmienione = Object.keys(wczesniej);
+      if (!zmienione.length) return { bledy };
+      const co = zmienione.length > 1 ? TF.ile(zmienione.length) : (plikiDysku.find((p) => p.klucz === zmienione[0])?.nazwa ?? '');
+      const tekst = zFolderu ? (folder ? TF.zmieniono(folder) : TF.rozwiazano(zFolderu)) : folder ? TF.przeniesiono(co, folder) : TF.wyjeto(co);
+      if (zFolderu) setFiltrPlikow(folder ? `folder:${folder}` : 'wszystkie');
+      const cofnij = () =>
+        void poPlikach(async () => {
+          const w = await apiAi.plikiDoFolderow(wczesniej);
+          if (zFolderu) setFiltrPlikow(`folder:${zFolderu}`);
+          return { bledy: w.bledy };
+        });
+      return { bledy, tekst, cofnij };
     });
   const usunPlikiNaZawsze = (id: string[]) =>
     void poPlikach(async () => {
@@ -1471,6 +1604,7 @@ export default function Aplikacja({ s, set, start }: { s: Setup; set: UstawSetup
           (p) => {
             if (!praceStad.current.has(gdzie)) return; // wynik już przyszedł
             ustawTeraz(gdzie, p.pracuje ? p.teraz : null);
+            if (p.pracuje) formularzeWPracy(gdzie, p.formularze);
             if (!p.pracuje || (!p.kroki.length && !p.zadania?.length)) return;
             zmien(gdzie, (z) => ({
               msgs: z.msgs.map((m) => (m.id === pracuje.id && m.kto === 'pracuje' ? { ...m, tekst: p.kroki.length ? p.kroki[p.kroki.length - 1] : m.tekst, kroki: p.kroki, zadania: p.zadania } : m)),
@@ -1479,20 +1613,20 @@ export default function Aplikacja({ s, set, start }: { s: Setup; set: UstawSetup
           () => undefined,
         );
       }, 2500);
-      const oddaj = (tekstWyniku: string, ok: boolean, polacz?: string | null, szkice?: SzkicApi[], poczta?: boolean | { zadanie: string }, plikiWyniku?: PlikNaDysku[], pamiec?: ZapamietaneApi[], prosby?: ProsbaApi[], przebieg?: PrzebiegZlecenia & { zatrzymane?: boolean }, zadania?: number[], czekaNaKonto?: number | null) => {
+      const oddaj = (tekstWyniku: string, ok: boolean, polacz?: string | null, szkice?: SzkicApi[], poczta?: boolean | { zadanie: string }, plikiWyniku?: PlikNaDysku[], pamiec?: ZapamietaneApi[], prosby?: ProsbaApi[], przebieg?: PrzebiegZlecenia & { zatrzymane?: boolean }, zadania?: number[], czekaNaKonto?: number | null, formularze?: string[]) => {
         window.clearInterval(odpytuj);
         praceStad.current.delete(gdzie);
         ustawTeraz(gdzie);
         zapiszSzkice(szkice ?? []);
         odswiezPliki();
         // Gdy odpowiedź czeka na decyzję albo połączenie, następny krok już pod nią jest.
-        if (ok && !polacz && !poczta && !szkice?.length && !prosby?.length && !przebieg?.zatrzymane && tekstWyniku.trim()) {
+        if (ok && !polacz && !poczta && !szkice?.length && !prosby?.length && !formularze?.length && !przebieg?.zatrzymane && tekstWyniku.trim()) {
           const w = wyborPracy(raz);
-          zapamietajDoCoDalej(gdzie, pracuje.id, { prosba: tekst, odpowiedz: tekstWyniku, pliki: plikiWyniku?.map((p) => p.nazwa) ?? [], dostawca: w?.dostawca, konto: w?.konto });
+          zapamietajDoCoDalej(gdzie, pracuje.id, { zlecenie: gdzie, prosba: tekst, odpowiedz: tekstWyniku, pliki: plikiWyniku?.map((p) => p.nazwa) ?? [], dostawca: w?.dostawca, konto: w?.konto });
         }
         // Serwer sam wpisał odpowiedź do rozmowy, więc mogła już przyjść stamtąd (a po niej następne zlecenie): nie ruszamy.
         zmien(gdzie, (z) => (!z.msgs.some((m) => m.id === pracuje.id && m.kto === 'pracuje') ? {} : {
-          status: ok && !szkice?.length && !prosby?.length ? 'gotowe' : 'czeka',
+          status: ok && !szkice?.length && !prosby?.length && !formularze?.length ? 'gotowe' : 'czeka',
           msgs: z.msgs.map((m) =>
             m.id === pracuje.id && m.kto === 'pracuje'
               ? {
@@ -1505,6 +1639,7 @@ export default function Aplikacja({ s, set, start }: { s: Setup; set: UstawSetup
                   pliki: plikiWyniku?.length ? plikiWyniku : undefined,
                   pamiec: pamiec?.length ? pamiec : undefined,
                   prosby: prosby?.length ? prosby : undefined,
+                  formularze: formularze?.length ? formularze : undefined,
                   przebieg,
                   zadania: zadania?.length ? zadania : undefined,
                   // Zatrzymane przez człowieka nie proponuje „Dokończ”: to była jego decyzja.
@@ -1516,19 +1651,32 @@ export default function Aplikacja({ s, set, start }: { s: Setup; set: UstawSetup
         }));
         if (szkice?.length) void odswiezSzkice();
       };
+      // Wynik nie przyszedł tą drogą (praca ruszy sama albo program uruchamia się od nowa): wątek zostaje „w toku”, a o kroki
+      // i wynik pyta ten sam odczyt, co przy zleceniu z telefonu. Gdy pracy nie ma i nie będzie, on proponuje „Dokończ”.
+      const oddajKolejce = () => {
+        window.clearInterval(odpytuj);
+        praceStad.current.delete(gdzie);
+        ustawTeraz(gdzie);
+        zmien(gdzie, () => ({ status: 'w-toku' }));
+        void rozmowy.teraz();
+      };
       // Pliki najpierw na serwer, do katalogu tego zlecenia: Kamil czyta ich treść (jak pliki z wątku w Slacku).
       let uwagi: string[] = [];
+      let wyslane = false;
       wyslijPliki(gdzie, pliki, apiAi.dolaczPlik, dotarl, apiAi.trescPliku, apiAi.plikRutynyDoZlecenia)
         .then((u) => {
           if (pliki?.length) zapiszPowtarzane?.(klucze);
           uwagi = u;
+          wyslane = true;
           return apiAi.zlecenie(polecenie, historia, wyborPracy(raz), gdzie, pracuje.id, u.map((x) => T.pliki.uwaga(x)).join('\n'), od);
         })
         .then((w) => {
-          oddaj(zUwagami(w.tekst, uwagi), w.ok, w.polacz_ponownie, w.szkice, w.polacz_poczte && (w.poczta_przegladarka ? { zadanie: dlaKamila ?? tekst } : true), w.pliki, w.pamiec, w.prosby, w.przebieg ? { ...w.przebieg, zatrzymane: w.zatrzymane } : undefined, w.zadania, w.czeka_na_konto);
+          if (w.wraca) return oddajKolejce();
+          oddaj(zUwagami(w.tekst, uwagi), w.ok, w.polacz_ponownie, w.szkice, w.polacz_poczte && (w.poczta_przegladarka ? { zadanie: dlaKamila ?? tekst } : true), w.pliki, w.pamiec, w.prosby, przebiegWyniku(w), w.zadania, w.czeka_na_konto, w.formularze);
           if (w.polacz_ponownie) void odswiezKonta(); // konto pokaże „Sesja wygasła” także w Ustawieniach
         })
-        .catch((e: unknown) => oddaj(ta.nieDokonczylem(trescBledu(e)), false));
+        // Zerwane połączenie po wysłaniu zlecenia to nie koniec pracy: komputer ma ją zapisaną i sam do niej wróci.
+        .catch((e: unknown) => (wyslane && rozmowyWspolne && e instanceof BladApi && !e.kod ? oddajKolejce() : oddaj(ta.nieDokonczylem(trescBledu(e)), false)));
       return;
     }
     later(() => {
@@ -1558,7 +1706,7 @@ export default function Aplikacja({ s, set, start }: { s: Setup; set: UstawSetup
     if (!z || z.archiwum || z.status === 'w-toku' || (ost?.kto === 'kamil' && ost.przebieg?.zatrzymane)) return;
     if (!patrzy(id)) oznaczNowy(id);
     if (z.wyciszone) return;
-    if (document.hasFocus() || !prefsRef.current.powiadamiaj || pilotAktywny()) return;
+    if (document.hasFocus() || !prefsRef.current.powiadamiaj || (pilotAktywny() && !wOknie())) return;
     const kamil = ost?.kto === 'kamil' ? ost : undefined;
     const tytul = kamil?.dokoncz ? ta.powiadomienie.przerwane(z.tytul) : czekaNaMnie(z) ? ta.powiadomienie.czeka(z.tytul) : ta.powiadomienie.gotowe(z.tytul);
     powiadom(tytul, kamil?.tekst ?? '', id, otworzZPowiadomienia);
@@ -1702,6 +1850,14 @@ export default function Aplikacja({ s, set, start }: { s: Setup; set: UstawSetup
     window.addEventListener('focus', odswiezRutyny);
     return () => window.removeEventListener('focus', odswiezRutyny);
   }, [sekcja, odswiezRutyny, ekranyGotowe]);
+  const panele = usePanele(sekcja === 'panele');
+  // „W toku” na otwartym ekranie samo zmienia się w wynik.
+  const zadaniePracuje = sekcja === 'zaplanowane' && rutyny.some((r) => r.naZywo && stanUruchomienia(r.naZywo) === 'w-toku');
+  useEffect(() => {
+    if (!zadaniePracuje) return;
+    const co = window.setInterval(() => document.visibilityState === 'visible' && void odswiezRutyny(), 10_000);
+    return () => window.clearInterval(co);
+  }, [zadaniePracuje, odswiezRutyny]);
   const zmienNaZywo = async (id: string, p: Partial<Rutyna>) => {
     const nr = Number(id);
     try {
@@ -1812,13 +1968,13 @@ export default function Aplikacja({ s, set, start }: { s: Setup; set: UstawSetup
     });
   const dodajNaZywo = async (r: Rutyna) => {
     const gdzie = r.gdzie === 'mail' || r.gdzie === 'aplikacja' || (r.gdzie === 'kanal' && r.kanalId) ? r.gdzie : 'dm';
-    const z = await apiAi.nowaRutyna({ tresc: r.opis ?? r.nazwa, kiedy: r.kiedy, nazwa: r.nazwa, gdzie, kanal: r.kanalId, przypomnienie: r.przypomnienie || undefined, obserwuj: r.obserwuj, pliki: r.plikiZRozmowy?.length ? r.plikiZRozmowy : undefined });
+    const z = await apiAi.nowaRutyna({ tresc: r.opis ?? r.nazwa, kiedy: r.kiedy, nazwa: r.nazwa, gdzie, kanal: r.kanalId, przypomnienie: r.przypomnienie || undefined, obserwuj: r.obserwuj, minut_przed: r.minutPrzed, pliki: r.plikiZRozmowy?.length ? r.plikiZRozmowy : undefined });
     const nowa = zApi(z);
     wstawRutyne(nowa);
     // Zadanie już jest, więc plik, którego nie da się dołożyć, tylko o tym mówi: na ekranie zadania można dodać inny.
     const { bledy } = await dolozPlikiRutyny(z.id, r.nowePliki ?? []);
     setRutynaId(nowa.id);
-    toast([z.obserwuje ? T.zaplanowane.obserwuje.zaczeto(coObserwuje(z.obserwuje)) : (z.potwierdzenie ?? ta.rutyny.zapisano), ...bledy].join(' '));
+    toast([z.obserwuje ? T.zaplanowane.obserwuje.zaczeto(coObserwuje(z.obserwuje)) : z.minut_przed ? T.zaplanowane.spotkania.wlaczono(ileWczesniej(z.minut_przed)) : (z.potwierdzenie ?? ta.rutyny.zapisano), ...bledy].join(' '));
   };
   // Wyniki stałych zadań i przypomnienia „W aplikacji”: serwer trzyma je, dopóki okno ich nie odbierze (także po
   // restarcie), więc nic nie ginie, gdy aplikacja była zamknięta. Trafiają do zlecenia, w którym o nie proszono,
@@ -1850,9 +2006,10 @@ export default function Aplikacja({ s, set, start }: { s: Setup; set: UstawSetup
               szkice: w.szkice.length ? w.szkice.map((x) => x.id) : undefined,
               pliki: w.pliki.length ? w.pliki : undefined,
               prosby: w.prosby?.length ? w.prosby : undefined,
+              formularze: w.formularze?.length ? w.formularze : undefined,
               zadania: w.zadania?.length ? w.zadania : undefined,
             };
-            const status: Status = w.szkice.length || w.prosby?.length ? 'czeka' : 'gotowe';
+            const status: Status = w.szkice.length || w.prosby?.length || w.formularze?.length ? 'czeka' : 'gotowe';
             if (w.zlecenie && wynik.some((z) => z.id === w.zlecenie)) {
               wynik = wynik.map((z) => (z.id === w.zlecenie ? { ...z, status: z.status === 'w-toku' ? z.status : status, archiwum: false, msgs: [...z.msgs, msg] } : z));
               continue;
@@ -2021,7 +2178,10 @@ export default function Aplikacja({ s, set, start }: { s: Setup; set: UstawSetup
   };
   const dajPlik = (p: PlikDoPodgladu, zdanie?: string) => doWidocznegoPola([{ nazwa: p.nazwa, rozmiar: p.rozmiar, klucz: p.klucz }], zdanie);
 
+  // Sparowany telefon widzi przeglądarkę Kamila tylko wtedy, gdy Kamil działa na serwerze.
+  const pokazKamilowi = prawdziwyKamil() && (!pilotAktywny() || przejmieszStad(pilot.stan.umie)) ? () => setPokazuje(true) : undefined;
   const ctx: KamilCtx = {
+    pokazKamilowi,
     dajPlik: wAplikacji() && !pilotAktywny() ? dajPlik : undefined,
     prefs,
     konta,
@@ -2055,6 +2215,7 @@ export default function Aplikacja({ s, set, start }: { s: Setup; set: UstawSetup
 
   const ustawKom = (id: KomId, p: Partial<StanKom>) => setKomStan((x) => ({ ...x, [id]: { ...x[id], ...p } }));
   const ustCtx: UstCtx = {
+    pokazKamilowi,
     ustawKom,
     s,
     set,
@@ -2121,24 +2282,136 @@ export default function Aplikacja({ s, set, start }: { s: Setup; set: UstawSetup
     setSekcja(sek);
     setBoczny(true);
     if (sek === 'zlecenia') setGlowny('watek');
-  };  const naRailRef = useRef(naRail);
+  };
+  const naRailRef = useRef(naRail);
   naRailRef.current = naRail;
 
-
-  // Sama ikona; nazwa w etykiecie dla czytnika, w podpowiedzi po najechaniu i w „title” (podpowiedź systemowa).
-  const railBtn = (nazwa: string, ikona: ReactNode, on: boolean, onClick: () => void, extra?: ReactNode, klucz = nazwa) => (
-    <button type="button" className={`ka-rail-btn${on ? ' is-on' : ''}`} onClick={onClick} aria-current={on ? 'page' : undefined} aria-label={nazwa} data-tip={nazwa} key={klucz}>
-      {ikona}
-      {extra}
-    </button>
-  );
+  // Miejsca na pasku ikon. Tylko to, co tu naprawdę działa; układ i „…”: PasekBoczny.tsx.
+  const pozOtworz = (onClick: () => void) => ({ id: 'otworz', nazwa: T.menuElementow.otworz, onClick });
+  const noweZlecenie = { id: 'nowe', nazwa: ta.noweZlecenie, ikona: <NotePencil size={16} />, onClick: () => otworz(null) };
+  const szukajWszedzie = { id: 'szukaj', nazwa: T.szukaj.szukaj, ikona: <MagnifyingGlass size={16} />, onClick: () => setSzukaj(true) };
+  const doUstawien = (st: StronaUst, ikona: ReactNode, nazwa: string) => ({ id: st, nazwa, ikona, onClick: () => idzUstawienia(st) });
+  const nazwyUst = T.ustawienia.nav.pozycje;
+  const menuSekcji: Record<(typeof SEKCJE)[number]['id'], () => ListaMenu> = {
+    zlecenia: () => [noweZlecenie, szukajWszedzie],
+    zaplanowane: () => [
+      {
+        id: 'nowe',
+        nazwa: T.zaplanowane.noweZadanie,
+        ikona: <Plus size={16} />,
+        onClick: () => {
+          naRail('zaplanowane');
+          setRutynaId(null);
+          setSzuflada(false);
+        },
+      },
+      rutynyNaZywo && {
+        id: 'obserwuj',
+        nazwa: T.zaplanowane.obserwuje.nowe,
+        ikona: <Oko size={16} />,
+        onClick: () => {
+          naRail('zaplanowane');
+          setRutynaId(NOWE_OBSERWOWANIE);
+          setSzuflada(false);
+        },
+      },
+    ],
+    panele: () => [{ id: 'nowy', nazwa: T.panele.nowy, ikona: <Plus size={16} />, onClick: () => ustCtx.zacznij({ tekst: T.panele.nowyTekst }) }],
+    pliki: () =>
+      (['kamil', ...(usunietePliki.length ? ['usuniete' as const] : [])] as const).map((f) => ({
+        id: f,
+        nazwa: T.pliki.filtry[f],
+        ikona: f === 'usuniete' ? <Trash size={16} /> : <Iskry size={16} />,
+        onClick: () => {
+          naRail('pliki');
+          setFiltrPlikow(f);
+          setSzuflada(false);
+        },
+      })),
+    wiedza: () => WIEDZA_NAV.filter((w) => w.id === 'listy' || w.id === 'instrukcje').map((w) => doUstawien(w.id, w.ikona, w.nazwa)),
+  };
+  const miejsca: Miejsce[] = [
+    ...SEKCJE.map((n): Miejsce => {
+      // Spisu rozmów nie widać (inna sekcja albo zwinięty panel): kropka nowego wyniku przechodzi na jego ikonę.
+      const nowy = n.id === 'zlecenia' && jestNowy && !(sekcja === 'zlecenia' && boczny);
+      return {
+        ...n,
+        grupa: 'gora',
+        otwarte: sekcja === n.id,
+        otworz: () => naRail(n.id),
+        znaczek: nowy && <i className="ka-rail-nowy" aria-hidden="true" />,
+        wazne: nowy ? { rodzaj: 'nowe', opis: ta.menuZlecenia.nowyWynik } : undefined,
+        menu: () => [pozOtworz(() => naRail(n.id)), ...menuSekcji[n.id]()],
+        waga: 0,
+      };
+    }),
+    ...(przegladarka.jest
+      ? ([
+          { id: 'okno', grupa: 'gora', nazwa: ta.rail.okno, ikona: <Globus size={20} />, otwarte: false, otworz: przegladarka.pokaz, menu: () => [pozOtworz(przegladarka.pokaz), doUstawien('hasla', <Klucz size={16} />, ta.rail.hasla)], waga: 1 },
+          {
+            id: 'hasla',
+            grupa: 'gora',
+            nazwa: ta.rail.hasla,
+            ikona: <Klucz size={20} />,
+            otwarte: sekcja === 'ustawienia' && strona === 'hasla',
+            otworz: () => idzUstawienia('hasla'),
+            menu: () => [
+              pozOtworz(() => idzUstawienia('hasla')),
+              {
+                id: 'dodaj',
+                nazwa: ta.pasek.dodajHaslo,
+                onClick: () => {
+                  idzUstawienia('hasla');
+                  skoczDo('haslo', 120);
+                },
+              },
+            ],
+            waga: 1,
+          },
+        ] satisfies Miejsce[])
+      : []),
+    ...(['slack', 'teams', 'telegram', 'discord'] as KomId[])
+      .filter((id) => id !== 'teams' || TEAMS_GOTOWY || komStan.teams.polaczony)
+      .map((id): Miejsce => {
+        const stan = komStan[id];
+        const otworzKom = () => {
+          setKom(id);
+          naRail('komunikator');
+        };
+        return {
+          id,
+          grupa: 'dol',
+          nazwa: KOM[id].nazwa,
+          ikona: <BrandColor id={id} size={18} />,
+          otwarte: sekcja === 'komunikator' && kom === id,
+          otworz: otworzKom,
+          znaczek: <i className={!stan.polaczony ? 'ka-rail-plus' : stan.problem ? 'ka-rail-uwaga' : 'ka-rail-ok'} aria-hidden="true" />,
+          wazne: stan.polaczony && stan.problem ? { rodzaj: 'problem', opis: ta.rail.nieDociera } : undefined,
+          menu: () =>
+            czynnosciKomunikatora({
+              id,
+              stan,
+              ustaw: (p) => ustawKom(id, p),
+              toast,
+              onOtworz: () => {
+                otworzKom();
+                setSzuflada(false);
+              },
+            }),
+          waga: stan.polaczony ? 0 : 3,
+        };
+      }),
+    ...(wAplikacji()
+      ? ([{ id: 'telefon', grupa: 'dol', nazwa: ta.rail.telefon, ikona: <Telefon size={20} />, otwarte: oknoTelefonu, otworz: () => setOknoTelefonu(true), menu: () => [pozOtworz(() => setOknoTelefonu(true))], waga: 2 }] satisfies Miejsce[])
+      : []),
+  ];
 
   return (
     <Kontekst.Provider value={ctx}>
       <ZgodaKontekst.Provider value={{ popraw }}>
       <SerwerPodReka otworz={serwer.otworz}>
       <div
-        inert={serwer.otwarta}
+        inert={serwer.otwarta || ekranLaczenia !== null}
         className={`ka${boczny ? '' : ' is-narrow'}${szuflada ? ' is-drawer' : ''}${prefs.gestosc === 'zwarta' ? ' is-dense' : ''}`}
         data-motyw={ciemny ? 'ciemny' : 'jasny'}
         data-akcent={prefs.akcent}
@@ -2146,40 +2419,46 @@ export default function Aplikacja({ s, set, start }: { s: Setup; set: UstawSetup
         style={{ '--k-panel': `${szer}px` } as CSSProperties}
       >
         <div className="ka-nav" ref={nawigacja}>
-          <nav className="ka-rail" aria-label={ta.rail.aplikacja}>
-            <button type="button" className="ka-rail-logo" onClick={() => otworz(null)} aria-label={ta.noweZlecenie} title={ta.noweZlecenie}>
-              <Tile size={28} />
-            </button>
-            {SEKCJE.map((n) => {
-              // Spisu rozmów nie widać (inna sekcja albo zwinięty panel): kropka nowego wyniku przechodzi na jego ikonę.
-              const nowy = n.id === 'zlecenia' && jestNowy && !(sekcja === 'zlecenia' && boczny);
-              return railBtn(nowy ? `${n.nazwa}: ${ta.menuZlecenia.nowyWynik}` : n.nazwa, n.ikona, sekcja === n.id, () => naRail(n.id), nowy ? <i className="ka-rail-nowy" aria-hidden="true" /> : undefined, n.id);
-            })}
-            {przegladarka.jest && railBtn(ta.rail.okno, <Globus size={20} />, false, przegladarka.pokaz)}
-            {przegladarka.jest && railBtn(ta.rail.hasla, <Klucz size={20} />, sekcja === 'ustawienia' && strona === 'hasla', () => idzUstawienia('hasla'))}
-            <span className="ka-rail-gap" />
-            {(['slack', 'teams', 'telegram', 'discord'] as KomId[]).filter((id) => id !== 'teams' || TEAMS_GOTOWY || komStan.teams.polaczony).map((id) =>
-              railBtn(
-                KOM[id].nazwa,
-                <BrandColor id={id} size={18} />,
-                sekcja === 'komunikator' && kom === id,
-                () => {
-                  setKom(id);
-                  naRail('komunikator');
-                },
-                komStan[id].polaczony ? (
-                  <i className={komStan[id].problem ? 'ka-rail-uwaga' : 'ka-rail-ok'} aria-hidden="true" />
-                ) : (
-                  <i className="ka-rail-plus" aria-hidden="true" />
-                ),
-              ),
+          <PasekBoczny
+            pasek={pasek}
+            miejsca={miejsca}
+            toast={toast}
+            logo={
+              <ZMenu nazwa="OpenKamil" menu={() => [noweZlecenie, szukajWszedzie, ...pozPrzywroc(pasek)]}>
+                <button type="button" className="ka-rail-logo" onClick={() => otworz(null)} aria-label={ta.noweZlecenie} title={ta.noweZlecenie}>
+                  <Tile size={28} />
+                </button>
+              </ZMenu>
+            }
+          >
+            {!boczny && (
+              <ZMenu nazwa={nazwaWejscia()} menu={() => [pozOtworz(serwer.otworz), ...pozPrzywroc(pasek)]}>
+                <IkonaPaska nazwa={nazwaWejscia()} onClick={serwer.otworz}>
+                  <HardDrives size={20} />
+                </IkonaPaska>
+              </ZMenu>
             )}
-            {wAplikacji() && railBtn(ta.rail.telefon, <Telefon size={20} />, oknoTelefonu, () => setOknoTelefonu(true))}
-            {!boczny && railBtn(nazwaWejscia(), <HardDrives size={20} />, false, serwer.otworz)}
-            {railBtn(ta.sekcje.ustawienia, <GearSix size={20} />, sekcja === 'ustawienia' && strona !== 'uzycie', () => naRail('ustawienia'))}
-            {konta.length > 0 && klopot !== 'brak' && <Pierscien konto={konta.find((k) => k.id === aktywneKonto) ?? konta[0]} on={sekcja === 'ustawienia' && strona === 'uzycie'} onClick={() => idzUstawienia('uzycie')} />}
+            <ZMenu
+              nazwa={ta.sekcje.ustawienia}
+              menu={() => [
+                pozOtworz(() => naRail('ustawienia')),
+                doUstawien('wyglad', <Paleta size={16} />, nazwyUst.wyglad.nazwa),
+                doUstawien('kontaai', <Iskry size={16} />, nazwyUst.kontaai.nazwa),
+                doUstawien('zespol', <UsersThree size={16} />, nazwyUst.zespol.nazwa),
+                ...pozPrzywroc(pasek),
+              ]}
+            >
+              <IkonaPaska nazwa={ta.sekcje.ustawienia} otwarte={sekcja === 'ustawienia' && strona !== 'uzycie'} onClick={() => naRail('ustawienia')}>
+                <GearSix size={20} />
+              </IkonaPaska>
+            </ZMenu>
+            {konta.length > 0 && klopot !== 'brak' && (
+              <ZMenu nazwa={nazwyUst.uzycie.nazwa} menu={() => [pozOtworz(() => idzUstawienia('uzycie')), doUstawien('kontaai', <Iskry size={16} />, nazwyUst.kontaai.nazwa), ...pozPrzywroc(pasek)]}>
+                <Pierscien konto={konta.find((k) => k.id === aktywneKonto) ?? konta[0]} on={sekcja === 'ustawienia' && strona === 'uzycie'} onClick={() => idzUstawienia('uzycie')} />
+              </ZMenu>
+            )}
             <MenuProfilu s={s} prefs={prefs} ustaw={ustawPrefs} idz={idzUstawienia} toast={toast} />
-          </nav>
+          </PasekBoczny>
 
           <aside className="ka-side" aria-label={TYTUL[sekcja]}>
             <div className="ka-side-head">
@@ -2242,6 +2521,7 @@ export default function Aplikacja({ s, set, start }: { s: Setup; set: UstawSetup
                 menu={czynnosciRutyny}
               />
             )}
+            {sekcja === 'panele' && <KolumnaPaneli stan={panele} onWybrany={() => setSzuflada(false)} toast={toast} zacznij={ustCtx.zacznij} />}
             {sekcja === 'pliki' && (
               <PanelPlikow
                 filtr={filtrPlikow}
@@ -2353,9 +2633,9 @@ export default function Aplikacja({ s, set, start }: { s: Setup; set: UstawSetup
                 <>
                   {/* Nagłówek widoku rozmowy dla czytnika ekranu i nawigacji nagłówkami. */}
                   <h1 className="ka-top-h">{aktualne.tytul}</h1>
-                  <span className={`ka-status is-${aktualne.status}`}>
-                    <StatusIkona status={aktualne.status} mnie={aktualne.status !== 'czeka' || czekaNaMnie(aktualne)} cicho />
-                    {aktualne.status === 'czeka' && !czekaNaMnie(aktualne) ? ta.czekaNaDecyzje : STATUS_TXT[aktualne.status]}
+                  <span className={`ka-status is-${stanZlecenia(aktualne)}`}>
+                    <StatusIkona status={stanZlecenia(aktualne)} mnie={aktualne.status !== 'czeka' || czekaNaMnie(aktualne)} cicho />
+                    {stanZlecenia(aktualne) === 'czeka' && !czekaNaMnie(aktualne) ? ta.czekaNaDecyzje : STATUS_TXT[stanZlecenia(aktualne)]}
                   </span>
                 </>
               ) : null}
@@ -2398,11 +2678,12 @@ export default function Aplikacja({ s, set, start }: { s: Setup; set: UstawSetup
               </button>
             )}
           </header>
+          {prawdziwyKamil() && <KartaZmiany wKoncie={sekcja === 'ustawienia' && strona === 'konto'} toast={toast} />}
 
           {sekcja === 'zlecenia' &&
             glowny === 'watek' &&
             (aktualne ? (
-              <Watek key={aktualne.id} s={s} z={aktualne} teraz={teraz[aktualne.id]} szukane={szukane?.zlecenie === aktualne.id ? szukane : null} zmien={zmien} onZatrzymaj={prawdziwyKamil() ? () => zatrzymajPrace(aktualne.id) : undefined} onSend={(t, p, f, n) => wyslij(zCalaOdpowiedzia(t, aktualne.msgs, T.menuTresci.zdanie.doWyslania), p, f, aktualne.id, null, n)} rutyny={rutyny} onCofnij={cofnijRutyne} onNapraw={(mid, pomin) => napraw(aktualne.id, mid, pomin)} onPolacz={polaczPonownieKonto} onPoczta={() => idzUstawienia('poczta')} onZmienZadanie={(uwaga, polecenie) => wyslij(uwaga, null, undefined, aktualne.id, null, undefined, polecenie)} onWznow={(polecenie) => wyslij(WIADOMOSC_PO_GOTOWE, null, undefined, aktualne.id, null, undefined, polecenie)} onDokoncz={() => wyslij(ta.watek.dokoncz, null, undefined, aktualne.id, null, undefined, ta.watek.dokonczPolecenie)}
+              <Watek key={aktualne.id} s={s} z={aktualne} teraz={teraz[aktualne.id]} szukane={szukane?.zlecenie === aktualne.id ? szukane : null} zmien={zmien} onZatrzymaj={prawdziwyKamil() ? () => zatrzymajPrace(aktualne.id) : undefined} onSend={(t, p, f, n) => wyslij(zCalaOdpowiedzia(t, aktualne.msgs, T.menuTresci.zdanie.doWyslania), p, f, aktualne.id, null, n)} rutyny={rutyny} onCofnij={cofnijRutyne} onNapraw={(mid, pomin) => napraw(aktualne.id, mid, pomin)} onPolacz={polaczPonownieKonto} onPoczta={() => idzUstawienia('poczta')} onZmienZadanie={(uwaga, polecenie) => wyslij(uwaga, null, undefined, aktualne.id, null, undefined, polecenie)} onWznow={(polecenie) => wyslij(WIADOMOSC_PO_GOTOWE, null, undefined, aktualne.id, null, undefined, polecenie)} onDokoncz={(zatrzymane) => wyslij(zatrzymane ? ta.watek.wznow : ta.watek.dokoncz, null, undefined, aktualne.id, null, undefined, zatrzymane ? ta.watek.wznowPolecenie : ta.watek.dokonczPolecenie)}
                 toast={toast}
                 modele={modeleKonta()}
                 onJeszczeRaz={(t, p, n, model) => wyslij(t, null, p, aktualne.id, null, n, undefined, model)}
@@ -2412,6 +2693,7 @@ export default function Aplikacja({ s, set, start }: { s: Setup; set: UstawSetup
                   setSekcja('zaplanowane');
                 }}
                 onRozgalez={(mid) => rozgalez(aktualne, mid)}
+                onFormularz={() => void rozmowy.teraz()}
               />
             ) : (
               <Pulpit
@@ -2435,8 +2717,9 @@ export default function Aplikacja({ s, set, start }: { s: Setup; set: UstawSetup
               chat={chatNazwa}
               naZywo={rutynyNaZywo}
               obserwowanie={rutynyNaZywo && rutynaId === NOWE_OBSERWOWANIE}
+              propozycje={rutynaId === PROPOZYCJE}
               komunikator={pilotAktywny() ? !!stanPilota?.slack : komStan[s.chat === 'teams' ? 'teams' : 'slack'].polaczony}
-              opisy={rutyny.filter((r) => r.naZywo && !r.naZywo.zrobione).map((r) => r.opis ?? '')}
+              zadania={rutyny.filter((r) => r.naZywo && !r.naZywo.zrobione)}
               onZmien={zmienRutyne}
               onUsun={usunRutyne}
               onDodaj={(r) => {
@@ -2458,6 +2741,23 @@ export default function Aplikacja({ s, set, start }: { s: Setup; set: UstawSetup
               onUstawienia={() => idzUstawienia('automatyzacje')}
             />
           )}
+          {sekcja === 'panele' && (
+            <Panele
+              stan={panele}
+              onLista={(id) => {
+                setListaW(id);
+                setStronaW('listy');
+                setSekcja('wiedza');
+              }}
+              toast={toast}
+              zacznij={ustCtx.zacznij}
+              onPopros={(tekst) => {
+                wyslij(tekst, undefined, undefined, null, null);
+                setSekcja('zlecenia');
+                setGlowny('watek');
+              }}
+            />
+          )}
           {sekcja === 'pliki' && filtrPlikow === 'usuniete' && <UsunieteWidok pliki={usunietePliki} onPrzywroc={przywrocPliki} onNaZawsze={usunPlikiNaZawsze} />}
           {sekcja === 'pliki' && filtrPlikow !== 'usuniete' && <PlikiWidok
               filtr={filtrPlikow}
@@ -2466,6 +2766,7 @@ export default function Aplikacja({ s, set, start }: { s: Setup; set: UstawSetup
               onPlik={otworzPlik}
               onUsun={wAplikacji() && !pilotAktywny() ? usunPliki : undefined}
               onZachowaj={wAplikacji() && !pilotAktywny() ? zachowajPliki : undefined}
+              onPrzenies={wAplikacji() && !pilotAktywny() ? przeniesPliki : undefined}
               onPdf={wAplikacji() && !pilotAktywny() ? plikNaPdf : undefined}
             />}
           {sekcja === 'komunikator' && (
@@ -2482,7 +2783,8 @@ export default function Aplikacja({ s, set, start }: { s: Setup; set: UstawSetup
           {sekcja === 'ustawienia' && (strona === 'uzycie' ? <Uzycie s={s} zlecenia={zlecenia} onOpen={otworz} /> : <UstawieniaStrona strona={strona} c={ustCtx} />)}
         </main>
         {oknoZ && <OknoDostepu s={s} z={oknoZ} onZmien={(f) => zmien(oknoZ.id, f)} onClose={() => setOkno(null)} />}
-        {oknoTelefonu && <OknoTelefonu onClose={() => setOknoTelefonu(false)} />}
+        {oknoTelefonu && (noweLaczenie ? <DodajTelefon onClose={() => setOknoTelefonu(false)} /> : <OknoTelefonu onClose={() => setOknoTelefonu(false)} />)}
+        {prawdziwyKamil() && <OknaLaczenia dziala={!pilotAktywny() || !!stanPilota?.umie?.includes('urzadzenia')} toast={toast} />}
         <CoNowego />
         {szukaj && (
           <Szukaj
@@ -2515,6 +2817,16 @@ export default function Aplikacja({ s, set, start }: { s: Setup; set: UstawSetup
                 : undefined
             }
             onClose={() => setPodgladPliku(null)}
+          />
+        )}
+        {pokazuje && (
+          <PokazKamilowi
+            onClose={() => setPokazuje(false)}
+            onPolecenie={(polecenie) => {
+              setPokazuje(false);
+              otworz(null);
+              wyslij(T.pokaz.wiadomosc, null, undefined, null, null, undefined, polecenie);
+            }}
           />
         )}
         {dodajKonto && (
@@ -2558,6 +2870,7 @@ export default function Aplikacja({ s, set, start }: { s: Setup; set: UstawSetup
         </div>
       </div>
       {serwer.otwarta && <EkranSerwera ciemny={ciemny} zamknij={serwer.zamknij} />}
+      {ekranLaczenia && <EkranLaczeniaNad co={ekranLaczenia} ciemny={ciemny} />}
       </SerwerPodReka>
       </ZgodaKontekst.Provider>
     </Kontekst.Provider>
@@ -2613,7 +2926,18 @@ function MenuProfilu({ s, prefs, ustaw, idz, toast }: { s: Setup; prefs: Prefs; 
   );
   return (
     <div className="ka-me-wrap" ref={ref}>
-      <button type="button" className="ka-me" aria-label={ta.profil.etykieta(imie || ta.ty)} aria-haspopup="menu" aria-expanded={otw} onClick={() => setOtw(!otw)}>
+      <button type="button" className="ka-me" aria-label={ta.profil.etykieta(imie || ta.ty)} aria-haspopup="menu" aria-expanded={otw} onClick={() => setOtw(!otw)}
+        // Prawy przycisk na profilu otwiera to samo menu co klik, jak przy reszcie ikon paska.
+        onContextMenu={(e) => {
+          e.preventDefault();
+          setOtw(true);
+        }}
+        onKeyDown={(e) => {
+          if (e.key !== 'ContextMenu' && !(e.key === 'F10' && e.shiftKey)) return;
+          e.preventDefault();
+          setOtw(true);
+        }}
+      >
         {znak}
       </button>
       {otw && (
@@ -2732,7 +3056,7 @@ function PozycjaZlecenia({
         />
       ) : (
         <button type="button" className={`ka-chat${on ? ' is-on' : ''}${zagniezdzone ? ' is-nested' : ''}${nowy ? ' is-nowy' : ''}`} onClick={() => onPick(z.id)}>
-          <span className="ka-chat-st">{z.status !== 'gotowe' ? <StatusIkona status={z.status} mnie={z.status !== 'czeka' || czekaNaMnie(z)} /> : zagniezdzone ? null : <KanalIkona k={z.kanal} size={15} />}</span>
+          <span className="ka-chat-st">{stanZlecenia(z) !== 'gotowe' ? <StatusIkona status={stanZlecenia(z)} mnie={z.status !== 'czeka' || czekaNaMnie(z)} /> : zagniezdzone ? null : <KanalIkona k={z.kanal} size={15} />}</span>
           <span title={z.tytul}>{z.tytul}</span>
           {niedokonczone && !on && (
             <span className="ka-chat-szkic" title={ta.menuZlecenia.niewyslane}>
@@ -3152,6 +3476,12 @@ function KafelekRodzaju({ nazwa }: { nazwa: string }) {
   );
 }
 
+/** Obraz podglądu strony ma swoje miejsce w jej karcie, więc nie powtarza się na liście plików. */
+function bezObrazowProjektow<P extends { nazwa: string }>(pliki: P[] | undefined, tekst: string): P[] | undefined {
+  const obrazy = new Set(projektyZTekstu(tekst).projekty.map((p) => p.obraz));
+  return obrazy.size ? pliki?.filter((p) => !obrazy.has(p.nazwa)) : pliki;
+}
+
 /** Prawdziwy plik od Kamila w oknie aplikacji: kliknięcie albo „Zobacz” pokazuje go od razu, „Pobierz” zapisuje go, „Pokaż w folderze” otwiera Findera z zaznaczonym plikiem.
  *  Obraz widać od razu: `duzy` w całości, inaczej jako miniaturę.
  *  Na telefonie „Pobierz” ściąga go z komputera przez przekaźnik, a potem „Otwórz” i „Udostępnij” (zapis w Plikach, mail). */
@@ -3214,7 +3544,7 @@ function PlikZKomputera({ p, typ }: { p: { klucz: string; nazwa: string; rozmiar
       <span className="ka-file-akcje">
         {url ? (
           <>
-            <a className="ka-pill is-ghost" href={url} download={p.nazwa} target="_blank" rel="noopener">
+            <a className="ka-pill is-ghost" href={url} download={p.nazwa} {...NOWA_KARTA}>
               <DownloadSimple size={16} /> {T.telefon.plik.otworz}
             </a>
             {udostepnij && (
@@ -3361,12 +3691,12 @@ function Composer({
   useEffect(() => () => onSzkicRef.current?.(tekstRef.current), []);
   // Tekst zostaje też po zamknięciu aplikacji: zapis chwilę po ostatniej literze i przy wyjściu.
   const [zapisanyNaStart] = useState(() => (klucz === 'start' ? (niewyslany(klucz) ?? '') : tekst));
-  const wOknie = useRef(zapisanyNaStart);
+  const wPolu = useRef(zapisanyNaStart);
   useEffect(() => {
     if (!klucz) return;
     const zapis = () => {
-      if (wOknie.current === tekstRef.current) return;
-      wOknie.current = tekstRef.current;
+      if (wPolu.current === tekstRef.current) return;
+      wPolu.current = tekstRef.current;
       zapiszNiewyslany(klucz, tekstRef.current);
     };
     const id = window.setTimeout(zapis, 400);
@@ -3651,6 +3981,8 @@ function Composer({
   // Wybrane konto zniknęło: pole mówi „Wybierz konto”, zamiast pokazywać inne, jakby to ono było wybrane.
   const znikloKonto = c.klopotKonta?.rodzaj === 'brak';
   const konto: KontoAI = znikloKonto ? KONTO_ZNIKLO : (c.konta.find((k) => k.id === c.aktywneKonto) ?? c.konta[0] ?? BEZ_KONTA);
+  // Tamten komputer jeszcze nie odpowiedział: nie wiemy, jakie ma konta, więc nie namawiamy do łączenia nowego.
+  const nieZnamyKont = konto === BEZ_KONTA && pilotAktywny() && pilot.stan.konta === null;
   const wysilek = WYSILEK.find((w) => w.id === c.wysilek)!;
   // Prawdziwy Kamil (okno aplikacji albo sparowany telefon): lista modeli i poziomów z katalogu CLI konta (Codex, Claude Code).
   const realny = prawdziwyKamil();
@@ -3787,6 +4119,17 @@ function Composer({
               )}
               {prawdziwyKamil() && (
               <MenuPoz ikona={<Osoba size={18} />} nazwa={T.specjalistaPola.pozycja} opis={T.specjalistaPola.pozycjaOpis} prawa={<CaretRight size={14} />} onClick={() => setPlus('specjalista')} />
+              )}
+              {c.pokazKamilowi && (
+                <MenuPoz
+                  ikona={<Oko size={18} />}
+                  nazwa={T.pokaz.nazwa}
+                  opis={T.pokaz.opis}
+                  onClick={() => {
+                    setPlus(null);
+                    c.pokazKamilowi?.();
+                  }}
+                />
               )}
               {/* Aplikacje w tym menu to jeszcze makieta: prawdziwy Kamil ich nie pokazuje. */}
               {!prawdziwyKamil() && (
@@ -3940,7 +4283,7 @@ function Composer({
         ))}
         <span className="ka-cgap" />
         {/* Telefon jako pilot: ten sam katalog modeli, przychodzi z komputera; domyślnie wybór z okna aplikacji. */}
-        <div className="ka-cmenu-wrap" ref={modRef}>
+        <div className="ka-cmenu-wrap" ref={modRef} hidden={nieZnamyKont}>
           <button
             type="button"
             ref={modBtn}
@@ -4085,12 +4428,13 @@ const STOPKA = ta.stopka;
 /** Ogłasza zmianę stanu otwartego zlecenia (np. Pracuje → Gotowe). Przy otwarciu rozmowy nic nie mówi. */
 function StanDlaCzytnika({ z }: { z: Zlecenie }) {
   const [tekst, setTekst] = useState('');
-  const poprzedni = useRef(z.status);
+  const stan = stanZlecenia(z);
+  const poprzedni = useRef(stan);
   useEffect(() => {
-    if (poprzedni.current === z.status) return;
-    poprzedni.current = z.status;
-    setTekst(z.status === 'gotowe' ? ta.watek.gotowe(z.tytul) : `${STATUS_TXT[z.status]}: ${z.tytul}`);
-  }, [z.status, z.tytul]);
+    if (poprzedni.current === stan) return;
+    poprzedni.current = stan;
+    setTekst(stan === 'gotowe' ? ta.watek.gotowe(z.tytul) : `${STATUS_TXT[stan]}: ${z.tytul}`);
+  }, [stan, z.tytul]);
   return (
     <p className="ka-sr" role="status" aria-live="polite">
       {tekst}
@@ -4165,9 +4509,9 @@ function Pulpit({
   // Zlecenie, którego szkic ma już kartę „Zatwierdź” wyżej, nie pojawia się drugi raz na liście pod nią.
   const czeka = zlecenia.filter((z) => czekaNaMnie(z) && !z.msgs.some((m) => m.kto === 'kamil' && m.szkice?.some((id) => zKarta.includes(id))));
   const wToku = zlecenia.filter((z) => z.status === 'w-toku' && !z.archiwum && z.osoby.includes('ty'));
-  const { poczta, aplikacje } = usePodlaczone(s);
+  const { poczta, aplikacje, kalendarz } = usePodlaczone(s);
   // Gotowe zadania dopasowane do tego, co jest podłączone. Bez poczty zadania, które działają bez niej, i „Połącz pocztę”.
-  const zadania = zadaniaNaStart(poczta === true, aplikacje, zespol);
+  const zadania = zadaniaNaStart(poczta === true, aplikacje, zespol, kalendarz);
   // Zadanie wybrane na ostatnim ekranie konfiguracji Kamil bierze od razu.
   useEffect(() => {
     const pierwsze = wezPierwsze();
@@ -4211,6 +4555,7 @@ function Pulpit({
         />
 
         <CzekaNaZgode />
+        <ProgramyWTle />
         <PrzerwaneZlecenia />
 
         {czeka.length > 0 && (
@@ -4304,6 +4649,7 @@ function Pulpit({
 export const IKONA_STARTU: Record<IdZadania, ReactNode> = {
   przeglad: <SunHorizon size={18} />,
   ominelo: <ChatsCircle size={18} />,
+  spotkanie: <Kalendarz size={18} />,
   odpowiedzi: <EnvelopeSimple size={18} />,
   faktury: <Receipt size={18} />,
   zadania: <ListaKrokow size={18} />,
@@ -4322,10 +4668,11 @@ export const IKONA_STARTU: Record<IdZadania, ReactNode> = {
 
 /** Co Kamil ma podłączone. Poczta: skrzynka w Ustawieniach albo logowanie w jego oknie internetowym; w podglądzie
  *  z konfiguracji. null: jeszcze nie wiadomo (wtedy zadania bez poczty, bez przycisku „Połącz”). */
-function usePodlaczone(s: Setup): { poczta: boolean | null; aplikacje: PodlaczonaAplikacja[] } {
+function usePodlaczone(s: Setup): { poczta: boolean | null; aplikacje: PodlaczonaAplikacja[]; kalendarz: boolean } {
   const zKonfiguracji = Object.values(s.tools).some((v) => v === 'ok');
   const [jest, setJest] = useState<boolean | null>(wAplikacji() ? null : zKonfiguracji);
   const [aplikacje, setAplikacje] = useState<PodlaczonaAplikacja[]>([]);
+  const [kalendarz, setKalendarz] = useState(false);
   useEffect(() => {
     if (!wAplikacji()) return;
     let zyje = true;
@@ -4333,11 +4680,12 @@ function usePodlaczone(s: Setup): { poczta: boolean | null; aplikacje: Podlaczon
       ([skrzynki, okno]) => zyje && setJest(skrzynki.length > 0 || okno.zalogowane.length > 0),
     );
     apiAi.aplikacje().then((a) => zyje && setAplikacje(a.aplikacje), () => {});
+    apiAi.mozliwosciRutyn().then((m) => zyje && setKalendarz(m.przed_spotkaniem), () => {});
     return () => {
       zyje = false;
     };
   }, []);
-  return { poczta: jest, aplikacje };
+  return { poczta: jest, aplikacje, kalendarz };
 }
 
 /* ---------- wątek ---------- */
@@ -4363,6 +4711,7 @@ function Watek({
   onJeszczeRaz,
   onRegularnie,
   onRozgalez,
+  onFormularz,
 }: {
   s: Setup;
   z: Zlecenie;
@@ -4382,8 +4731,11 @@ function Watek({
   onWznow: (polecenie: string) => void;
   /** „Zmień” przy zadaniu, które Kamil robi sam: słowa człowieka i to, co Kamil dostaje. */
   onZmienZadanie: (uwaga: string, polecenie: string) => void;
+  /** Formularz wypełniony: serwer dopisał dane do rozmowy i Kamil pracuje dalej. */
+  onFormularz: () => void;
   /** „Dokończ” pod przerwaną pracą: Kamil sprawdza, co już zrobił, i robi resztę. */
-  onDokoncz: () => void;
+  /** true: praca, którą człowiek sam zatrzymał („Wznów”) */
+  onDokoncz: (zatrzymane?: boolean) => void;
   toast: Powiedz;
   modele: ModelDoWyboru[];
   /** Ta sama wiadomość drugi raz; `model` tylko do tego zlecenia. */
@@ -4516,6 +4868,7 @@ function Watek({
                 <p className="ka-shimmer">{coRobi(m.tekst, teraz).glowna}</p>
                 {coRobi(m.tekst, teraz).drobna && <p className="ka-teraz">{coRobi(m.tekst, teraz).drobna}</p>}
                 {zadaniaPod(m, false)}
+                {m.formularze?.map((f) => <KafelekFormularza key={f} id={f} zlecenie={z.id} onKoniec={onFormularz} />)}
                 {/* „Zatrzymaj” jest w polu wpisu (także na telefonie); tu tylko to, co Kamil robi teraz. */}
               </div>
             ) : (
@@ -4525,8 +4878,12 @@ function Watek({
                   <ZapisanaRutyna kiedy={m.rutyna.kiedy} jest={rutyny.some((r) => r.id === m.rutyna!.id)} onCofnij={() => onCofnij(m.rutyna!.id)} />
                 )}
                 <div className="ka-md" data-tresc>
-                  <TekstKamila tekst={m.tekst} />
+                  <TekstKamila tekst={projektyZTekstu(m.tekst).tekst} />
                 </div>
+                {projektyZTekstu(m.tekst).projekty.map((p, i, wszystkie) => {
+                  const obraz = m.pliki?.find((x) => x.nazwa === p.obraz);
+                  return <KartaProjektu key={p.id} p={p} odRazu={m.id === ostatni?.id && i === wszystkie.length - 1} obraz={obraz && <PlikOdKamila p={obraz} duzy />} />;
+                })}
                 {m.przebieg && <PrzebiegPracy p={m.przebieg} />}
                 {m.tekst.trim() && (
                   <KopiujOdpowiedz>
@@ -4554,7 +4911,7 @@ function Watek({
                   </KopiujOdpowiedz>
                 )}
                 {m.plik && <PlikWyniku nazwa={m.plik.nazwa} rodzaj={m.plik.rodzaj} />}
-                {m.pliki?.map((p) => <PlikOdKamila key={p.klucz} p={p} duzy={m.pliki!.filter((x) => toObraz(x.nazwa)).length <= DUZYCH_OBRAZOW} />)}
+                {bezObrazowProjektow(m.pliki, m.tekst)?.map((p) => <PlikOdKamila key={p.klucz} p={p} duzy={m.pliki!.filter((x) => toObraz(x.nazwa)).length <= DUZYCH_OBRAZOW} />)}
                 {m.szkice?.map((id) => <KartaSzkicu key={id} id={id} />)}
                 {zadaniaPod(m, ostatni?.kto !== 'pracuje')}
                 {m.pamiec?.map((f) => (
@@ -4570,6 +4927,7 @@ function Watek({
                     }
                   />
                 ))}
+                {m.formularze?.map((f) => <KafelekFormularza key={f} id={f} zlecenie={z.id} onKoniec={onFormularz} />)}
                 {(!pilotAktywny() || przejmieszStad(pilot.stan.umie)) && m.prosby?.filter((p) => !pilotAktywny() || naSerwerze || !p.usluga).map((p) => (p.usluga ? <KafelekPolacz key={p.id} prosba={p} onZmiana={(nowa) => zmien(z.id, (x) => ({ msgs: zProsba(x.msgs, nowa) }))} /> : <KafelekProsby key={p.id} prosba={p} onWznow={onWznow} />))}
                 {pilotAktywny() && !naSerwerze && (m.polacz || m.poczta || m.prosby?.some((p) => p.stan === 'czeka' && (p.usluga || !przejmieszStad(pilot.stan.umie)))) && <p className="ka-side-empty">{ta.dokonczNaKomputerze}</p>}
                 {mozeDokonczyc(z, m.id) && (
@@ -4578,6 +4936,14 @@ function Watek({
                     {/* Bez konta „Dokończ” nic nie da: przycisk łączy konto, a praca rusza potem sama. */}
                     <button type="button" className={`ka-pill${m.polacz ? ' is-ghost' : ''}`} onClick={() => (bezKonta && !m.polacz ? onPolacz('') : onDokoncz())}>
                       {bezKonta && !m.polacz ? ta.pole.polaczKonto : ta.watek.dokoncz}
+                    </button>
+                  </div>
+                )}
+                {mozeWznowic(z, m.id) && (
+                  <div className="ka-ask-foot">
+                    <span className="ka-ask-q" />
+                    <button type="button" className="ka-pill is-ghost" onClick={() => onDokoncz(true)}>
+                      {ta.watek.wznow}
                     </button>
                   </div>
                 )}
@@ -4604,6 +4970,7 @@ function Watek({
                     ))}
                   </div>
                 )}
+                {m === ostatni && z.status === 'gotowe' && !m.polacz && !m.poczta && !m.prosby?.some((p) => p.stan === 'czeka' && p.usluga) && <EkranZOdpowiedzi tekst={m.tekst} />}
                 {prefs.podpowiedzi && m === ostatni && z.status === 'gotowe' && !z.kolejka?.length && (
                   <CoDalej zlecenie={z.id} wpis={m.id} onPojawily={miejsce.uroslo} onWybierz={(t) => setPropozycja((p) => nastepna(p, t))} />
                 )}
@@ -5607,7 +5974,7 @@ function OknoDostepu({
 
 function ZleceniaZespolu({ s, zlecenia, onDolacz, onOtworz }: { s: Setup; zlecenia: Zlecenie[]; onDolacz: (p: PrzykladZlecenia) => void; onOtworz: (id: string) => void }) {
   const moje = zlecenia.filter((z) => z.wlasciciel === 'ty' && z.dostep === 'zespol');
-  const wiersz = (key: string, kanal: Kanal, tytul: string, wlasciciel: string, osoby: string[], status: Status, akcja?: ReactNode) => (
+  const wiersz = (key: string, kanal: Kanal, tytul: string, wlasciciel: string, osoby: string[], status: StanZlecenia, akcja?: ReactNode) => (
     <li key={key} className="ka-team-row">
       <span className="ka-row-icon">
         <KanalIkona k={kanal} size={20} />
@@ -5644,7 +6011,7 @@ function ZleceniaZespolu({ s, zlecenia, onDolacz, onOtworz }: { s: Setup; zlecen
             moja?.tytul ?? p.tytul,
             p.wlasciciel,
             moja?.osoby ?? p.osoby,
-            moja?.status ?? p.status,
+            moja ? stanZlecenia(moja) : p.status,
             <button type="button" className="ka-pill is-ghost is-sm" onClick={() => onDolacz(p)}>
               {jestem ? ta.zespolu.otworz : ta.zespolu.dolacz}
             </button>,
@@ -5657,7 +6024,7 @@ function ZleceniaZespolu({ s, zlecenia, onDolacz, onOtworz }: { s: Setup; zlecen
             z.tytul,
             'ty',
             z.osoby,
-            z.status,
+            stanZlecenia(z),
             <button type="button" className="ka-pill is-ghost is-sm" onClick={() => onOtworz(z.id)}>
               {ta.zespolu.otworz}
             </button>,

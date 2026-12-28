@@ -45,7 +45,11 @@ proszono), albo to krótka rozmowa, na którą odpowiedź wystarcza.
 jeśli chcesz” zamiast zrobienia), a Kamil ma wszystko, żeby to dokończyć sam: dane są w zleceniu albo w zasięgu \
 jego narzędzi, decyzja człowieka nie jest potrzebna.
 - "czeka": Kamil słusznie czeka na człowieka: zadał konkretne pytanie, bez którego nie da się zrobić zlecenia dobrze, \
-albo przygotował szkic do zatwierdzenia (wysłanie, zmiana, usunięcie czeka na zgodę).
+albo przygotował szkic do zatwierdzenia (wysłanie, zmiana, usunięcie czeka na zgodę), albo prosi o zalogowanie się \
+na stronie, o której ślad pracy mówi, że wymaga logowania, albo uruchomił program w tle \
+(jest w śladzie pracy) i na jego wynik czeka. Wynik takiego programu wróci do Kamila sam i wtedy dokończy zlecenie: to, \
+co program liczy, nie jest brakiem, a czekanie, sprawdzanie go i przypomnienie nie są potrzebne. Brak czegoś, co od \
+tego programu nie zależy, to nadal "kontynuuj".
 - "zablokowane": całe zlecenie skończyło się brakiem wyniku: Kamil pisze, że czegoś nie da się zrobić, że brakuje \
 danych albo że nie znalazł tego, o co człowiek pyta. Gdy odpowiedź daje to, o co proszono, a tylko dodaje, że czegoś \
 obok nie znalazł, to jest "oddane".
@@ -56,6 +60,21 @@ wklejenie treści, którą mógł sam odczytać, albo twierdzi, że „nie ma do
 daje drogę. Tak samo, gdy nie znalazł, a nie widać, że szukał też pod innym zapisem albo w innym miejscu. Ustaw false, gdy uczciwie pokazał, co sprawdził, i czego naprawdę brakuje (konto, hasło, dane, których \
 nikt mu nie dał, decyzja człowieka). Uczciwe „tego nie mam, sprawdziłem X i Y” to dobry wynik: nie każ Kamilowi \
 zgadywać ani wymyślać liczb, nazw czy faktów, których nie ma w danych.
+
+Strony z logowaniem: wiersz „Strony” w śladzie pracy to wynik przeglądarki, a nie słowa Kamila. Gdy jest tam strona, \
+która wymaga logowania, Kamil prosi o zalogowanie się na niej, a prośby nie da się spełnić bez tego konta, stan to \
+"czeka". To nie jest poddanie się ani odsyłanie człowieka: nie żądaj wtedy innych narzędzi, innej strony ani programu \
+na komputerze. "kontynuuj" daj mimo to, gdy ślad mówi, że ta sama strona jest zalogowana w innej przeglądarce albo że \
+zalogowana jest inna poczta, a człowiek w prośbie nie nazwał tej, do której Kamil każe się zalogować („moja poczta” \
+to też ta zalogowana), i tak samo, gdy część prośby da się zrobić bez logowania, a w odpowiedzi jej nie ma (nazwij \
+tylko tę część). Gdy takiej strony w śladzie nie ma, samo „zaloguj się” \
+to poddanie się za wcześnie: Kamil nie otworzył strony. O stronie, która się nie otworzyła, Kamil mówi prawdę: nie każ \
+otwierać jej ponownie, ale inna droga do tego samego celu dalej się liczy. Gdy ślad mówi, że innej poczty albo strony \
+nie próbowano, i podaje drogę, której Kamil nie zrobił, a człowiek nie nazwał tej martwej, zlecenie nie jest skończone: \
+plik albo tekst zamiast zapisania tam, gdzie człowiek chciał, i pytanie, której poczty czy strony użyć, to "kontynuuj", \
+a w "brakuje" nazwij tylko tę drogę ze śladu. Gdy Kamil otworzył już inną i prosi o zalogowanie się w niej, to "czeka", \
+także z plikiem dołączonym na zapas. Narzędzia ze śladu, które tylko odsyłają do przeglądarki, nic nie zrobią: nie każ \
+ich używać.
 
 Logowanie do kont, wysyłanie, płatności i podłączanie usług to decyzje człowieka: gotowa treść do skopiowania albo \
 szkic do zatwierdzenia wystarcza i nigdy nie każ Kamilowi logować się ani wysyłać. Nie oceniasz stylu ani drobnej \
@@ -165,9 +184,13 @@ def wiadomosc(
     narzedzia: list[str] | tuple[str, ...] = (),
     szkice: int = 0,
     pliki: list[str] | tuple[str, ...] = (),
+    zostaja: list[str] | tuple[str, ...] = (),
     zalaczniki: list[str] | tuple[str, ...] = (),
     historia: str = "",
     zmiany: list[str] | tuple[str, ...] = (),
+    strony: list[str] | tuple[str, ...] = (),
+    odsylaja: list[str] | tuple[str, ...] = (),
+    w_tle: list[str] | tuple[str, ...] = (),
 ) -> str:
     """Co sędzia widzi: prośbę (z końcem rozmowy), odpowiedź i suchy ślad pracy. Bez pamięci i bez kontekstu firmy."""
     czesci = []
@@ -181,15 +204,31 @@ def wiadomosc(
             + "\n".join(f"{i}. {z[:2000]}" for i, z in enumerate(zmiany, 1))
         )
     czesci.append("Odpowiedź Kamila:\n" + _skrot(odpowiedz.strip(), ODPOWIEDZ_ZNAKI))
+    narzedzia = [n for n in narzedzia if n not in odsylaja]
     slad = [
         "Narzędzia użyte w tym zleceniu: " + (", ".join(dict.fromkeys(uzyte)) or "żadne"),
         "Narzędzia, które Kamil miał: "
         + (", ".join(narzedzia) or "brak (tylko rozmowa)")
         + (" (narzedzia_szukaj znajduje kolejne)" if "narzedzia_szukaj" in narzedzia else ""),
+        *(
+            [
+                f"Narzędzia, które teraz tylko odsyłają do przeglądarki: {', '.join(odsylaja)}. Skrzynka nie jest podłączona "
+                "i nie musi być: pocztę Kamil robi na jej stronie w swojej przeglądarce (przegladarka_otworz)."
+            ]
+            if odsylaja
+            else []
+        ),
         f"Szkice czekające na zatwierdzenie człowieka: {szkice}",
-        "Pliki oddane do wątku: " + (", ".join(pliki) or "żadne"),
+        "Pliki, które człowiek dostanie z odpowiedzią: " + (", ".join(pliki) or "żadne"),
+        "Pliki, które powstały i zostają u Kamila (o wyborze jeszcze go zapytamy): " + (", ".join(zostaja) or "żadne"),
         "Załączniki z wątku, które Kamil mógł przeczytać: " + (", ".join(zalaczniki) or "brak"),
+        "Strony, które wymagają logowania albo się nie otworzyły: " + (" ".join(strony) or "żadne"),
     ]
+    if w_tle:
+        slad.append(
+            "Programy w tle uruchomione w tym zleceniu (wynik każdego wróci do Kamila w tym wątku sam): "
+            + "; ".join(w_tle)
+        )
     czesci.append("\n".join(slad))
     return "\n\n".join(czesci)
 
@@ -223,14 +262,21 @@ def ocen(uruchom: Callable[[str, str], str], tresc: str) -> Werdykt | None:
     return w
 
 
-def notatka(w: Werdykt, odpowiedz: str) -> str:
-    """Notatka do dalszej tury w tej samej sesji."""
-    return z_koncowka(_notatka(w, odpowiedz), bez_zmian=w.stan != "zablokowane")
+def notatka(w: Werdykt, odpowiedz: str, *, logowanie: str = "", najpierw: str = "") -> str:
+    """Notatka do dalszej tury w tej samej sesji. `logowanie`: strony, które naprawdę czekają na zalogowanie.
+    `najpierw`: konkretny krok po stronie, która się nie otwiera (przegladarka/dalsza_droga.py)."""
+    tekst = _notatka(w, odpowiedz, f" Zacznij od tego: {najpierw}" if najpierw else "")
+    if logowanie:  # bez tego dalsza tura gubi prośbę o zalogowanie i zaczyna szukać obejścia
+        tekst = (
+            f"{tekst[:-1]} Na zalogowanie czeka: {logowanie}. Gdy część zadania bez tego nie powstanie, zostaw w "
+            "odpowiedzi prośbę o zalogowanie i napisz, gdzie: to słuszna prośba, a nie odsyłanie człowieka.]"
+        )
+    return z_koncowka(tekst, bez_zmian=w.stan != "zablokowane")
 
 
-def _notatka(w: Werdykt, odpowiedz: str) -> str:
+def _notatka(w: Werdykt, odpowiedz: str, najpierw: str = "") -> str:
     krotko = " ".join(odpowiedz.split())[-300:]
-    brak = f" Brakuje: {w.brakuje}" if w.brakuje else ""
+    brak = (f" Brakuje: {w.brakuje}" if w.brakuje else "") + najpierw
     if w.stan == "zablokowane":
         return (
             f"{ZNACZNIK}: napisałeś, że tego nie da się zrobić albo znaleźć („{krotko}”), ale nie sprawdziłeś innej "

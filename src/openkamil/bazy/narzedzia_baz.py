@@ -12,10 +12,12 @@ from __future__ import annotations
 
 import csv
 import json
+import re
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from openkamil import pliki as pl
+from openkamil import zgody
 from openkamil.bazy import silniki
 from openkamil.bazy import sql as sqlm
 from openkamil.bazy.polaczenia import BladBazy, Polaczenie, bazy
@@ -216,6 +218,30 @@ def _podglad_zmiany(p: Praca, a: dict) -> Podglad:
     return Podglad(tytul[:150], polacz(*linie, sep="\n"), dokad=dwa("baza {}", b.nazwa))
 
 
+WIELE_WIERSZY = 100  # UPDATE większej liczby wierszy tabeli, której zlecenie nie nazwało: karta
+_WSZYSTKO = ("wszystko", "wszystkie", "wszystkich", "cala", "cale", "all", "everything")
+
+
+def _skutek_zmiany(p: Praca, a: dict) -> zgody.Skutek:
+    """Dopisanie, nowa tabela i zwykła zmiana to krok zlecenia. Usunięcie nazywa zlecenie: tabelę i które wiersze."""
+    b = bazy().daj(a["_baza_id"])
+    pol = sqlm.rozbierz(a["sql"], b.typ)
+    ile, tabela = a.get("_wiersze"), (pol.tabela or "").split(".")[-1]
+    if sqlm.niszczy_tabele(pol):
+        return zgody.usuwa((tabela,), czyje=zgody.WLASCICIELA, co=dwa("usuwa dane całej tabeli {}", tabela))
+    if pol.czasownik == "delete":
+        if ile == 0:
+            return zgody.Skutek(czyje=zgody.WLASCICIELA)
+        ktore = [str(ile or ""), *_WSZYSTKO, *re.findall(r"'([^']{2,})'", pol.sql), *re.findall(r"\b\d+\b", pol.sql)]
+        return zgody.usuwa(
+            (tabela,), ktore, czyje=zgody.WLASCICIELA, co=dwa("usuwa wiersze z tabeli {}: {}", tabela, ile)
+        )
+    if pol.czasownik == "update" and isinstance(ile, int) and ile > WIELE_WIERSZY:
+        if not any(zgody.nazwane_w(((tabela,),), t) for t in p.slowa):
+            return zgody.usuwa((), czyje=zgody.WLASCICIELA, co=dwa("nadpisuje {} wierszy w tabeli {}", ile, tabela))
+    return zgody.Skutek(czyje=zgody.WLASCICIELA)
+
+
 def _zmien(p: Praca, a: dict) -> str:
     """Tylko po kliknięciu „Zatwierdź” (wykonaj_zatwierdzone). Wszystko sprawdzamy jeszcze raz."""
     id_ = a.get("_baza_id")
@@ -260,7 +286,7 @@ def narzedzia() -> list[Narzedzie]:
             {},
             _lista,
             "Gdy odpowiedź jest w danych firmy (klienci, faktury, zamówienia, stany): baza_schemat, potem "
-            "baza_zapytanie (tylko odczyt). Zmiany robi baza_zmien jako kartę do zatwierdzenia. Liczby podawaj "
+            "baza_zapytanie (tylko odczyt). Zmiany robi baza_zmien. Liczby podawaj "
             "z wyniku zapytania.",
             w_katalogu=True,
             wlaczone=_sa_bazy,
@@ -282,7 +308,7 @@ def narzedzia() -> list[Narzedzie]:
             "baza_zapytanie",
             "Odczyt z bazy danych jednym poleceniem SQL (SELECT, WITH, SHOW, EXPLAIN), zawsze tylko do odczytu, "
             f"do {silniki.LIMIT_S} s i {silniki.MAX_WIERSZY} wierszy. Duże wyniki zapisz do pliku XLSX albo CSV "
-            "(do 100 000 wierszy), który trafi do wątku.",
+            "(do 100 000 wierszy); człowiekowi poślesz go przez plik_wyslij.",
             {
                 "baza": BAZA,
                 "sql": (
@@ -303,8 +329,8 @@ def narzedzia() -> list[Narzedzie]:
         Narzedzie(
             "baza_zmien",
             "Zmiana w bazie danych (INSERT, UPDATE, DELETE, CREATE/ALTER TABLE, INDEX, VIEW) jednym poleceniem SQL. "
-            "Nic się nie zapisuje od razu: Kamil próbnie liczy, ile wierszy się zmieni, i człowiek dostaje kartę "
-            "do zatwierdzenia przyciskiem.",
+            "Kamil najpierw próbnie liczy, ile wierszy się zmieni. Zlecony zapis robi od razu; na kartę czeka usunięcie "
+            "albo zmiana wielu wierszy, których zlecenie nie nazwało.",
             {
                 "baza": BAZA,
                 "sql": ("string", True, "jedno polecenie SQL; UPDATE i DELETE zawsze z WHERE"),
@@ -315,12 +341,13 @@ def narzedzia() -> list[Narzedzie]:
                 ),
             },
             _zmien,
-            "Najpierw sprawdź dane przez baza_zapytanie (ten sam warunek WHERE). Usuwanie całych tabel i DELETE bez WHERE "
+            "Najpierw sprawdź dane przez baza_zapytanie (ten sam warunek WHERE); przed usunięciem albo dużą zmianą zapisz "
+            "te wiersze do pliku, żeby dało się wrócić. W odpowiedzi podaj, ile wierszy zmieniłeś. Usuwanie całych tabel i DELETE bez WHERE "
             "są zablokowane, chyba że człowiek włączył je dla tej bazy w aplikacji.",
             w_katalogu=True,
             podglad=_podglad_zmiany,
             wlaczone=_sa_bazy,
             dla=_moze_zmieniac,
-            tylko_karta=True,
+            skutek=_skutek_zmiany,
         ),
     ]

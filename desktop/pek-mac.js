@@ -18,6 +18,7 @@
 
 const crypto = require('node:crypto');
 const { execFileSync } = require('node:child_process');
+const { bezPeku } = require('./bez-peku');
 
 const SECURITY = '/usr/bin/security';
 const USLUGA = 'OpenKamil Klucz Sejfu';
@@ -114,8 +115,10 @@ function szyfrMac({ wykonaj = security, stary = null } = {}) {
 }
 
 // Jeden szyfr na proces aplikacji: main.js (klucz baz danych) i sejf.js dzielą klucz i pamięć o odmowie.
+// null: próba aplikacji, która pęku nie dotyka (bez-peku.js); hasła szyfruje wtedy klucz z pliku.
 let wspolny = null;
 function szyfrAplikacji() {
+  if (bezPeku()) return null;
   if (!wspolny) {
     const { safeStorage } = require('electron');
     wspolny = szyfrMac({ stary: (b) => safeStorage.decryptString(b) });

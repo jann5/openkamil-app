@@ -9,6 +9,7 @@ import { apiAi, PORT_APLIKACJI } from './apiAi';
 import { Spinner } from './PolaczKonto';
 import { useOferta } from './serweryApi';
 import { GITHUB } from './PasekStrony';
+import { GITHUB } from './PasekStrony';
 import { T } from '../i18n';
 
 /** Instalator na Maca. Pełny adres, żeby przycisk działał z każdej strony (podgląd, bramka testowa, localhost). */

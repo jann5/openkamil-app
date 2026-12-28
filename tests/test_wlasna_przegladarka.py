@@ -19,7 +19,7 @@ from websockets.sync.server import serve
 from openkamil.pamiec import Gdzie
 from openkamil.przegladarka import narzedzia_przegladarki as npz
 from openkamil.przegladarka import wlasna, wybor
-from openkamil.przegladarka.okno import BladPrzegladarki
+from openkamil.przegladarka.okno import STAN_STRONY, BladPrzegladarki
 from openkamil.przegladarka.przegladarki import GLOWNA
 from tests.test_przegladarka import wywolaj
 from tests.test_przegladarka_aplikacja import baza as baza  # noqa: PLC0414 - fixture (czyści ustawienia i bazę)
@@ -85,8 +85,8 @@ class Chrome:
             self.karty[karta]["url"] = a["url"]
             return {}
         if metoda == "Runtime.evaluate":
-            if a["expression"] == "document.readyState":
-                return {"result": {"value": "complete"}}
+            if a["expression"] == STAN_STRONY:
+                return {"result": {"value": ["complete", self.karty[karta]["url"]]}}
             if a["expression"] == "document.visibilityState":
                 return {"result": {"value": self.widoczna}}
             strona = {"tytul": "Strona", "adres": self.karty[karta]["url"], "tekst": "treść", "elementy": []}

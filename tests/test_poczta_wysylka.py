@@ -6,6 +6,7 @@ import smtplib
 import time
 import uuid
 from email.message import EmailMessage
+from types import SimpleNamespace
 
 import pytest
 
@@ -161,7 +162,7 @@ def test_wysylaj_bez_pytania_wysyla_od_razu_a_cofniecie_dziala_natychmiast():
         temat=f"Raport {znak}",
         tresc="Raport dnia: 5 zamówień.",
     )
-    assert "bez karty" in wynik and "Zapisałem zgodę stałą" in wynik
+    assert "bez karty" in wynik and "z Twoich słów" in wynik
     (z,) = zgody.lista(JA)
     assert z.odbiorcy == (f"mail:{KLIENT}",)
 
@@ -260,7 +261,7 @@ def test_odpowiedz_w_watku_i_szkic_w_skrzynce():
 
 
 @greenmail
-def test_porzadki_przenosza_i_oznaczaja_a_kosz_zawsze_pyta():
+def test_porzadki_przenosza_i_oznaczaja_a_kosz_da_sie_cofnac():
     konta.dodaj(konto(), "tajne")
     znak = uuid.uuid4().hex[:8]
     with smtplib.SMTP("127.0.0.1", SMTP, timeout=5) as s:
@@ -296,15 +297,20 @@ def test_porzadki_przenosza_i_oznaczaja_a_kosz_zawsze_pyta():
         assert s.szukaj(None, temat=f"Faktura {znak}") == []
         assert len(s.szukaj("Faktury", temat=f"Faktura {znak}")) == 2
 
-    wynik = narzedzia._uruchom(p, n, {"uid": uidy, "akcja": "przenies", "cel": "kosz"})
-    assert "czeka na zgodę" in wynik  # kosz zawsze z kartą, nawet z „bez pytania” w słowach
+    with Skrzynka(konta.konto(None)) as s:
+        uidy = ",".join(m.uid for m in s.szukaj("Faktury", temat=f"Faktura {znak}"))
+    wynik = narzedzia._uruchom(p, n, {"folder": "Faktury", "uid": uidy, "akcja": "przenies", "cel": "kosz"})
+    assert "bez karty" in wynik  # kilka maili właściciel sam wyjmie z kosza, więc to zwykły krok
+    with Skrzynka(konta.konto(None)) as s:
+        assert s.szukaj("Faktury", temat=f"Faktura {znak}") == []
+        assert len(s.szukaj("kosz", temat=f"Faktura {znak}")) == 2
     d = narzedzia_poczty._dzialanie_porzadku(p, {"uid": "1", "akcja": "przenies", "cel": "kosz"})
     assert d.rodzaj == zgody.USUN
     assert zgody.ocen(d).poziom == zgody.ZAWSZE_PYTA
 
 
 @greenmail
-def test_polecenie_wprost_wysyla_z_sladem_a_usuniecie_mimo_polecenia_czeka_na_klik():
+def test_polecenie_wprost_wysyla_z_sladem_a_masowe_usuniecie_nienazwane_czeka_na_klik():
     konta.dodaj(konto(), "tajne")
     znak = uuid.uuid4().hex[:8]
     p = praca(f"odpisz klientowi {KLIENT}, że faktura wyjdzie jutro")
@@ -320,13 +326,54 @@ def test_polecenie_wprost_wysyla_z_sladem_a_usuniecie_mimo_polecenia_czeka_na_kl
 
     with Skrzynka(konta.konto(None)) as s:
         s.m.create('"Trash"')
-    p = praca("usuń te maile")
+    p = praca("zrób porządek w skrzynce")
     n = narzedzia._po_nazwie("poczta_porzadkuj", p=p)
-    wynik = narzedzia._uruchom(
-        p, n, {"uid": "1", "akcja": "przenies", "cel": "kosz", "zgoda_czlowieka": "usuń te maile"}
-    )
-    assert "czeka na zgodę" in wynik and "zawsze czekają na jedno kliknięcie" in wynik
+    uidy = ",".join(str(i) for i in range(1, narzedzia_poczty.WIELE_MAILI + 2))
+    wynik = narzedzia._uruchom(p, n, {"uid": uidy, "akcja": "przenies", "cel": "kosz"})
+    assert "czeka na zgodę" in wynik and "21 maili naraz" in wynik
     assert len(p.szkice) == 1
+
+
+class _SkrzynkaBezSerwera:
+    def __init__(self, *_a, **_k):
+        self.m = None
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *_):
+        return None
+
+    def folder(self, nazwa=None):
+        return SimpleNamespace(nazwa=nazwa or "INBOX", rola="")
+
+    def folder_kosza(self):
+        return SimpleNamespace(nazwa="Kosz", rola="trash")
+
+    def _wybierz(self, *_a, **_k):
+        return None
+
+    def _naglowki(self, *_a):
+        return []
+
+    def porzadkuj(self, _folder, uidy, akcja, _cel=None):
+        return f"{akcja}: {len(uidy)}"
+
+
+def test_kosz_kilka_maili_bez_karty_a_masowo_tylko_nazwane(monkeypatch):
+    """Kosz da się cofnąć, więc kilka maili to zwykły krok, ale opróżnienie skrzynki musi wynikać ze słów osoby."""
+    konta.dodaj(konto(), "tajne")
+    monkeypatch.setattr(narzedzia_poczty, "Skrzynka", _SkrzynkaBezSerwera)
+    malo, duzo = narzedzia_poczty.WIELE_MAILI, narzedzia_poczty.WIELE_MAILI + 1
+
+    def usun(slowa: str, ile: int) -> str:
+        p = praca(slowa)
+        a = {"uid": ",".join(str(i + 1) for i in range(ile)), "akcja": "usun"}
+        return narzedzia._uruchom(p, narzedzia._po_nazwie("poczta_porzadkuj", p=p), a)
+
+    assert "bez karty" in usun("zrób porządek w skrzynce", malo)
+    assert "czeka na zgodę" in (wynik := usun("zrób porządek w skrzynce", duzo)) and f"{duzo} maili naraz" in wynik
+    assert "bez karty" in usun("usuń wszystkie newslettery", duzo)
 
 
 def test_archiwizuj_bez_karty_a_usun_zawsze_z_karta(monkeypatch):
@@ -365,8 +412,6 @@ def test_archiwizuj_i_usun_na_serwerze():
         assert len(s.szukaj("archiwum", temat=f"Archiwum {znak}")) == 1  # folder Archive założony przy pierwszym razie
 
     wynik = narzedzia._uruchom(p, n, {"uid": uidy.split(",")[1], "akcja": "usun"})
-    assert "czeka na zgodę" in wynik  # usunięcie zawsze z kartą
-    assert len(p.szkice) == 1 and "kosza" in szkice.szkic(p.szkice[0]).tytul.lower()
-    assert szkice.zatwierdz(p.szkice[0], JA).ok
+    assert "bez karty" in wynik and "można je stamtąd odzyskać" in wynik and p.szkice == []
     with Skrzynka(konta.konto(None)) as s:
         assert len(s.szukaj("kosz", temat=f"Archiwum {znak}")) == 1  # w koszu, do odzyskania

@@ -116,7 +116,10 @@ def _godziny(tekst: str) -> set[tuple[int, int]]:
     t = _NIE_GODZINY.sub(" ", rdzen._STARE.sub(" ", _przygotuj(tekst)))
     znalezione = terminy.znajdz(t, datetime.now(UTC), rdzen.strefa_komputera())
     # `x.pora` bywa pusta („w piątki o 12” to nie jeden termin), więc godzinę czytamy z samych słów.
-    return {g for x in znalezione if x.godz and (g := rdzen.godzina_ze_slow(t[slice(*x.godz)])) is not None}
+    wynik = {g for x in znalezione if x.godz and (g := rdzen.godzina_ze_slow(t[slice(*x.godz)])) is not None}
+    from openkamil.rutyny import wiele_godzin  # tu, bo wiele_godzin korzysta z tego modułu
+
+    return wynik | wiele_godzin.godziny(tekst)  # „o 8, 12 i 16”, „rano i po południu”: godziny bez własnego „o”
 
 
 def sprawdz(teksty: Iterable[str], pora: rdzen.Pora, tresc: str = "") -> tuple[tuple[int, ...], tuple[str, ...]] | None:
@@ -133,9 +136,7 @@ def sprawdz(teksty: Iterable[str], pora: rdzen.Pora, tresc: str = "") -> tuple[t
     # „o 9 … wieczorem” czytane osobno daje 9, a w porze jest 21.
     wieczorem = any("wiecz" in rdzen._bez_ogonkow(x) for x in teksty)
     godziny = {
-        (h, m)
-        for h, m in godziny
-        if (h, m) != (pora.godzina, pora.minuta) and not (wieczorem and h + 12 == pora.godzina)
+        (h, m) for h, m in godziny if (h, m) not in pora.pory_dnia and not (wieczorem and h + 12 == pora.godzina)
     }
     opis = _przygotuj(tresc)
     if opis and not _POWTARZANIE.search(opis):

@@ -62,6 +62,7 @@ from openkamil.providers import (
     uzycie,
 )
 from openkamil.providers.accounts import SYSTEM_DOZWOLONY
+from openkamil.providers.adres_modelu import ZlyAdres, rozbierz
 from openkamil.providers.base import Busy, RunRequest, Status
 from openkamil.providers.lokalny import SERWERY, BladLokalny
 from openkamil.zdania_serwera import tu
@@ -99,6 +100,9 @@ DOSTAWCY |= {k: v for k, v in DODATKOWI.items() if k in ustawienia().dodatkowe_a
 Z_LOGOWANIEM = tuple(d for d in DOSTAWCY if d != LOKALNY)
 # Serwer jednej osoby: człowiek loguje się tam do oficjalnego Claude.
 NA_SERWERZE = ("claude",)
+# Serwer, który człowiek prowadzi sam: decyzja z 24.12.2026. Grok i Copilot dalej czekają. Model lokalny działa tam na
+# innym komputerze w sieci właściciela, pod adresem, który on sam poda (`dodaj_adres`).
+NA_WLASNYM = (*NA_SERWERZE, "chatgpt", LOKALNY)
 
 
 def nazwa_wylaczonego(dostawca: str | None) -> str | None:
@@ -333,7 +337,13 @@ class LogowanieAi:
     # --- pomocnicze -----------------------------------------------------------------------------
     @property
     def lokalnie(self) -> bool:
+        """Sprzęt należy do osoby, więc nie obowiązują ograniczenia naszego hostingu."""
         return self.tryb == "client_runtime"
+
+    @property
+    def na_komputerze(self) -> bool:
+        """Osoba siedzi przy tym samym komputerze. Na jej własnym serwerze nie: loguje się z przeglądarki gdzie indziej."""
+        return self.lokalnie and not ustawienia().wlasny_serwer
 
     def _kod(self, dostawca: str, klucz: str | None = None) -> tuple[bool, bool]:
         """(wymaga_kodu, kod_awaryjny): z trwającej sesji, a bez niej według trybu serwera (domyślnie)."""
@@ -341,7 +351,7 @@ class LogowanieAi:
         if s is not None:
             return s.wklej is not None, s.kod_awaryjny
         wymaga = DOSTAWCY[dostawca][2]
-        if not self.lokalnie:
+        if not self.na_komputerze:
             return wymaga, False
         return False, dostawca == "claude"
 
@@ -351,8 +361,8 @@ class LogowanieAi:
             raise BladAi(400, "Nieznane położenie przeglądarki: lokalna albo zdalna.")
         if metoda is not None and metoda not in METODY:
             raise BladAi(400, "Nieznana metoda logowania: adres, kod albo aplikacja.")
-        gdzie = przegladarka or ("lokalna" if self.lokalnie else "zdalna")
-        if gdzie == "lokalna" and not self.lokalnie:
+        gdzie = przegladarka or ("lokalna" if self.na_komputerze else "zdalna")
+        if gdzie == "lokalna" and not self.na_komputerze:
             gdzie = "zdalna"  # serwer zespołu nie ma przeglądarki człowieka na tym samym komputerze
         if metoda == "aplikacja":
             if gdzie != "zdalna" or dostawca not in PRZEKAZNIK:
@@ -468,8 +478,12 @@ class LogowanieAi:
 
     @staticmethod
     def _widoczni(dostawcy: tuple[str, ...]) -> tuple[str, ...]:
-        """Na serwerze jednej osoby na razie tylko NA_SERWERZE; gdzie indziej wszyscy."""
-        return tuple(d for d in dostawcy if d in NA_SERWERZE) if ustawienia().serwer_osoby else dostawcy
+        """Na serwerze jednej osoby tylko ci z listy: na naszym NA_SERWERZE, na jej własnym NA_WLASNYM."""
+        u = ustawienia()
+        if not u.serwer_osoby:
+            return dostawcy
+        lista = NA_WLASNYM if u.wlasny_serwer else NA_SERWERZE
+        return tuple(d for d in dostawcy if d in lista)
 
     def _powod_niedostepny(self, dostawca: str, osoba: str | None = None) -> str | None:
         prov, nazwa, _ = self._wpis(dostawca)
@@ -1026,7 +1040,7 @@ class LogowanieAi:
     ) -> dict:
         prov, nazwa, _ = self._wpis(dostawca)
         if dostawca == LOKALNY:
-            raise BladAi(400, "Model na tym komputerze nie wymaga logowania. Wybierz go w Ustawieniach › Konta AI.")
+            raise BladAi(400, tu("Model na tym komputerze nie wymaga logowania. Wybierz go w Ustawieniach › Konta AI."))
         gdzie, met = self._tryb_logowania(dostawca, przegladarka, metoda)
         lokalna = gdzie == "lokalna"
         if lokalna:
@@ -1328,7 +1342,7 @@ class LogowanieAi:
     def komputer(self) -> list[dict]:
         """Konta, które człowiek już ma zalogowane na tym komputerze (np. Claude Code), do użycia jednym kliknięciem.
         Tylko `client_runtime`: na serwerze zespołu to byłoby konto administratora, nie osoby. Pytamy samo CLI o status."""
-        if not self.lokalnie:
+        if not self.na_komputerze:
             return []
         out = []
         for dostawca, (prov, nazwa, _) in DOSTAWCY.items():
@@ -1344,7 +1358,7 @@ class LogowanieAi:
     def lokalne(self) -> list[dict]:
         """Programy z modelami, które działają na tym komputerze (Ollama, LM Studio). Wyłączonych nie pokazujemy, chyba
         że człowiek już je dodał. Na serwerze zespołu pusto: tam „ten komputer” to serwer, a nie komputer osoby."""
-        if not self.lokalnie or LOKALNY not in self.adaptery:
+        if not self.na_komputerze or LOKALNY not in self.adaptery:
             return []
         dodane = {kid for d, kid in self._konta_osoby(self.wlasciciel) if d == LOKALNY}
         out = []
@@ -1382,10 +1396,54 @@ class LogowanieAi:
         log.info("konto lokalny/%s: dodane", serwer)
         return self._status_dict(LOKALNY, serwer)
 
+    def adresy_modeli(self) -> list[dict]:
+        """Własny serwer: programy z modelami, których adres podał właściciel."""
+        ad = self._adapter_w_sieci()
+        return [
+            {"serwer": kid, "nazwa": SERWERY[kid].nazwa, "adres": a.url}
+            for d, kid in self._konta_osoby(self.wlasciciel)
+            if d == LOKALNY and kid in SERWERY and (a := ad.adresy.get(kid)) is not None
+        ]
+
+    def dodaj_adres(self, tekst: str) -> dict:
+        """Własny serwer: model z komputera w sieci właściciela, pod adresem podanym wprost. Program poznajemy sami.
+        Gdy nowy adres nie działa, zostaje poprzedni."""
+        ad = self._adapter_w_sieci()
+        try:
+            serwer, adres = ad.rozpoznaj(rozbierz(tekst))
+        except ZlyAdres as e:
+            raise BladAi(400, str(e)) from None
+        except BladLokalny as e:
+            raise BladAi(409, e.zdanie) from None
+        poprzedni = ad.adresy.get(serwer)
+        ad.adresy.zapisz(serwer, adres)
+        try:
+            konto = self.dodaj_lokalny(serwer)
+        except BaseException:
+            ad.adresy.zapisz(serwer, poprzedni)
+            raise
+        with self._lock:
+            self._modele.pop(f"{LOKALNY}/{serwer}", None)  # pod nowym adresem mogą być inne modele
+        return konto
+
+    def usun_adres(self, serwer: str) -> dict:
+        """Kamil przestaje korzystać z modelu w sieci właściciela i zapomina jego adres."""
+        self._adapter_w_sieci()
+        if serwer not in SERWERY:
+            raise BladAi(404, "Nie znam takiego programu z modelami. Kamil umie pracować z Ollamą i LM Studio.")
+        return self.wyloguj(LOKALNY, serwer)
+
+    def _adapter_w_sieci(self) -> LokalnyAdapter:
+        if not ustawienia().wlasny_serwer or LOKALNY not in self.adaptery:
+            raise BladAi(
+                403, "Adres programu z modelem podaje się tylko wtedy, gdy Kamil działa na Twoim własnym serwerze."
+            )
+        return self.adaptery[LOKALNY]
+
     def uzyj_komputera(self, dostawca: str, konto: str | None = None, etykieta: str | None = None) -> dict:
         """Konto Kamila wskazuje domyślną konfigurację dostawcy na tym komputerze. Nic nie kopiujemy ani nie czytamy."""
         prov, nazwa, _ = self._wpis(dostawca)
-        if not self.lokalnie:
+        if not self.na_komputerze:
             raise BladAi(403, "Konta z tego komputera można używać tylko wtedy, gdy Kamil działa na Twoim komputerze.")
         if prov not in SYSTEM_DOZWOLONY:
             raise BladAi(
@@ -1441,6 +1499,8 @@ class LogowanieAi:
             else:
                 if self._powod_niedostepny(dostawca) is None:
                     ad.logout(acct)  # wylogowanie zawsze przez CLI
+                if dostawca == LOKALNY:
+                    ad.adresy.zapisz(aid, None)
                 if usun or dostawca == LOKALNY:  # bez logowania „wyloguj” znaczy to samo co „usuń”
                     self.store.wipe(acct)
         log.info("wylogowano %s/%s", dostawca, aid)

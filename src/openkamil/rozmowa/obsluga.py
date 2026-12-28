@@ -36,7 +36,7 @@ from openkamil.db.modele import Meta
 from openkamil.jezyk import pisze_po_angielsku
 from openkamil.jezyk_okna import Dwujezyczny, dwa, po_angielsku, wersja, z_przekladem
 from openkamil.oddawanie import NaOsobe, NieOddane
-from openkamil.rozmowa import dziennik, glosowki, przytoczone, slowa_stop, spoznienie
+from openkamil.rozmowa import dziennik, glosowki, ponow_pliki, przytoczone, slowa_stop, spoznienie
 from openkamil.rozmowa.model import (
     Jako,
     Kanal,
@@ -56,14 +56,6 @@ from openkamil.rozmowa.reguly import Decyzja, decyzja
 from openkamil.rutyny import czekanie
 from openkamil.siec import bez_sieci, moglo_dojsc, za_ile
 from openkamil.sterowanie import Zmiana, zadanie_z_reszty
-
-# Pod wiadomością spoza wątku, którą wzięła karta: osoba widzi, co się z nią stało, i może to odkręcić odpowiedzią.
-Z_BOKU = (
-    "Biorę to za odpowiedź na pytanie „{}” i dokańczam tamto zadanie w wątku z pytaniem. "
-    "Jeśli to była osobna sprawa, napisz to tutaj w odpowiedzi.",
-    "I’m taking this as your answer to “{}” and finishing that task in the thread with the question. "
-    "If this was something separate, reply here and say so.",
-)
 
 if TYPE_CHECKING:
     from openkamil import pytania, uwaga
@@ -222,7 +214,12 @@ def _z_serwerem(zl: Zlecenie, m: Miejsce, prywatna: bool, tekst: str):
 def zlecenie_w_watku(
     s, miejsce: Miejsce, zlecajacy: str, nr: str | None, tekst: str, prywatna: bool, **pola: object
 ) -> Zlecenie:
-    """Zlecenie w istniejącym wątku bez nowej wiadomości osoby, z historią z dziennika."""
+    """Zlecenie w istniejącym wątku bez nowej wiadomości osoby, z historią z dziennika.
+
+    Prośba innej osoby jest w jej rozmowie: prywatna pamięć i wcześniejsze rozmowy właściciela konta tam nie idą."""
+    from openkamil.po_zgodzie import INNA_OSOBA
+
+    prywatna = prywatna and pola.get("od_innej") in (None, zlecajacy, INNA_OSOBA)
     historia = dziennik.historia(s, miejsce)
     # Wykonawca bierze historię bez ostatniego wpisu (to bieżące zlecenie), więc dokładamy je na końcu.
     historia.append(Wpis(wiadomosc=f"popraw-{nr or 'x'}", autor=zlecajacy, tekst=tekst))
@@ -375,36 +372,32 @@ class Rozmowa:
                 self._znak_pracy(zl, z.wiadomosc, False)
 
     def _moze_poprawka(self, z: Zdarzenie, zl: Zlecenie) -> bool:
-        """Wiadomość prywatna, gdy inne zlecenie tej osoby z tej rozmowy jeszcze trwa albo czeka na odpowiedź z karty.
-        Odpowiedź w istniejącym wątku dotyczy tylko jego spraw: pracy ani karty z innego wątku nie rusza, choćby model
-        tak uznał (praca z tego wątku dostała ją już wcześniej, `_do_zlecenia_w_toku`).
-        True: osobno (poza wątkiem zdarzeń komunikatora) ustalimy, czy to zmiana do niego (odpowiedź na kartę), i albo
-        ją tam przekażemy, albo zlecimy."""
+        """Wiadomość prywatna, gdy inne zlecenie tej osoby z tej rozmowy jeszcze trwa. Odpowiedź w istniejącym wątku
+        dotyczy tylko jego spraw: pracy z innego wątku nie rusza, choćby model tak uznał (praca z tego wątku dostała ją
+        już wcześniej, `_do_zlecenia_w_toku`). Kartę z pytaniami w innym wątku zostawia: czy to odpowiedź na nią,
+        rozstrzyga Kamil w tym zleceniu (`karta_slowem.lista_pytan`).
+        True: osobno (poza wątkiem zdarzeń komunikatora) ustalimy, czy to zmiana do niego, i albo ją tam przekażemy,
+        albo zlecimy."""
         from openkamil import kolejka, pytania
 
         k = kolejka.aktywna() if self._przez_kolejke else None
         if k is None or not (z.prywatna and z.autor) or z.nagrania:
-            return False  # nagranie: karta po odsłuchaniu (`_glos_na_karte`)
+            return False
         w_watku = any(w.wiadomosc != z.wiadomosc for w in zl.historia)
         # Dopisek przeniósłby sam tekst, więc wiadomość z plikami pracy w toku nie zmienia.
         trwajace = [] if w_watku or z.pliki or z.kanal not in KOMUNIKATORY else k.w_rozmowie(z.miejsce, z.autor)
-        karta, wlasne = None, przytoczone.bez(zl.tekst)
-        if (wlasne or z.pliki) and not _czy_stop(wlasne):
-            karta = pytania.czeka_w_rozmowie(z.miejsce, f"{z.kanal}:{z.zespol}:{z.autor}")
-            if karta and not (z.watek == z.wiadomosc or not karta.miejsce.watek):
-                karta = None
-        if not trwajace and not karta:
+        if not trwajace:
             return False
+        czeka = tuple(pytania.opis(a) for a in pytania.czekaja_w_rozmowie(z.miejsce, f"{z.kanal}:{z.zespol}:{z.autor}"))
         pod = ""
         if z.watek != z.wiadomosc:  # „Odpowiedz” pod czymś innym: model ma wiedzieć pod czym
             pod = "\n".join([w.tekst[:300] for w in zl.historia if w.wiadomosc != z.wiadomosc][:3])
         zwolnij = [k.wstrzymaj_na_ocene(id_) for id_, _ in trwajace]  # od razu: nic starego nie wychodzi
-        # Kamil wciąż nie wie, czym ta osoba się zajmuje: czekająca karta ani praca w toku tego pytania nie kasują.
+        # Kamil wciąż nie wie, czym ta osoba się zajmuje: praca w toku tego pytania nie kasuje.
         opis = pierwsze_zadanie.czeka(z.miejsce, z.autor) and _moze_byc_opisem(z, zl)
         # Zapisane w kolejce od razu, żeby restart w czasie oceny niczego nie zgubił; rusza po ocenie.
-        ocen = bool(karta) + bool(trwajace) + opis
-        nowe = k.dodaj(self, zl, z.wiadomosc, wstrzymane_na=ocen * poprawka.LIMIT_S + 15)
-        self.uruchom(lambda: self._rozstrzygnij_poprawke(k, z, zl, nowe, trwajace, karta, pod, zwolnij, opis))
+        nowe = k.dodaj(self, zl, z.wiadomosc, wstrzymane_na=(1 + opis) * poprawka.LIMIT_S + 15)
+        self.uruchom(lambda: self._rozstrzygnij_poprawke(k, z, zl, nowe, trwajace, czeka, pod, zwolnij, opis))
         return True
 
     def _rozstrzygnij_poprawke(
@@ -414,42 +407,22 @@ class Rozmowa:
         zl: Zlecenie,
         nowe: int,
         otwarte: list[tuple[int, str]],
-        karta: pytania.Ankieta | None,
+        czeka: tuple[str, ...],
         pod: str,
         zwolnij: list[Callable[[], None]],
         opis: bool = False,
     ) -> None:
-        """Zmiana albo odpowiedź na kartę: znika wstrzymane zlecenie `nowe`, a słowa idą do pracy w toku (na kartę).
-        Inaczej `nowe` rusza; przy `opis` najpierw sprawdzamy, czy to odpowiedź na „Czym się zajmujesz?”."""
-        from openkamil import pytania
-
-        informacja, dopisane, zabrane, na_karte, pytanie = "", [], None, False, ""
-        niepewne = False
+        """Zmiana: znika wstrzymane zlecenie `nowe`, a słowa idą do pracy w toku. Inaczej `nowe` rusza; przy `opis`
+        najpierw sprawdzamy, czy to odpowiedź na „Czym się zajmujesz?”."""
+        informacja, dopisane, zabrane, niepewne = "", [], None, False
         try:
-            if karta is not None:
-                pytanie = karta.biezace.tekst if karta.biezace else ""
-                inne = tuple(t for _, t in otwarte)
-                # Plik spoza wątku nie dojdzie do pracy przy karcie (bierze pliki ze swojego wątku), więc jej nie zamyka.
-                if (
-                    not z.pliki
-                    and pytania.krotka_obok(karta, przytoczone.bez(zl.tekst))
-                    and poprawka.odpowiada_na_karte(zl.tekst, pytania.opis_dla_oceny(karta), z.kanal, inne, pod)
-                    and (zabrane := k.zabierz_wstrzymane(nowe)) is not None
-                ):
-                    kto = f"{z.kanal}:{z.zespol}:{z.autor}"
-                    a = pytania.odpowiedz_wiadomoscia(z.miejsce, kto, zabrane, cala_rozmowa=True, karta=karta.id)
-                    na_karte = a is not None  # ktoś zdążył kliknąć: wiadomość rusza jak zwykłe zlecenie
-            if otwarte and zabrane is None:
-                ocena = poprawka.rozstrzygnij(zl.tekst, otwarte, z.kanal, pod)
-                if ocena.numery and (zabrane := k.zabierz_wstrzymane(nowe)) is not None:
-                    dopisane = [odp for id_ in ocena.numery if (odp := k.dopisz(id_, zabrane)) is not None]
-                    informacja = poprawka.PO_ODDANIU
-                elif ocena.niepewne:
-                    niepewne = True
-                    informacja = poprawka.NIEPEWNE.format(zlecenia="\n".join(f"- {t[:300]}" for _, t in otwarte))
-            if karta is not None and not na_karte and karta.stan == pytania.CZEKA:
-                czeka = poprawka.KARTA_CZEKA.format(pytanie=f"„{pytanie[:200]}”.")
-                informacja = "\n".join(x for x in (informacja, czeka) if x)
+            ocena = poprawka.rozstrzygnij(zl.tekst, otwarte, z.kanal, pod, czeka)
+            if ocena.numery and (zabrane := k.zabierz_wstrzymane(nowe)) is not None:
+                dopisane = [odp for id_ in ocena.numery if (odp := k.dopisz(id_, zabrane)) is not None]
+                informacja = poprawka.PO_ODDANIU
+            elif ocena.niepewne:
+                niepewne = True
+                informacja = poprawka.NIEPEWNE.format(zlecenia="\n".join(f"- {t[:300]}" for _, t in otwarte))
         except Exception:
             log.exception("poprawka do trwającego zlecenia")
         finally:
@@ -457,8 +430,6 @@ class Rozmowa:
                 f()
         if dopisane:
             self._odpisz_krotko(z.miejsce, dopisane[0])
-        elif na_karte:
-            self._karta_wziela(z.miejsce, pytanie, zl.tekst, karta)
         elif zabrane is not None:  # tamta praca skończyła się w międzyczasie: to jednak osobne zlecenie
             nota = "\n".join(x for x in (zl.nota, informacja) if x)
             k.dodaj(self, replace(zl, tekst=zabrane, nota=nota or None), z.wiadomosc)
@@ -466,12 +437,6 @@ class Rozmowa:
             self._ocen_opis_pracy(k, z, zl, nowe, poprawka.LIMIT_S + 15, informacja)
         else:
             k.pusc_wstrzymane(nowe, self, zl, informacja)
-
-    def _karta_wziela(self, miejsce: Miejsce, pytanie: str, tekst: str, karta: pytania.Ankieta) -> None:
-        """Osoba dostaje odpowiedź tam, gdzie napisała, także gdy Kamil dokańcza w wątku karty."""
-        skrot = pytanie if len(pytanie) <= 150 else f"{pytanie[:149].rstrip()}…"
-        en = jezyk_wybrany.albo(karta.kto, lambda: pisze_po_angielsku([przytoczone.bez(tekst), karta.zadanie]))
-        self._odpisz_krotko(miejsce, Z_BOKU[en].format(skrot))
 
     def _zapytaj_po_reakcji(self, miejsce: Miejsce, osoba: str) -> None:
         """👎 przy odpowiedzi Kamila: jedno pytanie, co poprawić. Odpowiedź osoby to uwaga, z której powstaje lekcja."""
@@ -512,9 +477,9 @@ class Rozmowa:
         if k is None or not z.autor or not (tekst or z.pliki):
             return False
         miejsce, stop = z.miejsce, _czy_stop(przytoczone.bez(tekst))
-        id_, gdzie_indziej = k.w_watku(miejsce, z.autor), False
+        id_, gdzie_indziej = k.w_watku(miejsce, z.autor, w_tle=stop), False
         if id_ is None and stop and z.prywatna:
-            id_, gdzie_indziej = k.w_watku(replace(miejsce, watek=""), z.autor), True
+            id_, gdzie_indziej = k.w_watku(replace(miejsce, watek=""), z.autor, w_tle=True), True
         if id_ is None:
             return False
         if z.nagrania and not stop:
@@ -589,8 +554,8 @@ class Rozmowa:
     def _na_karte_pytan(self, z: Zdarzenie, tekst: str) -> bool:
         """Kamil czeka na odpowiedzi z karty pytań, a zlecający pisze w wątku: wiadomość jest odpowiedzią (albo
         dopiskiem) i Kamil dokańcza to samo zadanie, zamiast zaczynać nowe obok czekającej karty. Samo „stop” nie,
-        a przekazana cudza wiadomość nie jest odpowiedzią tej osoby. Poza wątkiem karty w komunikatorze rozstrzyga
-        model (`_moze_poprawka`): osobna prośba nie może przepaść jako „odpowiedź”."""
+        a przekazana cudza wiadomość nie jest odpowiedzią tej osoby. Poza wątkiem karty wiadomość
+        jest zawsze osobnym zleceniem (`karta_slowem.lista_pytan`): prośba nie może przepaść jako „odpowiedź”."""
         from openkamil import pytania
 
         wlasne = przytoczone.bez(tekst)
@@ -602,36 +567,18 @@ class Rozmowa:
         if z.nagrania:
             return False  # karta wzięłaby sam tekst; po odsłuchaniu wraca tu `_glos_na_karte`
         kto = f"{z.kanal}:{z.zespol}:{z.autor}"
-        # Spoza wątku karty bez oceny zamyka ją tylko tryb bez kolejki (narzędzia, testy): tak samo pliki i e-mail.
-        cala = z.prywatna and z.watek == z.wiadomosc and not self.przez_kolejke()
-        return pytania.odpowiedz_wiadomoscia(z.miejsce, kto, tekst, cala_rozmowa=cala) is not None
+        return pytania.odpowiedz_wiadomoscia(z.miejsce, kto, tekst) is not None
 
-    def _glos_na_karte(self, zl: Zlecenie, wiadomosc: str | None = None) -> bool:
-        """Odpowiedź na kartę pytań powiedziana w głosówce działa jak napisana. Z nagraniem do przeczytania to dalej
-        osobne zlecenie, bo karta nie przeniesie pliku."""
+    def _glos_na_karte(self, zl: Zlecenie) -> bool:
+        """Odpowiedź na kartę pytań powiedziana w głosówce działa jak napisana: w wątku karty idzie na nią od razu, a
+        poza nim to osobne zlecenie. Z nagraniem do przeczytania też, bo karta nie przeniesie pliku."""
         from openkamil import pytania
 
         m = zl.miejsce
         if not zl.zlecajacy or not zl.tekst or not all(n.glosowka for n in zl.nagrania) or _czy_stop(zl.tekst):
             return False
         kto = f"{m.kanal}:{m.zespol}:{zl.zlecajacy}"
-        if pytania.odpowiedz_wiadomoscia(m, kto, zl.tekst) is not None:
-            return True
-        if not zl.prywatna:
-            return False
-        karta = pytania.czeka_w_rozmowie(m, kto)
-        if karta is None or (karta.miejsce.watek and wiadomosc and m.watek != wiadomosc):
-            return False  # głosówka w innym wątku, jak napisana: karty stamtąd nie rusza
-        pytanie = karta.biezace.tekst if karta.biezace else ""
-        if self.przez_kolejke() and not (
-            pytania.krotka_obok(karta, zl.tekst)
-            and poprawka.odpowiada_na_karte(zl.tekst, pytania.opis_dla_oceny(karta), m.kanal)
-        ):
-            return False  # głosówka o czym innym: zwykłe zlecenie
-        if pytania.odpowiedz_wiadomoscia(m, kto, zl.tekst, cala_rozmowa=True, karta=karta.id) is None:
-            return False
-        self._karta_wziela(m, pytanie, zl.tekst, karta)
-        return True
+        return pytania.odpowiedz_wiadomoscia(m, kto, zl.tekst) is not None
 
     def _potwierdz(self, miejsce: Miejsce, odp: str, *uwagi: str) -> None:
         """Odpowiedź kolejki na dopisek, z przyciskiem, gdy da się nim od razu usunąć przeszkodę."""
@@ -647,12 +594,22 @@ class Rozmowa:
             self._zapisz_kamila(miejsce, nr, tekst)
         return nr
 
-    def popraw(self, miejsce: Miejsce, zlecajacy: str, tekst: str, uwaga: str, prywatna: bool = False) -> None:
+    def popraw(
+        self,
+        miejsce: Miejsce,
+        zlecajacy: str,
+        tekst: str,
+        uwaga: str,
+        prywatna: bool = False,
+        od_innej: str | None = None,
+    ) -> None:
         """„Popraw” na karcie zgody: szkic już odrzucony, uwaga staje się nowym zadaniem w tym samym wątku.
+        `od_innej`: czyja to rozmowa prywatna, gdy karta powstała z prośby innej osoby.
 
         Kamil najpierw pisze w wątku, co poprawia (ślad dla zespołu i dla historii), potem pracuje jak przy zleceniu."""
         from openkamil import po_zgodzie
 
+        miejsce = self._prawdziwe(miejsce)
         with sesja() as s:
             slowa = [uwaga, *dziennik.slowa_osoby(s, miejsce, zlecajacy, prywatna=prywatna)]
         kto = f"{miejsce.kanal}:{miejsce.zespol}:{zlecajacy}"
@@ -661,7 +618,7 @@ class Rozmowa:
         nota = f"{po_angielsku(poprawiam) if en else poprawiam} „{uwaga.strip()[:500]}”"
 
         inne = po_zgodzie.przejmij(miejsce, zlecajacy)
-        self.wznow(miejsce, zlecajacy, nota, tekst, prywatna, slowa=uwaga.strip(), informacja=inne)
+        self.wznow(miejsce, zlecajacy, nota, tekst, prywatna, slowa=uwaga.strip(), informacja=inne, od_innej=od_innej)
 
     def wznow(
         self,
@@ -685,7 +642,7 @@ class Rozmowa:
         """Nowe zadanie w tym samym wątku bez nowej wiadomości osoby (Popraw na karcie zgody, Gotowe na prośbie,
         komplet odpowiedzi na karcie pytań, dane od Kamila innej osoby). `zalaczniki`: pliki, które Kamil dostaje
         do tego zadania (np. od Kamila innej osoby); trafiają obok plików z wątku. `gotowe`: pliki, które już są
-        gotowe (np. z zadania w tle) i idą do wątku razem z odpowiedzią. `od_innej`: kto zgłosił zlecenie, które
+        gotowe (np. z zadania w tle); Kamil wybiera, co z nich wysłać. `od_innej`: kto zgłosił zlecenie, które
         właściciel konta zatwierdził kartą (`zlecajacy` to wtedy właściciel). `informacja`: co wiadomo od programu (np.
         wynik działania zatwierdzonego na karcie); Kamil to czyta, ale to nie są słowa osoby ani jej zgoda.
         `slowa`: co z `tekst` napisał sam człowiek (uwaga, wpisana odpowiedź, jego zlecenie). Tylko to liczy się do
@@ -900,10 +857,18 @@ class Rozmowa:
                 shutil.rmtree(katalog, ignore_errors=True)
                 pliki_rozmowy.zapomnij(katalog)
                 katalog = None
+        if katalog is not None and hasattr(zl.sterowanie, "daj_pliki"):
+            zl.sterowanie.daj_pliki = partial(pliki_rozmowy.daj_do_zadania, katalog)
         miejsce = zl.miejsce
         postep = Postep(self.kanal, miejsce, lambda nr, tekst: self._zapisz_kamila(miejsce, nr, tekst))
         postep.zatrzymaj = getattr(zl.sterowanie, "id", None)
         postep.en = kolejka.zleca_po_angielsku(zl)
+        if (w_kolejce := postep.zatrzymaj) is not None and miejsce.watek:
+            postep.utrwal = lambda zapis: kolejka.zapisz_postep(w_kolejce, zapis)
+            if zapis := kolejka.postep_zapisany(w_kolejce):
+                postep.przedtem = zapis["s"]
+                if zapis["zywa"]:
+                    postep.zamknij_stara(zapis["nr"], zapis["linie"])
         prywatna = bool(zl.prywatna)
         if not miejsce.watek:
             # Rutyna pracuje w tle bez wiadomości „Kamil pracuje…”: osoba dostaje sam wynik.
@@ -921,6 +886,8 @@ class Rozmowa:
             zaczynam=postep.start,
             w_tle=po_tle.PoTle(self, zl),
         )
+        if hasattr(zl.sterowanie, "przy_formularzu") and getattr(zl.sterowanie, "rutyna", None) is None:
+            zl.sterowanie.przy_formularzu = partial(self._formularz_od_razu, zl)
         return zl, katalog, postep
 
     def _w_kolejce(self, zl: Zlecenie, nr: int, zlecenie: int | None = None) -> None:
@@ -946,8 +913,15 @@ class Rozmowa:
             zl = zlecenie_w_watku(s, m, osoba, nr, polecenie, True, tekst_programu=True)
         self._zlec(zl, nr)
 
+    def _prawdziwe(self, m: Miejsce) -> Miejsce:
+        """Pod jakim numerem ta rozmowa jest w zdarzeniach komunikatora. Do osoby można pisać na jej własny numer, ale
+        jej odpowiedzi przychodzą z numerem rozmowy."""
+        f = getattr(self.kanal, "prawdziwe", None)
+        return m if f is None else f(m)
+
     def _zapisz_kamila(self, m: Miejsce, nr: str, tekst: str | None) -> None:
         """Wiadomość Kamila w trakcie pracy do historii wątku (Kamil widzi ją przy kolejnym zleceniu). None: usunięta."""
+        m = self._prawdziwe(m)
         rodzaj = Rodzaj.USUNIECIE if tekst is None else Rodzaj.WIADOMOSC
         with sesja() as s:
             dziennik.dopisz(
@@ -995,8 +969,8 @@ class Rozmowa:
             else:
                 _zakoncz_z_kartami(postep, wynik)
         if getattr(zl.sterowanie, "odlozone", False):
-            # Gotowe pliki i uwagi o plikach pójdą z właściwą odpowiedzią, gdy praca się skończy.
-            zl = replace(zl, uwagi=(), gotowe=())
+            # Uwagi o plikach pójdą z właściwą odpowiedzią, gdy praca się skończy.
+            zl = replace(zl, uwagi=())
         doszla: bool | None = False
         try:
             self._odpisz(zl, wynik)
@@ -1028,7 +1002,7 @@ class Rozmowa:
                     ),
                     m.watek,
                 )
-        if glos and odpowiedz is None and "plik_czytaj" not in (zl.nota or "") and self._glos_na_karte(zl, wiadomosc):
+        if glos and odpowiedz is None and "plik_czytaj" not in (zl.nota or "") and self._glos_na_karte(zl):
             odpowiedz = ""  # Kamil dokańcza zadanie z karty: tutaj nie ma już nic do powiedzenia
         return zl, odpowiedz
 
@@ -1036,15 +1010,18 @@ class Rozmowa:
         if not zl.miejsce.watek:
             self._odpisz_nowa(zl, odpowiedz)
             return
+        zl = replace(zl, miejsce=self._prawdziwe(zl.miejsce))
         wzmianka = None if zl.prywatna else zl.zlecajacy
         tekst = _tresc(zl, odpowiedz)
-        pliki = (*zl.gotowe, *(odpowiedz.pliki if isinstance(odpowiedz, Odpowiedz) else ()))
+        pliki = odpowiedz.pliki if isinstance(odpowiedz, Odpowiedz) else ()
         log.info("odpowiedź w wątku: %s, plików %d", type(odpowiedz).__name__, len(pliki))
+        powod, dopisek = None, ""
         bez_plikow, zostaly = tekst, ()  # gdy i tekst nie wyjdzie: pliki, które na pewno nie poszły, pójdą razem z nim
         if pliki:
             # Najpierw pliki, potem tekst: odpowiedź nie może mówić „w załączniku”, gdy pliku w wątku nie ma.
             if (powod := self._wyslij_pliki(zl.miejsce, pliki, zl.zlecajacy, _nadawca(odpowiedz))) is not None:
-                tekst = f"{_nie_doszedl(zl, powod, pliki)}\n\n{tekst}"
+                dopisek = f"{_nie_doszedl(zl, powod, pliki)}\n\n"
+                tekst = f"{dopisek}{tekst}"
                 zostaly, uwaga = _na_pozniej(zl, powod, pliki)
                 bez_plikow = "\n\n".join(t for t in (uwaga, bez_plikow) if t)
         if zl.uwagi:
@@ -1069,6 +1046,7 @@ class Rozmowa:
             raise NieOddane(replace(cala, tekst=bez_plikow, pliki=zostaly), e) from e
         if nr:
             _odpowiedziano(zl)
+            zl = replace(zl, miejsce=self._prawdziwe(zl.miejsce))
             m = zl.miejsce
             with sesja() as s:
                 dziennik.dopisz(
@@ -1077,6 +1055,10 @@ class Rozmowa:
                     m.watek,
                 )
         self._karty(zl, odpowiedz)
+        if nr and powod is not None and not przycisk:  # „Wyślij plik jeszcze raz” zamiast propozycji następnego kroku
+            bez = (wysylane.replace(dopisek, "", 1), tekst.replace(dopisek, "", 1))
+            if ponow_pliki.po_porazce(self, zl, zl.miejsce, nr, *bez, wzmianka, powod, pliki):
+                return
         if nr:
             nastepny_krok.po_odpowiedzi(self, zl, odpowiedz, nr, tekst)
 
@@ -1176,7 +1158,7 @@ class Rozmowa:
                 zl.sterowanie.oddane = None  # nie wiadomo, czy doszło: następnym razem nie uznajemy tego za znane
             return
         _odpowiedziano(zl)
-        m = replace(m, watek=watek or nr)
+        m = self._prawdziwe(replace(m, watek=watek or nr))
         with sesja() as s:
             dziennik.dopisz(
                 s,
@@ -1186,7 +1168,8 @@ class Rozmowa:
         zl = replace(zl, miejsce=m)
         pliki = odpowiedz.pliki if isinstance(odpowiedz, Odpowiedz) else ()
         if pliki and (powod := self._wyslij_pliki(m, pliki, zl.zlecajacy, _nadawca(odpowiedz))) is not None:
-            self._odpisz_krotko(m, _nie_doszedl(zl, powod, pliki))
+            if not ponow_pliki.po_porazce(self, zl, m, nr, wysylane, tekst, wzmianka, powod, pliki):
+                self._odpisz_krotko(m, _nie_doszedl(zl, powod, pliki))
         self._karty(zl, odpowiedz)
 
     def oddaj_inaczej(self, zl: Zlecenie, odpowiedz: Odpowiedz, prywatnie: bool) -> bool:
@@ -1250,7 +1233,7 @@ class Rozmowa:
         if w_watku:
             from openkamil import pliki_oddane
 
-            pliki_oddane.oddane(miejsce, w_watku, kto or "")
+            pliki_oddane.oddane(self._prawdziwe(miejsce), w_watku, kto or "")
         return powod
 
     def _karty(self, zl: Zlecenie, odpowiedz: str | Odpowiedz) -> None:
@@ -1269,8 +1252,10 @@ class Rozmowa:
 
     def wznow_po_pytaniach(self, zl: Zlecenie, a: pytania.Ankieta) -> None:
         """Komplet odpowiedzi na karcie: Kamil dokańcza zlecenie `zl`, w którym zapytał."""
-        from openkamil import pytania
+        from openkamil import formularze_w_toku, pytania
 
+        if formularze_w_toku.dopisz(a):
+            return  # praca jeszcze trwa: dane trafiły do niej, a nie do drugiej obok
         self.wznow(
             zl.miejsce,
             zl.zlecajacy,
@@ -1279,6 +1264,7 @@ class Rozmowa:
             zl.prywatna,
             wznowienie=a.wznowienie,
             wiadomosc=a.wiadomosc,
+            zalaczniki=a.pliki,
             od_innej=zl.od_innej,
             tekst_programu=zl.tekst_programu,
             slowa=pytania.slowa_czlowieka(a, zl.wlasne),
@@ -1306,22 +1292,50 @@ class Rozmowa:
         odpowiedź. Po ostatniej odpowiedzi Kamil pracuje dalej w tej samej sesji programu dostawcy."""
         from openkamil import karty_po_restarcie, pytania
 
-        karta = getattr(self.kanal, "karta_pytan", None)
-        odswiez = getattr(self.kanal, "odswiez_pytania", None)
-        wznow = partial(self.wznow_po_pytaniach, zl)
-
-        # Zlecenie po odpowiedziach to dalszy ciąg tego samego zadania: Kamil dostaje oryginalne zlecenie, nie odpowiedzi.
-        zadanie = pytania.zadanie_z(zl.tekst)
         for id_ in ids:
-            a = pytania.przypisz(id_, miejsce=zl.miejsce, zadanie=zadanie, wznow=wznow, odswiez=odswiez)
-            if a is None:
+            if (a := pytania.ankieta(id_)) is not None and a.pokazana and a.stan == pytania.CZEKA:
+                karty_po_restarcie.zapamietaj(zl, a)  # człowiek widzi ją od dawna, doszła tylko sesja pracy
                 continue
             try:
-                if karta is not None:
-                    a.wiadomosc = karta(self._jako(zl.miejsce, nadawca), a)
+                self._karta_pytan(zl, id_, nadawca)
             except Exception:
                 log.exception("nie udało się pokazać karty pytań %s", id_)
-            karty_po_restarcie.zapamietaj(zl, a)
+            if (a := pytania.ankieta(id_)) is not None and a.wznow is not None:
+                karty_po_restarcie.zapamietaj(zl, a)
+
+    def _karta_pytan(self, zl: Zlecenie, id_: str, nadawca: Nadawca | None = None) -> pytania.Ankieta | None:
+        from openkamil import pytania
+
+        karta = getattr(self.kanal, "karta_pytan", None)
+        a = pytania.przypisz(
+            id_,
+            miejsce=zl.miejsce,
+            # Zlecenie po odpowiedziach to dalszy ciąg tego samego zadania: Kamil dostaje oryginalne, nie odpowiedzi.
+            zadanie=pytania.zadanie_z(zl.tekst),
+            wznow=partial(self.wznow_po_pytaniach, zl),
+            odswiez=getattr(self.kanal, "odswiez_pytania", None),
+            na_kanale=not zl.prywatna,
+        )
+        if a is not None and karta is not None:
+            a.wiadomosc = karta(self._jako(zl.miejsce, nadawca), a)
+        return a
+
+    def _formularz_od_razu(self, zl: Zlecenie, id_: str) -> bool:
+        """Formularz w wątku jeszcze w trakcie pracy: człowiek wypełnia, a Kamil robi to, co od danych nie zależy."""
+        from openkamil import karty_po_restarcie
+
+        if getattr(self.kanal, "karta_pytan", None) is None:
+            return False
+        try:
+            a = self._karta_pytan(zl, id_)
+        except Exception:
+            log.exception("formularz %s nie wyszedł w trakcie pracy, pójdzie z odpowiedzią", id_)
+            return False
+        if a is None:
+            return False
+        a.pokazana = True
+        karty_po_restarcie.zapamietaj(zl, a)
+        return True
 
     def _karty_prosb(self, zl: Zlecenie, ids: tuple[str, ...], nadawca: Nadawca | None = None) -> None:
         """Karta „Wymaga uwagi” pod odpowiedzią: Kamil czeka na człowieka (logowanie, kod, captcha…). Gotowe wznawia

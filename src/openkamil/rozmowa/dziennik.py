@@ -138,10 +138,10 @@ def historia(s: Session, m: Miejsce) -> list[Wpis]:
     return _zloz(wiersze)
 
 
-def ostatnia_od_ludzi(s: Session, m: Miejsce) -> datetime | None:
-    """Kiedy człowiek ostatnio coś napisał albo poprawił w tym wątku."""
-    return s.scalar(
-        select(func.max(ZdarzenieRozmowy.zapisano)).where(
+def kiedy_pisali(s: Session, m: Miejsce) -> tuple[datetime | None, datetime | None]:
+    """Pierwsza i ostatnia wiadomość albo poprawka od ludzi w tym wątku."""
+    pierwsza, ostatnia = s.execute(
+        select(func.min(ZdarzenieRozmowy.zapisano), func.max(ZdarzenieRozmowy.zapisano)).where(
             ZdarzenieRozmowy.kanal == m.kanal,
             ZdarzenieRozmowy.zespol == m.zespol,
             ZdarzenieRozmowy.rozmowa == m.rozmowa,
@@ -149,7 +149,8 @@ def ostatnia_od_ludzi(s: Session, m: Miejsce) -> datetime | None:
             ZdarzenieRozmowy.od_kamila.is_(False),
             ZdarzenieRozmowy.rodzaj.in_((Rodzaj.WIADOMOSC.value, Rodzaj.EDYCJA.value)),
         )
-    )
+    ).one()
+    return pierwsza, ostatnia
 
 
 def wczesniej(s: Session, m: Miejsce, *, ile: int = 30, okno: timedelta = timedelta(hours=24)) -> list[Wpis]:
@@ -237,14 +238,19 @@ def polacz(historia: list[Wpis], z_komunikatora: Iterable[Wpis]) -> list[Wpis]:
 def _zloz(wiersze: Iterable[ZdarzenieRozmowy]) -> list[Wpis]:
     """Obecny stan wiadomości z wierszy dziennika (po edycjach, usunięciach i reakcjach)."""
     wpisy: dict[str, Wpis] = {}
+    odpowiedzi, przy = 0, {}  # ile razy Kamil już odpisał, teraz i gdy przyszła dana wiadomość
     for w in wiersze:
         rodzaj = Rodzaj(w.rodzaj)
         if rodzaj is Rodzaj.WIADOMOSC:
+            odpowiedzi += bool(w.od_kamila)
+            przy.setdefault(w.wiadomosc, odpowiedzi)
             wpisy.setdefault(w.wiadomosc, Wpis(w.wiadomosc, w.autor, w.tekst or "", od_kamila=w.od_kamila))
             continue
         wpis = wpisy.get(w.wiadomosc)
         if wpis is None:
             continue  # zdarzenie do wiadomości sprzed dołączenia Kamila
+        if rodzaj in (Rodzaj.EDYCJA, Rodzaj.USUNIECIE) and odpowiedzi > przy[w.wiadomosc]:
+            wpis.po_odpowiedzi = True
         if rodzaj is Rodzaj.EDYCJA and not wpis.usunieta:
             wpis.tekst, wpis.edytowana = w.tekst or "", True
         elif rodzaj is Rodzaj.USUNIECIE:

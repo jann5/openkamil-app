@@ -18,18 +18,23 @@ import logging
 import re
 import threading
 import zlib
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING, Annotated, Any
 
 from fastapi import APIRouter, Depends, Query
 from pydantic import BaseModel, Field
-from sqlalchemy import delete, func, select
+from sqlalchemy import delete, event, func, inspect, select
 from sqlalchemy.exc import SQLAlchemyError
+from sqlalchemy.orm import Session
 
 from openkamil import dlugie
 from openkamil.ai.api import tylko_lokalnie
 from openkamil.db import sesja
 from openkamil.db.modele import RozmowaAplikacji
+from openkamil.ludzki_tekst import ludzki, z_powrotem
+from openkamil.zmiany_rozmow import Zmiana, zmiany
 
 if TYPE_CHECKING:
     from openkamil.ai.api import WynikZlecenia
@@ -83,6 +88,14 @@ class Spis(BaseModel):
     bez_zmian: bool = False
     razem: int = 0
     rozmowy: list[WpisSpisu] = []
+    epoka: str = Field(default="", description="podana w następnym pytaniu i przy zapisie (epoka_rozmow.py)")
+    inna_epoka: bool = Field(
+        default=False,
+        description="komputer wrócił do starszych danych: brak rozmowy na liście nie znaczy, że ktoś ją usunął",
+    )
+    wyczyszczono: int | None = Field(
+        default=None, description="kiedy (ms) człowiek usunął swoje dane, jeśli urządzenie jeszcze o tym nie wie"
+    )
 
 
 class Tresc(BaseModel):
@@ -92,14 +105,60 @@ class Tresc(BaseModel):
 
 class Zapis(BaseModel):
     rozmowy: list[RozmowaZapis] = Field(max_length=MAKS_NA_RAZ)
+    # Epoka ze spisu, na którym opiera się zapis. Nieaktualna: nic nie zapisujemy, urządzenie najpierw pyta o spis.
+    epoka: str | None = Field(default=None, max_length=32)
+
+
+@contextmanager
+def _zapisujac() -> Iterator[Session]:
+    """Jedyna droga zapisu rozmów. Po zatwierdzeniu w bazie, a przed następnym zapisem, zmianę dostają okno i telefon
+    (zmiany_rozmow.py), więc zmiany przychodzą w kolejności zapisów."""
+    from openkamil import epoka_rozmow
+
+    zebrane: list[Zmiana] = []
+    with _zapis:
+        with sesja() as s:
+            event.listen(s, "before_flush", lambda s, *_: zebrane.extend(_co_zmienione(s)))
+            s.info[_ZEBRANE] = zebrane
+            yield s
+            s.flush()
+            epoka = epoka_rozmow.biezaca(s) if zebrane else ""
+        try:
+            zmiany.oglos(None if any(z is _WSZYSTKO for z in zebrane) else zebrane, epoka)
+        except Exception:  # noqa: BLE001  (rozmowa jest już zapisana, a urządzenia i tak zapytają o spis)
+            log.exception("rozmowy na żywo: nie ogłoszono zmiany")
+
+
+_ZEBRANE = "zmiany_rozmow"
+_WSZYSTKO = Zmiana("", None, None)
+
+
+def _co_zmienione(s: Session) -> Iterator[Zmiana]:
+    for x in s.new:
+        if isinstance(x, RozmowaAplikacji):
+            yield Zmiana(x.id, None, _wersja(x.zmieniono), None, x.dane)
+    for x in s.dirty:
+        if isinstance(x, RozmowaAplikacji) and s.is_modified(x):
+            przed, stare = (_przed_zmiana(x, pole) for pole in ("zmieniono", "dane"))
+            yield Zmiana(x.id, _wersja(przed) if przed else None, _wersja(x.zmieniono), stare, x.dane)
+
+
+def _przed_zmiana(x: RozmowaAplikacji, pole: str) -> Any:
+    """Wartość z bazy. None: nie było jej w pamięci, więc urządzenie pobierze całą rozmowę."""
+    h = inspect(x).attrs[pole].history
+    return next(iter(h.deleted or h.unchanged or ()), None)
 
 
 def _utc(d: datetime) -> datetime:
     return d.replace(tzinfo=UTC) if d.tzinfo is None else d.astimezone(UTC)  # SQLite oddaje czas bez strefy
 
 
+def wersja_liczba(d: datetime) -> int:
+    return (_utc(d) - datetime.fromtimestamp(0, UTC)) // timedelta(microseconds=1)
+
+
 def _wersja(d: datetime) -> str:
-    return str((_utc(d) - datetime.fromtimestamp(0, UTC)) // timedelta(microseconds=1))
+    return str(wersja_liczba(d))
 
 
 def _nowa_wersja(stara: datetime | None = None) -> datetime:
@@ -122,6 +181,47 @@ def _z_tekstu(tekst: str) -> dict[str, Any] | None:
     return d if isinstance(d, dict) else None
 
 
+def _dla_czlowieka(dane: dict[str, Any]) -> dict[str, Any]:
+    """Wątek do okna i telefonu: w tytule i odpowiedziach Kamila nazwa kanału zamiast kodu. Zapis zostaje bez zmian."""
+    wynik = dict(dane)
+    if isinstance(t := dane.get("tytul"), str):
+        wynik["tytul"] = ludzki(None, t)
+    if isinstance(msgs := dane.get("msgs"), list):
+        wynik["msgs"] = [_odpowiedz(m, lambda _, t, reszta: ludzki(None, t, **reszta)) for m in msgs]
+    return wynik
+
+
+def _do_zapisu(stare: dict[str, Any], dane: dict[str, Any]) -> dict[str, Any]:
+    """Odwrotność `_dla_czlowieka`: co okno odsyła tak, jak dostało, zapisuje się w dawnej postaci."""
+    wynik = dict(dane)
+    if isinstance(t := dane.get("tytul"), str) and isinstance(s := stare.get("tytul"), str):
+        wynik["tytul"] = z_powrotem(s, t)
+    if isinstance(msgs := dane.get("msgs"), list) and isinstance(dawne := stare.get("msgs"), list):
+        byly: dict[tuple, str] = {}
+        for m in dawne:
+            _odpowiedz(m, lambda klucz, t, _: byly.setdefault(klucz, t))
+        wynik["msgs"] = [_odpowiedz(m, lambda klucz, t, _: z_powrotem(byly.get(klucz), t)) for m in msgs]
+    return wynik
+
+
+def _odpowiedz(m: Any, zamien: Callable[[tuple, str, dict[str, bool]], str]) -> Any:
+    """Odpowiedź Kamila z zamienioną treścią i dopiskami „Zapamiętałem”; słowa człowieka i reszta bez zmian."""
+    if not isinstance(m, dict) or m.get("kto") != "kamil":
+        return m
+    wynik = dict(m)
+    if isinstance(t := m.get("tekst"), str):
+        # Nazw narzędzi w treści nie ruszamy: bywa w niej kod programu, o który ktoś prosił.
+        wynik["tekst"] = zamien((m.get("id"), None), t, {"narzedzia": False})
+    if isinstance(fakty := m.get("pamiec"), list):
+        wynik["pamiec"] = [
+            {**f, "tekst": zamien((m.get("id"), f.get("id")), f["tekst"], {})}
+            if isinstance(f, dict) and isinstance(f.get("tekst"), str)
+            else f
+            for f in fakty
+        ]
+    return wynik
+
+
 def _powstala(dane: dict[str, Any], teraz: datetime) -> datetime:
     """Kiedy wątek powstał: rozmowa z telefonu, który nie miał połączenia, staje na liście tam, gdzie jej miejsce."""
     p = dane.get("powstalo")
@@ -141,20 +241,29 @@ def lista() -> list[dict[str, Any]]:
     wynik = []
     for id_, dane in wiersze:
         if (d := _z_tekstu(dane)) is not None:
-            wynik.append({"id": id_, "dane": d})
+            wynik.append({"id": id_, "dane": _dla_czlowieka(d)})
     return wynik
 
 
-def spis(stan: str = "", ile: int = MAKS_ROZMOW) -> Spis:
-    """Wersje wątków w kolejności z listy. Pytane co kilka sekund, więc najpierw sprawdzamy tanio, czy coś się ruszyło."""
+def spis(stan: str = "", ile: int = MAKS_ROZMOW, epoka: str | None = None, widziane: int = 0) -> Spis:
+    """Wersje wątków w kolejności z listy. Pytane co kilka sekund, więc najpierw sprawdzamy tanio, czy coś się ruszyło.
+    `epoka`, `widziane`: co urządzenie wie z poprzednich spisów (None: starsze okno albo telefon, nie pyta o epokę)."""
+    from openkamil import epoka_rozmow
     from openkamil.ai.api import rozmowy_w_toku
+    from openkamil.zlecenia_okna import rozmowy_w_kolejce
 
-    w_toku = rozmowy_w_toku()
+    w_toku = sorted({*rozmowy_w_toku(), *rozmowy_w_kolejce()})
+    # Numer przed odczytem bazy: zapis w trakcie najwyżej powtórzy spis. Sama data nie wystarczy, bo jedna rozmowa
+    # z przyszłości (zły zegar Maca) zasłaniałaby zmiany w pozostałych.
+    nr = zmiany.nr
     with sesja() as s:
-        razem, ostatnia = s.execute(select(func.count(), func.max(RozmowaAplikacji.zmieniono))).one()
-        nowy = f"{razem}-{_wersja(ostatnia) if ostatnia else 0}-{zlib.crc32('|'.join(w_toku).encode())}-{ile}"
+        razem = s.scalar(select(func.count()).select_from(RozmowaAplikacji)) or 0
+        nowy = f"{razem}-{nr}-{zlib.crc32('|'.join(w_toku).encode())}-{ile}"
+        teraz = epoka_rozmow.biezaca(s)
+        nowy = f"{nowy}-{teraz}"
         if nowy == stan:
-            return Spis(stan=nowy, bez_zmian=True, razem=razem)
+            return Spis(stan=nowy, bez_zmian=True, razem=razem, epoka=teraz)
+        ocena = epoka_rozmow.ocen(s, epoka, widziane) if epoka is not None else epoka_rozmow.Ocena(ta_sama=True)
         wiersze = s.execute(
             select(RozmowaAplikacji.id, RozmowaAplikacji.zmieniono)
             .order_by(RozmowaAplikacji.utworzono.desc(), RozmowaAplikacji.id.desc())
@@ -165,6 +274,9 @@ def spis(stan: str = "", ile: int = MAKS_ROZMOW) -> Spis:
         stan=nowy,
         razem=razem,
         rozmowy=[WpisSpisu(id=id_, wersja=_wersja(kiedy), pracuje=id_ in trwa) for id_, kiedy in wiersze],
+        epoka=teraz,
+        inna_epoka=not ocena.ta_sama and ocena.wyczyszczono is None,
+        wyczyszczono=ocena.wyczyszczono // 1000 if ocena.wyczyszczono is not None else None,
     )
 
 
@@ -180,6 +292,8 @@ def tresc(ids: list[str]) -> Tresc:
                 w.dalej.append(id_)
             else:
                 w.rozmowy.append(RozmowaZWersja(id=id_, dane=dane, wersja=_wersja(x.zmieniono)))
+    for r in w.rozmowy:  # po zamknięciu bazy: o nieznaną nazwę kanału trzeba zapytać Slacka
+        r.dane = _dla_czlowieka(r.dane)
     return w
 
 
@@ -189,15 +303,19 @@ class WynikZapisu(BaseModel):
     komunikat: str | None = None
     wersje: dict[str, str] = {}  # nowe wersje zapisanych wątków
     nowsze: list[str] = []  # wątki zmienione w międzyczasie gdzie indziej: nie zapisane, trzeba je najpierw połączyć
+    inna_epoka: bool = False  # nic nie zapisane: Kamil wstał od nowa, wrócił do kopii albo dane usunięto
 
 
-def zapisz(rozmowy: list[RozmowaZapis]) -> WynikZapisu:
+def zapisz(rozmowy: list[RozmowaZapis], epoka: str | None = None) -> WynikZapisu:
     """Zapisuje każdy wątek osobno: za długi albo ponad limit zostaje pominięty, reszta i tak się zapisuje."""
-    from openkamil import usuniete_wiadomosci
+    from openkamil import epoka_rozmow, usuniete_wiadomosci
 
     w = WynikZapisu(zapisane=0)
     zmiany: list[tuple[str, dict[str, Any] | None, dict[str, Any]]] = []
-    with _zapis, sesja() as s:
+    with _zapisujac() as s:
+        if epoka is not None and epoka != epoka_rozmow.biezaca(s):
+            w.inna_epoka = True
+            return w
         ids = {r.id for r in rozmowy}
         istniejace = {x.id: x for x in s.scalars(select(RozmowaAplikacji).where(RozmowaAplikacji.id.in_(ids)))}
         ile = s.scalar(select(func.count()).select_from(RozmowaAplikacji)) or 0
@@ -212,6 +330,8 @@ def zapisz(rozmowy: list[RozmowaZapis]) -> WynikZapisu:
                     w.nowsze.append(r.id)
                     continue
                 dane = {k: v for k, v in {**(_z_tekstu(stary.dane) or {}), **dane}.items() if v is not None}
+            if stary is not None:
+                dane = _do_zapisu(_z_tekstu(stary.dane) or {}, dane)
             tekst = _tekst(dane)
             if len(tekst) > MAKS_ROZMOWA:
                 w.pominiete.append(r.id)
@@ -271,7 +391,7 @@ def dopisz_zlecenie(id_: str, watek: dict[str, Any]) -> None:
     if not _ID.match(id_):
         raise ValueError("nieprawidłowe id rozmowy")
     nowe = [m for m in watek["msgs"] if isinstance(m, dict)]
-    with _zapis, sesja() as s:
+    with _zapisujac() as s:
         x = s.get(RozmowaAplikacji, id_)
         if x is None:
             teraz = _nowa_wersja()
@@ -287,6 +407,31 @@ def dopisz_zlecenie(id_: str, watek: dict[str, Any]) -> None:
         x.dane, x.zmieniono = _tekst(dane), _nowa_wersja(x.zmieniono)
 
 
+def wiadomosci(id_: str) -> list[dict[str, Any]]:
+    """Zapisane wiadomości rozmowy, od najstarszej. Pusta lista: nie ma jej."""
+    with sesja() as s:
+        x = s.get(RozmowaAplikacji, id_)
+        msgs = ((_z_tekstu(x.dane) if x is not None else None) or {}).get("msgs")
+    return [m for m in msgs if isinstance(m, dict)] if isinstance(msgs, list) else []
+
+
+def wstaw_przed_praca(id_: str, wiadomosc: dict[str, Any]) -> bool:
+    """Wiadomość osoby nad „Kamil pracuje…”: wynik, który z niej skorzysta, stanie pod nią. Okno i telefon łączą
+    wątek po numerach wiadomości, w kolejności stąd. False: nie ma rozmowy."""
+    with _zapisujac() as s:
+        x = s.get(RozmowaAplikacji, id_)
+        dane = _z_tekstu(x.dane) if x is not None else None
+        if dane is None or not isinstance(msgs := dane.get("msgs"), list):
+            return False
+        gdzie = next((i for i in range(len(msgs) - 1, -1, -1) if _pracuje(msgs[i])), len(msgs))
+        dane["msgs"] = [*msgs[:gdzie], wiadomosc, *msgs[gdzie:]]
+        x.dane, x.zmieniono = _tekst(dane), _nowa_wersja(x.zmieniono)
+    return True
+
+
+_BEZ_PRZEBIEGU = {"kroki": [], "sekundy": 0, "model": None, "wysilek": None}  # zatrzymane, zanim Kamil zaczął
+
+
 def wiadomosc_wyniku(odpowiedz: int, w: WynikZlecenia, zadanie: str, uwagi: str = "") -> dict[str, Any]:
     """Odpowiedź Kamila jako wiadomość rozmowy, w tym samym kształcie, w jakim zapisuje ją okno (Aplikacja.tsx)."""
     m: dict[str, Any] = {
@@ -300,16 +445,22 @@ def wiadomosc_wyniku(odpowiedz: int, w: WynikZlecenia, zadanie: str, uwagi: str 
         "pliki": [x.model_dump() for x in w.pliki],
         "pamiec": [x.model_dump() for x in w.pamiec],
         "prosby": [x.model_dump() for x in w.prosby],
+        "formularze": w.formularze,
         "zadania": w.zadania,
-        "przebieg": {**w.przebieg.model_dump(), "zatrzymane": w.zatrzymane} if w.przebieg else None,
+        "przebieg": {**(w.przebieg.model_dump() if w.przebieg else _BEZ_PRZEBIEGU), "zatrzymane": w.zatrzymane}
+        if w.przebieg or w.zatrzymane
+        else None,
         "dokoncz": not w.ok and not w.zatrzymane,
     }
     return {k: v for k, v in m.items() if k in ("id", "kto", "tekst") or v}
 
 
-def wpisz_wynik(id_: str, odpowiedz: int, w: WynikZlecenia, zadanie: str, uwagi: str = "") -> bool:
-    """Odpowiedź Kamila w miejsce „Kamil pracuje…”. False: rozmowy albo tego miejsca już nie ma (usunięte, zapisane)."""
-    with _zapis, sesja() as s:
+def wpisz_wynik(
+    id_: str, odpowiedz: int, w: WynikZlecenia, zadanie: str, uwagi: str = "", *, na_koniec: bool = False
+) -> bool:
+    """Odpowiedź Kamila w miejsce „Kamil pracuje…”. False: rozmowy albo tego miejsca już nie ma (usunięte, zapisane).
+    `na_koniec`: praca wróciła po przerwie, więc wynik idzie pod wiadomości, które przyszły w międzyczasie."""
+    with _zapisujac() as s:
         x = s.get(RozmowaAplikacji, id_)
         dane = _z_tekstu(x.dane) if x is not None else None
         msgs = dane.get("msgs") if dane else None
@@ -317,8 +468,10 @@ def wpisz_wynik(id_: str, odpowiedz: int, w: WynikZlecenia, zadanie: str, uwagi:
             return False
         nowa = wiadomosc_wyniku(odpowiedz, w, zadanie, uwagi)
         dane["msgs"] = [nowa if _pracuje(m) and m.get("id") == odpowiedz else m for m in msgs]
+        if na_koniec:
+            dane["msgs"] = [*(m for m in dane["msgs"] if m is not nowa), nowa]
         if not any(_pracuje(m) for m in dane["msgs"]):
-            dane["status"] = "gotowe" if w.ok and not w.szkice and not w.prosby else "czeka"
+            dane["status"] = "gotowe" if w.ok and not (w.szkice or w.prosby or w.formularze) else "czeka"
         x.dane, x.zmieniono = _tekst(dane), _nowa_wersja(x.zmieniono)
     return True
 
@@ -331,14 +484,33 @@ def wyciszona(id_: str) -> bool:
 
 
 def usun(id_: str) -> bool:
-    from openkamil import karty_po_restarcie
+    from openkamil import epoka_rozmow, historia_pracy, karty_po_restarcie, zlecenia_okna
 
-    with _zapis, sesja() as s:
+    with _zapisujac() as s:
+        wersja = s.scalar(select(RozmowaAplikacji.zmieniono).where(RozmowaAplikacji.id == id_))
         ok = bool(s.execute(delete(RozmowaAplikacji).where(RozmowaAplikacji.id == id_)).rowcount)
         if ok:
             _usuniete.add(id_)
+            if wersja is not None:
+                epoka_rozmow.po_usunieciu(s, wersja_liczba(wersja))
+                s.info[_ZEBRANE].append(Zmiana(id_, _wersja(wersja), None))
     karty_po_restarcie.zapomnij_rozmowe(id_)
+    historia_pracy.zapomnij(historia_pracy.z_okna(id_))
+    if ok:
+        zlecenia_okna.porzuc(id_)
     return ok
+
+
+@contextmanager
+def usuwanie_wszystkich() -> Iterator[Session]:
+    """„Usuń moje dane” (dane_osoby.py): zapis z okna albo telefonu nie wejdzie między skasowanie rozmów a nową epokę."""
+    from openkamil import epoka_rozmow
+
+    with _zapisujac() as s:
+        ostatnia = s.scalar(select(func.max(RozmowaAplikacji.zmieniono)))
+        yield s
+        epoka_rozmow.wyczysc(s, wersja_liczba(_nowa_wersja(ostatnia)))
+        s.info[_ZEBRANE].append(_WSZYSTKO)
 
 
 _usuniete: set[str] = set()  # od startu aplikacji: Kamil mógł jeszcze pracować w tej rozmowie
@@ -362,9 +534,21 @@ def odczyt():
 def spis_rozmow(
     stan: str = Query("", max_length=80),
     ile: int = Query(MAKS_ROZMOW, ge=1, le=MAKS_ROZMOW),
+    epoka: str | None = Query(None, max_length=32),
+    widziane: int = Query(0, ge=0),
 ):
     """Co jest na liście i w jakiej wersji. Okno i telefon pytają co kilka sekund i pobierają tylko zmienione wątki."""
-    return spis(stan, ile)
+    return spis(stan, ile, epoka, widziane)
+
+
+class Czekanie(BaseModel):
+    nr: str = Field(description="podany w następnym pytaniu; inny niż poprzednio: coś się zmieniło, pora na /spis")
+
+
+@router.get("/czekaj", response_model=Czekanie)
+async def czekaj_na_zmiane(od: str = Query("", max_length=32)):
+    """Dla okna na tym komputerze: odpowiada w chwili, gdy zmieni się któraś rozmowa, a bez zmian po 25 sekundach."""
+    return Czekanie(nr=await zmiany.czekaj(od))
 
 
 @router.get("/tresc", response_model=Tresc)
@@ -374,7 +558,7 @@ def tresc_rozmow(id: Annotated[list[str], Query(min_length=1, max_length=MAKS_NA
 
 @router.post("", response_model=WynikZapisu)
 def zapis(z: Zapis):
-    return zapisz(z.rozmowy)
+    return zapisz(z.rozmowy, z.epoka)
 
 
 @router.delete("/{id_}")

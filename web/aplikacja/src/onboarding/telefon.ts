@@ -17,10 +17,14 @@
 import { ustawDrogeTelefonu, wAplikacji, type ApiAi, type OdpowiedzSerwera, type PlikNaDysku, type RozstrzygniecieSzkicu, type SzkicApi, type WynikZlecenia } from './apiAi';
 import { T, jezyk } from '../i18n';
 import { odpowiedzOkna, type Klatka, type Ruch } from '../app/przejecieZdalnie';
-import { trzymacPareWAdresie } from './telefonEkran';
+import { Nasluch, ODNOW_CO_MS, type PiszeTeraz, type ZmianaRozmowy } from './naZywo';
+import { innyKomputer } from './gdzie';
+import { schowaj, wyjmij, zmienKomputer } from './pamiecKomputera';
+import { naIos, trzymacPareWAdresie } from './telefonEkran';
 import { KAWALEK, MAKS_CIALO, b64, czyOdlaczony, kawalki, odpowiedzSerwera, odszyfruj, postepZWiadomosci, procent, szyfruj, typPliku, wynikZWiadomosci, zB64, zlecenieWLimicie, type PostepZlecenia } from './telefonProtokol';
 import { urzadzenie } from './telefonPwa';
 import {
+  coZLinkiem,
   CZEKAJ_NA_PRZYJECIE_MS,
   dopiszOdlaczona,
   etapBezPotwierdzenia,
@@ -74,28 +78,60 @@ function zapisz(klucz: string, v: unknown) {
   }
 }
 
+function paraZLinku(): Para | null {
+  const m = location.hash.match(/^#para=([0-9a-f]{32})\.([0-9a-f]{16})\.([A-Za-z0-9_-]{43})$/);
+  return m && { pokoj: m[1], urz: m[2], klucz: m[3], dodano: Date.now() };
+}
+const oLinku = (nowa: Para) =>
+  coZLinkiem(nowa, { mam: czytaj<Para | null>(KLUCZ_PARY, null), odlaczone: czytaj<string[]>(KLUCZ_ODLACZONE, []), ikonaIos: naIos(urzadzenie()) && urzadzenie().zEkranu });
+/** Link `#para=…` przełączyłby ten sparowany telefon na inny komputer: najpierw pytanie (konto/ZmianaZLinku.tsx). */
+export function innyKomputerWLinku(): boolean {
+  const p = paraZLinku();
+  return !!p && oLinku(p) === 'pytaj';
+}
+
 /** Czyta `#para=…` z adresu (link z kodu QR), zapisuje parę i usuwa ją z paska adresu (w Safari na iPhonie zostawia,
  *  bo ikona na ekranie początkowym ma osobną pamięć i bierze parę z adresu, zob. telefonEkran.ts). Zwraca, czy coś przyjął. */
 export function przyjmijParowanie(): boolean {
-  const m = location.hash.match(/^#para=([0-9a-f]{32})\.([0-9a-f]{16})\.([A-Za-z0-9_-]{43})$/);
-  if (!m) return false;
-  const nowa: Para = { pokoj: m[1], urz: m[2], klucz: m[3], dodano: Date.now() };
-  if (czytaj<string[]>(KLUCZ_ODLACZONE, []).includes(idPary(nowa))) {
-    // Ten telefon ją odłączył: stary adres (pasek Safari, ikona z ekranu) nie łączy jej z powrotem. Nowy kod QR ma nową parę.
+  const nowa = paraZLinku();
+  if (!nowa) return false;
+  if (oLinku(nowa) === 'stary') {
+    // Ten telefon ją odłączył albo zmienił komputer: stary adres (pasek Safari, ikona z ekranu) nie łączy jej z powrotem.
+    // Nowy kod QR ma nową parę.
     history.replaceState(null, '', location.pathname + location.search);
     return false;
   }
+  try {
+    zapiszPare(nowa);
+  } catch {
+    return false; // brakuje pamięci na odłożenie niewysłanych wiadomości: telefon zostaje przy tamtym komputerze
+  }
+  if (!trzymacPareWAdresie(urzadzenie())) history.replaceState(null, '', location.pathname + location.search);
+  return true;
+}
+
+function zapiszPare(nowa: Para) {
   const stara = czytaj<Para | null>(KLUCZ_PARY, null);
   if (stara && (stara.pokoj !== nowa.pokoj || stara.urz !== nowa.urz)) {
+    // Inny komputer to inne rozmowy: tamte nie trafiają na ten. To, czego tamten jeszcze nie dostał, czeka na powrót do niego.
+    if (stara.pokoj !== nowa.pokoj) zmienKomputer(localStorage, KLUCZ_ZLECEN_TELEFONU, stara.pokoj, nowa.pokoj);
     localStorage.removeItem(KLUCZ_CZEKA);
     localStorage.removeItem(KLUCZ_WYNIKI);
-    // Inny komputer to inne rozmowy: tamte zostają na tamtym komputerze i nie trafiają na ten.
-    if (stara.pokoj !== nowa.pokoj) localStorage.removeItem(KLUCZ_ZLECEN_TELEFONU);
   }
   zapisz(KLUCZ_PARY, nowa);
   localStorage.removeItem(KLUCZ_ODLACZONY_NA_KOMPUTERZE);
-  if (!trzymacPareWAdresie(urzadzenie())) history.replaceState(null, '', location.pathname + location.search);
-  return true;
+}
+
+/** Dostęp od komputera, który nas wpuścił kodem albo cyframi (noweUrzadzenie.ts). Od teraz to zwykła para. */
+export function zapiszDostep(d: { pokoj: string; urz: string; klucz: string }) {
+  zapiszPare({ pokoj: d.pokoj, urz: d.urz, klucz: d.klucz, dodano: Date.now() });
+}
+
+/** To samo w oknie: rozmowy tamtego komputera wracają na miejsce razem z nowym dostępem. */
+export function zapiszDostepOkna(d: { pokoj: string; urz: string; klucz: string }, komputer: string) {
+  wyjmij(localStorage, KLUCZE_ROZMOW, komputer);
+  zapisz(KLUCZ_PARY, { pokoj: d.pokoj, urz: d.urz, klucz: d.klucz, dodano: Date.now() } satisfies Para);
+  localStorage.removeItem(KLUCZ_ODLACZONY_NA_KOMPUTERZE);
 }
 
 export const para = () => czytaj<Para | null>(KLUCZ_PARY, null);
@@ -103,13 +139,23 @@ export const para = () => czytaj<Para | null>(KLUCZ_PARY, null);
 /** Ta strona jest pilotem sparowanym z Kamilem na komputerze (a nie oknem samej aplikacji). */
 export const pilotAktywny = () => !wAplikacji() && para() !== null;
 
+/** Rozmowy z tamtym komputerem i to, czego jeszcze nie dostał. Znikają z oczu razem z połączeniem i wracają razem z nim. */
+export const KLUCZE_ROZMOW = [KLUCZ_CZEKA, KLUCZ_WYNIKI, KLUCZ_ZLECEN_TELEFONU];
+
 /** Zapomina parę na tym telefonie. Na komputerze telefon odłącza się osobno (Połącz telefon › Odłącz). */
 export function zapomnijParowanie() {
   const stara = para();
   if (stara) zapisz(KLUCZ_ODLACZONE, dopiszOdlaczona(czytaj<string[]>(KLUCZ_ODLACZONE, []), idPary(stara)));
   history.replaceState(null, '', location.pathname + location.search);
   pilot.zamknij();
-  for (const k of [KLUCZ_PARY, KLUCZ_CZEKA, KLUCZ_WYNIKI, KLUCZ_ZLECEN_TELEFONU]) localStorage.removeItem(k);
+  // Okno wraca do tego samego komputera po nowych cyfrach, więc niewysłane wiadomości czekają.
+  localStorage.removeItem(KLUCZ_PARY);
+  if (!innyKomputer) return KLUCZE_ROZMOW.forEach((k) => localStorage.removeItem(k));
+  try {
+    schowaj(localStorage, KLUCZE_ROZMOW, innyKomputer.id);
+  } catch {
+    /* brakuje pamięci: zostają na miejscu i tak doczekają powrotu */
+  }
 }
 
 /** Komputer odłączył ten telefon, a nowej pary jeszcze nie ma. */
@@ -145,6 +191,8 @@ export type StanPilota = {
   umie: string[] | null;
   /** Kamil na komputerze może pisać do Ciebie w Slacku (wynik stałego zadania „do Ciebie”). */
   slack: boolean;
+  /** Dostęp tego telefonu jest wstrzymany. Klucz i niewysłane wiadomości zostają, bo inne urządzenie może go przywrócić. */
+  wstrzymany: boolean;
 };
 type Czekajace = {
   tekst: string;
@@ -158,9 +206,12 @@ type Czekajace = {
   watek?: unknown;
   /** Uwagi o plikach, które nie doszły (komputer dopisuje je pod odpowiedzią). */
   uwagi?: string;
+  /** Epoka rozmów z chwili wysłania: po „Usuń moje dane” komputer nie bierze z tej wiadomości dawnej historii. */
+  epoka?: string;
 };
 type Sluchacz = { onEtap?: (e: EtapZlecenia) => void; onPostep?: (p: PostepZlecenia) => void; gotowe: (w: WynikZlecenia) => void };
 type Odpowiedz = Record<string, unknown>;
+type OdbiorcaZmian = { zmiana: (z: ZmianaRozmowy) => void; pisze: (p: PiszeTeraz) => void; niepewne: () => void; stan: (naZywo: boolean) => void };
 
 /** Tyle czekamy na odpowiedź komputera o szkic. Zatwierdzenie może chwilę trwać (wysyłka maila, wpis w Slacku). */
 const ODPOWIEDZ_ZGODY_MS = 45_000;
@@ -187,7 +238,10 @@ class Pilot {
     wybor: null,
     umie: null,
     slack: false,
+    wstrzymany: false,
   };
+  /** Ostatnia epoka wspólnych rozmów (synchronizacjaRozmow.ts). */
+  epoka = '';
   private ws: WebSocket | null = null;
   private zmiany = new Set<(s: StanPilota) => void>();
   private sluchacze = new Map<string, Sluchacz>();
@@ -201,12 +255,36 @@ class Pilot {
   private sluchaWidoku = false;
   private katalogi = new Map<string, (m: ModelNaKomputerze[]) => void>();
   private pytania = new Map<string, (o: Odpowiedz) => void>();
+  private odbior: Promise<void> = Promise.resolve();
+  private odbiorca: OdbiorcaZmian | null = null;
+  /** Zmiany w rozmowach od razu po zapisie na komputerze. */
+  readonly nasluch = new Nasluch({
+    karta: Array.from(crypto.getRandomValues(new Uint8Array(8)), (x) => x.toString(16)).join(''),
+    wyslij: (t) => void this.wyslij({ id: noweId(), czas: Date.now(), ...t }),
+    zmiana: (z) => this.odbiorca?.zmiana(z),
+    pisze: (p) => this.odbiorca?.pisze(p),
+    niepewne: () => this.odbiorca?.niepewne(),
+    stan: (naZywo) => this.odbiorca?.stan(naZywo),
+  });
+
+  /** Wspólne rozmowy (wspolneRozmowy.ts) dostają zmiany, dopóki nie wywołają zwróconej funkcji. */
+  sluchajZmian(o: OdbiorcaZmian) {
+    this.odbiorca = o;
+    o.stan(this.nasluch.naZywo);
+    const t = window.setInterval(() => this.nasluch.odnow(), ODNOW_CO_MS);
+    this.nasluch.polaczony(!!this.stan.umie?.includes('na_zywo') && this.stan.komputer === 'online');
+    return () => {
+      window.clearInterval(t);
+      if (this.odbiorca === o) this.odbiorca = null;
+    };
+  }
 
   subskrybuj(f: (s: StanPilota) => void) {
     if (!this.zmiany.size && !this.sluchaWidoku) {
       this.sluchaWidoku = true;
       // Telefon usypia kartę w tle i zrywa połączenie, często po cichu: po powrocie od razu sprawdzamy, czy żyje.
       document.addEventListener('visibilitychange', () => {
+        this.nasluch.widoczna(document.visibilityState === 'visible');
         if (document.visibilityState === 'visible') this.ozyw();
       });
       window.addEventListener('pageshow', (e) => {
@@ -278,7 +356,8 @@ class Pilot {
       window.clearTimeout(this.czujnik);
       this.czujnik = 0;
       if (this.stan.siec !== 'jest') this.ustaw({ siec: 'jest', proby: 0 });
-      void this.odbierz(String(e.data));
+      // Po kolei: odszyfrowanie krótszej wiadomości mogłoby skończyć się przed dłuższą, która przyszła wcześniej.
+      this.odbior = this.odbior.then(() => this.odbierz(String(e.data))).catch(() => undefined);
     };
     ws.onclose = (e) => this.zerwij(ws, e.code, e.reason);
   }
@@ -296,6 +375,7 @@ class Pilot {
     } catch {
       /* już zamknięte */
     }
+    this.nasluch.rozlaczony();
     const po = poZamknieciu(kod, powod, this.przerwa, navigator.onLine);
     this.ustaw({ siec: po.siec, komputer: po.komputer ?? 'nie-wiem', proby: this.stan.proby + 1 });
     if (po.siec === 'brak') for (const [mid, s] of this.sluchacze) if (!this.czekajace()[mid]?.przyjete) s.onEtap?.('brak-sieci');
@@ -336,7 +416,7 @@ class Pilot {
 
   private wyslijZlecenie(mid: string, c: Czekajace) {
     this.wyslane.set(mid, Date.now());
-    return this.wyslij(zlecenieWLimicie({ id: mid, czas: c.czas, typ: 'zlecenie', tekst: c.tekst, historia: c.historia, wybor: c.wybor ?? undefined, zlecenie: c.zlecenie, watek: c.watek, uwagi: c.uwagi || undefined }));
+    return this.wyslij(zlecenieWLimicie({ id: mid, czas: c.czas, typ: 'zlecenie', tekst: c.tekst, historia: c.historia, wybor: c.wybor ?? undefined, zlecenie: c.zlecenie, watek: c.watek, uwagi: c.uwagi || undefined, epoka: c.epoka || undefined, jezyk }));
   }
 
   /** Co CZEKAJ_NA_PRZYJECIE_MS, dopóki komputer nie potwierdzi: mówi w wątku, co się dzieje, i wysyła jeszcze raz,
@@ -366,6 +446,7 @@ class Pilot {
       const byl = this.stan.komputer;
       const komputer = m.komputer === 'online' ? 'online' : 'offline';
       this.ustaw({ komputer });
+      if (komputer === 'offline') this.nasluch.rozlaczony();
       if (komputer === 'offline' || m.zakolejkowane)
         for (const [mid, s] of this.sluchacze) if (!this.czekajace()[mid]?.przyjete) s.onEtap?.('offline');
       // Komputer wrócił: pytamy o konta i dosyłamy to, czego nie potwierdził (zakolejkowane i tak do niego dojdzie).
@@ -391,7 +472,16 @@ class Pilot {
     if (this.stan.komputer !== 'online') this.ustaw({ komputer: 'online' });
     if (t.typ === 'pong') {
       const w = t.wybor as WyborNaKomputerze | null | undefined;
-      this.ustaw({ konta: Array.isArray(t.konta) ? (t.konta as KontoNaKomputerze[]) : [], wybor: w && w.dostawca ? w : null, umie: Array.isArray(t.umie) ? t.umie.map(String) : [], slack: t.slack === true });
+      this.ustaw({ konta: Array.isArray(t.konta) ? (t.konta as KontoNaKomputerze[]) : [], wybor: w && w.dostawca ? w : null, umie: Array.isArray(t.umie) ? t.umie.map(String) : [], slack: t.slack === true, wstrzymany: false });
+      if (this.stan.umie?.includes('urzadzenia')) void import('./kontoUrzadzenia').then((m) => m.zglosSie());
+      if (this.odbiorca) this.nasluch.polaczony(!!this.stan.umie?.includes('na_zywo'));
+    } else if (t.typ === 'wstrzymany') {
+      // `koniec`: ktoś właśnie przywrócił dostęp. Ekran zmieni dopiero `pong`, bo to on mówi, co komputer umie.
+      if (t.koniec === true) return void this.wyslij({ id: noweId(), czas: Date.now(), typ: 'ping' });
+      this.nasluch.rozlaczony();
+      this.ustaw({ wstrzymany: true, umie: null });
+    } else if (this.nasluch.odbierz(t)) {
+      return;
     } else if (t.typ === 'modele') {
       const f = this.katalogi.get(mid);
       this.katalogi.delete(mid);
@@ -448,7 +538,7 @@ class Pilot {
     watek?: unknown,
     uwagi?: string,
   ): Promise<WynikZlecenia> {
-    const c: Czekajace = { tekst, historia: historia.slice(-40), czas: Date.now(), wybor: wybor ?? null, zlecenie, watek, uwagi };
+    const c: Czekajace = { tekst, historia: historia.slice(-40), czas: Date.now(), wybor: wybor ?? null, zlecenie, watek, uwagi, epoka: this.epoka };
     zapisz(KLUCZ_CZEKA, { ...this.czekajace(), [mid]: c });
     const w = this.oczekuj(mid, onEtap, onPostep);
     this.polacz();
@@ -471,6 +561,12 @@ class Pilot {
     window.clearTimeout(this.timery.get(mid));
     this.timery.delete(mid);
     this.sluchacze.delete(mid);
+  }
+
+  /** „Usuń moje dane” na komputerze: dawne zlecenia i wyniki nie czekają już tutaj. Późniejsze zostają. */
+  zapomnijSprzed(kiedy: number) {
+    for (const [mid, c] of Object.entries(this.czekajace())) if (c.czas < kiedy) this.porzuc(mid);
+    localStorage.removeItem(KLUCZ_WYNIKI);
   }
 
   /** Katalog modeli konta prosto z komputera (ten sam co w oknie aplikacji). Pusta lista, gdy komputer nie odpowie. */
@@ -542,6 +638,16 @@ class Pilot {
     });
   }
 
+  /** Pytanie albo decyzja o urządzeniach (kontoUrzadzenia.ts). Odmowa wraca w polu `kod`. */
+  async urzadzenia(co: 'lista' | 'klucz' | 'konto' | 'decyzja', dane: Record<string, unknown> = {}): Promise<Odpowiedz> {
+    await this.naPolaczenie();
+    if (!this.stan.umie?.includes('urzadzenia')) throw bladPilota(T.telefon.pytanie.staraAplikacja);
+    return this.zapytaj('urzadzenia', { co, ...dane });
+  }
+
+  /** Wstrzymany telefon prosi inne zaufane urządzenie o przywrócenie dostępu. */
+  popros = () => this.wyslij({ id: noweId(), czas: Date.now(), typ: 'popros' });
+
   /** Czeka, aż komputer się odezwie i powie, co umie. Gdy wiadomo, że go nie ma, mówi to od razu. */
   private naPolaczenie(): Promise<void> {
     return new Promise((gotowe, blad) => {
@@ -559,6 +665,7 @@ class Pilot {
       odsubskrybuj = this.subskrybuj((s) => {
         if (s.siec === 'brak') skoncz(T.telefon.pytanie.brakInternetu);
         else if (s.komputer === 'offline' || s.komputer === 'nieznany') skoncz(T.telefon.pytanie.niedostepny);
+        else if (s.wstrzymany) skoncz(T.telefon.pytanie.wstrzymany);
         else if (s.komputer === 'online' && s.umie) skoncz();
       });
     });

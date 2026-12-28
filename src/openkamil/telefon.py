@@ -43,18 +43,23 @@ from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
+from functools import partial
 from pathlib import Path
 
 from cryptography.exceptions import InvalidTag
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+from sqlalchemy.exc import SQLAlchemyError
 
-from openkamil import dlugie, klucz_serwera, polecenia, telefon_api
+from openkamil import dlugie, drugi_komputer, klucz_serwera, polecenia, telefon_api, urzadzenia
 from openkamil.config import ustawienia
 from openkamil.czuwanie import Czuwanie, czekaj, przerwa_po
 from openkamil.przegladarka import goscie, na_zywo, zdalnie
 from openkamil.rozmowa import spoznienie
+from openkamil.telefon_na_zywo import UMIE as UMIE_NA_ZYWO
+from openkamil.telefon_na_zywo import NaZywo
 from openkamil.webpush import WebPush, czysta_subskrypcja
 from openkamil.zdania_serwera import na_serwerze, tu
+from openkamil.zmiany_rozmow import zmiany
 
 log = logging.getLogger(__name__)
 
@@ -218,6 +223,11 @@ class Rozmowy:
         """`watek`: rozmowa z telefonu z nową wiadomością i miejscem na odpowiedź (starszy telefon go nie wysyła)."""
         raise NotImplementedError
 
+    def po_usunieciu_danych(self, tekst: str, t: dict) -> dict | None:
+        """Zlecenie bez tego, co człowiek usunął z komputera, zanim ten telefon się o tym dowiedział. None: samo
+        zlecenie jest sprzed usunięcia, więc go nie wykonujemy."""
+        return t
+
     def wyciszona(self, zlecenie: str) -> bool:
         return False
 
@@ -307,10 +317,13 @@ class Telefony:
         self._powiadomienia = ThreadPoolExecutor(max_workers=2, thread_name_prefix="telefon-push")
         self._okno = zdalnie.Zdalnie(self._wyslij)  # „Przejmij przeglądarkę”, gdy Kamil działa na serwerze
         self._goscie = goscie.Goscie()  # osoby z zespołu z jednorazowym wejściem do okna z jedną prośbą
+        self.na_zywo = NaZywo(partial(self._wyslij, tylko_teraz=True), MAX_TRESC)  # zmiany w rozmowach od razu
         self._odlaczony_wyslany: dict[str, float] = {}  # urządzenie -> kiedy ostatnio dostało `odlaczony`
         self._sterowanie: dict[tuple[str, str], object] = {}  # (urządzenie, id zlecenia) -> Sterowanie w toku
         self._wysylki: dict[tuple[str, str], _Wysylka] = {}  # (urządzenie, id wysyłki) -> plik składany z kawałków
         self._odpowiedzi: dict[tuple[str, str], tuple[bytes, float]] = {}  # (urządzenie, id żądania) -> duża odpowiedź
+        self.komputery = None  # drugie komputery tej osoby (drugi_komputer/dom.py), gdy funkcja jest włączona
+        self.urzadzenia = None  # łączenie urządzeń kodem i cyframi (urzadzenia/komputer.py), gdy funkcja jest włączona
         self._ws = None
         self._polaczony = False
         self._watek: threading.Thread | None = None
@@ -338,30 +351,39 @@ class Telefony:
         `wlasciciel`: urządzenie sparowane przez konto człowieka na stronie, na jego serwerze (telefon_api.py). Klucz
         jedzie do przeglądarki zaszyfrowany, a jeśli w WAZNOSC_PAROWANIA_S nikt go nie użyje, przestaje działać. O nowym
         urządzeniu wiedzą wszystkie wcześniejsze."""
+        nowe = self.dodaj(nazwa, powiadom=wlasciciel, **({"wlasciciel": True} if wlasciciel else {}))
+        return {"id": nowe["urz"], "adres": f"{self.strona}#para={nowe['pokoj']}.{nowe['urz']}.{nowe['klucz']}"}
+
+    def dodaj(self, nazwa: str, *, powiadom: bool = False, **pola: object) -> dict:
+        """Jeden wpis dla każdego urządzenia, skądkolwiek przyszło: ten sam klucz, limity i „Odłącz”. ValueError: lista pełna."""
+        with self._lock:
+            self.zrob_miejsce()
+            urz, klucz = secrets.token_hex(8), _b64(os.urandom(32))
+            self._dane["urzadzenia"][urz] = {
+                "klucz": klucz,
+                "nazwa": (nazwa or "Telefon").strip()[:40],
+                "dodano": _teraz(),
+                "ostatnio": None,
+                **pola,
+            }
+            self._zapisz()
+        if powiadom:
+            self.powiadom_o_nowym(urz)
+        self.start()
+        return {"pokoj": self._dane["pokoj"], "urz": urz, "klucz": klucz}
+
+    def zrob_miejsce(self) -> None:
+        """Usuwa wpisy, z których nikt nie skorzystał na czas. ValueError: lista nadal jest pełna."""
         with self._lock:
             for u in [k for k, v in self._dane["urzadzenia"].items() if self._nieodebrane(v)]:
                 del self._dane["urzadzenia"][u]
             if len(self._dane["urzadzenia"]) >= MAX_URZADZEN:
                 raise ValueError(f"Najwyżej {MAX_URZADZEN} telefonów. Odłącz któryś.")
-            urz, klucz = secrets.token_hex(8), os.urandom(32)
-            self._dane["urzadzenia"][urz] = {
-                "klucz": _b64(klucz),
-                "nazwa": (nazwa or "Telefon").strip()[:40],
-                "dodano": _teraz(),
-                "ostatnio": None,
-                **({"wlasciciel": True} if wlasciciel else {}),
-            }
-            self._zapisz()
-            znane = [k for k in self._dane["urzadzenia"] if k != urz] if wlasciciel else []
-        for u in znane:
-            self._powiadomienia.submit(self._powiadom_o_nowym, u, urz)
-        self.start()
-        return {"id": urz, "adres": f"{self.strona}#para={self._dane['pokoj']}.{urz}.{_b64(klucz)}"}
 
     @staticmethod
     def _nieodebrane(wpis: dict) -> bool:
-        """Parowanie przez stronę, z którego nikt nie skorzystał na czas."""
-        if not wpis.get("wlasciciel") or wpis.get("ostatnio"):
+        """Klucz pojechał przez stronę albo kodem do nowego urządzenia, a nikt nie skorzystał z niego na czas."""
+        if not (wpis.get("wlasciciel") or wpis.get("odebrac")) or wpis.get("ostatnio"):
             return False
         return (datetime.now(UTC) - datetime.fromisoformat(wpis["dodano"])).total_seconds() > WAZNOSC_PAROWANIA_S
 
@@ -381,13 +403,11 @@ class Telefony:
     def odlacz(self, urz: str) -> bool:
         """Usuwa telefon i jego klucz, a telefonowi wysyła podpisane „odłączono” (gdy jest połączenie z przekaźnikiem)."""
         with self._lock:
-            wpis = self._dane["urzadzenia"].pop(urz, None)
+            wpis = self._dane["urzadzenia"].pop(urz, None) or self._dane.get("wstrzymane", {}).pop(urz, None)
             if wpis is None:
                 return False
             self._widziane.pop(urz, None)
-            for czekajace in (self._wysylki, self._odpowiedzi):
-                for k in [k for k in czekajace if k[0] == urz]:
-                    del czekajace[k]
+            self._porzuc_wysylki(urz)
             odlaczone = self._dane.setdefault("odlaczone", {})
             odlaczone.pop(urz, None)
             odlaczone[urz] = {
@@ -397,8 +417,70 @@ class Telefony:
             for stary in list(odlaczone)[:-MAX_ODLACZONYCH]:
                 del odlaczone[stary]
             self._zapisz()
+        self.na_zywo.odlacz(urz)
         self._powiedz_odlaczony(urz)
         return True
+
+    def _porzuc_wysylki(self, urz: str) -> None:
+        for czekajace in (self._wysylki, self._odpowiedzi):
+            for k in [k for k in czekajace if k[0] == urz]:
+                del czekajace[k]
+
+    def wpis(self, urz: str) -> dict | None:
+        """Kopia wpisu urządzenia, które ma dostęp (wstrzymane go nie ma)."""
+        with self._lock:
+            w = self._dane["urzadzenia"].get(urz)
+            return None if w is None or self._nieodebrane(w) else dict(w)
+
+    def wpisy(self, *, wstrzymane: bool = False) -> dict[str, dict]:
+        with self._lock:
+            lista = self._dane.get("wstrzymane", {}) if wstrzymane else self._dane["urzadzenia"]
+            return {u: dict(w) for u, w in lista.items() if wstrzymane or not self._nieodebrane(w)}
+
+    def ustaw(self, urz: str, **pola: object) -> bool:
+        """Dopisuje pola do wpisu, także wstrzymanego (None usuwa pole)."""
+        with self._lock:
+            w = self._dane["urzadzenia"].get(urz) or self._dane.get("wstrzymane", {}).get(urz)
+            if w is None:
+                return False
+            w.update({k: v for k, v in pola.items() if v is not None})
+            for k in [k for k, v in pola.items() if v is None]:
+                w.pop(k, None)
+            self._zapisz()
+            return True
+
+    def wstrzymaj(self, urz: str) -> bool:
+        """Urządzenie od razu traci rozmowy i polecenia, ale nic o nim nie ginie. Wpis leży poza listą `urzadzenia`,
+        więc nie wpuści go także starsza wersja Kamila."""
+        with self._lock:
+            wpis = self._dane["urzadzenia"].pop(urz, None)
+            if wpis is None:
+                return False
+            self._dane.setdefault("wstrzymane", {})[urz] = wpis | {"wstrzymano": _teraz()}
+            self._porzuc_wysylki(urz)  # numery widzianych wiadomości zostają: po `wznow` nic nie wykona się drugi raz
+            self._zapisz()
+        self.na_zywo.odlacz(urz)
+        return True
+
+    def wznow(self, urz: str) -> bool:
+        """Przywraca wstrzymane urządzenie z tym samym kluczem, także ponad MAX_URZADZEN: ono już tu było."""
+        with self._lock:
+            wpis = self._dane.get("wstrzymane", {}).pop(urz, None)
+            if wpis is None:
+                return False
+            wpis.pop("wstrzymano", None)
+            self._dane["urzadzenia"][urz] = wpis
+            self._zapisz()
+        self.start()
+        return True
+
+    def powiedz_wstrzymanemu(self, urz: str, tresc: dict) -> None:
+        """Jedyna wiadomość, jaką dostaje wstrzymany telefon (i `koniec`, gdy dostęp wrócił). Bez kolejki w przekaźniku: gdy śpi, usłyszy ją po obudzeniu."""
+        with self._lock:
+            w = self._dane["urzadzenia"].get(urz) or self._dane.get("wstrzymane", {}).get(urz)
+        if w is not None:
+            t = {"id": secrets.token_urlsafe(9), **tresc, "typ": "wstrzymany"}
+            self._wyslij_kluczem(urz, _z_b64(w["klucz"]), t, True)
 
     def _powiedz_odlaczony(self, urz: str) -> None:
         """Wiadomość `odlaczony` do odłączonego telefonu, zaszyfrowana kluczem odłączenia (najwyżej co ODLACZONY_CO_S)."""
@@ -422,6 +504,10 @@ class Telefony:
         """Połączenie z przekaźnikiem jest potrzebne dla sparowanych telefonów i przez jakiś czas po odłączeniu."""
         if self._dane["urzadzenia"] or self._goscie.sa():
             return True
+        if self.komputery is not None and self.komputery.potrzebne_polaczenie():
+            return True
+        if self.urzadzenia is not None and self._dane.get("wstrzymane"):  # wstrzymany telefon ma się o tym dowiedzieć
+            return True
         czasy = [w.get("czas", 0) for w in self._dane.get("odlaczone", {}).values()]
         return bool(czasy) and time.time() - max(czasy) < CZUWANIE_PO_ODLACZENIU_S
 
@@ -430,7 +516,8 @@ class Telefony:
         g = self._goscie.nowy(prosba, na_zywo.bilet(prosba, nowy=True))
         with self._lock:
             pokoj = self._dane["pokoj"]
-            for stary in [u for u in self._widziane if u not in self._dane["urzadzenia"] and not self._goscie.daj(u)]:
+            znane = self._dane["urzadzenia"].keys() | self._dane.get("wstrzymane", {}).keys()
+            for stary in [u for u in self._widziane if u not in znane and not self._goscie.daj(u)]:
                 del self._widziane[stary]
             if not self.plik.exists():
                 self._zapisz()  # ten sam pokój po restarcie
@@ -522,6 +609,34 @@ class Telefony:
         except Exception:  # noqa: BLE001  (połączenie padło; telefon poprosi o wynik jeszcze raz)
             log.info("telefon: nie wysłano odpowiedzi do %s", urz)
 
+    def pokoj(self) -> str:
+        """Pokój w przekaźniku, zapisany na dysku, więc ten sam po restarcie."""
+        with self._lock:
+            if not self.plik.exists():
+                self._zapisz()
+            return self._dane["pokoj"]
+
+    def surowo(self, urz: str, dane: str, tylko_teraz: bool = False) -> bool:
+        """Gotowy szyfrogram dla urządzenia z własnym protokołem. False: nie ma połączenia z przekaźnikiem."""
+        ws = self._ws
+        if ws is None:
+            return False
+        try:
+            ws.send(json.dumps({"do": urz, "dane": dane, **({"tylko_teraz": True} if tylko_teraz else {})}))
+        except Exception:  # noqa: BLE001  (połączenie padło; druga strona zapyta jeszcze raz)
+            log.info("telefon: nie wysłano wiadomości do %s", urz)
+            return False
+        return True
+
+    def powiadom_o_nowym(
+        self, nowe: str, teksty: dict[str, str] = NOWE_URZADZENIE, komu: list[str] | None = None
+    ) -> None:
+        """Pozostałe sparowane telefony (albo `komu`) dowiadują się o nowym urządzeniu lub o prośbie o dostęp."""
+        with self._lock:
+            znane = [u for u in (self._dane["urzadzenia"] if komu is None else komu) if u != nowe]
+        for u in znane:
+            self._powiadomienia.submit(self._powiadom_o_nowym, u, nowe, teksty)
+
     # --- wiadomości od telefonu -------------------------------------------------------------------
     def _odbierz(self, surowa: str) -> None:
         try:
@@ -535,6 +650,10 @@ class Telefony:
             wpis = self._dane["urzadzenia"].get(urz)
         if wpis is None and (g := self._goscie.daj(urz)) is not None:
             self._od_goscia(g, m["dane"])
+            return
+        if wpis is None and self.komputery is not None and self.komputery.przyjmij(urz, m["dane"]):
+            return
+        if wpis is None and self.urzadzenia is not None and self._od_wstrzymanego(urz, m["dane"]):
             return
         if wpis is None or self._nieodebrane(wpis):
             # Odłączony telefon dostaje podpisane „odłączono” (zapomni parę), nieznane urządzenie nic.
@@ -552,6 +671,20 @@ class Telefony:
                 wpis["ostatnio"] = _teraz()
                 self._zapisz()
         self._obsluz(urz, tresc)
+
+    def _od_wstrzymanego(self, urz: str, dane: str) -> bool:
+        """Wstrzymany telefon może tylko dowiedzieć się, że jest wstrzymany, i poprosić o przywrócenie."""
+        with self._lock:
+            wpis = self._dane.get("wstrzymane", {}).get(urz)
+        if wpis is None:
+            return False
+        try:
+            t = odszyfruj(_z_b64(wpis["klucz"]), self._dane["pokoj"], urz, "t2k", dane)
+        except (InvalidTag, ValueError, KeyError):
+            return True
+        if self._swieza(urz, t) and (odp := self.urzadzenia.od_wstrzymanego(urz, t)) is not None:
+            self.powiedz_wstrzymanemu(urz, {**odp, "id": str(t["id"])})
+        return True
 
     def _od_goscia(self, g: goscie.Gosc, dane: str) -> None:
         """Gość ma tylko powitanie (kluczem z linku) i okno ze swoją prośbą (kluczem sesji). Reszta przepada."""
@@ -601,12 +734,21 @@ class Telefony:
         mid, typ = str(t["id"]), t.get("typ")
         if typ == "ping":
             pong = {"id": mid, "typ": "pong", "konta": self._konta(), "wybor": wczytaj_wybor(self.katalog)}
-            umie = [*UMIE, *(["rozmowy"] if self.rozmowy is not None else [])] if self.api is not None else []
+            umie = [*UMIE, *(["rozmowy", UMIE_NA_ZYWO] if self.rozmowy is not None else [])] if self.api else []
             if umie and zdalnie.dziala():
                 umie.append("okno")
             if umie and self._wlasciciel_serwera(urz):  # panel właściciela serwera: poczta i zgody ustawia się tutaj
                 umie.append("serwer")
+                if ustawienia().wlasny_serwer:  # maszyna człowieka: okno nie odsyła do naszego panelu serwerów
+                    umie.append("wlasny")
+            if self.urzadzenia is not None:
+                umie.append("urzadzenia")
             self._wyslij(urz, {**pong, "umie": umie, "slack": self._w_slacku()})
+        elif typ == "urzadzenia" and self.urzadzenia is not None:
+            self._szybkie.submit(self._o_urzadzeniach, urz, mid, t)
+        elif typ == "slucham":
+            if self.api is not None and self.rozmowy is not None:
+                self.na_zywo.slucham(urz, t)
         elif typ in ("api", "api_dalej"):
             self._ekrany.submit(self._ekran, urz, mid, typ, t)
         elif typ in zdalnie.TYPY:
@@ -631,13 +773,20 @@ class Telefony:
             # Kolejna wiadomość podczas pracy trafia do zlecenia w toku, a nie jako nowe zlecenie.
             st = self._sterowanie.get((urz, str(t.get("zlecenie", ""))[:64]))
             tekst = str(t.get("tekst", "")).strip()[: dlugie.MAX_WIADOMOSC]
-            ok = st is not None and bool(tekst) and bool(st.dopisz(tekst))
+            ok = st is not None and bool(tekst) and (self._do_formularza(st, tekst) or bool(st.dopisz(tekst)))
             self._wyslij(urz, {"id": mid, "typ": "odpowiedz", "ok": ok})
         elif typ == "zlecenie":
             tekst = str(t.get("tekst", "")).strip()[: dlugie.MAX_WIADOMOSC]
-            historia = t.get("historia") if isinstance(t.get("historia"), list) else []
             if not tekst:
                 return
+            if self.rozmowy is not None:
+                aktualne = self.rozmowy.po_usunieciu_danych(tekst, t)
+                if aktualne is None:
+                    odmowa = telefon_api.w_jezyku(SPRZED_USUNIECIA, t.get("jezyk"))
+                    self._wyslij(urz, {"id": mid, "typ": "wynik", "tekst": odmowa, "ok": False})
+                    return
+                t = aktualne
+            historia = t.get("historia") if isinstance(t.get("historia"), list) else []
             # Wybór z telefonu, a bez niego ostatni wybór z okna aplikacji na tym komputerze.
             wybor = czysty_wybor(t.get("wybor")) or wczytaj_wybor(self.katalog)
             self._wyslij(urz, {"id": mid, "typ": "przyjete"})
@@ -645,6 +794,25 @@ class Telefony:
             self._praca.submit(
                 self._zlecenie, urz, mid, tekst, historia[-dlugie.MAX_WPISOW :], wybor, t.get("zlecenie"), praca
             )
+
+    def _o_urzadzeniach(self, urz: str, mid: str, t: dict) -> None:
+        """Lista urządzeń i podpisane decyzje. Odpowiedź zawsze wraca, żeby przycisk w telefonie nie kręcił się bez końca."""
+        try:
+            odp = self.urzadzenia.od_telefonu(urz, t)
+        except Exception:  # noqa: BLE001
+            log.exception("telefon: urządzenia")
+            odp = {"kod": "awaria"}
+        self._wyslij(urz, {**odp, "id": mid, "typ": "odpowiedz"})
+
+    def _do_formularza(self, sterowanie: object, tekst: str) -> bool:
+        """Wiadomość w trakcie pracy, której formularz czeka, jest odpowiedzią na niego."""
+        from openkamil import formularze_okna
+
+        try:
+            return self.rozmowy is not None and formularze_okna.do_trwajacej(sterowanie.slad or "", tekst)
+        except Exception:  # noqa: BLE001  (wiadomość i tak dojdzie do pracy jako zwykły dopisek)
+            log.exception("telefon: odpowiedź na formularz")
+            return False
 
     def _konta(self) -> list[dict]:
         try:
@@ -741,12 +909,12 @@ class Telefony:
             odp = {"id": mid, "typ": "odpowiedz", "blad": "Nie udało się. Spróbuj jeszcze raz za chwilę."}
         self._wyslij(urz, odp)
 
-    def _powiadom_o_nowym(self, urz: str, nowe: str) -> None:
+    def _powiadom_o_nowym(self, urz: str, nowe: str, teksty: dict[str, str]) -> None:
         with self._lock:
             sub = (self._dane["urzadzenia"].get(urz) or {}).get("push")
         if not sub:
             return
-        tekst = NOWE_URZADZENIE.get(sub.get("jezyk"), NOWE_URZADZENIE["pl"])
+        tekst = teksty.get(sub.get("jezyk"), teksty["pl"])
         try:
             self.push.wyslij(
                 sub, {"tytul": "OpenKamil", "tekst": tekst, "rodzaj": "urzadzenie", "tag": nowe}, pilne=True
@@ -915,10 +1083,9 @@ class Telefony:
         jezyk = "en" if t.get("jezyk") == "en" else "pl"
         if self.api is None or not telefon_api.dozwolone(metoda, sciezka, self._wlasciciel_serwera(urz)):
             log.info("telefon: odmowa dla %s", str(metoda)[:10])
-            serwer = ustawienia().serwer_osoby
-            return telefon_api.blad(
-                403, telefon_api.NIE_NA_SERWERZE if serwer else telefon_api.TYLKO_NA_KOMPUTERZE, jezyk
-            )
+            if ustawienia().serwer_osoby:
+                return telefon_api.blad(403, telefon_api.NIE_NA_SERWERZE, jezyk)
+            return telefon_api.blad(403, telefon_api.TYLKO_NA_KOMPUTERZE, jezyk, telefon_api.NA_KOMPUTERZE)
         if metoda != "GET" and abs(time.time() * 1000 - t["czas"]) > WAZNOSC_DECYZJI_MS:
             return telefon_api.blad(
                 409,
@@ -1018,7 +1185,7 @@ class Telefony:
             "dostawca": wynik.get("dostawca"),
             "ok": bool(wynik.get("ok")),
         }
-        for k in ("szkice", "pliki", "prosby"):
+        for k in ("szkice", "pliki", "prosby", "formularze", "wraca"):
             if wynik.get(k):
                 tresc[k] = wynik[k]
         self._wyslij(urz, tresc)
@@ -1148,6 +1315,7 @@ class RozmowaKomputera(Rozmowa):
 
         self.zlecenie, self.tekst, self.odpowiedz, self.uwagi = zlecenie, tekst, odpowiedz, uwagi
         self.praca = zacznij_prace(zlecenie, sterowanie)
+        self.praca.odpowiedz = odpowiedz
 
     def postep(self, dalej: Callable[[str], None]) -> Callable[[str], None]:
         """Krok pracy i do rozmowy (okno aplikacji), i do telefonu."""
@@ -1201,6 +1369,32 @@ class RozmowyKomputera(Rozmowy):
                 log.exception("telefon: zlecenie nie zapisało się w rozmowie")
         return r
 
+    def po_usunieciu_danych(self, tekst: str, t: dict) -> dict | None:
+        from openkamil import epoka_rozmow
+        from openkamil.db import sesja
+
+        epoka = t.get("epoka")
+        try:
+            with sesja() as s:
+                kiedy = epoka_rozmow.wyczyszczono(s) // 1000
+                znana = epoka if isinstance(epoka, str) else ""
+                nie_wie = bool(znana) and epoka_rozmow.ocen(s, znana, 0).wyczyszczono is not None
+        except SQLAlchemyError:
+            log.exception("telefon: nie wiadomo, czy zlecenie jest sprzed usunięcia danych")
+            return t
+        if t["czas"] < kiedy:
+            return None
+        if not nie_wie:
+            return t
+        # Napisane już po usunięciu, ale w dawnej rozmowie: zostaje sama nowa wiadomość z miejscem na odpowiedź.
+        nowe = {**t, "historia": []}
+        if isinstance(w := t.get("watek"), dict):
+            msgs = w["msgs"] if isinstance(w.get("msgs"), list) else []
+            od = max((i for i, m in enumerate(msgs) if isinstance(m, dict) and m.get("kto") == "ty"), default=len(msgs))
+            tytul = tekst.splitlines()[0][:60]
+            nowe["watek"] = {"id": w.get("id"), "tytul": tytul, "powstalo": t["czas"], "msgs": msgs[od:]}
+        return nowe
+
     def wyciszona(self, zlecenie: str) -> bool:
         from openkamil import rozmowy_aplikacji
 
@@ -1212,6 +1406,10 @@ class RozmowyKomputera(Rozmowy):
         return rozmowy_aplikacji.usuniete(zlecenie)
 
 
+SPRZED_USUNIECIA = (
+    "Ta wiadomość powstała, zanim usunięto dane z komputera, więc Kamil jej nie wykonał. "
+    "Jeśli nadal tego potrzebujesz, wyślij ją jeszcze raz."
+)
 NIE_UDALO_SIE = "Nie udało się wykonać zlecenia. Spróbuj jeszcze raz."
 _telefony: Telefony | None = None
 
@@ -1226,31 +1424,55 @@ def telefony() -> Telefony:
         u = ustawienia()
 
         def wykonaj(tekst: str, historia: str, wybor: dict | None, praca: Praca) -> dict:
-            from openkamil import pliki_zlecen, przerwanie
+            from openkamil import formularze_okna, pliki_zlecen, przerwanie, zlecenia_okna
             from openkamil.ai.api import _prosby_api, _szkice_api
 
             w, r = wybor or {}, praca.rozmowa
+            polecenie, slowa, wznowienie = tekst, praca.slowa, None
+            skad = tu("aplikacja OpenKamil na telefonie")
             try:
                 if praca.zalaczniki is not None:
                     pliki_zlecen.rozdziel(praca.zalaczniki, tekst, bool(historia))
-                wynik = wykonaj_tekst(
-                    tekst,
-                    historia,
-                    None,
-                    katalog_pracy=u.katalog_danych / "praca",
-                    dostawca=w.get("dostawca"),
-                    konto_ai=w.get("konto"),
-                    model=w.get("model"),
-                    wysilek=w.get("wysilek"),
-                    skad=tu("aplikacja OpenKamil na telefonie"),
-                    postep=praca.postep if r is None else r.postep(praca.postep),
-                    w_kolejce=praca.w_kolejce,
-                    zaczynam=praca.zaczynam,
-                    slowa=praca.slowa,
-                    sterowanie=praca.sterowanie,
+                if r is not None and slowa and slowa[0]:
+                    f = formularze_okna.odpowiedz_zdaniem(r.zlecenie, tekst)
+                    if f is not None:
+                        polecenie, slowa, wznowienie = formularze_okna.po_zdaniu(f, tekst, slowa)
+                with zlecenia_okna.kopia(
+                    r.zlecenie if r is not None else None,  # bez rozmowy na komputerze nie ma dokąd wrócić
+                    r.odpowiedz if r is not None else None,
+                    praca.sterowanie,
+                    tekst=polecenie,
+                    historia=historia,
+                    slowa=slowa,
                     zalaczniki=praca.zalaczniki,
-                    aplikacja=r.zlecenie if r is not None else "",
-                )
+                    skad=skad,
+                    wybor=w,
+                    uwagi=r.uwagi if r is not None else "",
+                    wznowienie=wznowienie,
+                ) as kopia:
+                    wynik = wykonaj_tekst(
+                        polecenie,
+                        historia,
+                        None,
+                        katalog_pracy=u.katalog_danych / "praca",
+                        dostawca=w.get("dostawca"),
+                        konto_ai=w.get("konto"),
+                        model=w.get("model"),
+                        wysilek=w.get("wysilek"),
+                        skad=skad,
+                        postep=praca.postep if r is None else r.postep(praca.postep),
+                        w_kolejce=praca.w_kolejce,
+                        zaczynam=praca.zaczynam,
+                        slowa=slowa,
+                        sterowanie=praca.sterowanie,
+                        zalaczniki=praca.zalaczniki,
+                        aplikacja=r.zlecenie if r is not None else "",
+                        zlecenie=kopia.ciag,
+                        wznowienie=wznowienie,
+                    )
+                    if kopia.przejmij(wynik, praca.sterowanie):  # wynik przyjdzie do rozmowy, gdy praca wróci
+                        wroce = {"tekst": tu(zlecenia_okna.WROCE), "dostawca": wynik.dostawca, "ok": True}
+                        return wroce | {"wraca": True, "szkice": [], "pliki": [], "prosby": [], "formularze": []}
             except Exception:
                 if r is not None:
                     r.blad(NIE_UDALO_SIE)
@@ -1265,6 +1487,7 @@ def telefony() -> Telefony:
                 "ok": wynik.ok,
                 "szkice": [s.model_dump() for s in _szkice_api(wynik.szkice)],
                 "pliki": [o for p in wynik.pliki if (o := pliki_zlecen.opis(p))],
+                "formularze": formularze_okna.pod_wynikiem(getattr(wynik, "pytania", ()), praca.sterowanie),
                 # Na serwerze telefon jest jedynym miejscem, z którego człowiek może pomóc na stronie.
                 "prosby": [p.model_dump() for p in _prosby_api(wynik.prosby, tekst)] if zdalnie.dziala() else [],
             }
@@ -1286,4 +1509,16 @@ def telefony() -> Telefony:
             # Ekrany aplikacji na telefonie są tylko dla właściciela komputera, nie dla serwera zespołu.
             api=telefon_api.zapytaj_siebie if u.brama_sekret is None else None,
         )
+        zmiany.podlacz(_telefony.na_zywo)
+        if drugi_komputer.wlaczone():
+            from openkamil.drugi_komputer.dom import Dom
+            from openkamil.drugi_komputer.uslugi import nazwa_komputera
+            from openkamil.drugi_komputer.wykonanie import PracaWDomu
+
+            praca_w_domu = PracaWDomu(u.katalog_danych, ZgodyKomputera(), PlikiKomputera())
+            _telefony.komputery = Dom(_telefony, praca_w_domu, nazwa_komputera())
+        if urzadzenia.wlaczone():
+            from openkamil.urzadzenia.komputer import dla
+
+            _telefony.urzadzenia = dla(_telefony)
     return _telefony

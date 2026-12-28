@@ -41,20 +41,22 @@ from typing import Any, Protocol
 
 from sqlalchemy.exc import IntegrityError
 
-from openkamil import nagrania, nowosci, obrazy, pytania, szkice, wysylka_plikow, zgoda
+from openkamil import nagrania, nowosci, obrazy, po_zgodzie, pytania, szkice, wysylka_plikow, zgoda
 from openkamil import pliki as pl
 from openkamil import pliki_rozmowy as pr
 from openkamil import uwaga as prosby
 from openkamil.db import sesja
 from openkamil.db.modele import Meta
 from openkamil.jezyk_okna import Dwujezyczny, z_przekladem
-from openkamil.kanaly import slowa_kart, teams_jezyk
+from openkamil.kanaly import slowa_kart, teams_formularz, teams_jezyk
 from openkamil.kanaly import teams_historia as historia
 from openkamil.kanaly.pamiec_plikow import PamiecPlikow
 from openkamil.pamiec import NieWiadomo
 from openkamil.rozmowa import dziennik
 from openkamil.rozmowa.model import AKCJA_DOKONCZ as AKCJA_DOKONCZ_PRZYCISKU
 from openkamil.rozmowa.model import AKCJA_NAPRAW as AKCJA_NAPRAW_PRZYCISKU
+from openkamil.rozmowa.model import AKCJA_PANEL as AKCJA_PANEL_PRZYCISKU
+from openkamil.rozmowa.model import AKCJA_PROJEKT as AKCJA_PROJEKT_PRZYCISKU
 from openkamil.rozmowa.model import Kontekst, Miejsce, Nagranie, Przycisk, Rodzaj, Zdarzenie
 from openkamil.rozmowa.obsluga import Rozmowa
 from openkamil.rozmowa.postep import SLOWA_STANU, Stan, Widok
@@ -626,6 +628,10 @@ def karta_z_przyciskiem(przycisk: Przycisk) -> dict:
         akcja = _wykonaj(przycisk.etykieta[:60], DOKONCZ, {"id": przycisk.wartosc}, "positive")
     elif przycisk.akcja == AKCJA_NAPRAW_PRZYCISKU:
         akcja = _wykonaj(przycisk.etykieta[:60], NAPRAW, {"cel": przycisk.wartosc}, "positive")
+    elif przycisk.akcja == AKCJA_PROJEKT_PRZYCISKU:
+        akcja = _wykonaj(przycisk.etykieta[:60], PROJEKT, {"id": przycisk.wartosc}, "positive")
+    elif przycisk.akcja == AKCJA_PANEL_PRZYCISKU:
+        akcja = _wykonaj(przycisk.etykieta[:60], PANEL, {"panel": przycisk.wartosc}, "positive")
     else:
         akcja = {"type": "Action.OpenUrl", "title": przycisk.etykieta[:60], "url": przycisk.adres}
     return {
@@ -649,7 +655,9 @@ ZATWIERDZ, ODRZUC, POPRAW = "kamil.zatwierdz", "kamil.odrzuc", "kamil.popraw"
 PROSBA, PYTANIE, RUTYNA = "kamil.prosba", "kamil.pytanie", "kamil.rutyna"
 APLIKACJA = "kamil.aplikacja"  # Sprawdź i Odłącz na karcie „Aplikacje Kamila”
 DOKONCZ = "kamil.dokoncz"  # „Dokończ” pod komunikatem o przerwanym zleceniu; dane: numer zlecenia
+PANEL = "kamil.panel"  # „Otwórz panel” pod odpowiedzią; dane: numer panelu
 NAPRAW = "kamil.napraw"  # „Napraw” przy tym, co się rozłączyło; dane: cel z naprawy.py
+PROJEKT = "kamil.projekt"  # „Otwórz na komputerze: …” na kanale; dane: id projektu
 ZADANIE = "kamil.zadanie"  # „Zmień” i „Zatrzymaj” pod zgodą na całe zadanie; dane: numer zgody, akcja
 WAZNY = "kamil.wazny"  # karta „Ważny mail”; dane: wazny_mail.Mail i co zrobić
 POLE_UWAGI, POLE_ODPOWIEDZI = "uwaga", "odpowiedz"
@@ -798,21 +806,24 @@ def karta_prosby_zamknietej(p: prosby.Prosba, nazwa=None) -> dict:  # noqa: ANN0
 
 def tekst_pytan(a: pytania.Ankieta) -> str:
     p, j = a.biezace, slowa_kart.w_jezyku(a)
-    return j("Odpowiedzi zebrane. Kamil dokańcza zadanie.") if p is None else f"{j('Kamil pyta:')} {p.tekst}"
+    return " ".join(slowa_kart.koniec_pytan(a)) if p is None else f"{j('Kamil pyta:')} {p.tekst}"
 
 
 def karta_pytan(a: pytania.Ankieta) -> dict:
     """Jedno pytanie naraz: odpowiedzi do kliknięcia, „Nie wiem”, „Zdecyduj sam” i własne słowa. Wyżej drobnym drukiem
     pytania z odpowiedziami; po ostatnim komplet bez przycisków."""
-    razem, p, j = len(a.pytania), a.biezace, slowa_kart.w_jezyku(a)
+    p, j = a.biezace, slowa_kart.w_jezyku(a)
+    if a.formularz and p is not None:
+        return teams_formularz.karta(a)
     body: list[dict] = []
     if p is None:
-        body.append(_naglowek(f"✅ **{j('Dzięki, mam odpowiedzi.')}** {j('Kamil dokańcza zadanie.')}"))
+        poczatek, dalej = slowa_kart.koniec_pytan(a)
+        body.append(_naglowek(f"✅ **{poczatek}** {dalej}"))
     else:
-        body.append(_drobny("💬 " + (j("Pytanie {} z {}", a.nr + 1, razem) if razem > 1 else j("Pytanie"))))
+        body.append(_drobny("💬 " + slowa_kart.licznik_pytan(a)))
         body.append(_surowy((p.tekst, True)))
-    for q, o in zip(a.pytania, a.odpowiedzi, strict=False):
-        body.append(_surowy(f"✔ {q.tekst[:200]} ", (slowa_kart.odpowiedz_na_karcie(a, o)[:300], True), maly=True))
+    for q, o in slowa_kart.odpowiedzi_na_karcie(a):
+        body.append(_surowy(f"✔ {q[:200]} ", (o[:300], True), maly=True))
     if p is None:
         return _karta(body)
     dane = {"a": a.id, "n": a.nr}
@@ -1578,6 +1589,9 @@ def _obsluz_akcje(a: dict, rozmowa: Rozmowa, kanal: TeamsKanal) -> dict:
         if not r.ok or r.prosba is None:
             return odpowiedz_tekstem(r.tekst)
         return odpowiedz_karta(karta_prosby_zamknietej(r.prosba, kanal.nazwa_osoby))
+    if czasownik == PYTANIE and (f := pytania.ankieta(str(dane.get("a") or ""))) is not None and f.formularz:
+        r = teams_formularz.klik(f, dane, kto)
+        return odpowiedz_karta(karta_pytan(f)) if r.ok else odpowiedz_tekstem(r.tekst)
     if czasownik == PYTANIE:
         tresc = dane.get("o") or dane.get(POLE_ODPOWIEDZI) or ""
         try:
@@ -1603,6 +1617,16 @@ def _obsluz_akcje(a: dict, rozmowa: Rozmowa, kanal: TeamsKanal) -> dict:
     if czasownik == NAPRAW:
         prywatnie = (a.get("conversation") or {}).get("conversationType") == "personal"  # bez typu: jak na kanale
         return _napraw(str(dane.get("cel") or ""), kto, prywatnie)
+    if czasownik == PROJEKT:
+        from openkamil.projekty import dla_innych
+
+        id_rozmowy = (a.get("conversation") or {}).get("id") or ""
+        m = Miejsce(KANAL, zespol, baza_rozmowy(id_rozmowy), _watek_z_rozmowy(id_rozmowy) or a.get("replyToId"))
+        return odpowiedz_tekstem(dla_innych.klik(str(dane.get("id") or ""), kto, slowa_kart.po_angielsku_tu(m, osoba)))
+    if czasownik == PANEL:
+        from openkamil import panele_rozmowa
+
+        return odpowiedz_tekstem(panele_rozmowa.otworz(str(dane.get("panel") or ""), kto))
     if czasownik == RUTYNA:
         from openkamil.rutyny import teams_rutyn
 
@@ -1715,8 +1739,8 @@ def _klik_szkicu(
         baza = baza_rozmowy((a.get("conversation") or {}).get("id") or "")
         watek = sz.watek or _watek_z_rozmowy((a.get("conversation") or {}).get("id") or "") or a.get("replyToId")
         m = Miejsce(KANAL, zespol, sz.rozmowa or baza, watek)
-        prywatna = _rodzaj_rozmowy(a) == "personal"
-        rozmowa.popraw(m, osoba, zgoda.polecenie_poprawki(sz, uwaga), uwaga, prywatna=prywatna)
+        czyja = po_zgodzie.do_poprawki(sz, _rodzaj_rozmowy(a) == "personal")
+        rozmowa.popraw(m, osoba, zgoda.polecenie_poprawki(sz, uwaga), uwaga, **czyja)
     return odpowiedz_karta(karta)
 
 

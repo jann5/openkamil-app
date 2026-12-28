@@ -1,6 +1,7 @@
 """Trwałe zamazanie danych: po nim nie da się ich znaleźć nigdzie w pliku."""
 
 import io
+import re
 
 import pytest
 from PIL import Image, ImageDraw
@@ -76,7 +77,8 @@ def _wszystko(p):
         except Exception:  # noqa: BLE001, S112 - dziury w spisie obiektów
             continue
         czesci.append(str(o))
-    return "\n".join(czesci)
+    # pypdf dopisuje do odwołań adres czytnika w pamięci, a w takiej losowej liczbie może się trafić szukany numer.
+    return re.sub(r"(IndirectObject\(\d+, \d+), \d+\)", r"\1)", "\n".join(czesci))
 
 
 @pytest.mark.parametrize("obrot", [0, 90, 180, 270])

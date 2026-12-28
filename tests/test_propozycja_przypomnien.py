@@ -30,6 +30,11 @@ def slack(slowa: str, _rozmowa: str = ""):
 
 def zaproponuj(p, lista=UMOWY):
     wynik, blad = wywolaj(p, pp.NAZWA, przypomnienia=lista)
+    if (
+        "Nic jeszcze nie zrobiono" in wynik
+    ):  # „żeby nic nam nie uciekło” brzmi jak zakaz, więc najpierw rozstrzyga model
+        assert not wywolaj(p, "zgoda_zapisz", nic=True)[1]
+        wynik, blad = wywolaj(p, pp.NAZWA, przypomnienia=lista)
     assert not blad, wynik
     return szkice.szkic(p.szkice[-1]), wynik
 

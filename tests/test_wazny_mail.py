@@ -63,7 +63,8 @@ def pokaz(p=None, **a) -> str:
 
 
 def karty(b) -> list[dict]:  # noqa: F811
-    return [a | {"channel": DM} for a, _ in b.rzedy("wazny_mail") if a["channel"] == ANIA]
+    """Karty u właściciela: Slack przyjmuje numer osoby i numer jej rozmowy z Kamilem, to jest to samo miejsce."""
+    return [a | {"channel": DM} for a, _ in b.rzedy("wazny_mail") if a["channel"] in (ANIA, DM)]
 
 
 def guziki(b) -> dict[str, dict]:  # noqa: F811

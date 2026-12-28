@@ -3,8 +3,10 @@
 //     OPENKAMIL_KANAL=test: wydanie testowe; aplikacja sprawdza i pobiera aktualizacje z /pobierz/test/
 //   node wydanie.js opisz mac|windows <plik>     → dist/OpenKamil-<platforma>.json: {wydanie, sha256, url, baza}
 //     baza: numer najnowszej migracji w tym kodzie
-//   node wydanie.js sprawdzone <plik.dmg>        → zapisuje, że ta paczka naprawdę wstała (woła to sprawdz_paczke_mac.sh)
-//   node wydanie.js wolno-wydac <plik.dmg>       → odmawia, gdy tej samej paczki (SHA-256) nikt nie uruchomił
+//   node wydanie.js sprawdzone <plik.dmg> <wymaganie podpisu>
+//                                                → zapisuje, że ta paczka naprawdę wstała (woła to sprawdz_paczke_mac.sh)
+//   node wydanie.js wolno-wydac <plik.dmg>       → odmawia, gdy tej samej paczki (SHA-256) nikt nie uruchomił albo nie ma
+//                                                  ona stałego podpisu (podpis-mac.js): ludzie straciliby zgody w macOS
 //   node wydanie.js podpisz <opis.json>…         → dopisuje podpis Ed25519 do każdej platformy w opisie
 //     wpis mac podpisze tylko wtedy, gdy paczka z tą sumą SHA-256 przeszła sprawdz_paczke_mac.sh
 //     klucz prywatny z OPENKAMIL_KLUCZ_PODPISU (ścieżka do pliku PEM albo sama treść PEM), nigdy z repozytorium
@@ -17,6 +19,7 @@ const crypto = require('node:crypto');
 const fs = require('node:fs');
 const path = require('node:path');
 const podpis = require('./podpis-aktualizacji');
+const { czemuNieWydawac } = require('./podpis-mac');
 
 const [polecenie, ...args] = process.argv.slice(2);
 const PLIKI = { mac: 'OpenKamil-mac.dmg', windows: 'OpenKamil-windows.exe' };
@@ -56,7 +59,7 @@ function sha256(plik) {
 
 // Dowód startu leży obok opisu wydania i jest ważny tylko dla paczki z tą samą sumą.
 const dowod = (katalog) => path.join(katalog, 'OpenKamil-mac.sprawdzone.json');
-function wymagajStartu(katalog, suma) {
+function wymagajSprawdzonej(katalog, suma) {
   let d = {};
   try {
     d = czytaj(dowod(katalog));
@@ -64,6 +67,8 @@ function wymagajStartu(katalog, suma) {
     /* brak dowodu */
   }
   if (d.sha256 !== suma) stop('Ta paczka nie była uruchomiona. Najpierw: ./sprawdz_paczke_mac.sh dist/OpenKamil-mac.dmg');
+  const czemu = czemuNieWydawac(d.wymaganie);
+  if (czemu) stop(czemu);
 }
 
 function numerBazy() {
@@ -87,16 +92,16 @@ if (polecenie === 'zapisz') {
   zapisz(cel, { [args[0]]: { wydanie, sha256: sha256(args[1]), url: `${katalog}${PLIKI[args[0]]}`, baza: numerBazy() } });
   console.log(`opis wydania: ${cel}`);
 } else if (polecenie === 'sprawdzone' && args[0]) {
-  zapisz(dowod(path.dirname(args[0])), { sha256: sha256(args[0]), kiedy: new Date().toISOString() });
+  zapisz(dowod(path.dirname(args[0])), { sha256: sha256(args[0]), wymaganie: args[1] || '', kiedy: new Date().toISOString() });
 } else if (polecenie === 'wolno-wydac' && args[0]) {
-  wymagajStartu(path.dirname(args[0]), sha256(args[0]));
+  wymagajSprawdzonej(path.dirname(args[0]), sha256(args[0]));
 } else if (polecenie === 'podpisz' && args.length >= 1) {
   const klucz = kluczPrywatny();
   for (const o of args) {
     const opis = czytaj(o);
     for (const [platforma, wpis] of Object.entries(opis)) {
       if (!PLIKI[platforma]) stop(`${o}: nieznana platforma ${platforma}`);
-      if (platforma === 'mac') wymagajStartu(path.dirname(o), wpis.sha256);
+      if (platforma === 'mac') wymagajSprawdzonej(path.dirname(o), wpis.sha256);
       const { podpis: _stary, ...bez } = wpis;
       opis[platforma] = { ...bez, podpis: podpis.podpisz(klucz, platforma, bez) };
     }
@@ -120,6 +125,6 @@ if (polecenie === 'zapisz') {
   }
   zapisz(cel, wynik);
 } else {
-  console.error('Użycie: node wydanie.js zapisz | opisz mac|windows <plik> | sprawdzone <dmg> | wolno-wydac <dmg> | podpisz <opis.json>… | scal <wersja.json> <opis.json>…');
+  console.error('Użycie: node wydanie.js zapisz | opisz mac|windows <plik> | sprawdzone <dmg> <wymaganie podpisu> | wolno-wydac <dmg> | podpisz <opis.json>… | scal <wersja.json> <opis.json>…');
   process.exit(2);
 }

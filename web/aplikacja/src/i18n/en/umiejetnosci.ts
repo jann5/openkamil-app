@@ -26,6 +26,7 @@ export const umiejetnosci: Slownik['umiejetnosci'] = {
   pokazCo: (nazwa) => `Show the steps: ${nazwa}`,
   wersja: (n) => `version ${n}`,
   tylkoTy: 'only you',
+  wylaczona: 'turned off, Kamil doesn’t use it',
   zespol: 'team',
   plikow: (n) => (n === 1 ? '1 file' : `${n} files`),
   pliki: 'Files',

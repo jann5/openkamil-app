@@ -3,6 +3,7 @@
 import http.server
 import imaplib
 import json
+import re
 import threading
 import time
 from types import SimpleNamespace
@@ -13,7 +14,7 @@ from fastapi.testclient import TestClient
 from pydantic import SecretStr
 
 from openkamil import kolejka as kol
-from openkamil import konto_czeka, naprawy, narzedzia, wykonawca, zgody
+from openkamil import komputer, konto_czeka, naprawy, narzedzia, wykonawca, zgody
 from openkamil.__main__ import migruj
 from openkamil.ai import logowanie
 from openkamil.config import ustawienia
@@ -22,6 +23,7 @@ from openkamil.kanaly import karty_tekstowe as kt
 from openkamil.kanaly import slack as kanal_slack
 from openkamil.kanaly import teams
 from openkamil.naprawy import Stan, WynikNaprawy
+from openkamil.pamiec import Gdzie
 from openkamil.poczta import imap, konta
 from openkamil.poczta.konta import BladSkrzynki, Konto
 from openkamil.rozmowa.model import AKCJA_NAPRAW, Miejsce, Odpowiedz
@@ -296,7 +298,7 @@ def test_na_kanale_przycisk_jest_w_prywatnej_wiadomosci(kolejka, konto, most, ai
 
 # --- zadanie, któremu coś się rozłączyło ------------------------------------------------------------------------------
 def test_zadanie_pamieta_co_sie_rozlaczylo_i_daje_przycisk(most, skrzynka, monkeypatch):
-    p = narzedzia.Praca(None)
+    p = narzedzia.Praca(Gdzie(WLASCICIEL))
     p.miejsce = Miejsce("slack", ZESPOL, "D1", "1.1")
     skrzynka.blad = skrzynka.error("b'[AUTHENTICATIONFAILED]'")
     monkeypatch.setattr(narzedzia, "_po_nazwie", lambda *_, **__: SimpleNamespace(nazwa="poczta", w_katalogu=False))
@@ -310,7 +312,7 @@ def test_zadanie_pamieta_co_sie_rozlaczylo_i_daje_przycisk(most, skrzynka, monke
 
 
 def test_na_serwerze_zespolu_zostaje_instrukcja(skrzynka, monkeypatch):
-    p = narzedzia.Praca(None)
+    p = narzedzia.Praca(Gdzie(WLASCICIEL))
     p.miejsce = Miejsce("slack", ZESPOL, "D1", "1.1")
     skrzynka.blad = skrzynka.error("b'[AUTHENTICATIONFAILED]'")
     monkeypatch.setattr(narzedzia, "_po_nazwie", lambda *_, **__: SimpleNamespace(nazwa="poczta", w_katalogu=False))
@@ -509,3 +511,23 @@ def test_okno_aplikacji_pyta_o_liste_i_probuje_naprawic(ai, skrzynka):
     assert o.post("/ai/naprawy", json={"cel": "ai:claude/default"}).json() == {"dziala": False, "tekst": None}
     assert o.post("/ai/naprawy", json={"cel": skrzynka.cel}).json() == {"dziala": True, "tekst": None}
     assert [r["cel"] for r in o.get("/ai/naprawy").json()] == ["ai:claude/default"]
+
+
+@pytest.mark.parametrize("wlasny", [True, False])
+def test_programy_na_wlasnym_serwerze(monkeypatch, ai, wlasny):
+    """System serwera nie pozwala zamknąć programów: panel mówi, czego Kamil nie zrobi. Logowania to nie otwiera."""
+    monkeypatch.setattr(ustawienia(), "wlasny_serwer", wlasny)
+    dostepny = [False]
+    monkeypatch.setattr(komputer, "dostepny", lambda: dostepny[0])
+    s = [s for s in naprawy.stany() if s.cel == naprawy.PROGRAMY]
+    assert bool(s) is wlasny
+    if not wlasny:
+        return
+    assert "sudo openkamil status" in s[0].opis and "compose.yml" in s[0].opis
+    dziala, powod = naprawy.sprobuj(naprawy.PROGRAMY)
+    assert not dziala and powod
+    for zdanie in (s[0].opis, s[0].nazwa, powod):
+        assert not re.search("[ąćęłńóśźż]", po_angielsku(zdanie))
+    dostepny[0] = True
+    assert naprawy.sprobuj(naprawy.PROGRAMY) == (True, None)
+    assert not [s for s in naprawy.stany() if s.cel == naprawy.PROGRAMY]

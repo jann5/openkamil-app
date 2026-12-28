@@ -10,7 +10,7 @@ metadata:
 Cel: oferta gotowa do wysłania, z cenami, które da się obronić.
 
 1. Wypisz z zapytania: kto pyta, czego chce, ile, na kiedy, dokąd. Zajrzyj do pamięci po wcześniejsze ustalenia z tym klientem (rabat, termin płatności, osoba do kontaktu).
-2. Ceny bierz z cennika firmy albo ze zlecenia. Nie ma ceny: nie wymyślaj jej, zapytaj o te pozycje jednym pytaniem, a resztę przygotuj.
+2. Ceny bierz z cennika firmy albo ze zlecenia. Nie ma ceny: nie wymyślaj jej, poproś o te pozycje raz, jednym formularzem (formularz_zadaj), a resztę przygotuj.
 3. Policz programem: wartość pozycji, suma netto, VAT, brutto. Rabat pokaż osobno.
 4. Dane firmy (nazwa, NIP, konto, kontakt) weź z danych firmy w pamięci.
 5. Zrób PDF i krótki mail przewodni jako szkic do zatwierdzenia.

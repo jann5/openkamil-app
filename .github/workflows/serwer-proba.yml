@@ -1,0 +1,98 @@
+name: Własny serwer, próba
+
+# Buduje obraz Kamila na własny serwer i przechodzi całą drogę człowieka na czystym Ubuntu 24.04, na obu procesorach.
+# Tylko darmowe maszyny GitHuba, bez sekretów i bez wysyłania czegokolwiek: obraz zostaje jako plik tego przebiegu.
+on:
+  workflow_dispatch:
+  push:
+    branches: [serwer-proba]
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash # z pipefail
+
+concurrency:
+  group: serwer-proba-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  UV_PYTHON_PREFERENCE: only-managed
+
+jobs:
+  proba:
+    # Obraz robimy tylko z publicznej kopii. W prywatnym repo ten plik nic nie uruchamia.
+    if: ${{ !github.event.repository.private }}
+    name: Ubuntu 24.04 (${{ matrix.procesor }})
+    runs-on: ${{ matrix.maszyna }}
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { procesor: amd64, maszyna: ubuntu-24.04 }
+          - { procesor: arm64, maszyna: ubuntu-24.04-arm }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          enable-cache: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+      - run: uv sync --locked
+
+      - name: Testy tej części
+        run: |
+          uv run pytest -q tests/test_obraz_publiczny.py tests/test_wlasny_serwer.py tests/test_serwer_wlasny.py \
+            tests/test_telefon_serwer.py tests/test_zdania_serwera.py
+          node --test deploy/wlasny/*.test.mjs deploy/przekaznik/*.test.mjs
+
+      - name: Miejsce na dysku
+        run: |
+          sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /opt/hostedtoolcache/CodeQL
+          df -h /
+
+      - name: Obraz
+        env:
+          PROCESOR: ${{ matrix.procesor }}
+          ZRODLO: ${{ github.server_url }}/${{ github.repository }}
+        run: |
+          docker buildx create --name proba --driver docker-container --use
+          docker buildx bake -f deploy/wlasny/bake.hcl --progress=plain --provenance=false --sbom=false \
+            --set "*.platform=linux/$PROCESOR" \
+            --set "serwer.labels.org.opencontainers.image.source=$ZRODLO" \
+            --set "serwer.labels.org.opencontainers.image.revision=$GITHUB_SHA" \
+            --set "serwer.output=type=oci,dest=obraz-$PROCESOR.tar"
+          ls -l "obraz-$PROCESOR.tar"
+
+      - name: Co jest w obrazie
+        run: .venv/bin/python deploy/wlasny/proba/zawartosc.py "obraz-${{ matrix.procesor }}.tar"
+
+      - name: Czyste Ubuntu, bez Dockera
+        run: |
+          docker buildx rm proba
+          sudo systemctl stop docker.socket docker.service containerd.service
+          dpkg-query -W -f '${Package}\n' | grep -E '^(docker|containerd|moby)' | xargs sudo apt-get purge -y
+          sudo rm -rf /var/lib/docker /var/lib/containerd /etc/docker /etc/apt/sources.list.d/docker*
+          sudo groupdel docker || true
+          df -h /
+
+      - name: Droga człowieka
+        run: |
+          sudo env PATH="$PATH" PYTHONUNBUFFERED=1 MASZYNA_NA_PROBE=1 \
+            .venv/bin/python deploy/wlasny/proba/proba_ubuntu.py "obraz-${{ matrix.procesor }}.tar"
+
+      # Dopiero po udanej próbie: publikacja (serwer-obraz.yml) bierze dokładnie ten plik.
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: obraz-${{ matrix.procesor }}
+          path: obraz-${{ matrix.procesor }}.tar
+          compression-level: 0
+          retention-days: 14
+          if-no-files-found: error
+          overwrite: true

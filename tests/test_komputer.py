@@ -1,5 +1,8 @@
 """Komputer Kamila: kod w Pythonie w piaskownicy. Działa, robi pliki do wątku, a poza folderem zespołu nic nie widzi."""
 
+import os
+import threading
+
 import pytest
 
 from openkamil import config, komputer, narzedzia, pamiec_procesow, zachowanie
@@ -200,6 +203,14 @@ def test_narzedzie_kod_uruchom_oddaje_plik():
     assert not blad, wynik
     assert "raport.csv" in wynik
     assert [p.name for p in praca.pliki] == ["raport.csv"]
+
+
+def test_strona_w_wynikach_podpowiada_projekt(tmp_path):
+    def wynik(nazwa):
+        return komputer.opis_wyniku(komputer.Wynik(kod_wyjscia=0, wyjscie="", czas_s=0, pliki=[tmp_path / nazwa]))
+
+    assert "projekt_uruchom" in wynik("quiz.html")
+    assert "projekt_uruchom" not in wynik("raport.csv")
 
 
 def test_wylaczony_bez_piaskownicy(monkeypatch):
@@ -486,15 +497,15 @@ def test_plik_usuniety_z_do_watku_nie_idzie_do_czlowieka():
     token, praca = narzedzia.otworz(GDZIE)
     try:
         w = _krok(praca, "for n in ('Raport.csv', 'obraz.csv', 'Oferta.csv'): open('do_watku/' + n, 'w').write(n)")
-        assert "usuń z do_watku/" in w and len(praca.pliki) == 3
+        assert "same nie wyjdą" in w and len(praca.pliki) == 3 and not praca.wybor.gotowe()
         w = _krok(praca, polecenie="rm do_watku/obraz.csv; mv do_watku/Oferta.csv 'do_watku/Oferta 2.csv'")
         assert [p.name for p in praca.pliki] == ["Raport.csv", "Oferta 2.csv"]
         assert all(p.is_file() for p in praca.pliki)
-        assert "Usunięte z do_watku/, więc do wątku nie pójdą: Oferta.csv, obraz.csv." in w
+        assert "Usunięte z do_watku/, więc nie da się ich wysłać: Oferta.csv, obraz.csv." in w
         # Pomyłka: kopia czeka w następnym kroku i zapisana jeszcze raz znowu idzie.
         w = _krok(praca, "d = open('do_watku/obraz.csv').read(); open('do_watku/obraz.csv', 'w').write(d + '!')")
         assert "obraz.csv" in [p.name for p in praca.pliki] and "Usunięte" not in w
-        assert (praca.katalog_wynikow() / "obraz.csv").read_text() == "obraz.csv!"
+        assert (praca.katalog_wynikow() / "obraz.csv").read_text("utf-8-sig") == "obraz.csv!"
         # Plik roboczy usunięty drugi raz znika bez komunikatu.
         assert "Usunięte" not in _krok(praca, polecenie="rm do_watku/Oferta.csv")
         assert "Oferta.csv" not in _krok(praca, polecenie="ls do_watku")
@@ -515,12 +526,17 @@ def test_wynik_przypomina_o_plikach_z_wczesniejszych_krokow(monkeypatch):
 
     try:
         assert "Z wcześniejszych kroków" not in arkusz("Próba")
-        assert "do wątku pójdą też: Próba.xlsx. " in arkusz("Raport") and len(praca.pliki) == 2
+        assert "Z wcześniejszych kroków" not in arkusz("Szkic"), "nic nie jest wskazane, więc nic nie wychodzi"
+        narzedzia.wywolaj(praca, "plik_wyslij", {"plik": "Próba.xlsx", "powod": "arkusz"})
+        w = arkusz("Raport")
+        assert "do rozmowy pójdą: Próba.xlsx. Nowe zostaje u Ciebie: Raport.xlsx." in w and len(praca.pliki) == 3
         assert "Z wcześniejszych kroków" not in arkusz("Raport"), "ten sam plik poprawiony: nic nie doszło"
         # Długa seria plików nie zasypuje wyniku nazwami, a narzędzie bez pliku nic nie dopisuje.
         for i in range(9):
-            ostatni = arkusz(f"Seria {i}")
-        assert "i 2 innych" in ostatni and "Seria 7" not in ostatni
+            arkusz(f"Seria {i}")
+            narzedzia.wywolaj(praca, "plik_wyslij", {"plik": f"Seria {i}.xlsx"})
+        ostatni = arkusz("Ostatni")
+        assert "i 2 innych" in ostatni and "Seria 8" not in ostatni
         assert "Z wcześniejszych kroków" not in str(narzedzia.wywolaj(praca, "zgody_lista", {}))
         monkeypatch.setattr(komputer, "wlaczone", lambda: False)
         assert "usuń go programem" not in arkusz("Bez programów")
@@ -564,7 +580,10 @@ def test_pliki_robocze_nie_ida_do_watku_ale_wracaja_w_nastepnym_kroku(tmp_path):
     assert (wyniki / komputer.ROBOCZE / "tmp.json").read_text() == "{}"
     w = komputer.Wynik(0, "", 0.1, pliki=gotowe, robocze=robocze)
     opis = komputer.opis_wyniku(w)
-    assert "Do wątku pójdą pliki: Raport.xlsx." in opis and "tmp.json" in opis.split("Pliki robocze")[1]
+    assert (
+        "Gotowe pliki: Raport.xlsx. Są u Ciebie i same nie wyjdą." in opis
+        and "tmp.json" in opis.split("Pliki robocze")[1]
+    )
     # Następny krok widzi i wynik, i plik roboczy; niezmieniony plik roboczy nie wraca na listę.
     stan = komputer._przywroc(wyniki, do_watku)
     assert {"Raport.xlsx", "tmp.json", "przebieg.log"} <= set(stan)
@@ -586,7 +605,7 @@ def test_narzedzie_kod_uruchom_nie_oddaje_plikow_roboczych():
         )
         assert not blad, wynik
         assert [p.name for p in praca.pliki] == ["Koszty.csv"]
-        assert "tmp.json" in wynik and "do wątku nie pójdą" in wynik
+        assert "Pliki robocze (tylko dla Ciebie): tmp.json" in wynik
         drugi, blad = narzedzia.wywolaj(praca, "kod_uruchom", {"kod": "print(open('do_watku/tmp.json').read())"})
         assert not blad and "{}" in drugi
     finally:
@@ -605,3 +624,86 @@ def test_excel_z_formulami_wychodzi_z_wynikami(tmp_path):
     w = komputer.uruchom(kod, tmp_path / "praca", wyniki=tmp_path / "wyniki")
     assert load_workbook(w.pliki[0], data_only=True).active["A3"].value == 300.5
     assert "Do poprawy przed oddaniem" in komputer.opis_wyniku(w) and "A4 #DIV/0!" in komputer.opis_wyniku(w)
+
+
+@mac
+@pytest.mark.parametrize("co", ["do_watku", ".w_tle"])
+def test_program_nie_zabiera_cudzych_plikow_przez_dowiazanie(tmp_path, co):
+    """Program sam nie przeczyta cudzego folderu, ale mógł podstawić do niego dowiązanie. Kamil działa poza piaskownicą,
+    więc nie może za nim pójść: ani zabrać plików do wątku, ani posprzątać ich jako starych katalogów."""
+    cudze = tmp_path / "Dokumenty"
+    (cudze / "stare").mkdir(parents=True)
+    (cudze / "stare" / "umowa.txt").write_text("umowa")
+    (cudze / "faktura.txt").write_text("faktura")
+    os.utime(cudze / "stare", (0, 0))
+    praca = komputer.katalog("slack:T1")
+    kod = f"import os, shutil; shutil.rmtree({co!r}, ignore_errors=True); os.symlink({str(cudze)!r}, {co!r})"
+    w = komputer.uruchom(kod, praca, wyniki=tmp_path / "wyniki")
+    assert w.kod_wyjscia == 0, w.wyjscie
+    assert w.pliki == []
+    koniec = threading.Event()
+    z = komputer.uruchom_w_tle("echo ok > $DO_WATKU/ok.txt", praca, lambda _: koniec.set())
+    assert koniec.wait(30)
+    assert [p.name for p in z.wynik.pliki] == ["ok.txt"]
+    assert sorted(p.name for p in cudze.rglob("*")) == ["faktura.txt", "stare", "umowa.txt"]
+
+
+z_apple = pytest.mark.skipif(
+    not komputer.dostepny() or komputer._narzedzia_apple() is None, reason="nie ma narzędzi programisty Apple"
+)
+
+
+@z_apple
+def test_powloka_uruchamia_programy_z_narzedzi_apple():
+    """/usr/bin/git, make, clang i podobne to przekierowania: właściwy program leży w katalogu narzędzi Apple."""
+    k = komputer.katalog("slack:T1")
+    polecenie = "\n".join(
+        [
+            "set -e",
+            "git init -q repo && cd repo",
+            "git -c user.name=k -c user.email=k@example.com commit -q --allow-empty -m start",
+            "git log --oneline | wc -l",
+            "printf 'all:\\n\\t@echo zrobione\\n' > Makefile && make",
+            "echo 'int main(){return 0;}' > a.c && clang a.c -o a && ./a && echo zbudowane",
+            "xcrun --find git",
+        ]
+    )
+    w = komputer.powloka(polecenie, k, siec=False)
+    assert w.kod_wyjscia == 0, w.wyjscie
+    assert "zrobione" in w.wyjscie and "zbudowane" in w.wyjscie and "xcrun: error" not in w.wyjscie
+
+
+@mac
+def test_powloka_mowi_gdy_nie_ma_narzedzi_apple(monkeypatch):
+    monkeypatch.setattr(komputer, "_narzedzia_apple", lambda: None)
+    k = komputer.katalog("slack:T1")
+    w = komputer.powloka("echo 'xcode-select: note: No developer tools were found' >&2; exit 1", k, siec=False)
+    assert "xcode-select --install" in w.wyjscie
+    zwykle = komputer.powloka("echo bez xcrun", k, siec=False)
+    assert "xcode-select --install" not in zwykle.wyjscie
+
+
+def _xcode_select(monkeypatch, wynik: str):
+    monkeypatch.setattr(komputer.sys, "platform", "darwin")
+    monkeypatch.setattr(
+        komputer.subprocess, "run", lambda *a, **k: komputer.subprocess.CompletedProcess(a, 0, f"{wynik}\n", "")
+    )
+
+
+def test_narzedzia_apple_przy_xcode_otwieraja_cala_aplikacje(tmp_path, monkeypatch):
+    programista = tmp_path.resolve() / "Xcode.app" / "Contents" / "Developer"
+    (programista / "usr").mkdir(parents=True)
+    _xcode_select(monkeypatch, str(programista))
+    apple = komputer._narzedzia_apple()
+    assert apple == komputer.NarzedziaApple(programista, tmp_path.resolve() / "Xcode.app")
+    p = komputer.profil(tmp_path / "praca", tmp_path / "tmp", [], [tmp_path / "py"], powloka=True, apple=apple)
+    assert f'(allow process-exec file-read* (subpath "{apple.katalog}"))' in p
+
+
+def test_narzedzia_apple_nie_otwieraja_domu(tmp_path, monkeypatch):
+    dom = tmp_path.resolve() / "dom"
+    (dom / "usr").mkdir(parents=True)
+    monkeypatch.setattr(komputer.Path, "home", classmethod(lambda cls: dom))
+    for wskazanie in (dom, tmp_path, tmp_path / "nie-ma"):
+        _xcode_select(monkeypatch, str(wskazanie))
+        assert komputer._narzedzia_apple() is None

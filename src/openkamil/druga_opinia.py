@@ -62,17 +62,17 @@ def system(nr: int) -> str:
     return PROMPT.format(dzis=f"{datetime.now().astimezone():%d.%m.%Y, %H:%M}", nr=nr)
 
 
-def inny_model(modele: list[dict], teraz: str | None) -> dict | None:
+def inny_model(modele: list[dict], teraz: str | None, pracowali: frozenset[str] = frozenset()) -> dict | None:
     """Model z tego samego konta, który oceni wynik modelu `teraz`: najpierw mocny, potem zrównoważony. Starszych i
     oszczędnych nie bierzemy, bo gorszy sprawdzający daje fałszywe uwagi. Skrót i pełna nazwa z tej samej rodziny
-    („opus” i Opus 5.6) to nie jest inny model."""
-    moja = opisy.rodzina(teraz)
+    („opus” i Opus 5.6) to nie jest inny model. `pracowali`: modele, które zrobiły części tego wyniku; też odpadają."""
+    moje = {opisy.rodzina(m) for m in (teraz, *pracowali)}
     for poziom in (opisy.MOCNY, opisy.ZROWNOWAZONY):
         for m in modele:
             if (
                 m.get("poziom") == poziom
                 and m.get("slug")
-                and opisy.rodzina(m["slug"]) != moja
+                and opisy.rodzina(m["slug"]) not in moje
                 and not m.get("zapisany")
             ):
                 return m
@@ -225,6 +225,7 @@ def wybierz(
     zgody: frozenset[str] = frozenset(),
     chciani: frozenset[str] = frozenset(),
     dla_innej: bool = False,
+    pracowali: frozenset[str] = frozenset(),
 ) -> Wybor:
     """Kto oceni wynik: inny model z konta, na którym Kamil pracuje. Konto innego dostawcy tylko wtedy, gdy człowiek o
     nie poprosił (`proszeni`) albo zgodził się na nie na karcie (`zgody`), a nigdy, gdy zabronił (`zakazani`).
@@ -270,7 +271,9 @@ def wybierz(
     if INNA in chciani and do_zgody is None and not uwagi:
         uwagi.append("Człowiek prosił o inną firmę AI, ale żadne jej konto nie jest tu podłączone. Powiedz mu to.")
     konto = u.konto_do_pracy(dostawca, konto_ai)
-    m = inny_model(u.modele(dostawca, konto_ai)["modele"], model) if konto is not None and dostawca != LOKALNY else None
+    m = None
+    if konto is not None and dostawca != LOKALNY:
+        m = inny_model(u.modele(dostawca, konto_ai)["modele"], model, pracowali)
     if m is None:
         return Wybor(None, " ".join(uwagi), do_zgody or next((d for d, _, wolne in podlaczone if wolne), None))
     uwagi += [
@@ -347,6 +350,12 @@ def _opinia(p: Praca, a: dict) -> str:
     p.katalog_wynikow()
     pm = p.pomocnicy.oceniaj(tresc, konto, wskazane)
     if not p.pomocnicy.poczekaj_na(pm, CZEKANIE_S):
+        if pm.start is None:
+            return (
+                f"Nikt jeszcze tego nie sprawdził: opinia (pomocnik {pm.nr}) czeka na miejsce zajęte przez inną pracę. "
+                "Gdy człowiek o nią nie prosił, sprawdź wynik sam, zatrzymaj ją (pomocnicy_wynik, zatrzymaj z jej "
+                f"numerem) i oddaj odpowiedź. Gdy prosił, powiedz mu, na co czekasz, i odbierz ją potem. {uwaga}"
+            ).strip()
         return (
             f"{konto.nazwa} jeszcze to sprawdza (pomocnik {pm.nr}). Rób resztę zlecenia, a opinię odbierz przez "
             f"pomocnicy_wynik, zanim odpiszesz człowiekowi. {uwaga}".strip()

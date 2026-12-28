@@ -60,6 +60,8 @@ function Okno({ tekst, onClose, onZapisane }: Parameters<typeof OknoZadania>[0])
       // Pliki poprzedniej wersji należały do innego zadania; wracają razem z nią z historii.
       const usun_pliki = jest?.pliki.map((p) => p.sciezka) ?? [];
       const { id: nowe } = await apiAi.zapiszUmiejetnosc({ nazwa: pod, opis: opisZTekstu(tresc), tresc: tresc.trim(), zakres, usun_pliki });
+      // Kto zapisuje zadanie pod nazwą wyłączonego, chce go używać.
+      if (jest?.wlaczona === false) await apiAi.przelaczUmiejetnosc(nowe, true);
       onZapisane(pod, jest ? undefined : () => apiAi.usunUmiejetnosc(nowe));
     } catch (x) {
       setBlad(trescBledu(x, t.nieZapisano));
@@ -149,7 +151,7 @@ function Okno({ tekst, onClose, onZapisane }: Parameters<typeof OknoZadania>[0])
 export function TwojeZadania({ onWybierz, onWszystkie }: { onWybierz: (tekst: string) => void; onWszystkie: () => void }) {
   const [lista, setLista] = useState<UmiejetnoscApi[] | null>(null);
   const wczytaj = useCallback(() => {
-    if (naZywo()) apiAi.umiejetnosci().then((l) => setLista(naStart(l)), () => {});
+    if (naZywo()) apiAi.umiejetnosci().then((l) => setLista(naStart(l.filter((u) => u.wlaczona !== false))), () => {});
   }, []);
   useEffect(() => wczytaj(), [wczytaj]);
   useGdyKomputerWroci(lista ? null : wczytaj);

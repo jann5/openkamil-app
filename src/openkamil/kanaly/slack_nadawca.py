@@ -26,7 +26,7 @@ from typing import Any
 
 from slack_sdk.errors import SlackApiError
 
-from openkamil import seria
+from openkamil import przeczytane, seria
 from openkamil.rozmowa.model import Miejsce, Nadawca
 
 log = logging.getLogger(__name__)
@@ -83,6 +83,14 @@ def _klucz(client: Any) -> tuple:
     return (str(getattr(client, "base_url", "")), str(getattr(client, "token", "") or id(client)))
 
 
+def zakresy(r: Any) -> frozenset[str]:
+    """Uprawnienia, które Slack podaje przy każdej odpowiedzi."""
+    naglowki = {str(n).lower(): v for n, v in (getattr(r, "headers", None) or {}).items()}
+    v = naglowki.get("x-oauth-scopes") or ""
+    v = ",".join(v) if isinstance(v, list | tuple) else str(v)
+    return frozenset(x.strip() for x in v.split(",") if x.strip())
+
+
 def _kim(client: Any) -> _Kim:
     """Kim jest Kamil w tym Slacku i na co mu pozwolono (nagłówek `x-oauth-scopes` przy auth.test)."""
     k, teraz = _klucz(client), time.monotonic()
@@ -91,11 +99,7 @@ def _kim(client: Any) -> _Kim:
             return z[1]
     try:
         r = client.auth_test()
-        naglowki = {str(n).lower(): v for n, v in (getattr(r, "headers", None) or {}).items()}
-        v = naglowki.get("x-oauth-scopes") or ""
-        v = ",".join(v) if isinstance(v, list | tuple) else str(v)
-        zakresy = frozenset(x.strip() for x in v.split(",") if x.strip())
-        kim, wazne = _Kim(str(r.get("user_id") or ""), str(r.get("bot_id") or ""), zakresy), WAZNE_S
+        kim, wazne = _Kim(str(r.get("user_id") or ""), str(r.get("bot_id") or ""), zakresy(r)), WAZNE_S
     except Exception as e:  # noqa: BLE001 (własny nadawca to wygląd; bez niego wiadomość i tak idzie)
         log.info("uprawnienia Kamila w Slacku: %s", type(e).__name__)
         kim, wazne = _Kim(), WAZNE_BLAD_S
@@ -200,7 +204,9 @@ def wyslij_tekst(client: Any, m: Miejsce, tekst: str, wyslij: Callable[[Podpis],
         uzyty[0] = p
         return wyslij(p)
 
-    ts = nadaj(client, m, raz, tekst).get("ts")
+    r = nadaj(client, m, raz, tekst)
+    przeczytane.prywatna_z(r.get("channel"), m.rozmowa)  # wpis do osoby: Slack podaje, która to rozmowa
+    ts = r.get("ts")
     if ts and _ETYKIETA.search(tekst):
         _zapamietaj(client, m.rozmowa, ts, uzyty[0].nazwa)
     return ts

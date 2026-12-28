@@ -28,7 +28,7 @@ from datetime import UTC, datetime, timedelta
 from functools import lru_cache
 from typing import TYPE_CHECKING
 
-from openkamil import pamiec, pamiec_tekst, zgody
+from openkamil import pamiec, pamiec_o_pytaniu, pamiec_tekst, przypiete, zgody
 from openkamil.pamiec import Gdzie, WidokFaktu, Zrodlo
 
 if TYPE_CHECKING:
@@ -73,14 +73,18 @@ class Uwaga:
     szkic: bool = False  # „Popraw” na karcie: uwaga do jednego konkretnego szkicu
 
 
-_O_ZGODZIE = re.compile(r"\bzg[oó]d|\bconsent|\bpermission|\bapproval|\bauthori[sz]ation", re.I)
-
-
 def o_zgodzie(tekst: str) -> bool:
     """Słowa o zgodzie na działanie bez pytania albo o jej cofnięciu: sprawa modułu zgód, nie uczenia."""
     z = zgody.rozpoznaj(tekst or "", czyjakolwiek=True)
     # „Zawsze pytaj mnie o kolory” mówi, jak pracować. Zgód dotyczy dopiero, gdy samo o zgodzie wspomina.
-    return z is not None and not (z.rzecz and not z.rodzaje and not _O_ZGODZIE.search(z.cytat))
+    return z is not None and not (z.rzecz and not z.rodzaje and not pamiec_o_pytaniu.O_ZGODZIE.search(z.cytat))
+
+
+def daje_zgode(tekst: str) -> bool:
+    """Czy to słowa, które pozwalają działać bez pytania, albo decyzja o jednej rzeczy z tej rozmowy: tego pamięć nie
+    trzyma. Stała prośba „zawsze pytaj mnie przed…” zostaje, bo tylko dokłada pytanie (pamiec_o_pytaniu.py)."""
+    z = zgody.rozpoznaj(tekst or "", czyjakolwiek=True)
+    return z is not None and (z.intencja == zgody.STALA or z.raz) and o_zgodzie(tekst)
 
 
 def uwaga(tekst: str) -> Uwaga | None:
@@ -287,8 +291,8 @@ def _moje_wiadomosci(dane: str) -> list[str]:
 # Po czym widać, że uwaga przyda się przy innych rzeczach (argument `na_stale` narzędzia pamiec_lekcja).
 POWODY = ("zawsze", "powtorka", "upodobanie", "dane", "nie")
 TYLKO_TA_RZECZ = (
-    "to uwaga do tej jednej rzeczy, więc w pamięci nic nie zostało. Popraw tę rzecz i oddaj ją; o pamięci osobie nie "
-    "pisz. Uwaga zapisze się, gdy ta osoba powie, że tak ma być dalej (podaj wtedy jej słowa w polu cytat), albo gdy "
+    "to uwaga do tej jednej rzeczy, więc w pamięci nic nie zostało. Popraw tę rzecz i oddaj ją; o pamięci pisz "
+    "tylko, gdy osoba prosiła o zapamiętanie. Uwaga zapisze się, gdy ta osoba powie, że tak ma być dalej (podaj wtedy jej słowa w polu cytat), albo gdy "
     "powtórzy ją przy innej rzeczy. Jeśli wynika z niej ogólny sposób pracy, zapisz sam sposób, bez nazwy pliku, "
     "kwoty i daty z tej sprawy."
 )
@@ -417,8 +421,8 @@ def dopisek(u: Uwaga) -> str:
 
 
 BEZ_LEKCJI_O_ZGODZIE = (
-    "to jest zgoda na działanie bez pytania albo jej cofnięcie, nie lekcja. Zgodę daje tylko osoba: przyciskiem "
-    "albo własnymi słowami w rozmowie. Nic nie zapisano; osobie o tym nie wspominaj."
+    "to jest zgoda na działanie bez pytania albo decyzja o jednej rzeczy, nie lekcja. Zgodę daje tylko osoba: "
+    "przyciskiem albo własnymi słowami w rozmowie. Nic nie zapisano."
 )
 
 
@@ -445,15 +449,10 @@ def zapisz_lekcje(
     W rozmowie prywatnej zakres zespołu wymaga słów osoby, że to dla zespołu."""
     zakres, uwaga_zakresu = pamiec.zakres_zapisu(g, zakres if zakres in ("osoba", "zespol") else "osoba", slowa)
     tekst = _tekst_lekcji(kiedy, jak)
-    if o_zgodzie(tekst):
+    if daje_zgode(tekst):
         raise pamiec.BladPamieci(BEZ_LEKCJI_O_ZGODZIE)
     if blad.strip():
-        zrodlo = Zrodlo(
-            kanal=zrodlo.kanal if zrodlo else None,
-            miejsce=zrodlo.miejsce if zrodlo else None,
-            autor=zrodlo.autor if zrodlo else None,
-            opis=f"uwaga: {' '.join(blad.split())}"[:300],
-        )
+        zrodlo = replace(zrodlo or Zrodlo(), opis=f"uwaga: {' '.join(blad.split())}"[:300])
     f = pamiec.zapisz_fakt(g, tekst, zakres, rodzaj=LEKCJA, zrodlo=zrodlo, limit=limit)
     return replace(f, uwaga=uwaga_zakresu) if uwaga_zakresu else f
 
@@ -470,24 +469,33 @@ def lekcje_do_zlecenia(g: Gdzie | None, tekst: str, limit: int = MAX_LEKCJI_W_KO
     (lekcja o Hurtowni Demo przy zleceniu o „Hurtowni Demo”). Gdy lekcji jest mało, idą wszystkie."""
     if g is None:
         return []
-    wszystkie = [f for f in pamiec.fakty(g, rodzaj=LEKCJA) if not o_zgodzie(f.tekst)]  # zgody tylko z modułu zgód
+    wszystkie = [f for f in pamiec.fakty(g, rodzaj=LEKCJA) if not daje_zgode(f.tekst)]  # zgody tylko z modułu zgód
     if len(wszystkie) <= limit:
-        return wszystkie
+        return przypiete.najpierw(wszystkie)
     rdz = set(pamiec_tekst.zbior(tekst))
     from openkamil import pamiec_encje
 
     encji = pamiec_encje.fakty_encji_z_tekstu(g, tekst)
-    ocena = [(_waga(f, rdz) + (2.0 if f.id in encji else 0.0), f) for f in wszystkie]
+    ocena = [
+        (
+            _waga(f, rdz)
+            + (2.0 if f.id in encji else 0.0)
+            + (3.0 if pamiec_o_pytaniu.o_pytaniu(f.tekst) else 0.0)
+            + (100.0 if f.przypiety else 0.0),
+            f,
+        )
+        for f in wszystkie
+    ]
     pasujace = [p for p in ocena if p[0] > 0.5]
     pasujace.sort(key=lambda p: (-p[0], -p[1].id))
-    return [f for _, f in pasujace[:limit]]
+    return [f for _, f in pasujace[: max(limit, sum(f.przypiety for f in wszystkie))]]
 
 
 def linie_lekcji(g: Gdzie | None, tekst: str) -> list[str]:
     """Linie do bloku kontekstu, w budżecie znaków."""
     linie, uzyte = [], 0
     for f in lekcje_do_zlecenia(g, tekst):
-        linia = f"[{f.id}] {f.tekst}"
+        linia = f"[{f.id}] {f.tekst}{f.dopisek()}"
         if uzyte + len(linia) > BUDZET_LEKCJI:
             break
         linie.append(linia)

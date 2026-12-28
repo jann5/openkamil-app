@@ -10,6 +10,7 @@ const path = require('node:path');
 const NAJWIECEJ_NARAZ = 4;
 const NAJWIEKSZY = 2 * 1024 ** 3;
 const ZASTOJ_MS = 5 * 60 * 1000;
+const WZNOWIEN = 3; // tyle razy próbujemy dokończyć plik po zerwanym połączeniu
 const NA_MINUTE = 30; // strona, która zapisuje plik za plikiem, nie zapcha dysku
 const MINUTA_MS = 60 * 1000;
 const NOTATEK = 20;
@@ -72,6 +73,24 @@ const ROZSZERZENIA = {
   'image/jpeg': '.jpg',
   'image/gif': '.gif',
   'image/webp': '.webp',
+  'image/avif': '.avif',
+  'image/svg+xml': '.svg',
+  'audio/wav': '.wav',
+  'audio/wave': '.wav',
+  'audio/x-wav': '.wav',
+  'audio/vnd.wave': '.wav',
+  'audio/mpeg': '.mp3',
+  'audio/mp3': '.mp3',
+  'audio/mp4': '.m4a',
+  'audio/x-m4a': '.m4a',
+  'audio/aac': '.aac',
+  'audio/ogg': '.ogg',
+  'audio/opus': '.opus',
+  'audio/flac': '.flac',
+  'audio/webm': '.webm',
+  'video/webm': '.webm',
+  'video/mp4': '.mp4',
+  'video/quicktime': '.mov',
   'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet': '.xlsx',
   'application/vnd.openxmlformats-officedocument.wordprocessingml.document': '.docx',
   'application/vnd.ms-excel': '.xls',
@@ -89,7 +108,7 @@ function zRozszerzeniem(nazwa, typ) {
  * przeglądarki Kamila. Pobranie to nie skutek na zewnątrz, więc rusza od razu, bez pytania człowieka.
  * `zamowienie` (przegladarka_pobierz): { cel, maks, gotowe(wynik) }: plik idzie prosto do `cel` (plik zlecenia Kamila).
  */
-function utworz({ katalog, teraz = Date.now, zegary = true }) {
+function utworz({ katalog, teraz = Date.now, zegary = true, wznowPoMs = 2000 }) {
   const pobrania = new Map(); // id -> d
   const notatki = [];
   const ostatnie = []; // czasy startu pobrań (limit na minutę)
@@ -106,6 +125,20 @@ function utworz({ katalog, teraz = Date.now, zegary = true }) {
     d.powod = powod;
     d.stan = 'przerywa';
     d.item.cancel(); // „done” z „cancelled” posprząta plik
+  }
+
+  /** Zerwane połączenie: Electron sam nie wznawia i nie kończy takiego pobrania, więc robimy to my. */
+  function zerwane(d) {
+    if (d.stan !== 'pobiera' || d.wznawia) return;
+    d.wznowien = (d.wznowien || 0) + 1;
+    if (d.wznowien > WZNOWIEN || !d.item.canResume()) {
+      return przerwij(d, 'pobieranie się nie udało (strona przerwała albo zerwało się połączenie)');
+    }
+    d.wznawia = true;
+    setTimeout(() => {
+      d.wznawia = false;
+      if (d.stan === 'pobiera') d.item.resume();
+    }, wznowPoMs);
   }
 
   function przyjmij(item, karta, adresStrony, zamowienie = null) {
@@ -145,9 +178,10 @@ function utworz({ katalog, teraz = Date.now, zegary = true }) {
     if (!zamowienie) d.nazwa = path.basename(cel);
     const czesc = zamowienie ? cel : cel + CZESC;
     item.setSavePath(czesc);
-    item.on('updated', () => {
+    item.on('updated', (_e, stan) => {
       const r = item.getReceivedBytes();
       if (r > limit) return przerwij(d, `plik jest większy niż ${limitTekst}`);
+      if (stan === 'interrupted') return zerwane(d);
       if (r !== d.odebrano) {
         d.odebrano = r;
         d.postep = teraz();

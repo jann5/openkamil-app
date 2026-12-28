@@ -5,6 +5,8 @@
  * sprawdzić testem.
  */
 
+import type { ZmianaRozmowy } from '../onboarding/naZywo.ts';
+
 /** Zdarzenie okna po „Usuń moje dane”: rozmowy w bazie już usunięte, okno zapomina swoje bez zapisu. */
 export const ROZMOWY_USUNIETE = 'ok-rozmowy-usuniete';
 
@@ -100,6 +102,18 @@ export function scal<W extends WatekZapisu>(baza: DaneWatku | undefined, moje: W
   if (czeka || msgs.some((x) => x.kto === 'pracuje')) pola.status = 'w-toku';
   else if (pola.status === 'w-toku') pola.status = ich.status !== 'w-toku' ? ich.status : tu.status;
   return { ...pola, id: moje.id, msgs, kolejka: moje.kolejka, pilot: czeka ? moje.pilot : undefined } as unknown as W;
+}
+
+/** Wspólna wersja wątku po zmianie z komputera. `null`: z tego, co przyszło, nie da się jej złożyć, trzeba pobrać wątek. */
+export function naloz(d: DaneWatku, z: ZmianaRozmowy): DaneWatku | null {
+  if (!z.wiadomosci) return null;
+  const wgId = new Map(d.msgs.map((m) => [m.id, m]));
+  for (const id of z.usuniete ?? []) wgId.delete(id);
+  for (const m of z.wiadomosci) wgId.set(m.id, m); // znana zostaje na swoim miejscu, nowa staje na końcu
+  const msgs = z.kolejnosc ? z.kolejnosc.flatMap((id) => wgId.get(id) ?? []) : [...wgId.values()];
+  if (msgs.length !== z.ile || msgs.length !== wgId.size) return null;
+  const pola = Object.fromEntries(Object.entries({ ...d, ...z.pola }).filter(([k]) => z.pola?.[k] !== null));
+  return { ...pola, id: d.id, msgs } as DaneWatku;
 }
 
 /** Nowe wątki z komputera w miejscu z jego listy (`kolejnosc`), między tymi, które już tu są. */

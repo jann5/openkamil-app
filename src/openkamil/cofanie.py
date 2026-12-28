@@ -1,7 +1,8 @@
 """„Cofnij” po usunięciu stałego zadania albo umiejętności.
 
-Usunięcie jest prawdziwe od razu: zadanie nie rusza, umiejętności Kamil już nie zna. Na godzinę zostaje migawka, z której
-„Cofnij” odtwarza to samo, pod tym samym numerem, gdy jest wolny. Migawki leżą w „wyzwalacze”, więc usuwa je też „Usuń
+Usunięcie jest prawdziwe od razu: zadanie nie rusza, umiejętności Kamil już nie zna. Zostaje migawka, z której „Cofnij”
+odtwarza to samo, pod tym samym numerem, gdy jest wolny: na godzinę po kliknięciu w oknie, na `DNI` dni po usunięciu przez
+Kamila na prośbę (tak długo wracają też usunięte listy, pliki i aplikacje). Migawki leżą w „wyzwalacze”, więc usuwa je też „Usuń
 moje dane”. Zgód na wysyłanie migawka nie przywraca: po powrocie Kamil pyta o nie od nowa.
 """
 
@@ -23,6 +24,8 @@ from openkamil.config import ustawienia
 
 log = logging.getLogger(__name__)
 WAZNE_S = 3600
+DNI = 30
+_NA_ILE = "wazne"  # plik w migawce: ile sekund zostaje, gdy nie `WAZNE_S`
 _ZNAK = re.compile(r"[0-9a-f]{32}")
 
 
@@ -58,7 +61,9 @@ def _dowiaz(skad: str, dokad: str) -> str:
     return dokad
 
 
-def odloz(rodzaj: str, dane: dict[str, Any], pliki: dict[str, Path] | None = None) -> str | None:
+def odloz(
+    rodzaj: str, dane: dict[str, Any], pliki: dict[str, Path] | None = None, *, wazne_s: int = WAZNE_S
+) -> str | None:
     """Migawka przed usunięciem; `pliki`: nazwa w migawce -> plik albo folder. Zwraca znak dla „Cofnij”. None, gdy nie
     ma jej gdzie zapisać: usunięcie i tak się uda, tylko bez „Cofnij”."""
     sprzatnij()
@@ -72,6 +77,8 @@ def odloz(rodzaj: str, dane: dict[str, Any], pliki: dict[str, Path] | None = Non
             elif p.is_file():
                 _dowiaz(str(p), str(cel / nazwa))
         tresc = json.dumps({"rodzaj": rodzaj, **dane}, ensure_ascii=False, default=_zapisz)
+        if wazne_s != WAZNE_S:
+            (cel / _NA_ILE).write_text(str(wazne_s), "utf-8")
         (cel / "dane.json").write_text(tresc, "utf-8")
     except (OSError, shutil.Error):
         log.warning("migawka do cofnięcia (%s)", rodzaj, exc_info=True)
@@ -81,7 +88,7 @@ def odloz(rodzaj: str, dane: dict[str, Any], pliki: dict[str, Path] | None = Non
 
 
 def wez(rodzaj: str, znak: str) -> tuple[dict[str, Any], Path] | None:
-    """Dane migawki i jej folder. None: minęła godzina, już użyta albo nie ta."""
+    """Dane migawki i jej folder. None: minął jej czas, już użyta albo nie ta."""
     sprzatnij()
     if not _ZNAK.fullmatch(znak):
         return None
@@ -92,18 +99,41 @@ def wez(rodzaj: str, znak: str) -> tuple[dict[str, Any], Path] | None:
     return (dane, _korzen() / znak) if dane.get("rodzaj") == rodzaj else None
 
 
+def lista(rodzaj: str) -> list[tuple[str, dict[str, Any], float]]:
+    """(znak, dane, kiedy usunięte) wszystkich ważnych migawek tego rodzaju, od najnowszej."""
+    sprzatnij()
+    foldery = [p for p in _korzen().iterdir() if _ZNAK.fullmatch(p.name)] if _korzen().is_dir() else []
+    znalezione = []
+    for p in foldery:
+        try:
+            dane = json.loads((p / "dane.json").read_text("utf-8"), object_hook=_odczytaj)
+            kiedy = p.stat().st_mtime
+        except (OSError, ValueError):
+            continue
+        if dane.get("rodzaj") == rodzaj:
+            znalezione.append((p.name, dane, kiedy))
+    return sorted(znalezione, key=lambda x: x[2], reverse=True)
+
+
 def zapomnij(znak: str | None) -> None:
     if znak and _ZNAK.fullmatch(znak):
         shutil.rmtree(_korzen() / znak, ignore_errors=True)
 
 
+def _na_ile(p: Path) -> int:
+    try:
+        return int((p / _NA_ILE).read_text("utf-8"))
+    except (OSError, ValueError):
+        return WAZNE_S
+
+
 def sprzatnij() -> None:
-    """Po godzinie po usuniętym nie zostaje nic."""
+    """Po czasie migawki po usuniętym nie zostaje nic."""
     if not _korzen().is_dir():
         return
     for p in _korzen().iterdir():
         try:
-            if time() - p.stat().st_mtime > WAZNE_S:
+            if time() - p.stat().st_mtime > _na_ile(p):
                 shutil.rmtree(p, ignore_errors=True)
         except OSError:
             continue

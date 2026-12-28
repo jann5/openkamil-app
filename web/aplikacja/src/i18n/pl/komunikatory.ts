@@ -317,7 +317,7 @@ export const komunikatory = {
   },
   naKomputerze: (nazwa: string) => `${nazwa} podłączasz w aplikacji OpenKamil na komputerze.`,
   naKomputerzeOpis: (nazwa: string, dopelniacz: string) =>
-    `Otwórz OpenKamil na komputerze i wejdź w ${nazwa} na pasku bocznym. Kamil pracuje na komputerze, więc tam łączy się z ${dopelniacz}.`,
+    `Otwórz OpenKamil na komputerze i wejdź w ${nazwa} na pasku bocznym. Kamil pracuje na komputerze, więc tam dodasz go do ${dopelniacz}.`,
   makieta: {
     // Bez nazwy firmy całe zwroty, żeby odmiana się zgadzała („w Twojej przestrzeni”, nie „w przestrzeni Twoja firma”).
     wPrzestrzeni: (firma: string) => (firma ? `przestrzeni ${firma}` : 'Twojej przestrzeni'),

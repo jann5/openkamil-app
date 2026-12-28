@@ -136,7 +136,34 @@ def test_miejsca_sa_wspolne_dla_wszystkich_zlecen(monkeypatch):
     a, b = pomocnicy.Zespol(uruchom), pomocnicy.Zespol(uruchom)
     a.zlec([("a", "a")] * 3)
     b.zlec([("b", "b")] * 3)
-    assert len(a.czekaj(10)) == 3 and len(b.czekaj(10)) == 3 and najwiecej == 2
+    assert len(a.czekaj(10)) == 3 and len(b.czekaj(10)) == 3 and 2 <= najwiecej <= 3  # trzecie: dodatkowe miejsce
+
+
+def test_krotka_rzecz_nie_stoi_za_dluga_praca_z_innej_rozmowy(monkeypatch):
+    monkeypatch.setattr(pomocnicy, "naraz", lambda: 2)
+    trzyma, pierwsza, ruszyli = threading.Event(), threading.Event(), []
+
+    def uruchom(pm):
+        ruszyli.append(pm.tytul)
+        if pm.tytul != "krótka":
+            (pierwsza if pm.tytul == "a1" else trzyma).wait(10)
+        pm.wynik = "ok"
+
+    dluga, druga, trzecia = (pomocnicy.Zespol(uruchom) for _ in range(3))
+    dluga.zlec([("a1", "a"), ("a2", "a"), ("a3", "a")])
+    czekaj_az(lambda: len(ruszyli) == 2)
+    druga.zlec([("krótka", "b")])
+    assert len(druga.czekaj(3)) == 1 and ruszyli == ["a1", "a2", "krótka"]  # a3 czeka, krótka nie
+    druga.zlec([("b1", "b")])
+    czekaj_az(lambda: "b1" in ruszyli)
+    trzecia.zlec([("c1", "c")])
+    time.sleep(0.7)
+    assert "a3" not in ruszyli and "c1" not in ruszyli  # dodatkowe miejsce jest jedno
+    pierwsza.set()  # zwalnia się jedno miejsce
+    czekaj_az(lambda: "c1" in ruszyli)  # kto nic nie ma w pracy, idzie pierwszy
+    assert "a3" not in ruszyli
+    trzyma.set()
+    assert len(dluga.czekaj(10)) == 3 and len(trzecia.czekaj(10)) == 1
 
 
 def test_zatrzymaj_zlecenia_konczy_czekajacych_pomocnikow(monkeypatch):
@@ -163,10 +190,68 @@ def test_zatrzymaj_zlecenia_konczy_czekajacych_pomocnikow(monkeypatch):
 def test_limit_czesci_w_zleceniu(praca):
     praca.pomocnicy = pomocnicy.Zespol(lambda pm: setattr(pm, "wynik", "ok"))
     for _ in range(2):
-        assert not wywolaj(praca, "pomocnicy_zlec", czesci=czesci(6))[1]
+        assert not wywolaj(praca, "pomocnicy_zlec", czesci=czesci(12))[1]
     wynik, blad = wywolaj(praca, "pomocnicy_zlec", czesci=czesci(1))
     assert blad and "zostało miejsce na 0" in wynik
     assert wywolaj(praca, "pomocnicy_zlec", czesci=[{"tytul": "x"}])[1]
+
+
+def test_opinie_i_obrazy_nie_zabieraja_miejsca_czesciom():
+    z = pomocnicy.Zespol(lambda pm: setattr(pm, "wynik", "ok"))
+    z.lista.append(pomocnicy.Pomocnik(1, "opinia", "oceń", konto=object(), gotowy=True, odebrany=True))
+    assert len(z.zlec([("a", "a")] * pomocnicy.MAX_W_ZLECENIU)) == pomocnicy.MAX_W_ZLECENIU
+
+
+def test_dlugie_wyniki_wracaja_po_kolei_i_zaden_nie_ginie(praca):
+    """Program AI ucina bardzo długą odpowiedź narzędzia: sześć pełnych wyników idzie w kilku wywołaniach."""
+    praca.pomocnicy = pomocnicy.Zespol(lambda pm: setattr(pm, "wynik", f"początek {pm.nr}\n" + "x" * 13000))
+    wywolaj(praca, "pomocnicy_zlec", czesci=czesci(6))
+    odpowiedzi = []
+    while len(odpowiedzi) < 6:
+        wynik, blad = wywolaj(praca, "pomocnicy_wynik")
+        assert not blad and len(wynik) < 35000
+        odpowiedzi.append(wynik)
+        if "To już wszyscy" in wynik:
+            break
+        assert "Weź je następnym wywołaniem pomocnicy_wynik" in wynik
+    assert len(odpowiedzi) == 3
+    assert all(sum(f"początek {i}\n" in o for o in odpowiedzi) == 1 for i in range(1, 7))
+
+
+def test_trudnosc_czesci_zostaje_po_zapisie_a_dawny_zapis_dziala(praca):
+    praca.pomocnicy = z = pomocnicy.Zespol(lambda pm: setattr(pm, "wynik", "ok"))
+    c = czesci(3)
+    c[0]["trudnosc"], c[1]["trudnosc"] = "trudna", "prosta"
+    assert not wywolaj(praca, "pomocnicy_zlec", czesci=c)[1]
+    assert [pm.trudnosc for pm in z.lista] == ["trudna", "prosta", "zwykła"]
+    assert z.lista[0].limit_s > z.lista[2].limit_s
+    zapis = z.lista[0].zapis()
+    assert pomocnicy.Pomocnik.z_zapisu(zapis, None).trudnosc == "trudna"
+    del zapis["trudnosc"]
+    assert pomocnicy.Pomocnik.z_zapisu(zapis, None).trudnosc == "zwykła"
+    c[0]["trudnosc"] = "kosmiczna"
+    wynik, blad = wywolaj(praca, "pomocnicy_zlec", czesci=c)
+    assert blad and "prosta, zwykła, trudna" in wynik
+
+
+@pytest.mark.parametrize(
+    ("zlecenie", "trudnosc", "wynik"),
+    [
+        ("medium", "trudna", "high"),
+        ("medium", "prosta", "low"),
+        ("medium", "zwykła", "medium"),
+        ("high", "trudna", "high"),  # sam z siebie nie wchodzi wyżej
+        ("low", "prosta", "low"),
+        ("max", "prosta", "max"),  # wybór człowieka
+        (None, "trudna", None),  # model bez poziomów
+    ],
+)
+def test_wysilek_czesci(zlecenie, trudnosc, wynik):
+    assert pomocnicy.wysilek_czesci(zlecenie, trudnosc, lambda w: w) == wynik
+
+
+def test_wysilek_ktorego_model_nie_ma_nie_zmienia_ustawienia():
+    assert pomocnicy.wysilek_czesci("medium", "trudna", lambda _: None) == "medium"
 
 
 def test_pomocnik_czyta_i_liczy_ale_nic_nie_wysyla_ani_nie_zleca_dalej():
@@ -207,9 +292,16 @@ NIE_DLA_POMOCNIKA = {
     "lista_zapisz",
     "lista_zmien",
     "lista_cofnij",
+    "dane_zmien",
+    "panel_zapisz",
+    "panel_cofnij",
     "specjalista_zapisz",
     "specjalista_usun",
     "specjalista_cofnij",
+    "projekt_pokaz",
+    "projekt_spakuj",
+    "projekt_zatrzymaj",
+    "zrobione_usun",
 }
 
 
@@ -439,7 +531,11 @@ def test_czesc_zatrzymana_albo_nieudana_i_odebrana_nie_rusza_drugi_raz(slad):
     z.zatrzymaj(2)
     z.zamknij()
     trzyma.set()
-    assert [c["nr"] for c in slad["czesci"]] == [3]
+    assert [c["nr"] for c in slad["czesci"] if not c["stoi"]] == [3]
+    ruszyly = []
+    nowy = pomocnicy.Zespol(lambda pm: (ruszyly.append(pm.nr), setattr(pm, "wynik", "jest")))
+    nowy.przywroc(tuple(slad["czesci"]), None, nowa_sesja=False)
+    assert [pm.nr for pm in nowy.czekaj(5)] == ruszyly == [3]
 
 
 def test_po_koncu_zlecenia_spozniony_pomocnik_nie_odtwarza_sladu():
@@ -523,7 +619,7 @@ def test_limit_w_trakcie_badania_nie_kasuje_gotowych_czesci(zlec):
     w = zlec(ad, sterowanie=Sterowanie(77))
     assert w.ok and "ustalone: zbadaj 1" in w.tekst and "ustalone: zbadaj 2" in w.tekst
     glowne = next(r for r in ad.zadania if not r.pomocnik)
-    assert "Gotowe: 1 „Część 1”" in glowne.prompt and "od nowa: 2 „Część 2”" in glowne.prompt
+    assert "Gotowe: 1 „Część 1”" in glowne.prompt and "w którym stanęły: 2 „Część 2”" in glowne.prompt
     assert [r.prompt.splitlines()[0] for r in ad.zadania if r.pomocnik] == ["zbadaj 2"]
     ad.zadania = []
     zlec(ad, sterowanie=Sterowanie(77))  # udany koniec skasował ślad
@@ -550,6 +646,28 @@ def test_widac_ile_czesci_jest_gotowych():
     bramki[2].set()
     bramki[3].set()
     czekaj_az(lambda: widac[-1] == "Składam wyniki w całość")
+
+
+def test_widac_ze_trwa_trudniejsza_czesc():
+    """Mocniejszy model pracuje dłużej: człowiek wie, na co czeka, także gdy to jedyna oddana część."""
+    pm = pomocnicy.Pomocnik(1, "Układ sal", "a", mocniejszy="mocny")
+    c = pomocnicy_stan.zdanie([pm])
+    assert c.tekst() == "Trwa trudniejsza część, to może potrwać dłużej: Układ sal"
+    assert c.tekst("en", szczegol=False) == "Working on the harder part, this can take longer"
+    k = pomocnicy_stan.krok(pm, Czynnosc("Szukam w sieci", "Searching the web", "x"), [pm])
+    assert (k.tekst(), k.tekst("en")) == (
+        "Trudniejsza część: szukam w sieci: x",
+        "The harder part: searching the web: x",
+    )
+    zwykla = pomocnicy.Pomocnik(2, "Ceny", "b")
+    assert (
+        pomocnicy_stan.zdanie([pm, zwykla])
+        .tekst()
+        .startswith("Trwa trudniejsza część, to może potrwać dłużej (gotowe 0")
+    )
+    pm.bez_mocniejszego = "limitu zostało mało"  # robi ją model zlecenia, więc nie obiecujemy innego
+    assert pomocnicy_stan.zdanie([pm]) is None
+    assert pomocnicy_stan.krok(pm, Czynnosc("Szukam", "Searching"), [pm]).tekst() == "Szukam"
 
 
 def test_jedna_czesc_i_druga_opinia_nie_sa_liczone():
@@ -633,7 +751,10 @@ def test_czesc_ktora_stanela_przez_limit_wraca_a_teraz_nie_jest_zlecana_drugi_ra
     pierwszy, drugi = (next(t for t in wynik.split("\n\n") if t.startswith(f"Pomocnik {i} ")) for i in (1, 2))
     assert "skończył się limit planu" in pierwszy and "której części brakuje" in pierwszy
     assert "zleć ją jeszcze raz" in drugi and "zleć ją jeszcze raz" not in pierwszy
-    assert [c["nr"] for c in slad["czesci"]] == [1, 3]  # po odnowieniu limitu rusza tylko to, co stanęło przez konto
+    assert [c["nr"] for c in slad["czesci"] if not c["stoi"]] == [
+        1,
+        3,
+    ]  # po odnowieniu limitu rusza tylko to, co stanęło przez konto
 
 
 class Zatrzymany(Program):

@@ -164,7 +164,7 @@ def test_program_mozna_powtorzyc_z_jedna_zmiana(zlecenie):
         "exec(open('do_watku/tmp_przepis_2.py').read().replace('RABAT = 0', 'RABAT = 5'))",
     )
     assert [x.name for x in druga.pliki] == ["Oferta.csv"]
-    assert druga.pliki[0].read_text() == "ZIELONY;Klon;1500;5"
+    assert druga.pliki[0].read_text("utf-8-sig") == "ZIELONY;Klon;1500;5"
 
 
 @mac

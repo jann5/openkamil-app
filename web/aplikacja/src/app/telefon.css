@@ -232,6 +232,8 @@
   .ks-input,
   .kl-pola .ks-textarea,
   .km-i,
+  .ka-miejsce-nazwa,
+  .ka-miejsce-pin,
   .km-effort button,
   .kl-tabela th button {
     min-height: 44px;

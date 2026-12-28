@@ -12,7 +12,7 @@ import pytest
 from openkamil import biurko, nowosci, pytania, rutyny, szkice, uwaga, zespol
 from openkamil.db import sesja
 from openkamil.db.modele import Meta, ZdarzenieRozmowy, ZlecenieWKolejce
-from openkamil.kanaly import teams, teams_biurko, teams_manifest
+from openkamil.kanaly import slack_wpis, teams, teams_biurko, teams_manifest
 from openkamil.kanaly.teams import BladTeams
 from openkamil.rozmowa.model import Miejsce, Zlecenie
 from openkamil.rutyny import teams_rutyn
@@ -414,6 +414,16 @@ def test_przerwane_wraca_do_pracy(b):
     id_ = zlecenie("Zrób raport", "przerwane")
     r = kliknij(b, guzik(otworz(b), "Dokończ"))
     assert stan(id_) == "czeka" and "Dokończ" not in tytuly(r)
+
+
+def test_nazwa_kanalu_zamiast_kodu_i_bez_nazwy_narzedzia(b, monkeypatch):
+    monkeypatch.setattr(slack_wpis, "_nazwy", {"C0123ABCD": "social"})
+    tytul = "Wyślij na kanał <#C0123ABCD> (slack_napisz) plan"
+    for i, st in enumerate(("pracuje", "przerwane", "gotowe")):
+        zlecenie(tytul, st, watek=f"50{i + 1}")
+    stale(nazwa=tytul)
+    x = napis(otworz(b))
+    assert x.count("Wyślij na kanał #social plan") == 4 and "slack_napisz" not in x and "C0123ABCD" not in x
 
 
 def test_stale_zadanie_wstrzymuje_sie_i_wznawia(b, monkeypatch):

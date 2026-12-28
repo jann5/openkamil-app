@@ -3,7 +3,7 @@ razu, jak wpisane. Wysyłka nie wychodzi bez zgody, ale zamiast odmowy osoba dos
 
 import pytest
 
-from openkamil import narzedzia, nastepny_krok, pamiec, polecenia, szkice, uczenie, zgody
+from openkamil import narzedzia, nastepny_krok, pamiec, polecenia, szkice, uczenie, zgoda_start, zgody
 from openkamil.sterowanie import Zmiana
 from openkamil.szkice import CZEKA, ODRZUCONY, WYKONANY
 from tests.test_karta_slowem import slad, stan, wpis, zlecenie  # noqa: F401
@@ -97,7 +97,9 @@ def test_klik_pytaj_mnie_cofa_zgode(slad):  # noqa: F811
     kto = OLA_DM.osoba
     zgody.udziel(zgody.Dzialanie(kto, zgody.MAIL, ("mail:ali@test.local",), "x"), zgody.Przycisk(kto))
     p = kliknij(PYTAJ)
-    assert zgody.lista(kto) == [] and "cofnęła zgodę stałą" in p.nota_zgod
+    assert "zgoda_zapisz" in p.nota_zgod
+    # Model nic nie zapisał, więc po odpowiedzi cofa program i sam mówi to osobie.
+    assert "ali@test.local" in zgoda_start.po_odpowiedzi(p, "Dobrze.") and zgody.lista(kto) == []
 
 
 def test_klik_w_oknie_aplikacji(slad):  # noqa: F811
@@ -105,6 +107,7 @@ def test_klik_w_oknie_aplikacji(slad):  # noqa: F811
     zgody.udziel(zgody.Dzialanie(kto, zgody.MAIL, ("mail:ali@test.local",), "x"), zgody.Przycisk(kto))
     polecenia.zaproponuj(PYTAJ)
     p = narzedzia.otworz(OLA_DM, kto=kto, slowa=("",), zadanie=PYTAJ, aplikacja="a1")[1]
+    zgoda_start.koniec(p)  # także gdy praca się urwała
     assert zgody.lista(kto) == [] and p.cofniete_zgody
 
 

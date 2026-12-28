@@ -17,12 +17,13 @@ import subprocess  # noqa: S404 - tylko /usr/bin/osascript ze stałym skryptem
 from datetime import datetime, timedelta
 from typing import TYPE_CHECKING, Any
 
-from openkamil import karta_zbiorcza
+from openkamil import karta_zbiorcza, zgody
+from openkamil.dwa_teksty import BladDzialania
 from openkamil.ekran import mac_apki
 from openkamil.ekran import zgody_mac as zm
 from openkamil.ekran.narzedzia_ekranu import brak_zgody
 from openkamil.jezyk_okna import Dwujezyczny, dwa, polacz, termin_wydarzenia, wersja, z_przekladem
-from openkamil.karta_zbiorcza import KLUCZ, TYLKO_KARTA
+from openkamil.karta_zbiorcza import KLUCZ
 from openkamil.pamiec import BladPamieci
 from openkamil.szkice import Podglad
 
@@ -101,7 +102,8 @@ function run(argv) {
     for (var i = 0; i < w.count && i < 200; i++) wynik.push(opis(w.objectAtIndex(i)));
     return wynik;
   });
-  return JSON.stringify({ kalendarze: lista, jest: jest, obok: obok });
+  var dom = s.defaultCalendarForNewEvents;
+  return JSON.stringify({ kalendarze: lista, jest: jest, obok: obok, domyslny: pusty(dom) ? "" : napis(dom.title) });
 }
 """
 )
@@ -387,6 +389,9 @@ def _przygotuj(lista: list[dict]) -> tuple[list[dict], list[str]]:
     for i, (a, b) in enumerate(zip(lista, stare, strict=True)):
         nazwa = f"{i + 1}. „{a.get('tytul') or (b or {}).get('tytul') or a.get('id')}”: " if len(lista) > 1 else ""
         try:
+            a.pop("_domyslny", None)
+            if a["akcja"] == "dodaj" and not a.get("kalendarz") and w.get("domyslny"):
+                a["_domyslny"] = w["domyslny"]  # tu trafi, gdy nikt nie podał kalendarza: zgoda ma znać to miejsce
             if a.get("kalendarz"):
                 a["kalendarz"] = _kalendarz(str(a["kalendarz"]), w["kalendarze"])
             if a.get("id"):
@@ -446,9 +451,7 @@ def _pozycje(
             arg["_zajete"] = zajete[:3]
         if a["akcja"] == "dodaj" and teraz["do"] < datetime.now().timestamp():
             arg["_minelo"] = True
-        if a["akcja"] == "usun":
-            arg[TYLKO_KARTA] = True
-        elif i in obok:
+        if a["akcja"] != "usun" and i in obok:
             w_liscie.append({**teraz, "id": ""})
         poz.append(_pozycja(arg))
     return poz, juz
@@ -601,8 +604,6 @@ def podglad(p: Praca, a: dict) -> Podglad:
     if not poz:
         raise BladPamieci(f"{jest}. Gdy osoba chce drugie takie samo, daj mu inny tytul")
     a.clear()
-    if any(x["argumenty"].get(TYLKO_KARTA) for x in poz):
-        a[TYLKO_KARTA] = True
     zajete = sum(bool(x["argumenty"].get("_zajete")) for x in poz)
     uwagi = [f"{jest}. Powiedz o tym człowiekowi." if jest else ""]
     if zajete:
@@ -656,21 +657,27 @@ def wykonaj(p: Praca, a: dict) -> str:
     w = mac_apki._uruchom(_ZAPISZ, d, zm.KALENDARZ)
     if akcja == "usun":
         return dwa("Usunięto z kalendarza „{}”.", w["kalendarz"])
-    tekst = dwa(_WYNIK[akcja], w["kalendarz"])
+    tekst, nie_wszystko = dwa(_WYNIK[akcja], w["kalendarz"]), False
     if akcja == "zmien" and (goscie := _goscie(a)):
         tekst = polacz(tekst, " ", goscie, ".")
     if adresy := _adresy(a):
-        tekst = _zapros(tekst, w, adresy)
+        tekst, wyszlo = _zapros(tekst, w, adresy)
+        if not wyszlo and akcja == "zapros":  # nic innego ta karta nie robiła
+            raise BladDzialania(tekst, str(tekst))
+        nie_wszystko = not wyszlo
     if akcja == "dodaj":  # numer tylko dla modelu: zdanie z nazwą narzędzia nie trafia na kartę (dwa_teksty)
         ident = f"{w['id']}{ZNAK}{int(a['_czas']['od'])}" if a.get("powtarzaj") else w["id"]
         tekst = polacz(tekst, dwa("Do mac_kalendarz_zmien: id={}.", ident), sep=" ")
-    return tekst
+    return karta_zbiorcza.Czesciowo.z(tekst) if nie_wszystko else tekst
 
 
-def _zapros(tekst: str, w: dict, adresy: list[str]) -> str:
-    if not zm.jest(zm.ZAPROSZENIA):
+def _zapros(tekst: str, w: dict, adresy: list[str]) -> tuple[str, bool]:
+    """Zdanie do wyniku i czy zaproszenia są w wydarzeniu."""
+    if zm.stan(zm.ZAPROSZENIA) is False:
         dalej = dwa("Potem mac_kalendarz_zmien z akcja=zapros, id={} i tymi samymi adresami.", w["id"])
-        return polacz(tekst, dwa("Zaproszeń jeszcze nie wysłałem: {}", brak_zgody(zm.ZAPROSZENIA)), dalej, sep=" ")
+        return polacz(
+            tekst, dwa("Zaproszeń jeszcze nie wysłałem: {}", brak_zgody(zm.ZAPROSZENIA)), dalej, sep=" "
+        ), False
     try:
         r = subprocess.run(  # noqa: S603
             ["/usr/bin/osascript", "-e", _ZAPROS, w["uid"], *adresy], capture_output=True, text=True, timeout=60
@@ -685,13 +692,9 @@ def _zapros(tekst: str, w: dict, adresy: list[str]) -> str:
             dwa("Kalendarz tego konta może nie przyjmować zaproszonych (np. kalendarz „Na tym Macu”)."),
             dwa("Pomoże inny kalendarz (iCloud, Google, Exchange) albo zaproszenie wysłane mailem."),
             sep=" ",
-        )
-    return polacz(
-        tekst,
-        dwa("Zaproszeni: {}.", ", ".join(adresy)),
-        dwa("Kalendarz wyśle zaproszenia przez konto kalendarza."),
-        sep=" ",
-    )
+        ), False
+    zaproszeni = dwa("Zaproszeni: {}.", ", ".join(adresy))
+    return polacz(tekst, zaproszeni, dwa("Kalendarz wyśle zaproszenia przez konto kalendarza."), sep=" "), True
 
 
 # --- narzędzie ------------------------------------------------------------------------------------------------------------
@@ -713,6 +716,31 @@ POLA: dict[str, tuple[str, str]] = {
 }
 
 
+def _skutek(p: Praca, a: dict) -> zgody.Skutek:
+    """Dodanie i zmiana terminu to zwykły krok. Usuwane wydarzenie i zapraszane osoby zlecenie ma nazwać."""
+    zmiany = [x["argumenty"] for x in a[KLUCZ]] if KLUCZ in a else [a]
+    skutki, ile_znika = [], sum(x.get("akcja") == "usun" for x in zmiany)
+    for x in zmiany:
+        if x.get("akcja") == "usun":
+            w = _teraz(x)
+            hurtem = _HURTEM if ile_znika > 1 or x.get("dalsze") else _JEDNO
+            skutki.append(zgody.usuwa((*zgody.wyrazy_rzeczy(str(w["tytul"])), *hurtem), czyje=zgody.WLASCICIELA))
+        elif adresy := [*_adresy(x), *(x.get("_odbiorcy") or ())]:
+            osoby = [zgody.imiona(m, re.sub(r"[._-]+", " ", m.split("@")[0])) for m in adresy]
+            # „przełóż spotkanie z klientem”: o zmianie terminu kalendarz sam pisze do zaproszonych na to spotkanie
+            nazwa = zgody.wyrazy_rzeczy(str(_teraz(x)["tytul"])) if x.get("_odbiorcy") else ()
+            ogolne = (*_JEDNO, *_HURTEM)
+            przesuwa = any(_PRZESUWA.search(t) for t in p.slowa)  # „umów spotkanie” nie każe ruszać innego
+            nazwa = (*(n for n in nazwa if n.casefold() not in ogolne), *(ogolne if nazwa and przesuwa else ()))
+            skutki.append(zgody.do_ludzi(*osoby, takze=nazwa, czyje=zgody.WLASCICIELA))
+    return zgody.razem([zgody.Skutek(czyje=zgody.WLASCICIELA), *skutki])
+
+
+_PRZESUWA = re.compile(r"\b(?:przesu|prze[lł]|prze[kn]|zmie[nń]|odwo[lł]|move|reschedul|postpone|change|cancel)", re.I)
+_JEDNO = ("spotkanie", "wydarzenie", "termin", "wizyta", "meeting", "event", "appointment")
+_HURTEM = ("wszystkie", "wszystko", "spotkania", "wydarzenia", "terminy", "wizyty", "all", "meetings", "events")
+
+
 def narzedzie(na_macu: str, **opcje: Any) -> Narzedzie:
     from openkamil.narzedzia import Narzedzie
 
@@ -723,7 +751,7 @@ def narzedzie(na_macu: str, **opcje: Any) -> Narzedzie:
     return Narzedzie(
         "mac_kalendarz_zmien",
         "Dodaj, przesuń, zmień albo usuń wydarzenia w Kalendarzu na Macu właściciela (jedno albo całą listę naraz, także "
-        "cykliczne i z przypomnieniem) i zaproś osoby (adresy e-mail). Czeka na kliknięcie jednej karty. " + na_macu,
+        "cykliczne i z przypomnieniem) i zaproś osoby (adresy e-mail). Zlecone zmiany robi od razu. " + na_macu,
         {
             "wydarzenia": (
                 lista,
@@ -737,6 +765,7 @@ def narzedzie(na_macu: str, **opcje: Any) -> Narzedzie:
         "Kilka wizyt, zmian albo grafik podaj od razu listą w polu wydarzenia. Program sam sprawdza, czy termin jest "
         "wolny i czy wydarzenia już nie ma, więc nie musisz tego robić wcześniej.",
         podglad=podglad,
+        skutek=_skutek,
         razem=razem,
         w_zakresie="zmieniać kalendarz",
         **opcje,

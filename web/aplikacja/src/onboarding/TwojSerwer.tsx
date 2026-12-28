@@ -13,10 +13,10 @@ import { apiAi, type KontoAi, type UrzadzenieTelefonu } from './apiAi';
 import { para, pilotAktywny, zapomnijParowanie } from './telefon';
 import Odstapienie from './Odstapienie';
 import PobierzDane from './PobierzDane';
-import { adresPolaczenia, coZeZwrotem, czekaNaRezygnacje, czytajWejscie, maDaneNaSerwerze, poUmowie, wRezygnacji, type Kwota, type OpisSerwera, dataSlownie, dataZGodzina, DNI_NA_POWROT, dodajDni, kwota, mozeZrezygnowac, opisSerwera, opisTutaj, opisSprzetu, pokazywanySerwer, type CoPolecenie, type Serwer } from './serwery';
+import { adresPolaczenia, coZeZwrotem, czekaNaRezygnacje, czytajWejscie, maDaneNaSerwerze, moze, poUmowie, stoi, wraca, wRezygnacji, zrobiKopie, type Kwota, type OpisSerwera, dataSlownie, dataZGodzina, DNI_NA_POWROT, dodajDni, kwota, mozeZrezygnowac, opisSerwera, opisTutaj, opisSprzetu, pokazywanySerwer, type CoPolecenie, type Serwer } from './serwery';
 import Wznowienie from './Wznowienie';
 import { poprawnyEmail } from './zgloszenie';
-import { adresPlatnosci, adresRezygnacji, adresWznowienia, kodBledu, moje, paraSerwera, powodBledu, teraz, tekstBledu, wyjdz, wyslijPolecenie, zapiszPareSerwera, zapomnijZamowienie, zmienAdres } from './serweryApi';
+import { adresPlatnosci, adresRezygnacji, adresWznowienia, kodBledu, moje, paraPlatnego, paraWlasnego, powodBledu, teraz, tekstBledu, wyjdz, wyslijPolecenie, zapiszPareSerwera, zapomnijZamowienie, zmienAdres } from './serweryApi';
 
 export const adresNapisz = () => `mailto:contact@openkamil.com?subject=${encodeURIComponent(T.serwer.tematMaila)}`;
 
@@ -25,7 +25,7 @@ const DLUGO_REZYGNACJA_MS = 60_000;
 /** Tyle Kamil może milczeć w połączonej przeglądarce, zanim powiemy, że nie odpowiada. */
 const MILCZY_MS = 20_000;
 
-type Okno = 'uruchom' | 'rezygnacja' | 'usun' | 'urzadzenia' | 'pobierz' | 'odstapienie' | 'adres' | 'wznowienie' | null;
+type Okno = 'uruchom' | 'rezygnacja' | 'usun' | 'urzadzenia' | 'pobierz' | 'odstapienie' | 'adres' | 'wznowienie' | 'swiezo' | null;
 
 export default function TwojSerwer({
   tytul,
@@ -52,15 +52,15 @@ export default function TwojSerwer({
   rezygnacja?: boolean;
   /** Powrót linkiem z maila do pobierania danych z tego serwera. */
   dane?: string;
-  /** Pobranie danych wymaga świeżego linku z maila. */
-  onSwiezo: (id: string) => void;
+  /** Ta czynność wymaga świeżego linku z maila. `dane`: po powrocie otwiera się pobieranie. */
+  onSwiezo: (id: string, co?: 'dane') => void;
 }) {
   const P = T.serwer.panel;
   const [lista, setLista] = useState<Serwer[] | null>(null);
   /** Powrót ze Stripe po rezygnacji: webhook idzie kilka sekund, a do tego czasu serwer ma jeszcze datę następnej płatności. */
   const [zrezygnowano, setZrezygnowano] = useState(() => new URLSearchParams(location.search).get('zrezygnowano'));
   const [dlugoCzeka, setDlugoCzeka] = useState(false);
-  const [domyslny] = useState(() => paraSerwera()?.id ?? null);
+  const [domyslny] = useState(() => paraPlatnego()?.id ?? null);
   const [wybrany, setWybrany] = useState<string | null>(dane ?? zrezygnowano);
   /** Powrót ze strony płatności za wznowienie: zanim centrala potwierdzi, nie pokazujemy drugi raz „Opłać i wznów”. */
   const [zaplacono, setZaplacono] = useState(() => czytajWejscie(location.search, '').powrot === 'zaplacono');
@@ -91,7 +91,7 @@ export default function TwojSerwer({
   const s = pokazywanySerwer(lista ?? [], wybrany, domyslny);
   const czekamy = !!s && (s.polecenie?.stan === 'czeka' || s.stan === 'oplacone' || s.stan === 'uruchamianie');
   // Pytamy samego Kamila, bo zgłoszenia do centrali nie mówią, czy odpowiada tej przeglądarce i czy ma konto AI.
-  const sparowana = paraSerwera();
+  const sparowana = paraPlatnego();
   const tutaj = sparowana?.id === s?.id ? sparowana : null;
   const pytamKamila = !!tutaj && pilotAktywny() && !!s && opisSerwera(s, teraz()).glowny === 'otworz';
   const [kamil, setKamil] = useState<{ odpowiada: boolean | null; ai: boolean | null }>(() => ({
@@ -172,8 +172,8 @@ export default function TwojSerwer({
         return setZajete(false);
       }
     }
-    if (paraSerwera()) zapomnijParowanie();
-    zapiszPareSerwera(null);
+    if (paraPlatnego()) zapomnijParowanie();
+    if (!paraWlasnego()) zapiszPareSerwera(null);
     zapomnijZamowienie();
     // Świeże wczytanie: nic z tamtej sesji nie zostaje w pamięci strony.
     location.assign(`${location.pathname}?sciezka=serwer`);
@@ -214,20 +214,35 @@ export default function TwojSerwer({
       })
     : zCentrali;
   const zPieniedzmi = s.stan !== 'czeka_na_platnosc';
-  const zyje = s.stan === 'dziala' || s.stan === 'zalegla_platnosc';
+  const zyje = !s.odstapiono && (s.stan === 'dziala' || s.stan === 'zalegla_platnosc');
+  /** Umowa trwa, więc liczą się jej daty, także gdy serwer akurat milczy. */
+  const wUmowie = !s.odstapiono && (s.stan === 'dziala' || stoi(s));
   const usuwa = o.opis === 'usuwanie';
-  const trwa = s.polecenie?.stan === 'czeka';
+  const trwa = s.polecenie?.stan === 'czeka' ? s.polecenie.co : null;
   const maDane = maDaneNaSerwerze(s);
+  const pobierze = moze(s, 'pobierz_dane');
   // Zatrzymany za zaległość, którego centrala nie wznowi: to samo zdanie co po odmowie na „Opłać i wznów”.
   const nieWznowi = (o.glowny === 'wznow' && bezWznowienia === s.id) || (o.opis === 'wstrzymany' && !s.wznowienie);
   const oZwrocie = zdanieOZwrocie(s);
   const doOdstapienia = s.odstapienieDo && Date.parse(s.odstapienieDo) > teraz() ? s.odstapienieDo : null;
   const zamknijOkno = () => setOkno(null);
+  /** Nowa czynność zdejmuje zdanie po poprzedniej: na ekranie zostaje jedno, o tym, co teraz. */
+  const bezStarychZdan = () => {
+    setBlad(null);
+    setKlikniete(null);
+    setNowyAdres(null);
+  };
+  const otworz = (ktore: Okno) => {
+    bezStarychZdan();
+    setOkno(ktore);
+  };
   const cichy = o.opis === 'cisza' || o.opis === 'cisza_tutaj' || o.opis === 'cisza_po_restarcie';
+
+  const kopiaTeraz = zrobiKopie(s, teraz()) && !cichy;
 
   const doStripe = (skad: () => Promise<string>, odmowa?: (powod: string | null) => boolean) => {
     setZajete(true);
-    setBlad(null);
+    bezStarychZdan();
     setOkno(null);
     skad().then(
       (adres) => location.assign(adres),
@@ -242,14 +257,16 @@ export default function TwojSerwer({
   };
   const wyslij = (co: CoPolecenie) => {
     setZajete(true);
-    setBlad(null);
+    bezStarychZdan();
     setOkno(null);
     setKlikniete(co);
+    if (co === 'uruchom_ponownie') setKamil({ odpowiada: null, ai: null }); // po restarcie pytamy od nowa
     setWybrany(s.id); // po usunięciu człowiek dalej widzi ten sam serwer
     wyslijPolecenie(s.id, co)
       .then(odswiez)
       .catch((e: unknown) => {
         setKlikniete(null);
+        if (powodBledu(e) === 'zaloguj_mailem') return setOkno('swiezo');
         if (kodBledu(e) === 401 || kodBledu(e) === 403) return onWejscie();
         setBlad(tekstBledu(e));
       })
@@ -278,7 +295,7 @@ export default function TwojSerwer({
       case 'wznow':
         if (bezWznowienia === s.id) return napisz;
         // Po końcu abonamentu wznowienie to nowa umowa: najpierw cena i zgody. Zatrzymany za zaległość tylko dopłaca.
-        if (s.stan === 'do_usuniecia') return guzik(P.glowny.wznow, () => setOkno('wznowienie'));
+        if (s.stan === 'do_usuniecia') return guzik(P.glowny.wznow, () => otworz('wznowienie'));
         return guzik(P.glowny.wznow, () =>
           doStripe(
             () => adresWznowienia(s.id),
@@ -290,7 +307,7 @@ export default function TwojSerwer({
           ),
         );
       case 'uruchom':
-        return guzik(P.glowny.uruchom, () => setOkno('uruchom'));
+        return guzik(P.glowny.uruchom, () => otworz('uruchom'));
       case 'napisz':
         return napisz;
       case 'kup':
@@ -303,38 +320,40 @@ export default function TwojSerwer({
   const F = P.fakty;
   const fakty: [string, string][] = [];
   if (s.doZaplaty && s.stan === 'zalegla_platnosc') fakty.push([F.doZaplaty, kwota(s.doZaplaty.kwota, s.doZaplaty.waluta)]);
-  if (s.konczySie && s.stan === 'dziala') fakty.push([F.koniec, dataSlownie(s.konczySie)], [F.usuniemy, dataSlownie(dodajDni(s.konczySie, DNI_NA_POWROT))]);
-  else if (s.konczySie && s.stan === 'zalegla_platnosc') fakty.push([F.wstrzymamy, dataSlownie(s.konczySie)]);
-  else if (s.konczySie && maDane && !zyje) fakty.push([F.usuniemy, dataSlownie(s.konczySie)]);
-  else if (s.nastepna && s.stan === 'dziala' && !potwierdzana) fakty.push([F.nastepna, `${dataSlownie(s.nastepna.data)}, ${kwota(s.nastepna.kwota, s.nastepna.waluta)}`]);
-  else if (s.oplaconyDo && s.stan === 'dziala') fakty.push([F.oplacony, dataSlownie(s.oplaconyDo)]);
+  if (s.konczySie && wUmowie) fakty.push([F.koniec, dataSlownie(s.konczySie)], [F.usuniemy, dataSlownie(dodajDni(s.konczySie, DNI_NA_POWROT))]);
+  else if (s.konczySie && zyje) fakty.push([F.wstrzymamy, dataSlownie(s.konczySie)]);
+  else if (s.dane?.do && !zyje && !wUmowie) fakty.push([F.usuniemy, dataSlownie(s.dane.do)]);
+  else if (s.nastepna && wUmowie && !potwierdzana) fakty.push([F.nastepna, `${dataSlownie(s.nastepna.data)}, ${kwota(s.nastepna.kwota, s.nastepna.waluta)}`]);
+  else if (s.oplaconyDo && wUmowie) fakty.push([F.oplacony, dataSlownie(s.oplaconyDo)]);
   if (maDane) fakty.push([F.kopia, s.ostatniaKopia ? dataZGodzina(s.ostatniaKopia) : F.bezKopii]);
-  if (o.ton === 'zle' && zyje && s.ostatniPuls) fakty.push([F.odezwal, dataZGodzina(s.ostatniPuls)]);
+  if (o.ton === 'zle' && (zyje || stoi(s)) && s.ostatniPuls) fakty.push([F.odezwal, dataZGodzina(s.ostatniPuls)]);
   if (s.sprzet && maDane) fakty.push([F.sprzet, opisSprzetu(s.sprzet)]);
   if (s.wersja && zyje) fakty.push([F.wersja, s.wersja]);
 
   const czynnosci: { nazwa: string; opis: string; ikona: Icon; onClick: () => void; grozne?: boolean; wyl?: boolean }[] = [];
   // Rachunki i odstąpienie zostają także wtedy, gdy danych już nie ma.
   const rachunki = { ...P.platnosci, ikona: Receipt, onClick: () => doStripe(() => adresPlatnosci(s.id)) };
-  const odstapienie = doOdstapienia ? [{ nazwa: P.odstap.nazwa, opis: P.odstap.opis(dataSlownie(doOdstapienia)), ikona: ArrowUUpLeft, onClick: () => setOkno('odstapienie') }] : [];
+  const odstapienie = doOdstapienia ? [{ nazwa: P.odstap.nazwa, opis: P.odstap.opis(dataSlownie(doOdstapienia)), ikona: ArrowUUpLeft, onClick: () => otworz('odstapienie') }] : [];
   if (usuwa) czynnosci.push(rachunki, ...odstapienie);
   else {
     // Rachunki i rezygnacja są pod tą samą nazwą zawsze, także gdy główny przycisk prowadzi na tę samą stronę Stripe.
     if (zPieniedzmi) czynnosci.push(rachunki);
-    if (zyje && o.glowny !== 'uruchom') czynnosci.push({ ...P.uruchom, ikona: ArrowClockwise, onClick: () => setOkno('uruchom'), wyl: trwa });
-    if (zyje && !cichy) czynnosci.push({ ...P.kopia, ikona: CloudArrowUp, onClick: () => wyslij('zrob_kopie'), wyl: trwa });
+    if (moze(s, 'uruchom_ponownie') && o.glowny !== 'uruchom') czynnosci.push({ ...P.uruchom, ikona: ArrowClockwise, onClick: () => otworz('uruchom'), wyl: trwa === 'uruchom_ponownie' });
+    if (kopiaTeraz) czynnosci.push({ ...P.kopia, ikona: CloudArrowUp, onClick: () => wyslij('zrob_kopie'), wyl: !!trwa });
     // Listę zna sam serwer, więc widać ją tylko z przeglądarki, która jest z nim połączona.
-    if (zyje && tutaj && !cichy) czynnosci.push({ nazwa: P.urzadzenia.nazwa, opis: P.urzadzenia.opis, ikona: Devices, onClick: () => setOkno('urzadzenia') });
-    if (s.adresDoPoprawy) czynnosci.push({ nazwa: P.adres.nazwa, opis: s.adresDoPoprawy, ikona: EnvelopeSimple, onClick: () => setOkno('adres') });
-    if (mozeZrezygnowac(s)) czynnosci.push({ nazwa: P.zrezygnuj.nazwa, opis: s.rezygnacjaZwrot ? P.zrezygnuj.zwrot(napisKwoty(s.rezygnacjaZwrot)) : P.zrezygnuj.opis[wRezygnacji(s) === 'doKonca' ? 'doKonca' : 'bezOplat'], ikona: SignOut, onClick: () => setOkno('rezygnacja'), wyl: potwierdzana && !dlugoCzeka });
+    if (zyje && tutaj && !cichy) czynnosci.push({ nazwa: P.urzadzenia.nazwa, opis: P.urzadzenia.opis, ikona: Devices, onClick: () => otworz('urzadzenia') });
+    if (s.adresDoPoprawy) czynnosci.push({ nazwa: P.adres.nazwa, opis: s.adresDoPoprawy, ikona: EnvelopeSimple, onClick: () => otworz('adres') });
+    if (mozeZrezygnowac(s)) czynnosci.push({ nazwa: P.zrezygnuj.nazwa, opis: s.rezygnacjaZwrot ? P.zrezygnuj.zwrot(napisKwoty(s.rezygnacjaZwrot)) : P.zrezygnuj.opis[wRezygnacji(s) === 'doKonca' ? 'doKonca' : 'bezOplat'], ikona: SignOut, onClick: () => otworz('rezygnacja'), wyl: potwierdzana && !dlugoCzeka });
     czynnosci.push(...odstapienie);
-    if (maDane) czynnosci.push({ ...P.pobierz, ikona: DownloadSimple, onClick: () => setOkno('pobierz') });
-    if (maDane || s.stan === 'blad') czynnosci.push({ ...P.usun, ikona: Trash, onClick: () => setOkno('usun'), grozne: true });
+    if (pobierze) czynnosci.push({ ...P.pobierz, ikona: DownloadSimple, onClick: () => otworz('pobierz') });
+    if (moze(s, 'usun_dane')) czynnosci.push({ ...P.usun, ikona: Trash, onClick: () => otworz('usun'), grozne: true });
   }
 
   const p = s.polecenie;
-  // Udany restart i kopię potwierdzamy raz, po kliknięciu. Nieudane polecenie mówimy zawsze.
-  const oPoleceniu = p && !usuwa && (p.stan !== 'zrobione' || p.co === klikniete) ? P.polecenia[p.co][p.stan] : null;
+  // Udany restart i kopię potwierdzamy raz, po kliknięciu. Nieudane mówimy, dopóki podaje je centrala: nieaktualne sama pomija.
+  // Gdy mówi o tym już sam stan serwera albo tej czynności nie da się teraz powtórzyć, drugiego zdania nie ma.
+  const juzWStanie = usuwa || o.opis === 'restart' || o.opis === 'cisza_po_restarcie' || (!!p && (p.co === 'zrob_kopie' ? !kopiaTeraz : p.co !== 'usun' && !moze(s, p.co)));
+  const oPoleceniu = p && !juzWStanie && (p.stan !== 'zrobione' || p.co === klikniete) ? P.polecenia[p.co][p.stan] : null;
 
   return (
     <Rama
@@ -346,12 +365,16 @@ export default function TwojSerwer({
           <Pytanie tytul={P.pytanieUruchom.tytul} przycisk={P.glowny.uruchom} onTak={() => wyslij('uruchom_ponownie')} onClose={() => setOkno(null)}>
             <p>{P.pytanieUruchom.opis}</p>
           </Pytanie>
+        ) : okno === 'swiezo' ? (
+          <Pytanie tytul={P.swiezo.tytul} przycisk={T.serwer.wejscie.wyslij} onTak={() => onSwiezo(s.id)} onClose={zamknijOkno}>
+            <p>{P.swiezo.opis}</p>
+          </Pytanie>
         ) : okno === 'rezygnacja' ? (
           <Rezygnacja s={s} onTak={() => doStripe(() => adresRezygnacji(s.id))} onClose={() => setOkno(null)} />
         ) : okno === 'usun' ? (
-          <Usuniecie s={s} odstapienieDo={doOdstapienia} onTak={() => wyslij('usun')} onPobierz={maDane ? () => setOkno('pobierz') : null} onClose={zamknijOkno} />
-        ) : okno === 'pobierz' && maDane ? (
-          <PobierzDane s={s} onWejscie={onWejscie} onSwiezo={() => onSwiezo(s.id)} onClose={zamknijOkno} />
+          <Usuniecie s={s} odstapienieDo={doOdstapienia} onTak={() => wyslij('usun')} onPobierz={pobierze ? () => setOkno('pobierz') : null} onClose={zamknijOkno} />
+        ) : /* Otwarte okno nie zależy od przycisku: serwer może zamilknąć w trakcie pobierania. */ okno === 'pobierz' && maDane ? (
+          <PobierzDane s={s} onWejscie={onWejscie} onSwiezo={() => onSwiezo(s.id, 'dane')} onClose={zamknijOkno} />
         ) : okno === 'odstapienie' ? (
           <Odstapienie s={s} bezDanych={usuwa || s.stan === 'usuniety'} onWejscie={onWejscie} onZmiana={() => void odswiez()} onClose={zamknijOkno} />
         ) : okno === 'adres' && s.adresDoPoprawy ? (
@@ -398,8 +421,9 @@ export default function TwojSerwer({
         </b>
         {/* Bez połączenia nie wiemy, czy Kamil ma konto AI, więc nie mówimy, że pracuje. */}
         {(tutaj || o.opis !== 'dziala') && <p>{nieWznowi ? P.bezWznowienia : P.stan[o.opis].opis}</p>}
+        {maDane && !pobierze && (cichy || stoi(s) || s.stan === 'wstrzymany' || s.stan === 'do_usuniecia') && !usuwa && <p>{P.daneNaSerwerze}</p>}
         {/* Serwer, który nie ruszył: te same zdania o pieniądzach co na ekranie po zakupie. */}
-        {s.stan === 'blad' && s.rezygnacjaZwrot && <p>{T.serwer.zamowienie.bezpieczne.map((x, i) => (i === 1 && s.zwrotSamOd ? P.oddamySami(dataSlownie(s.zwrotSamOd)) : x)).join(' ')}</p>}
+        {s.stan === 'blad' && s.rezygnacjaZwrot && <p>{T.serwer.zamowienie.bezpieczne.map((x, i) => (i === 1 && s.zwrotSamOd ? P.oddamySami(dataSlownie(s.zwrotSamOd)) : x)).slice(o.opis === 'blad_wznowienie' ? 1 : 0).join(' ')}</p>}
         {oZwrocie && <p>{oZwrocie}</p>}
         {o.glowny === 'otworz' && !tutaj && <p>{P.niepolaczona}</p>}
       </div>
@@ -521,10 +545,10 @@ function Rezygnacja({ s, onTak, onClose }: { s: Serwer; onTak: () => void; onClo
     co === 'doKonca'
       ? [d ? R.pracuje(dataSlownie(d)) : R.pracujeBezDaty, d ? R.czekaja(dataSlownie(dodajDni(d, DNI_NA_POWROT))) : R.czekajaBezDaty(DNI_NA_POWROT), R.potem]
       : s.rezygnacjaZwrot
-        ? [R.zwrot(napisKwoty(s.rezygnacjaZwrot)), R.bezOplat]
-        : [R.bezOplat, R.poKoncu(DNI_NA_POWROT), R.potem];
+        ? [R.zwrot(napisKwoty(s.rezygnacjaZwrot)), R.bezOplat, ...(s.dane ? [R.bezpieczne(DNI_NA_POWROT), R.potem] : [])]
+        : [...(s.stan === 'blad' && wraca(s) && !s.spor ? [R.bezZwrotu] : []), R.bezOplat, ...(s.dane ? [R.poKoncu(DNI_NA_POWROT), R.potem] : [])];
   return (
-    <Pytanie tytul={R.tytul} przycisk={R.przycisk} onTak={onTak} onClose={onClose}>
+    <Pytanie tytul={R.tytul} anuluj={R.zostaw} przycisk={R.przycisk} onTak={onTak} onClose={onClose}>
       <ul className="ok-serwer-punkty">
         {punkty.map((p) => (
           <li key={p}>{p}</li>

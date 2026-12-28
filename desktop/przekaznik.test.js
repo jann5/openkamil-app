@@ -5,6 +5,7 @@ const http = require('node:http');
 const net = require('node:net');
 const os = require('node:os');
 const path = require('node:path');
+require('./miejsce-testow');
 const test = require('node:test');
 
 const { polacz, parsujPolacz, sprawdzBilet } = require('./przekaznik');

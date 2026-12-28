@@ -16,6 +16,7 @@ const { pipeline } = require('node:stream/promises');
 const podpis = require('./podpis-aktualizacji');
 const teksty = require('./teksty-aplikacji');
 const ratunek = require('./ratunek-aktualizacji');
+const { doPrzeniesienia } = require('./zgody-maca');
 const T = () => teksty.t().aktualizacje;
 
 // Opis wydań: {"mac": {"wydanie": 1765500000, "sha256": "…", "url": "/pobierz/OpenKamil-mac.dmg", "podpis": "…"}, "windows": {…}}.
@@ -187,7 +188,7 @@ async function zainstalujMac(dmg, katalog) {
   const pakiet = path.resolve(process.execPath, '..', '..', '..');
   const folder = path.dirname(pakiet);
   const przenies = T().przenies;
-  if (!pakiet.endsWith('.app') || pakiet.startsWith('/Volumes/') || pakiet.includes('/AppTranslocation/')) throw problem(przenies);
+  if (!pakiet.endsWith('.app') || doPrzeniesienia(pakiet)) throw problem(przenies);
   try {
     fs.accessSync(folder, fs.constants.W_OK);
   } catch {

@@ -194,13 +194,19 @@ def test_rzecz_bez_zgody_mowi_ze_nic_nie_cofnieto(jana):
     assert "żadnej zgody stałej nie cofnięto" in p.nota_zgod and p.cofniete_zgody == []
 
 
-@pytest.mark.parametrize("tekst", ["zrób raport", "zawsze pytaj mnie przed usunięciem pliku"])
-def test_zwykle_zlecenie_bez_dopisku(jana, tekst):
-    assert otworz(tekst).nota_zgod == ""
+def test_zwykle_zlecenie_bez_dopisku(jana):
+    assert otworz("zrób raport").nota_zgod == ""
 
 
-def test_bez_zgod_bez_dopisku(baza):  # noqa: F811
-    assert otworz("zawsze pytaj mnie o kolory").nota_zgod == ""
+def test_prosba_o_pytanie_o_co_innego_niczego_nie_cofa(jana):
+    p = otworz("zawsze pytaj mnie przed usunięciem pliku")
+    assert "zapisane jako prośba" in p.nota_zgod and "cofn" not in p.nota_zgod and p.cofniete_zgody == []
+    assert len(zgody.lista(JAN)) == 3
+
+
+def test_bez_zgod_nie_ma_mowy_o_cofaniu(baza):  # noqa: F811
+    p = otworz("zawsze pytaj mnie o kolory")
+    assert "zapisane jako prośba" in p.nota_zgod and "cofn" not in p.nota_zgod
 
 
 def test_cofniecie_napisane_w_trakcie_pracy_dziala_od_razu(jana):

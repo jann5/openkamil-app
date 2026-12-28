@@ -16,6 +16,7 @@ import time
 import unicodedata
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass
+from datetime import datetime
 from functools import cached_property
 from typing import TYPE_CHECKING, Any
 
@@ -66,11 +67,18 @@ TYLKO_W_APLIKACJI = _z(
     tu("To ustawia właściciel konta AI w aplikacji OpenKamil."),
     tu("The owner of the AI account sets this in the OpenKamil app."),
 )
+# Zużycie limitów (`/usage`): nie jest ustawieniem, ale pyta o nie ta sama osoba, w tym samym miejscu.
+ZUZYCIE = ("zuzycie", "uzycie", "usage")
+OKNA_LIMITU = {"5h": _z("5 godzin", "5 hours"), "tydzien": _z("tydzień", "week"), "miesiac": _z("miesiąc", "month")}
+ZUZYCIE_W_APLIKACJI = _z(
+    tu("Zużycie limitów widzi właściciel konta AI w aplikacji OpenKamil."),
+    tu("The owner of the AI account sees the usage in the OpenKamil app."),
+)
 OD_NASTEPNEGO = _z("Działa od następnego zlecenia.", "It applies from the next task.")
 ZAWSZE_PYTA = _z(
-    "Usuwanie i płatności zawsze czekają na Twoje „Zatwierdź”. Oferta, umowa, kwota, obietnica albo dane osobowe w "
+    "Usuwanie i płatności zawsze czekają na Twoje „Zatwierdź”. Oferta, umowa, zobowiązanie pieniężne albo dane osobowe w "
     "treści też dostają kartę, nawet gdy wysyłanie jest bez pytania.",
-    "Deleting and payments always wait for your “Approve”. An offer, contract, amount, promise or personal data in the "
+    "Deleting and payments always wait for your “Approve”. An offer, contract, payment commitment or personal data in the "
     "text also gets a card, even when sending is set to don’t ask.",
 )
 
@@ -199,6 +207,15 @@ class Stan:
             log.info("modele konta", exc_info=True)
             return []
 
+    @property
+    def wybrany_model(self) -> str | None:
+        """Model, który osoba sama wybrała; None: zalecany dla konta. Zapisujemy tylko wybór, bo od niego zależy, czy
+        trudną część może zrobić mocniejszy model (mocniejszy_model.py)."""
+        if self.konto is not None and self.szkic.get(MODEL, "").startswith(f"{self.konto.id}|"):
+            return self.model
+        w = self.zapis.wybor if self.zapis else None
+        return w.model if w is not None and self._zapisane_konto() else None
+
     @cached_property
     def model(self) -> str | None:
         if self.konto is None:
@@ -321,7 +338,7 @@ def _zapisz(
     if wybor is None:
         if s.konto is None:
             raise BladUstawienia(BEZ_KONTA)
-        wybor = _wybor(s, s.konto, s.model, s.wysilek)
+        wybor = _wybor(s, s.konto, s.wybrany_model, s.wysilek)
     if limit is None:
         limit, zapasowe = (s.zapis.limit, s.zapis.zapasowe) if s.zapis else ("pytaj", None)
         if zapasowe is not None and (zapasowe.dostawca, zapasowe.konto) == (wybor.dostawca, wybor.konto):
@@ -345,7 +362,7 @@ def _konto_opcji(s: Stan, id_: str) -> Konto:
 
 def _ustaw_ai(s: Stan, wybrane: frozenset[str]) -> None:
     konto = _konto_opcji(s, *wybrane)
-    _zapisz(s, _wybor(s, konto, *s.usluga.zalecane(konto.dostawca, konto.konto)))
+    _zapisz(s, _wybor(s, konto, None, s.usluga.zalecane(konto.dostawca, konto.konto)[1]))
 
 
 def _ustaw_model(s: Stan, wybrane: frozenset[str]) -> None:
@@ -357,7 +374,7 @@ def _ustaw_model(s: Stan, wybrane: frozenset[str]) -> None:
 def _ustaw_thinking(s: Stan, wybrane: frozenset[str]) -> None:
     if s.konto is None:
         raise BladUstawienia(BEZ_KONTA)
-    _zapisz(s, _wybor(s, s.konto, s.model, *wybrane))
+    _zapisz(s, _wybor(s, s.konto, s.wybrany_model, *wybrane))
 
 
 def _ustaw_limit(s: Stan, wybrane: frozenset[str]) -> None:
@@ -366,7 +383,7 @@ def _ustaw_limit(s: Stan, wybrane: frozenset[str]) -> None:
     zapasowe = None
     if rodzaj == "zapasowe":
         konto = _konto_opcji(s, reszta)
-        zapasowe = _wybor(s, konto, *s.usluga.zalecane(konto.dostawca, konto.konto))
+        zapasowe = _wybor(s, konto, None, s.usluga.zalecane(konto.dostawca, konto.konto)[1])
     _zapisz(s, limit=rodzaj, zapasowe=zapasowe)
 
 
@@ -548,6 +565,51 @@ def ile_teraz(s: Stan, u: Ustawienie) -> str:
     return polacz(*nazwy, sep=", ") if nazwy else _z("nieznane", "unknown")
 
 
+# --- zużycie limitów --------------------------------------------------------------------------------------------------
+def _data(chwila: int) -> str:
+    return f"{datetime.fromtimestamp(chwila).astimezone():%d.%m.%Y, %H:%M}"
+
+
+def _zuzycie_konta(limit: dict | None, lokalne: bool, data: Callable[[int], str]) -> str:
+    if lokalne:
+        return _z("bez limitu", "no limit")
+    czesci = []
+    for o in (limit or {}).get("okna") or ():
+        nazwa = OKNA_LIMITU.get(o["nazwa"], o["nazwa"])
+        if o.get("reset"):
+            pl, en = "{}: {}%, odnowi się {}", "{}: {}%, resets {}"
+            czesci.append(dwa_nazwy(pl, en, nazwa, o["procent"], data(o["reset"])))
+        else:
+            czesci.append(dwa_nazwy("{}: {}%", "{}: {}%", nazwa, o["procent"]))
+    if not czesci:
+        return _z("zużycie nieznane, dostawca go teraz nie podał", "usage unknown, the provider didn’t report it")
+    return polacz(*czesci, sep=" · ")
+
+
+def zuzycie(s: Stan, data: Callable[[int], str] = _data) -> str:
+    """Ile limitu zużyły połączone konta AI, z tych samych danych co aplikacja. Widzi to tylko osoba, do której należą.
+    `data`: jak pokazać chwilę odnowienia (Slack umie ją podać w strefie czytającego)."""
+    if ustawienia().polecenie_ai:
+        return ZUZYCIE_W_APLIKACJI
+    if not _moje_konto(s):
+        if s.k.wlasciciel and s.k.wlasciciel != s.k.osoba and s.k.kanal in ("slack", "discord"):
+            return dwa_nazwy(
+                "Zużycie limitów widzi {}, bo Kamil pracuje tu na koncie AI tej osoby.",
+                "{} sees the usage, because Kamil works on that person’s AI account here.",
+                f"<@{s.k.wlasciciel}>",
+            )
+        return ZUZYCIE_W_APLIKACJI
+    if not s.konta:
+        return BEZ_KONTA
+    limity = {(x["dostawca"], x["konto"]): x["limit"] for x in s.usluga.limity()}
+    wiersze = [_z("Zużycie limitów AI:", "AI usage:")]
+    for k in s.konta:
+        ile = _zuzycie_konta(limity.get((k.dostawca, k.konto)), k.dostawca == "lokalny", data)
+        teraz = _z(" (tu pracuje Kamil)", " (Kamil works here)") if k == s.konto and len(s.konta) > 1 else ""
+        wiersze.append(polacz("• ", k.nazwa, teraz, ": ", ile))
+    return polacz(*wiersze, sep="\n")
+
+
 # --- wpis człowieka ---------------------------------------------------------------------------------------------------
 @dataclass(frozen=True)
 class Wpis:
@@ -583,6 +645,16 @@ def rozpoznaj(tekst: str) -> Wpis | None:
         return None
     wartosc = _WYPELNIACZE.sub("", reszta).strip().rstrip(".!")
     return Wpis(u, wartosc) if len(wartosc.split()) <= MAX_SLOW and len(wartosc) <= MAX_ZNAKOW else None
+
+
+def z_nazwy(nazwa: str, tekst: str) -> Wpis:
+    """Wpis komendy, która sama jest nazwą ustawienia (`/model opus`): zawsze ustawienie, nigdy zlecenie."""
+    return rozpoznaj(f"{nazwa} {tekst}") or Wpis(_NAZWY[nazwa], tekst[:MAX_ZNAKOW].strip())
+
+
+def pyta_o_zuzycie(tekst: str) -> bool:
+    """`/kamil usage`. Tylko samo słowo: „zużycie prądu w listopadzie” to zwykłe zlecenie."""
+    return _prosto(tekst).strip(" ?.!") in ZUZYCIE
 
 
 def pasujace(s: Stan, u: Ustawienie, wartosc: str) -> list[Opcja]:
@@ -647,6 +719,9 @@ def zmien(k: biurko.Kto, zmiany: Mapping[str, Iterable[str]]) -> Wynik:
             s = Stan(k)
             try:
                 if z[u.id] == u.teraz(s):
+                    # Prośba o sam model, na którym Kamil i tak pracuje, to też wybór: od teraz go pilnujemy.
+                    if set(z) == {MODEL} and s.wybrany_model is None and czemu_nie(s, u) is None:
+                        u.ustaw(s, z[u.id])
                     continue
                 if (powod := czemu_nie(s, u)) is not None:
                     raise BladUstawienia(powod)
@@ -690,6 +765,8 @@ def _wykonaj(p: Praca, a: dict[str, Any]) -> str:
     wybrane = _prosto(a.get("ustawienie") or "").strip()
     if not wybrane:
         return "\n".join(["Ustawienia, które ta osoba widzi:", *(_opis_dla_kamila(s, u) for u in dostepne(s))])
+    if wybrane in ZUZYCIE:
+        return str(zuzycie(s))
     u = _NAZWY.get(wybrane)
     if u is None:
         raise BladPamieci(f"ustawienie: jedno z {', '.join(x.id for x in dostepne(s))}")
@@ -732,10 +809,14 @@ def narzedzia() -> list[Narzedzie]:
         Narzedzie(
             NARZEDZIE,
             "Pokazuje i zmienia ustawienia Kamila, gdy osoba o to prosi: konto AI, model, Thinking, język, przed czym "
-            "Kamil pyta, co robi po końcu limitu, emotkę i nowe funkcje. Bez argumentów daje listę z obecnymi "
-            "wartościami i opcjami.",
+            "Kamil pyta, co robi po końcu limitu, emotkę i nowe funkcje. Pokazuje też zużycie limitów AI i kiedy się "
+            "odnowią. Bez argumentów daje listę z obecnymi wartościami i opcjami.",
             {
-                "ustawienie": ("string", False, "ai, model, thinking, jezyk, pytania, limit, emotka albo nowosci"),
+                "ustawienie": (
+                    "string",
+                    False,
+                    "ai, model, thinking, jezyk, pytania, limit, emotka, nowosci albo zuzycie",
+                ),
                 "wartosc": ("string", False, "nazwa opcji z listy, np. nazwa modelu; puste: pokaż opcje"),
                 "wlacz": ("boolean", False, "pytania i nowosci: false wyłącza tę jedną opcję, domyślnie włącza"),
             },

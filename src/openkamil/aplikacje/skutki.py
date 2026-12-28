@@ -1,13 +1,17 @@
 """Co zrobi wywołanie w podłączonej aplikacji: odczyt, zmiana czy coś, czego nie da się cofnąć (usunięcie, płatność).
 
 Ocenia kod, nie model: po słowach w nazwie narzędzia, a przy zwykłym API po całym żądaniu (ścieżka, parametry, treść).
-W razie wątpliwości wychodzi karta zgody. To ostrożność, nie zakaz: każde żądanie da się wysłać przez kartę.
+Gdy zlecenie nie nazwało ryzykownej rzeczy, wychodzi karta zgody. To nie zakaz: każde żądanie da się wysłać przez kartę.
 """
 
 from __future__ import annotations
 
 import re
+from collections.abc import Callable
+from dataclasses import replace
 from urllib.parse import parse_qsl, unquote, urlsplit
+
+from openkamil import zgody
 
 # Słowa w nazwie narzędzia, które znaczą zmianę (gdy serwer nie oznaczył narzędzia albo oznaczył je niespójnie).
 ZMIANA = frozenset(
@@ -17,7 +21,7 @@ ZMIANA = frozenset(
     "import book schedule unschedule duplicate copy apply mark resolve reopen complete link unlink subscribe "
     "unsubscribe tag untag label upsert save store commit push fork release rollback trash erase wipe".split()
 )
-# Słowa, przy których zgoda słowami nie wystarcza: tylko przycisk na karcie.
+# Słowa o usunięciu, cofnięciu i pieniądzach: płatność czeka na kartę zawsze, reszta, gdy zlecenie jej nie nazwało.
 NISZCZY = frozenset(
     "delete remove destroy drop purge trash erase wipe revoke cancel refund pay charge transfer rollback".split()
 )
@@ -138,7 +142,7 @@ def _pola(tresc: object, glebokosc: int = 0) -> list[tuple[str, object]]:
 
 
 def nieodwracalne(adres: str, tresc: object = None) -> bool:
-    """Czy żądanie usuwa, cofa dostęp albo rusza pieniądze: wtedy zawsze karta, bez zgody słowami."""
+    """Czy żądanie usuwa, cofa dostęp albo rusza pieniądze."""
     mocne = NISZCZY | PIENIADZE
     pola = _pola(tresc)
     if set(kolejne_slowa(_sciezka(adres))) & mocne:
@@ -151,3 +155,80 @@ def nieodwracalne(adres: str, tresc: object = None) -> bool:
         if isinstance(v, str) and k == "query" and set(kolejne_slowa(v)) & mocne and re.search(r"\bmutation\b", v):
             return True
     return False
+
+
+# --- co zmieni wywołanie, dla modelu zgód -----------------------------------------------------------------------------
+_PLACI = PIENIADZE | frozenset("pay refund charge transfer".split())
+_DOSTEP = frozenset(
+    "permission permissions collaborator collaborators role roles grant share public visibility webhook webhooks token "
+    "tokens secret secrets credential credentials apikey member members access policy".split()
+)
+_RZECZ = frozenset("id ids key keys name names title number slug path nazwa tytul numer subject".split())
+_MIEJSCE = frozenset("team workspace org organization owner account limit page cursor format type".split())
+_DO_KOGO = frozenset(
+    "to cc bcc recipient recipients email emails mail channel channels user users username phone attendee attendees "
+    "guest guests member members invitee invitees collaborator role komu odbiorca odbiorcy".split()
+)
+MAX_RZECZY = 30
+# „Zamknij zgłoszenie 12” zleca zamknięcie, ale nie usunięcie: liczy się tylko przy narzędziu, które samo tak się nazywa.
+_KONCZY = {
+    "close": "zamknij zamknac zamykaj close",
+    "archive": "zarchiwizuj zarchiwizowac archiwizuj archive",
+    "end": "zakoncz zakonczyc end",
+    "terminate": "zakoncz zakonczyc rozwiaz rozwiazac terminate",
+    "revoke": "odbierz odebrac wycofaj wycofac revoke",
+}
+
+
+def _wartosci(v: object) -> list[str]:
+    if isinstance(v, bool) or v is None:
+        return []
+    if isinstance(v, dict):
+        return [x for k, y in v.items() if set(kolejne_slowa(str(k))) & (_RZECZ | _DO_KOGO) for x in _wartosci(y)]
+    if isinstance(v, list):
+        return [x for y in v for x in _wartosci(y)]
+    t = " ".join(str(v).split())
+    return [t] if 0 < len(t) <= 120 else []
+
+
+def _nazwy(v: str) -> tuple[str, ...]:
+    """„anna.nowak@firma.pl” człowiek nazwie też „Anna Nowak” albo „Anna”, a „/klienci/ala” samym „ala”."""
+    if "@" in v:
+        return (v, *zgody.imiona(re.sub(r"[._+-]+", " ", v.split("@")[0])))
+    return (v, *zgody.imiona(v.rstrip("/").rsplit("/", 1)[-1].lstrip("#@")))
+
+
+def _nazwane_pola(pola: list[tuple[str, object]], pasuje: Callable[[set[str]], bool]) -> list[tuple[str, ...]]:
+    wartosci = dict.fromkeys(x for k, v in pola if pasuje(set(kolejne_slowa(k))) for x in _wartosci(v))
+    return [_nazwy(x) for x in wartosci]
+
+
+def skutek(
+    nazwa: str, argumenty: dict, *, niszczy: bool = False, adres: str = "", czyja: str = zgody.SWOJE
+) -> zgody.Skutek:
+    """Skutek działania w podłączonej aplikacji: z jego nazwy, adresu i pól, nigdy z opisu od serwera albo od modelu."""
+    tresc = argumenty.get("tresc") if adres else argumenty
+    pola, czyny = _pola(tresc), kolejne_slowa(nazwa)
+    if adres:
+        czyny += [s for s in kolejne_slowa(_sciezka(adres)) if not s.isdigit()]
+        pola += list(_pytanie(adres))
+    czyny += [s for v in _wartosci_dzialania(pola) for s in kolejne_slowa(v)]
+    if isinstance(q := dict(pola).get("query"), str) and re.search(r"\bmutation\b", q):
+        czyny += kolejne_slowa(q)
+    slowa = set(czyny)
+    if slowa & _PLACI or rusza_pieniadze(nazwa):
+        return zgody.Skutek(frozenset({zgody.R_PLATNOSC}), czyje=czyja)
+    if niszczy or slowa & NISZCZY or (adres and nieodwracalne(adres, tresc)):
+        o_czym = (slowa - ZMIANA - NISZCZY - _MIEJSCE) | _RZECZ
+        rzecz = _nazwane_pola(pola, lambda k: bool(k & o_czym) and not (k & _MIEJSCE and not k & slowa))
+        if adres:
+            ostatni = _sciezka(adres).rsplit("/", 1)[-1]
+            rzecz = [_nazwy(ostatni)] if ostatni else []
+        czyny = tuple(x for k, v in _KONCZY.items() if k in slowa for x in v.split())
+        return replace(zgody.usuwa(*rzecz[:MAX_RZECZY], czyje=czyja), czyny=czyny)
+    if slowa & (_DOSTEP | DO_LUDZI):
+        ludzie = tuple(_nazwane_pola(pola, lambda k: bool(k & _DO_KOGO))[:MAX_RZECZY])
+        if slowa & _DOSTEP:
+            return zgody.Skutek(frozenset({zgody.R_DOSTEP}), ludzie, czyja)
+        return zgody.do_ludzi(*ludzie, czyje=czyja)
+    return zgody.Skutek(czyje=czyja)

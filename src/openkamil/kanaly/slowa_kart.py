@@ -15,7 +15,7 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING
 
-from openkamil import dwa_teksty, jezyk_wybrany, karta_zbiorcza, pytania, zastapione, zgoda
+from openkamil import dwa_teksty, jezyk_wybrany, karta_zbiorcza, pytania, tajne_pole, zastapione, zgoda
 from openkamil.db import sesja
 from openkamil.jezyk import pisze_po_angielsku
 from openkamil.jezyk_okna import po_angielsku, tytul_po_angielsku, wersja, wynik_po_angielsku, wzor_po_angielsku
@@ -66,9 +66,83 @@ def stan_pracy(j: Slowa, stan: str) -> str:
     return re.sub(r"(\*+)([^*]+)(\*+)", lambda m: f"{m[1]}{j(m[2])}{m[3]}", stan)
 
 
+PRYWATNY = "wpisane dane widzisz tylko Ty i Kamil"
+_NUMER_OSOBY = re.compile(r" \(<@\w+>\)")  # w odpowiedzi „osoba” dla Kamila; człowiek widzi samo imię i nazwisko
+BEZ_FORMULARZA = "bez odpowiedzi w {} minut Kamil pracuje dalej"
+
+
+def koniec_pytan(a: pytania.Ankieta) -> tuple[str, str]:
+    """Co widać na karcie po ostatniej odpowiedzi albo po ciszy: pogrubiony początek i dalszy ciąg."""
+    j = w_jezyku(a)
+    if pytania.CISZA in a.odpowiedzi or pytania.CZEKAM in a.odpowiedzi:
+        return j("Pracuję dalej bez odpowiedzi."), j("Jeśli ma być inaczej, napisz to w tym wątku.")
+    return j("Dzięki, mam odpowiedzi."), j("Kamil dokańcza zadanie.")
+
+
+def licznik_pytan(a: pytania.Ankieta) -> str:
+    """„Pytanie 1 z 2” i ile Kamil czeka."""
+    j, razem = w_jezyku(a), len(a.pytania)
+    if a.formularz:
+        czesci = [j("Formularz")]
+        if not a.czeka_bez_konca:
+            czesci.append(j(BEZ_FORMULARZA, pytania.CISZA_S // 60))
+        if a.prywatne:
+            czesci.append(j(PRYWATNY))
+        return " · ".join(czesci)
+    ile = j("Pytanie {} z {}", a.nr + 1, razem) if razem > 1 else j("Pytanie")
+    return f"{ile} · {j('bez odpowiedzi w {} minut Kamil wybierze sam', pytania.CISZA_S // 60)}"
+
+
+def pytanie_na_karcie(a: pytania.Ankieta) -> str:
+    """Bieżące pytanie, a przy formularzu jego tytuł: na liście spraw i w powiadomieniu."""
+    return a.tytul if a.formularz else a.biezace.tekst if a.biezace else ""
+
+
+def pola_formularza(a: pytania.Ankieta) -> list[tuple[str, str]]:
+    """(etykieta, propozycja Kamila) dla każdego pola, zanim osoba je wypełni."""
+    return [
+        (haslo_na_karcie(a, p) if p.cel else p.tekst, "" if a.prywatne else odpowiedz_na_karcie(a, p.propozycja))
+        for p in a.pytania
+    ]
+
+
+def zdecyduj_sam(a: pytania.Ankieta) -> str:
+    """Przycisk zamiast wypełniania. Hasła Kamil sam nie wybierze, więc przy samym haśle to po prostu „Nie teraz”."""
+    return w_jezyku(a)("Nie teraz" if all(p.cel for p in a.pytania) else pytania.ZDECYDUJ)
+
+
+HASLO_W_APLIKACJI = tu("Hasła tu nie wpisuj. Zapisz je w aplikacji OpenKamil na komputerze, na stronie Hasła Kamila.")
+
+KLUCZ_W_APLIKACJI = tu("Klucza tu nie wpisuj. Wpisz go w aplikacji OpenKamil: Ustawienia → Aplikacje i poczta.")
+
+
+def nie_tutaj(p: pytania.Pytanie) -> str:
+    return KLUCZ_W_APLIKACJI if tajne_pole.aplikacja(p.cel) else HASLO_W_APLIKACJI
+
+
+def haslo_na_karcie(a: pytania.Ankieta, p: pytania.Pytanie) -> str:
+    """Pole tajne: cel dużymi literami, żeby osoba widziała, do czego jest hasło, i że nie wpisuje go w rozmowie."""
+    return f"{p.tekst}: {tajne_pole.pokaz(p.cel)}. {w_jezyku(a)(nie_tutaj(p))}"
+
+
+def odpowiedzi_na_karcie(a: pytania.Ankieta) -> list[tuple[str, str]]:
+    """(pytanie, odpowiedź) do pokazania na karcie. Formularz na kanale mówi tylko, które pola są wypełnione, a pól
+    zostawionych pustych nie pokazuje: znak zrobionego przy pustym polu myli."""
+    j = w_jezyku(a)
+    return [
+        (q.tekst, j("wypełnione") if a.prywatne and o not in pytania.BEZ_WYBORU else odpowiedz_na_karcie(a, o))
+        for q, o in zip(a.pytania, a.odpowiedzi, strict=False)
+        if o not in (pytania.PUSTE, *pytania.NIE_ZAPISANO)
+    ]
+
+
 def odpowiedz_na_karcie(a: pytania.Ankieta, odpowiedz: str) -> str:
     """„Nie wiem” i „Zdecyduj sam” to słowa programu; pozostałe odpowiedzi napisał człowiek albo Kamil."""
-    return w_jezyku(a)(odpowiedz) if odpowiedz in (*pytania.STALE, pytania.W_WIADOMOSCI) else odpowiedz
+    return (
+        w_jezyku(a)(odpowiedz)
+        if odpowiedz in (*pytania.BEZ_WYBORU, *pytania.ZAPISANO)
+        else _NUMER_OSOBY.sub("", odpowiedz)
+    )
 
 
 def po_angielsku_tu(m: Miejsce, osoba: str, *najpierw: str, wszedzie: bool = False, na_koncu: str = "") -> bool:

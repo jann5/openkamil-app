@@ -31,7 +31,9 @@ _KONTRAST = re.compile(r"\b(?:ale|lecz|but|while|whereas|though|however)\b", re.
 _KONTRAST_W_SRODKU = set("jednak natomiast tylko zas however though only".split())
 
 # --- co wyłącza ---
-_OPROCZ = re.compile(r"^(?:oprocz|procz|poza|pomijajac|wylaczajac|wylaczeniem|except|excepting|excluding|unless)$")
+_OPROCZ = re.compile(
+    r"^(?:oprocz|procz|poza|minus|wyjawszy|pomijajac|wylaczajac|wylaczeniem|except|excepting|excluding|unless)$"
+)
 _WYJATEK = re.compile(r"^(?:wyjat(?:ek|k\w*)|exceptions?)$")
 _DWA_SLOWA = {
     ("chyba", "ze"),
@@ -58,6 +60,8 @@ _POKAZ = re.compile(
     r"^(?:(?:po|przed)?kaz(?:uj|yw|a)?\w*|pokaz\w*|przedstaw\w*|(?:za|do|o|s)?pyt(?:aj|ac|am|asz)\w*|konsult\w*|skonsult\w*|"
     r"uzgod\w*|uzgadn\w*|dogad\w*|show\w*|ask|consult\w*|run|clear|discuss)$"
 )
+_PYTAJ = re.compile(r"^(?:(?:za|s)?pytaj|ask)$")  # „a w Confluence pytaj”: bez „mnie”, bo to po „nie pytaj” jasne
+_PO_PYTAJ = set("o na w we przy przed do dla zanim zawsze about in on at before for with always first".split())
 _OCENIA = re.compile(
     r"^(?:zobacz\w*|widz\w*|obejrz\w*|oglad\w*|(?:prze|przy)?jrz\w*|przegl\w*|(?:prze)?czyta\w*|sprawdz\w*|zatwierdz\w*|"
     r"(?:za)?akcept\w*|potwierdz\w*|autoryz\w*|(?:z)?decyd\w*|decyzj\w*|wglad\w*|podglad\w*|zerk\w*|okiem|opini\w*|"
@@ -111,6 +115,8 @@ _KLASY = {
     "kwota": re.compile(r"^(?:cen(?:a|y|e|om|ami|ach|nik\w*)?$|kwot|koszt|stawk|pieniad|pric|amount|cost|money)"),
     "umowa": re.compile(r"^(?:umow|umow$|kontrakt|aneks|contract|agreement)"),
     "obietnica": re.compile(r"^(?:obietnic|gwaranc|promis|guarant)"),
+    "zobowiazanie": re.compile(r"^(?:zobowiaz|gwaranc|commitment|guarant)"),
+    "haslo": re.compile(r"^(?:hasl|hasel|password|pin(?:y|u|ow|s)?$)"),
     "dane_osobowe": re.compile(r"^(?:osobow|personal)"),
     "dane:dokument": re.compile(r"^(?:pesel|paszport|passport|ssn)"),
     "dane:zarobki": re.compile(r"^(?:premi|pensj|wynagrodz|zarob|salar|bonus|payroll|wage)"),
@@ -347,6 +353,8 @@ def _przez_osobe(s: list[str]) -> tuple[bool, bool]:
         zakaz = {"nie", "dont", "never", "nigdy"} & set(s) and any(map(o_czym._WYSYLA.match, s))
         bez = najpierw or {"bez", "without"} & set(s)
         return bool(zakaz and bez and (pokaz or patrzy)), True
+    if any(_PYTAJ.match(x) and (i + 1 == len(s) or s[i + 1] in _PO_PYTAJ) for i, x in enumerate(s)):
+        return True, True  # „pytaj Anię o ceny” to polecenie dla Kamila, a „o ceny pytaj” to prośba tej osoby
     return patrzy or zostaje or (najpierw and (ja or pokaz)), najpierw or zostaje or ze_mna or moja
 
 
@@ -354,6 +362,9 @@ def _z_przodu(s: list[str], nazwy: tuple[str, ...]) -> bool:
     """„Oferty pokazuj mi”: rzecz stoi przed czynnością, więc jest przeciwstawiona reszcie."""
     czyn = next((i for i, x in enumerate(s) if _POKAZ.match(x) or _OCENIA.match(x) or _czynnosc(x)), len(s))
     return any(x in nazwy and (i == 0 or s[i - 1] not in _PRZYIMEK) for i, x in enumerate(s[:czyn]))
+
+
+_JAKIE_MIEJSCE = re.compile(r"(?:folder|katalog|kalendarz|kana[lł])\w{0,4}$|(?:directory|calendar|channel)s?$")
 
 
 def wyjatki(tekst: str, *, zgoda_jest: bool = False) -> list[Cofniecie]:
@@ -367,6 +378,8 @@ def wyjatki(tekst: str, *, zgoda_jest: bool = False) -> list[Cofniecie]:
     wynik: list[Cofniecie] = []
 
     def dodaj(nazwy: tuple[str, ...], adresy: tuple[str, ...], fraza: str) -> None:
+        # „Poza folderem Faktury”: wyjątkiem są Faktury, a nie każdy folder.
+        nazwy = tuple(x for x in nazwy if not _JAKIE_MIEJSCE.match(x)) or nazwy
         if nazwy or adresy:
             wynik.append(Cofniecie(RZECZ, (*adresy, *nazwy), "", fraza))
         elif any(map(o_czym._WYSYLKI.match, o_czym.slowa(fraza))):  # „oprócz maili”

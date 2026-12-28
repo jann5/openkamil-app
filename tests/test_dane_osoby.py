@@ -7,7 +7,7 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from sqlalchemy import func, select
 
-from openkamil import config, dane_osoby, odpowiedz_plik, pamiec, rozmowy_aplikacji, szkice
+from openkamil import config, dane_osoby, decyzje, odpowiedz_plik, pamiec, rozmowy_aplikacji, szkice
 from openkamil.__main__ import migruj
 from openkamil.config import ustawienia
 from openkamil.db.modele import MiejsceTeams, ProwadzonyWatek, WiadomoscTeams, ZdarzenieRozmowy, ZlecenieWKolejce
@@ -96,6 +96,8 @@ def test_usun_moje_dane_usuwa_prywatne_a_wiedza_zespolu_zostaje(api, baza):
     _wiadomosc(moj, "UJA", "1.0", prowadzi="UJA")
     _wiadomosc(oli, "UOLA", "2.0", prowadzi="UOLA")
     _wiadomosc(oli, "UJA", "2.1")
+    for czyja in ("wlasciciel", "slack:T1:UJA", "slack:T1:UOLA"):
+        decyzje.zapisz(decyzje.Wpis(czyja, decyzje.WYSYLKA, "slack:T1:C1", decyzje.PYTAJ, udzielil=czyja))
     with sesja() as s:
         for stan in ("gotowe", "pracuje"):
             s.add(
@@ -124,6 +126,7 @@ def test_usun_moje_dane_usuwa_prywatne_a_wiedza_zespolu_zostaje(api, baza):
         (korzen / k).mkdir(parents=True)
         (korzen / k / "x.txt").write_text("x")
     (korzen / "pliki-zachowane.json").write_text('["pliki/a/x.txt"]')
+    (korzen / "pliki-foldery.json").write_text('{"pliki": {"pliki/a/x.txt": "Umowy"}}')
     sejf = korzen.parent / "sejf.json"
     sejf.write_text("{}")
     api.put("/ai/dane/konto", json={"imie": "Ania"})
@@ -131,6 +134,7 @@ def test_usun_moje_dane_usuwa_prywatne_a_wiedza_zespolu_zostaje(api, baza):
 
     assert api.post("/ai/dane/usun-moje", json={"potwierdzam": False}).status_code == 400
     w = api.post("/ai/dane/usun-moje", json={"potwierdzam": True}).json()
+    assert [d.kto for d in decyzje.czynne()] == ["slack:T1:UOLA"]
 
     assert (w["fakty"], w["instrukcje"], w["watki"], w["wiadomosci_w_rozmowach"], w["zlecenia"]) == (2, 1, 1, 1, 1)
     assert w["sejf"] is True and w["nie_udalo_sie"] == [] and baza == [True, "polaczenia"]
@@ -148,6 +152,7 @@ def test_usun_moje_dane_usuwa_prywatne_a_wiedza_zespolu_zostaje(api, baza):
         assert s.scalars(select(ZlecenieWKolejce.stan)).all() == ["pracuje"]  # trwające kończy się samo
         assert s.scalar(select(func.count()).select_from(ZdarzenieRozmowy)) == 1
     assert not (korzen / "pliki-usuniete").exists() and not (korzen / "pliki-zachowane.json").exists()
+    assert not (korzen / "pliki-foldery.json").exists()
     assert not (korzen / "pliki").exists() and not (korzen / "komputer" / "wlasne").exists()
     assert not (korzen / "poczta" / "wychodzace").exists() and not (korzen / "teams-pliki").exists()
     assert not (korzen / "wyzwalacze").exists()  # tekst stron, które kazałam obserwować

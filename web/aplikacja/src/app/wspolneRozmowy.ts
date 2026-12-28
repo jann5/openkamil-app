@@ -6,6 +6,8 @@ import { useCallback, useEffect, useRef, useState, type Dispatch, type SetStateA
 import { flushSync } from 'react-dom';
 
 import { apiAi } from '../onboarding/apiAi';
+import { sluchajOkna, type PiszeTeraz } from '../onboarding/naZywo';
+import { pilot } from '../onboarding/telefon';
 import { CZAS_NA_COFNIECIE, type DaneWatku, type WatekZapisu } from './historiaRozmow';
 import { SynchronizacjaRozmow, type PamiecSynchronizacji } from './synchronizacjaRozmow';
 
@@ -27,6 +29,12 @@ type Opcje<W> = {
   poPierwszym: (watki: W[]) => void;
   komunikat: (tekst: string) => void;
   nieZapisano: () => void;
+  /** Odpowiedź w miejscu pracy, której nikt już nie dokończy. */
+  przerwane: string;
+  /** „Usuń moje dane” zrobione na innym urządzeniu (ms) i rozmowy, które przez to stąd zniknęły. */
+  poWyczyszczeniu: (kiedy: number, ids: string[]) => void;
+  /** Telefon: co Kamil robi teraz w rozmowie podanej w `otwartaRozmowa`, najwyżej raz na sekundę. */
+  pisze?: (p: PiszeTeraz) => void;
 };
 
 export function useWspolneRozmowy<W extends WatekZapisu>(o: Opcje<W>) {
@@ -47,16 +55,20 @@ export function useWspolneRozmowy<W extends WatekZapisu>(o: Opcje<W>) {
       pokaz: (w, przerwany) => opcje.current.pokaz(w, przerwany && !o.telefon),
       poPobraniu: (w) => opcje.current.poPobraniu(w),
       komunikat: (t) => opcje.current.komunikat(t),
+      przerwane: o.przerwane,
+      poWyczyszczeniu: (kiedy, ids) => opcje.current.poWyczyszczeniu(kiedy, ids),
     });
     if (o.pamiec) s.przywroc(o.pamiec, o.watki);
     return s;
   });
 
-  const trwa = useRef(false);
+  const [naZywo, setNaZywo] = useState(false); // komputer sam mówi o zmianach; pytanie zostaje jako bezpiecznik
+  const trwa = useRef<Promise<unknown> | null>(null);
   /** Pyta komputer o zmiany i odsyła swoje. Wołane w trakcie poprzedniego pytania nic nie dokłada. */
   const teraz = useCallback(async (): Promise<boolean> => {
     if (!opcje.current.gotowe || trwa.current) return false;
-    trwa.current = true;
+    let koniec = () => {};
+    trwa.current = new Promise<void>((r) => (koniec = r));
     try {
       await sync.uzgodnij();
       setRazem(sync.razem);
@@ -69,9 +81,15 @@ export function useWspolneRozmowy<W extends WatekZapisu>(o: Opcje<W>) {
     } catch {
       return false; // Kamil jeszcze wstaje, komputer zasnął albo sieć zniknęła: następna próba zaczyna od nowa
     } finally {
-      trwa.current = false;
+      trwa.current = null;
+      koniec();
     }
   }, [sync]);
+  /** Po znaku od komputera: pytanie, które już trwa, mogło wyjść przed zmianą, więc po nim idzie następne. */
+  const poZmianie = useCallback(async () => {
+    while (trwa.current) await trwa.current;
+    return teraz();
+  }, [teraz]);
 
   const { gotowe, telefon, watki } = o;
   useEffect(() => {
@@ -85,7 +103,7 @@ export function useWspolneRozmowy<W extends WatekZapisu>(o: Opcje<W>) {
       if (!zyje) return;
       bledy = ok ? 0 : bledy + 1;
       const widac = document.visibilityState === 'visible';
-      const co = telefon ? 10_000 : widac ? 3000 : 10_000;
+      const co = naZywo ? (telefon ? 600_000 : 60_000) : telefon ? 10_000 : widac ? 3000 : 10_000;
       window.clearTimeout(t);
       if (telefon && !widac) return; // strona w tle: pytamy po powrocie
       t = window.setTimeout(() => void petla(), bledy ? Math.min(30_000, 1000 * 2 ** (bledy - 1)) : co);
@@ -102,7 +120,27 @@ export function useWspolneRozmowy<W extends WatekZapisu>(o: Opcje<W>) {
       document.removeEventListener('visibilitychange', wraca);
       window.removeEventListener('focus', wraca);
     };
-  }, [gotowe, telefon, teraz]);
+  }, [gotowe, telefon, naZywo, teraz]);
+
+  useEffect(() => {
+    if (!gotowe) return;
+    let zyje = true;
+    const przerwij = telefon
+      ? pilot.sluchajZmian({
+          zmiana: (z) => void sync.przyjmij(z).then(() => (setRazem(sync.razem), setUzgodnione((n) => n + 1)), () => void poZmianie()),
+          pisze: (p) => opcje.current.pisze?.(p),
+          niepewne: () => void poZmianie(),
+          stan: setNaZywo,
+        })
+      : undefined;
+    if (!telefon)
+      void sluchajOkna({ czekaj: apiAi.czekajNaRozmowy, odswiez: poZmianie, stan: setNaZywo, pauza: (ms) => new Promise((r) => setTimeout(r, ms)), zyje: () => zyje });
+    return () => {
+      zyje = false;
+      przerwij?.();
+      setNaZywo(false);
+    };
+  }, [gotowe, telefon, sync, poZmianie]);
 
   // Swoje zmiany chwilę po zmianie na ekranie, a usunięte rozmowy po czasie na „Cofnij”.
   useEffect(() => {
@@ -116,5 +154,8 @@ export function useWspolneRozmowy<W extends WatekZapisu>(o: Opcje<W>) {
     };
   }, [watki, gotowe, wczytane, telefon, sync]);
 
-  return { sync, teraz, razem, uzgodnione, wczytane };
+  /** Rozmowa na ekranie (null: żadna). */
+  const otwartaRozmowa = useCallback((id: string | null) => pilot.nasluch.otwarta(id), []);
+
+  return { sync, teraz, razem, uzgodnione, wczytane, naZywo, otwartaRozmowa };
 }

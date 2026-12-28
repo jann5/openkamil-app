@@ -8,6 +8,8 @@ export const zaplanowane = {
   kiedyJednorazowo: ['Jutro o 10:00', 'Za 10 minut'],
   nieUdaloSieRazy: (n: number) => `Nie udało się ${n} razy z rzędu`,
   wynikNaZywo: {
+    'w-toku': 'W toku',
+    zatrzymane: 'Zatrzymane',
     ok: 'Zrobione',
     bez_zmian: 'Nic się nie zmieniło, więc nic nie wysłał',
     blad: 'Nie udało się',
@@ -74,11 +76,31 @@ export const zaplanowane = {
         'Przeczytaj, co działo się na tym kanale przez ostatnie 7 dni, razem z wątkami, i napisz zespołowi krótkie podsumowanie tygodnia: co załatwione, co jeszcze otwarte i kto się tym zajmuje, co czeka na decyzję, o czym pamiętać w przyszłym tygodniu. Tylko to, co jest w wiadomościach; gdy tydzień był cichy, napisz to jednym zdaniem.',
     },
   },
+  /** Zadanie, które rusza przed każdym spotkaniem z Kalendarza na Macu (app/przedSpotkaniem.ts). */
+  spotkania: {
+    nazwa: 'Przygotowanie do spotkań',
+    kiedyIDokad: (chat: string | null) =>
+      `Przed każdym spotkaniem z Kalendarza na Macu Kamil napisze ${chat ? `Ci w ${chat}` : 'Ci w aplikacji'}: z kim, co ustalono i co jest otwarte.`,
+    ilePole: 'Ile wcześniej',
+    ileOpis: 'Kamil co kilka minut zagląda do kalendarza. Gdy działa na Macu, Mac musi być wtedy włączony.',
+    minut: (n: number) => `${n} min`,
+    godzin: (n: number) => `${n} godz.`,
+    nastepne: 'Przed najbliższym spotkaniem',
+    bezZmian: 'nie zbliżało się żadne nowe spotkanie',
+    wlaczono: (ile: string) => `Włączone. Kamil napisze ${ile} przed każdym spotkaniem z kalendarza.`,
+    /** Polecenie dla Kamila, idzie do niego słowo w słowo; działa też po „Uruchom teraz”. */
+    polecenie:
+      'Przygotuj mnie na najbliższe spotkanie z kalendarza: kiedy i gdzie jest, z kim, co ostatnio ustaliliśmy, co jest otwarte i po czyjej stronie, najnowszy mail i plik w tej sprawie. Krótko, do przeczytania w minutę, z linkami. Czego nie ma, tego nie zgaduj.',
+  },
   stoiTrzebaNaprawic: 'Stoi, trzeba naprawić',
   noweZadanie: 'Nowe stałe zadanie',
   aktywne: 'Aktywne',
   wstrzymane: 'Wstrzymane',
   zrobione: 'Zrobione',
+  zatrzymane: 'Zatrzymane',
+  wTokuKiedy: (kiedy: string) => `W toku · ${kiedy}`,
+  zatrzymaneKiedy: (kiedy: string) => `Zatrzymane · ${kiedy}`,
+  ostatnioZatrzymane: (kiedy: string) => `Ostatnio zatrzymane · ${kiedy}`,
   wczytuje: 'Wczytuję stałe zadania…',
   brakZadan: 'Nie masz jeszcze stałych zadań.',
   dzialaSam: 'Działa sam.',
@@ -111,6 +133,8 @@ export const zaplanowane = {
   wAplikacjiZPowiadomieniem: 'W aplikacji, z powiadomieniem',
   doCiebie: (chat: string) => `Do Ciebie w ${chat}`,
   zrobioneOpis: 'Zrobione. Zniknie z listy po tygodniu; nową porę ustawisz niżej.',
+  wTokuOpis: 'W toku. Kamil właśnie to robi.',
+  zatrzymaneOpis: 'Zatrzymane. Zniknie z listy po tygodniu; nową porę ustawisz niżej.',
   przypomnienieRaz: (kiedy: string) => `${kiedy}. Przypomnienie, jeden raz.`,
   jedenRazSam: 'Jeden raz, sam.',
   pliki: {
@@ -134,7 +158,6 @@ export const zaplanowane = {
   uruchomienia: 'Uruchomienia',
   nastepne: 'Następne',
   ostatnie: 'Ostatnie',
-  wToku: 'w toku',
   jeszczeNie: 'Jeszcze się nie uruchomiło.',
   nieZapisano: 'Nie udało się zapisać stałego zadania.',
   noweOpis: 'Napisz, co Kamil ma robić o stałej porze. Zgodę dajesz raz, teraz. Potem robi to sam.',
@@ -161,6 +184,17 @@ export const zaplanowane = {
   zapiszZadanie: 'Zapisz stałe zadanie',
   najpierwOpisz: 'Najpierw opisz, co Kamil ma robić.',
   /** „Kamil obserwuje”: rusza dopiero po zmianie strony, nowym mailu albo zmianie pliku (app/NoweObserwowanie.tsx). */
+  propozycje: {
+    tytul: 'Propozycje Kamila',
+    opis: 'Stałe zadania i przypomnienia, które Kamil zaproponował sam. Ruszają dopiero, gdy je zatwierdzisz.',
+    pominiete: 'Pominięte',
+    pominieteOpis: 'Kamil nie zapyta o nie drugi raz. Możesz do nich wrócić, kiedy chcesz.',
+    pokaz: 'Pokaż jeszcze raz',
+    odrzucona: (kiedy: string) => `Odrzucona ${kiedy}`,
+    wygasla: (kiedy: string) => `Bez odpowiedzi od ${kiedy}`,
+    pusto: 'Nie ma teraz żadnych propozycji. Gdy Kamil zauważy, że prosisz o coś regularnie, zaproponuje to tutaj i w rozmowie.',
+    czeka: (n: number) => `Czeka na decyzję: ${n}`,
+  },
   obserwuje: {
     grupa: 'Kamil obserwuje',
     nowe: 'Nowe obserwowanie',
@@ -209,6 +243,6 @@ export const zaplanowane = {
     nastepnie: 'Następnym razem',
     ostatnio: 'Ostatnio',
     jeszczeNie: 'Jeszcze nie zaglądał. Punkt wyjścia ma zapisany.',
-    wynik: { ok: 'była zmiana, Kamil zrobił swoje', bez_zmian: 'bez zmian', blad: 'nie udało się' },
+    wynik: { 'w-toku': 'w toku', zatrzymane: 'zatrzymane', ok: 'była zmiana, Kamil zrobił swoje', bez_zmian: 'bez zmian', blad: 'nie udało się' },
   },
 };

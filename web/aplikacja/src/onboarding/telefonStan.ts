@@ -70,3 +70,11 @@ export const TEKST_ETAPU: Record<Exclude<EtapZlecenia, 'przyjete'>, string> = {
 export const MAX_ODLACZONYCH = 20;
 export const idPary = (p: { pokoj: string; urz: string }) => `${p.pokoj}.${p.urz}`;
 export const dopiszOdlaczona = (lista: string[], id: string): string[] => [id, ...lista.filter((x) => x !== id)].slice(0, MAX_ODLACZONYCH);
+
+/** Co zrobić z linkiem `#para=…`. Telefon bez pary łączy się od razu, tak samo nowy kod z tego samego komputera. Przejście na inny
+ *  komputer wymaga pytania. Ikona na iPhonie na zawsze pamięta adres z dnia dodania i kodu QR nie otworzy, więc po zmianie komputera jej adres jest tylko stary. */
+export function coZLinkiem(nowa: { pokoj: string; urz: string }, t: { mam: { pokoj: string } | null; odlaczone: string[]; ikonaIos: boolean }): 'przyjmij' | 'pytaj' | 'stary' {
+  if (t.odlaczone.includes(idPary(nowa))) return 'stary';
+  if (!t.mam || t.mam.pokoj === nowa.pokoj) return 'przyjmij';
+  return t.ikonaIos ? 'stary' : 'pytaj';
+}

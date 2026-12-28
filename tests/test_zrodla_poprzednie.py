@@ -106,6 +106,7 @@ def test_wynik_i_plik_ktore_byly_na_kanale_nie_pytaja_tam_drugi_raz(zespol):  # 
         f = p.katalog_wynikow() / "zestawienie.csv"
         f.write_text("wiersz")
         p.pliki.append(f)
+        p.wybor.wskaz(f, "zestawienie")
         return czytaj("poczta_szukaj", "Oferta: 1200 zł.")(p, _)
 
     zespol.gra(z_plikiem)

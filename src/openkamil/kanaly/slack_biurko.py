@@ -29,6 +29,7 @@ from openkamil.biurko import Biurko, Gdzie
 from openkamil.db import sesja
 from openkamil.db.modele import Meta
 from openkamil.kanaly import slack_wpis, slowa_kart
+from openkamil.ludzki_tekst import do_slacka
 from openkamil.rutyny.pora import strefa_tz
 from openkamil.zdania_serwera import tu
 
@@ -519,11 +520,11 @@ def _sprawa(s: biurko.Sprawa, j: slowa_kart.Slowa, adres: str | None) -> dict:
         return _sekcja(tekst, _guzik(AKCJA_DOKONCZ, j("Dokończ"), str(s.zlecenie)))
     glowa = "Mam pytanie" if s.rodzaj == "pytanie" else "Potrzebuję Twojej pomocy"
     napis = "Odpowiedz w rozmowie" if s.rodzaj == "pytanie" else "Otwórz w rozmowie"
-    return _sekcja("\n".join(x for x in (f"*{j(glowa)}*", _czysty(s.tytul), _otworz(j, adres, napis)) if x))
+    return _sekcja("\n".join(x for x in (f"*{j(glowa)}*", _czysty(do_slacka(s.tytul)), _otworz(j, adres, napis)) if x))
 
 
 def _tytul(tytul: str, j: slowa_kart.Slowa) -> str:
-    return j(tytul) if tytul == "bez treści" else tytul
+    return j(tytul) if tytul == "bez treści" else do_slacka(tytul)
 
 
 def _prosby(b: Biurko, j: slowa_kart.Slowa, link) -> list[dict]:  # noqa: ANN001
@@ -569,10 +570,10 @@ def _stale(b: Biurko, j: slowa_kart.Slowa, en: bool) -> list[dict]:
     wynik = [_naglowek(j("Stałe zadania"))]
     for w in b.stale[:MAX_STALYCH]:
         akcja, etykieta = (AKCJA_WSTRZYMAJ, "Wstrzymaj") if w["aktywna"] else (AKCJA_WZNOW, "Wznów")
-        stan = _czysty(opis(w, en))
+        stan = _czysty(do_slacka(opis(w, en)))
         if w["id"] in b.zebrano:
             stan += f"\n{j('Mam odpowiedź od {} z {} osób.', *b.zebrano[w['id']])}"
-        wynik.append(_sekcja(f"*{_czysty(w['nazwa'])}*\n{stan}", _guzik(akcja, j(etykieta), str(w["id"]))))
+        wynik.append(_sekcja(f"*{_czysty(do_slacka(w['nazwa']))}*\n{stan}", _guzik(akcja, j(etykieta), str(w["id"]))))
     reszta = len(b.stale) - MAX_STALYCH
     return wynik + _jeszcze(j, reszta, "I jeszcze {}. Napisz „pokaż moje stałe zadania”, żeby zobaczyć wszystkie.")
 
@@ -596,7 +597,7 @@ def _gotowe(b: Biurko, j: slowa_kart.Slowa, link, strefa: str) -> list[dict]:  #
 
 
 def _do_zlecenia(z: zadania_start.Zadanie, j: slowa_kart.Slowa) -> dict:
-    return _sekcja(f"*{_czysty(z.nazwa)}*\n{_czysty(z.wynik)}", _guzik(AKCJA_ZLEC, j("Zleć"), z.id[:2000]))
+    return _sekcja(f"*{_czysty(z.nazwa)}*\n{_czysty(do_slacka(z.wynik))}", _guzik(AKCJA_ZLEC, j("Zleć"), z.id[:2000]))
 
 
 def _start(

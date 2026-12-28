@@ -1,9 +1,9 @@
-"""Dane osoby: profil konta, „Wyloguj” i „Usuń moje dane” (Ustawienia › Profil).
+"""Dane osoby: profil konta, „Wyloguj” i „Usuń moje dane” (Ustawienia › Konto).
 
 Na tym komputerze osobą jest właściciel: aplikacja i jego konta w Slacku i Teams (`pamiec_md.wlasciciel`).
 
-„Usuń moje dane” usuwa: prywatną pamięć i prywatne instrukcje (z historią zmian i źródłami), prywatne listy,
-rozmowy (wątki, które Kamil prowadził dla tej osoby, i jej wiadomości w innych wątkach), zlecenia z kolejki, wiadomości w aplikacji, stałe
+„Usuń moje dane” usuwa: prywatną pamięć i prywatne instrukcje (z historią zmian i źródłami), prywatne listy i
+panele, rozmowy (wątki, które Kamil prowadził dla tej osoby, i jej wiadomości w innych wątkach), zlecenia z kolejki, wiadomości w aplikacji, stałe
 zadania, szkice, stałe zgody i własne adresy, pliki zleceń i własny folder roboczy Kamila, konta AI (wylogowanie
 u dostawcy), skrzynki pocztowe, podłączone aplikacje, bazy i źródła wiedzy, hasła w sejfie Kamila, logowania we
 wszystkich przeglądarkach Kamila i profil konta.
@@ -30,9 +30,12 @@ from pydantic import BaseModel, Field
 from sqlalchemy import delete, func, or_, select
 
 from openkamil import (
+    instrukcja_kanalu,
     jezyk_wybrany,
+    kontakt_z_plikow,
     listy,
     nastepny_krok,
+    panele,
     pierwsze_zadanie,
     przypomnienia_listy,
     specjalisci,
@@ -40,11 +43,13 @@ from openkamil import (
     uczenie_sposob,
     wazny_mail,
     wpisy,
+    zadania_osob,
     zbieranie,
 )
 from openkamil.ai.api import tylko_lokalnie
 from openkamil.config import ustawienia
 from openkamil.db.modele import (
+    DecyzjaZgody,
     DostepFaktu,
     Fakt,
     FaktEncja,
@@ -65,7 +70,6 @@ from openkamil.db.modele import (
     ZlecenieWKolejce,
     ZrodloFaktu,
 )
-from openkamil.db.polaczenie import sesja
 from openkamil.kanaly import teams_historia
 from openkamil.kolejka import PRACUJE
 from openkamil.pamiec_api import z_okna
@@ -131,6 +135,7 @@ class Usuniete:
     fakty: int = 0
     instrukcje: int = 0
     listy: int = 0  # prywatne listy, które Kamil prowadził (listy.py)
+    panele: int = 0  # prywatne panele (panele.py)
     specjalisci: int = 0  # specjaliści tylko tej osoby (specjalisci.py)
     watki: int = 0
     wiadomosci_w_rozmowach: int = 0
@@ -151,10 +156,11 @@ class Usuniete:
 
 
 def _usun_baze(kto: Ja, u: Usuniete) -> None:
+    from openkamil import rozmowy_aplikacji
     from openkamil.rutyny import aplikacja
 
     osoby = kto.osoby
-    with sesja() as s:
+    with rozmowy_aplikacji.usuwanie_wszystkich() as s:
         ids = s.scalars(select(Fakt.id).where(Fakt.zakres == "osoba", Fakt.klucz.in_(osoby))).all()
         for model in (WersjaFaktu, ZrodloFaktu, FaktEncja, DostepFaktu):
             s.execute(delete(model).where(model.fakt.in_(ids)))
@@ -169,11 +175,16 @@ def _usun_baze(kto: Ja, u: Usuniete) -> None:
         u.instrukcje = int(s.execute(delete(Procedura).where(Procedura.id.in_(pids))).rowcount or 0)
 
         u.listy = listy.usun_osoby(s, osoby)
+        u.panele = panele.usun_osoby(s, osoby)
+        kontakt_z_plikow.usun_osoby(s, osoby)
         u.specjalisci = specjalisci.usun_osoby(s, osoby)
 
         for kanal, zespol, osoba in kto.w_komunikatorach:
             zbieranie.usun_osoby(s, kanal, zespol, osoba)
             tablica.usun_osoby(s, kanal, zespol, osoba)
+            if kanal == "slack":
+                instrukcja_kanalu.usun_osoby(s, zespol, osoba)
+                zadania_osob.usun_osoby(s, zespol, osoba)
             przypomnienia_listy.usun_osoby(s, kanal, zespol, osoba)
             watki = s.execute(
                 select(ProwadzonyWatek.rozmowa, ProwadzonyWatek.watek).where(
@@ -239,6 +250,7 @@ def _usun_baze(kto: Ja, u: Usuniete) -> None:
             puste = dict.fromkeys(("kto", "osoba", "narzedzie", "tytul", "podglad"), "")
             s.add(Szkic(id=ostatni, argumenty="{}", stan=ODRZUCONY, **puste))
         u.zgody = int(s.execute(delete(ZgodaStala).where(ZgodaStala.kto.in_(osoby))).rowcount or 0)
+        s.execute(delete(DecyzjaZgody).where(DecyzjaZgody.kto.in_(osoby)))
         s.execute(delete(WlasnyAdres).where(WlasnyAdres.kto.in_(osoby)))
         wpisy.usun_osob(s, set(osoby))
         uczenie_sposob.usun_osob(s, set(osoby))
@@ -261,19 +273,43 @@ def _pozegnaj_tablice(u: Usuniete) -> None:
 
 
 def _usun_pliki(u: Usuniete) -> None:
-    from openkamil import karty_po_restarcie, pliki_usuniete, pliki_zachowane
-    from openkamil.kanaly import pamiec_plikow
+    from openkamil import (
+        historia_pracy,
+        karty_po_restarcie,
+        pliki_foldery,
+        pliki_usuniete,
+        pliki_zachowane,
+        przeczytane,
+    )
+    from openkamil.kanaly import pamiec_plikow, slack_odebrane
+    from openkamil.projekty import rejestr, wersje
     from openkamil.przechowywanie import CZEKAJACE_NA_ZGODE, KATALOGI_PLIKOW
 
     pamiec_plikow.zapomnij_wszystko()
+    slack_odebrane.zapomnij()
+    przeczytane.zapomnij()
+    historia_pracy.zapomnij()
     karty_po_restarcie.zapomnij_okno()
     korzen = ustawienia().katalog_danych
     # „wyzwalacze”: zapisany tekst stron, które ta osoba kazała obserwować.
     foldery = (*KATALOGI_PLIKOW, *CZEKAJACE_NA_ZGODE, pliki_usuniete.KATALOG, "wyzwalacze")
     # Foldery rozmów prywatnych i zamkniętych (z kropką w nazwie): Kamil na tym komputerze pracuje tylko dla właściciela.
-    prywatne = sorted((korzen / "komputer").glob("*.*"))
+    # Strony i aplikacje zespołu też mają kropkę w nazwie folderu, ale należą do zespołu i zostają.
+    prywatne = [
+        f
+        for f in sorted((korzen / "komputer").glob("*.*"))
+        if not wersje.folder_wspolnego(f.name) or f.name.startswith(f"{WLASNY_FOLDER}.")
+    ]
     wlasne = [korzen / "komputer" / WLASNY_FOLDER, *prywatne]
-    spisy = (pliki_zachowane.PLIK, karty_po_restarcie.PLIK_OKNA, PLIK_KONTA)
+    znikaja = {f.resolve() for f in wlasne}
+    for x in rejestr.wszystkie():
+        if x.praca in znikaja:
+            try:
+                wersje.zapomnij(x)
+            except OSError:
+                log.warning("usuń moje dane: projekt %s", x.id, exc_info=True)
+                u.nie_udalo_sie.append(x.nazwa)
+    spisy = (pliki_zachowane.PLIK, pliki_foldery.PLIK, karty_po_restarcie.PLIK_OKNA, PLIK_KONTA)
     for p in [*(korzen / n for n in foldery), *wlasne, *(korzen / n for n in spisy)]:
         if not p.exists():
             continue
@@ -408,7 +444,7 @@ def wyloguj() -> dict:
     return {"konta_ai": n, "nie_udalo_sie": bledy}
 
 
-# --- API (Ustawienia › Profil) -----------------------------------------------------------------------------------------
+# --- API (Ustawienia › Konto) -----------------------------------------------------------------------------------------
 router = APIRouter(prefix="/ai/dane", tags=["dane osoby"], dependencies=[Depends(tylko_lokalnie), Depends(z_okna)])
 
 

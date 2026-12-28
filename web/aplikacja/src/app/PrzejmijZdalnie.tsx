@@ -1,7 +1,7 @@
 /* „Przejmij przeglądarkę”, gdy Kamil działa na serwerze. Obraz karty i ruchy człowieka idą tym samym zaszyfrowanym
    kanałem co rozmowa (telefon.ts), więc hasła nie zna ani przekaźnik, ani Kamil. */
 import { useEffect, useId, useRef, useState } from 'react';
-import { CircleNotch, X } from '../ui/ikony';
+import { CircleNotch, Oko, X } from '../ui/ikony';
 import { tloZamyka, useOkno } from '../onboarding/parts';
 import type { KanalOkna } from '../onboarding/pomoc';
 import { pilot } from '../onboarding/telefon';
@@ -14,10 +14,15 @@ const CO_MS = 700;
 const W_TLE_MS = 3000;
 
 /** `kanal`: jednorazowe wejście osoby z zespołu (pomoc.ts), inaczej sparowany telefon. */
-type Props = { bilet: string; kanal?: KanalOkna; onKoniec: (stan: 'zrobione' | 'anulowane' | null) => void; onClose: () => void };
+type Props = { bilet: string; kanal?: KanalOkna; onKoniec: (stan: 'zrobione' | 'anulowane' | null) => void; onClose: () => void; /** „Pokaż Kamilowi” (PokazKamilowi.tsx): Kamil patrzy, a człowiek może wpisać inny adres. */ pokaz?: { adres: (adres: string) => Promise<unknown> } };
 
-export function PrzejmijZdalnie({ bilet, kanal = pilot, onKoniec, onClose }: Props) {
-  const okno = useOkno(onClose);
+export function PrzejmijZdalnie({ bilet, kanal = pilot, onKoniec, onClose: zamknijOkno, pokaz }: Props) {
+  // Pokazu nie da się zgubić przypadkiem: zamknięcie w trakcie pyta i kasuje zapis.
+  const onClose = () => {
+    if (!pokaz || koniec) return zamknijOkno();
+    if (!k?.krokow || window.confirm(T.pokaz.porzucic)) porzuc();
+  };
+  const okno = useOkno(() => onClose());
   const tid = useId();
   const [k, setK] = useState<Klatka>();
   const [obraz, setObraz] = useState<string>();
@@ -26,6 +31,7 @@ export function PrzejmijZdalnie({ bilet, kanal = pilot, onKoniec, onClose }: Pro
   const [konczy, setKonczy] = useState(false);
   const [tekst, setTekst] = useState('');
   const [lista, setLista] = useState<Lista>();
+  const [adres, setAdres] = useState('');
   const ekran = useRef<HTMLDivElement>(null);
   const img = useRef<HTMLImageElement>(null);
   const zywy = useRef(true);
@@ -171,17 +177,34 @@ export function PrzejmijZdalnie({ bilet, kanal = pilot, onKoniec, onClose }: Pro
     }
   };
 
+  const porzuc = () => {
+    zywy.current = false;
+    void kanal.koniecOkna(bilet, 'anulowane').catch(() => {}); // gdy nie dojdzie, Kamil sam skasuje zapis po kilku minutach
+    zamknijOkno();
+  };
+  const przejdz = () => {
+    const cel = adres.trim();
+    if (!cel || !pokaz) return;
+    litery.oproznij();
+    kolejka.current = kolejka.current.then(() =>
+      pokaz.adres(cel).then(() => {
+        setAdres('');
+        odswiez.current();
+      }, blad),
+    );
+  };
+
   const t = T.przejmij.zdalnie;
   return (
-    <div className="ka-modal" {...tloZamyka(onClose)}>
+    <div className="ka-modal" {...(pokaz ? {} : tloZamyka(onClose))}>
       <div ref={okno} tabIndex={-1} className="ka-dlg ka-podglad" role="dialog" aria-modal="true" aria-labelledby={tid}>
         <header className="ka-dlg-head">
           <div>
             <h2 id={tid}>
               {k?.barwa && <span className="ka-barwa" style={{ background: k.barwa }} aria-hidden="true" />}
-              {k?.tytul ?? T.przejmij.przegladarka}
+              {pokaz ? T.pokaz.nazwa : (k?.tytul ?? T.przejmij.przegladarka)}
             </h2>
-            <p>{koniec ? '' : t.jak}</p>
+            <p>{koniec ? '' : pokaz ? T.pokaz.jak : t.jak}</p>
           </div>
           <button type="button" className="ka-ib" onClick={onClose} aria-label={T.przejmij.zamknijPodglad}>
             <X size={18} />
@@ -200,6 +223,25 @@ export function PrzejmijZdalnie({ bilet, kanal = pilot, onKoniec, onClose }: Pro
           </>
         ) : (
           <>
+            {pokaz && (
+              <div className="ka-pokaz-pasek">
+                <span className="ka-pokaz-znak">
+                  <Oko size={16} /> {T.pokaz.patrzy}
+                </span>
+                <span>{T.pokaz.kroki(k?.krokow ?? 0)}</span>
+                <form
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    przejdz();
+                  }}
+                >
+                  <input value={adres} onChange={(e) => setAdres(e.target.value)} placeholder={T.pokaz.innaStrona} aria-label={T.pokaz.innaStrona} inputMode="url" autoComplete="off" autoCapitalize="off" autoCorrect="off" spellCheck={false} />
+                  <button type="submit" className="ka-tool-btn" disabled={!adres.trim()}>
+                    {T.pokaz.przejdz}
+                  </button>
+                </form>
+              </div>
+            )}
             <p className="ka-podglad-strona" aria-live="polite">
               <b>{k?.strona}</b>
               {stan && <span role="alert">{stan}</span>}
@@ -253,11 +295,11 @@ export function PrzejmijZdalnie({ bilet, kanal = pilot, onKoniec, onClose }: Pro
               </button>
             </form>
             <footer className="ka-podglad-stopka">
-              <button type="button" className="ka-tool-btn" onClick={() => void zakoncz('anulowane')} disabled={konczy}>
+              <button type="button" className="ka-tool-btn" onClick={() => (pokaz ? onClose() : void zakoncz('anulowane'))} disabled={konczy}>
                 {T.wspolne.anuluj}
               </button>
-              <button type="button" className="ka-pill" onClick={() => void zakoncz('zrobione')} disabled={konczy || !obraz}>
-                {konczy && <CircleNotch size={14} className="ka-spin" />} {T.wspolne.gotowe}
+              <button type="button" className="ka-pill" onClick={() => void zakoncz('zrobione')} disabled={konczy || (!obraz && !pokaz)}>
+                {konczy && <CircleNotch size={14} className="ka-spin" />} {pokaz ? T.pokaz.zakoncz : T.wspolne.gotowe}
               </button>
             </footer>
           </>

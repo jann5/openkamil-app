@@ -1,6 +1,7 @@
 """Na kanale liczy się język bieżącej wiadomości i wątku, a Kamil mówi o przyciskach tak, jak widzi je człowiek."""
 
 import asyncio
+from types import SimpleNamespace
 
 import pytest
 
@@ -34,7 +35,7 @@ def popraw(monkeypatch):
                 z = Zdarzenie("slack", "T1", "C1", watek, Rodzaj.WIADOMOSC, f"{len(noty)}.{i}", "UANIA", tekst)
                 assert dziennik.dopisz(s, z, watek)
             s.commit()
-        Rozmowa.popraw(object.__new__(Rozmowa), Miejsce("slack", "T1", "C1", "t"), "UANIA", "x", uwaga, prywatna)
+        Rozmowa(SimpleNamespace(nazwa="slack")).popraw(Miejsce("slack", "T1", "C1", "t"), "UANIA", "x", uwaga, prywatna)
         return noty[-1].split(" „")[0]
 
     return popraw

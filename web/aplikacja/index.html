@@ -4,6 +4,8 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta name="robots" content="noindex" />
+    <!-- Ramki z podglądem pokazują tylko strony z tego komputera: treść w ramce nie wyśle niczego, przechodząc pod obcy adres. -->
+    <meta http-equiv="Content-Security-Policy" content="frame-src 'self' blob: http://127.0.0.1:* http://localhost:* http://*.localhost:*" />
     <title>OpenKamil</title>
     <link rel="icon" href="./favicon.svg" type="image/svg+xml" />
   </head>

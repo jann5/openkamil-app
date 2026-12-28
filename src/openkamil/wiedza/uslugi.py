@@ -17,7 +17,9 @@ from __future__ import annotations
 
 import base64
 import json
+import logging
 import os
+import re
 import secrets
 import threading
 import time
@@ -29,15 +31,19 @@ from typing import TYPE_CHECKING
 from cryptography.exceptions import InvalidTag
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 
-from openkamil import czego_brakuje, karta_zbiorcza, naprawy
+from openkamil import czego_brakuje, dostepy, karta_zbiorcza, naprawy, zgody
+from openkamil.aplikacje import skutki
 from openkamil.aplikacje.narzedzia_aplikacji import rodzaj as rodzaj_aplikacji
+from openkamil.aplikacje.skutki import kolejne_slowa
 from openkamil.bazy.polaczenia import _klucz
 from openkamil.config import ustawienia
-from openkamil.jezyk_okna import dwa
+from openkamil.jezyk_okna import dwa, polacz
 from openkamil.pamiec import WLASCICIEL
 from openkamil.szkice import Podglad
 from openkamil.wiedza import mcp
 from openkamil.wiedza.mcp import BladWiedzy, BrakDostepu
+
+log = logging.getLogger(__name__)
 
 if TYPE_CHECKING:
     from openkamil.narzedzia import Narzedzie, Praca
@@ -345,6 +351,7 @@ def dokoncz(stan_: str, kod: str | None, wydawca: str | None = None, blad: str |
         konto=None,
         cloud_id=None,
     )
+    dostepy.dziala(u.id, u.nazwa)
     _sesje.pop(u.id, None)
     _listy.pop(u.id, None)
     _uzupelnij_konto(u)
@@ -585,8 +592,8 @@ def lista_narzedzi(p: Praca, a: dict) -> str:
         grupy[rodzaj(u, n)].append(wpis)
     wynik: dict = {"usluga": u.nazwa, "konto": _rekord(u.id).get("konto"), "odczyt (wiedza_czytaj)": grupy["czyta"]}
     if zmiany:
-        wynik["zmiany przez kartę zgody (wiedza_zmien)"] = grupy["zmienia"]
-        wynik["usuwanie i cofanie dostępu, tylko przycisk na karcie (wiedza_usun)"] = grupy["niszczy"]
+        wynik["zmiany (wiedza_zmien)"] = grupy["zmienia"]
+        wynik["usuwanie i cofanie dostępu (wiedza_usun)"] = grupy["niszczy"]
     elif grupy["zmienia"] or grupy["niszczy"]:
         ile = len(grupy["zmienia"]) + len(grupy["niszczy"])
         wynik["zmiany"] = (
@@ -629,14 +636,48 @@ def _podglad(p: Praca, a: dict, chciany: str) -> Podglad:
     if len(szczegoly) > 6000:
         szczegoly = szczegoly[:6000] + "\n…"
     if chciany == "niszczy":
+        a["_tytul"] = _tytul(u, a["argumenty"])
+        co = polacz(a["_tytul"], szczegoly, sep="\n") if a["_tytul"] else szczegoly
         return Podglad(
             f"Usunąć albo cofnąć dostęp w {u.nazwa}?",
-            dwa("{}: {}. Tego nie da się łatwo cofnąć.\n\n{}", u.nazwa, nazwa, szczegoly),
+            dwa("{}: {}. Tego nie da się łatwo cofnąć.\n\n{}", u.nazwa, nazwa, co),
             dokad=u.nazwa,
         )
     return Podglad(
         ETYKIETY.get(nazwa, f"Zmienić dane w {u.nazwa}?"), f"{u.nazwa}: {nazwa}\n\n{szczegoly}", dokad=u.nazwa
     )
+
+
+_ODCZYT_TYTULU = {"notion": ("notion-fetch", "id"), "confluence": ("getConfluencePage", "pageId")}
+_TYTUL = re.compile(r"""\btitle\\?["']?\s*[:=]\s*\\?["']([^"'\\]{1,200})""")
+
+
+def _tytul(u: Usluga, argumenty: dict) -> str:
+    """Tytuł usuwanej strony, wzięty z usługi: człowiek nazywa stronę tytułem, a nie numerem. Bez niego decyduje karta."""
+    narzedzie, pole = _ODCZYT_TYTULU.get(u.id, ("", ""))
+    pasuje = [k for k in argumenty if set(kolejne_slowa(k)) & {"id", "url"} and "cloud" not in kolejne_slowa(k)]
+    if len(pasuje) != 1 or not isinstance(argumenty[pasuje[0]], str | int):
+        return ""
+    try:
+        n = _narzedzie_uslugi(u.id, narzedzie)
+        a = _argumenty(u, n, {pole: str(argumenty[pasuje[0]])})
+        w = _wywolaj(u.id, "tools/call", {"name": narzedzie, "arguments": a}, narzedzie)
+        return m[1] if (m := _TYTUL.search(json.dumps(w, ensure_ascii=False).replace('\\"', '"'))) else ""
+    except Exception:  # noqa: BLE001  (bez tytułu człowiek zobaczy kartę)
+        log.info("nie odczytano tytułu usuwanej strony", exc_info=True)
+        return ""
+
+
+def _skutek_zmiany(_p: Praca, a: dict) -> zgody.Skutek:
+    return skutki.skutek(a["narzedzie"], a["argumenty"])
+
+
+def _skutek_usuniecia(_p: Praca, a: dict) -> zgody.Skutek:
+    if tytul := a.get("_tytul"):
+        return zgody.usuwa(
+            (tytul, *(str(v) for v in a["argumenty"].values() if isinstance(v, str))), co=dwa("usuwa „{}”", tytul)
+        )
+    return skutki.skutek(a["narzedzie"], a["argumenty"], niszczy=True)
 
 
 def podglad_zmiany(p: Praca, a: dict) -> Podglad:
@@ -706,8 +747,7 @@ def narzedzia() -> list[Narzedzie]:
         ),
         Narzedzie(
             "wiedza_zmien",
-            "Utwórz albo zmień stronę lub komentarz w Notion albo Confluence. Zmiana dzieje się dopiero po zgodzie "
-            "człowieka.",
+            "Utwórz albo zmień stronę lub komentarz w Notion albo Confluence. Zleconą zmianę robi od razu.",
             {
                 "usluga": USLUGA,
                 "narzedzie": ("string", True, "narzędzie do zmian z wiedza_narzedzia, np. notion-update-page"),
@@ -716,6 +756,7 @@ def narzedzia() -> list[Narzedzie]:
             zmien,
             "Przed zmianą istniejącej strony przeczytaj ją wiedza_czytaj. Dopisz tylko to, o co proszą.",
             podglad=podglad_zmiany,
+            skutek=_skutek_zmiany,
             razem=karta_zbiorcza.lista,
             w_zakresie="zmieniać strony i wpisy w bazie wiedzy",
             w_katalogu=True,
@@ -724,19 +765,20 @@ def narzedzia() -> list[Narzedzie]:
         ),
         Narzedzie(
             "wiedza_usun",
-            "Usuń stronę, komentarz albo dane, albo cofnij komuś dostęp w Notion lub Confluence. Dzieje się dopiero, "
-            "gdy człowiek kliknie Zatwierdź na karcie.",
+            "Usuń stronę, komentarz albo dane, albo cofnij komuś dostęp w Notion lub Confluence. Gdy zlecenie nazwało tę "
+            "rzecz i kazało ją usunąć, dzieje się od razu; w innym razie czeka na kartę.",
             {
                 "usluga": USLUGA,
                 "narzedzie": ("string", True, "narzędzie z grupy „usuwanie” w wiedza_narzedzia"),
                 "argumenty": ({"type": "object"}, True, "argumenty tego narzędzia według wiedza_narzedzia"),
             },
             usun,
-            "Najpierw przeczytaj, co usuwasz (wiedza_czytaj), i napisz człowiekowi, co dokładnie zniknie.",
+            "Najpierw przeczytaj, co usuwasz (wiedza_czytaj). W odpowiedzi podaj, co dokładnie zniknęło i czy da się to "
+            "przywrócić z kosza usługi.",
             podglad=podglad_usuniecia,
             w_katalogu=True,
             wlaczone=wlaczone,
             dla=_moze_zmieniac,
-            tylko_karta=True,
+            skutek=_skutek_usuniecia,
         ),
     ]

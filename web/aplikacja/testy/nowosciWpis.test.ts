@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
-import { opisWpisu, type Wpis } from '../src/app/nowosciWpis.ts';
+import { CZESCI_WPISU, opisWpisu, type Wpis } from '../src/app/nowosciWpis.ts';
 
 const en = { nowe: ['new'], ulepszone: ['better'] };
 const wpis: Wpis = { id: 'a', data: '2026-12-22', nowe: ['nowe'], ulepszone: ['lepsze'], en };
@@ -26,5 +26,11 @@ test('angielskie okno z zepsutym albo pustym en: polski opis', () => {
 
 test('najnowszy wpis w pliku ma opis w obu językach', () => {
   const [w] = JSON.parse(readFileSync(new URL('../../../desktop/nowosci.json', import.meta.url), 'utf8')) as Wpis[];
-  assert.notDeepEqual(opisWpisu(w, 'en').nowe, opisWpisu(w, 'pl').nowe);
+  // Poprawka może mieć samo „Naprawione”, więc sprawdzamy każdą część, którą ma polski opis.
+  const czesci = CZESCI_WPISU.filter((c) => opisWpisu(w, 'pl')[c]?.length);
+  assert.ok(czesci.length);
+  for (const c of czesci) {
+    assert.equal(opisWpisu(w, 'en')[c]?.length, w[c]?.length, c);
+    assert.notDeepEqual(opisWpisu(w, 'en')[c], w[c], c);
+  }
 });

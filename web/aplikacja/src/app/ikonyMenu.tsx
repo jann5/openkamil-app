@@ -1,6 +1,6 @@
 /* Wspólne dodatki do menu z menuElementow.ts: ikony, pobieranie z menu i skok do pola na otwieranym ekranie. */
 import type { ReactNode } from 'react';
-import { ArrowsClockwise, Check, Clock, DownloadSimple, EnvelopeSimple, FilePdf, FolderOpen, Graj, Historia, Iskry, Kopiuj, Naprawa, NotePencil, Odlacz, Oko, Paperclip, Pauza, PencilSimple, Pin, Piorun, Plus, Dzwonek, Przywroc, Trash, UsersThree } from '../ui/ikony';
+import { ArrowsClockwise, Check, Clock, DownloadSimple, EnvelopeSimple, FilePdf, Folder, FolderOpen, Graj, Historia, Iskry, Kopiuj, Naprawa, NotePencil, Odlacz, Oko, Paperclip, Pauza, PencilSimple, Pin, Piorun, Plus, Dzwonek, Przywroc, Trash, UsersThree } from '../ui/ikony';
 import { ID_WIECEJ, type ListaMenu } from './menuLogika';
 
 const S = 16;
@@ -13,6 +13,11 @@ const IKONY: Record<string, ReactNode> = {
   dolacz: <Paperclip size={S} />,
   wyslij: <EnvelopeSimple size={S} />,
   pobierz: <DownloadSimple size={S} />,
+  folder: <Folder size={S} />,
+  przypnij: <Pin size={S} />,
+  odepnij: <Pin size={S} />,
+  wlacz: <Graj size={S} />,
+  wylacz: <Pauza size={S} />,
   zachowaj: <Pin size={S} />,
   usun: <Trash size={S} />,
   uruchom: <Graj size={S} />,
@@ -28,6 +33,7 @@ const IKONY: Record<string, ReactNode> = {
   uzyj: <NotePencil size={S} />,
   dodaj: <Plus size={S} />,
   przypomnij: <Dzwonek size={S} />,
+  polacz: <Plus size={S} />,
   sprawdz: <Naprawa size={S} />,
   ponownie: <ArrowsClockwise size={S} />,
   domyslne: <Check size={S} />,

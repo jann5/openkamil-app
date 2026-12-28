@@ -1,0 +1,39 @@
+{
+  "uwaga": "Klucze tylko do testu zgodności protokol.py i urzadzeniaProtokol.ts.",
+  "komputer": {
+    "prywatny": "toiQUjnrEIAj28888H2zWHGaLHNU6Ruy8OzSfHQsCM4",
+    "publiczny": "BEKeBTNKRW8ySKxcE7XjyQJaPgu0rYa6GCyQ7lSWhp9W489bMPBVOewaIE1QbJm3A2We_fifwSkmZAoblCLce60",
+    "id": "b77eb37fba437b7ae6e7371229d41865",
+    "chwilowy_prywatny": "u1p5_jKUNRnwgWb_RxKEc58ZXEj3x83EajwUg_wE9hs",
+    "chwilowy": "BD4X7FmhTyp7rChOFcwyZIdMzVwJHWevY6zrUbGFYh4rYCuWEtp95YXmgnu9yUABJElmErRiHJc3JAtMFUDn--8"
+  },
+  "urzadzenie": {
+    "jwk": {
+      "kty": "EC",
+      "crv": "P-256",
+      "x": "tTIwgY9pxq1ss7v7ldZf9pEtASuL2hogc3nmqArKYX8",
+      "y": "6ApJAbBJUd4ZVbg52Mt_DwQOkq4krND7AbdUQjpWQIQ",
+      "d": "YWHWIi3UN92vNr-VR_otlr46Qol9ihOBJEiuHYBXNIM"
+    },
+    "klucz": "BLUyMIGPacatbLO7-5XWX_aRLQEri9oaIHN55qgKymF_6ApJAbBJUd4ZVbg52Mt_DwQOkq4krND7AbdUQjpWQIQ",
+    "podpis": "BMnxBldJHg9RCzKhr442hDVp5BQp5dbIjSUEdpK0RgYwrVwBPwRUOhD47hddSNL4fpx9J432GNRwVC92z-MtkLs",
+    "nazwa": "Telefon Żółć 📱",
+    "jezyk": "pl"
+  },
+  "cyfry": {
+    "nr": "56b0291ba3779248da6e911170625ed4",
+    "los_urzadzenia": "AvJLJRpooFYvUGeJtyq0YxLXtSB4_cVvmPjO4OwAux0",
+    "los_komputera": "dDhPHtb1Ki12ifegs7lpXlsMMRzyh2lOnFrQKHSq8l0",
+    "zobowiazanie": "Hzk_RH4vfi2ILC74i0LOPosy_DufaBqNPjW5RSnbtTA",
+    "sesja": "jjKtMqHRU0r4fERssJ4K_vHKh_4HmQ5Mv3lsxVlTew8",
+    "cyfry": "2127"
+  },
+  "kod": {
+    "pokoj": "ccb0e7c2543ddead2d74d3d496080ed4",
+    "sekret": "qFDor82wHkEOkIfNrkJDg2ay51KH9Ocz7t3IdjzXJds",
+    "odcisk": "3W_N_Ek_nHV1ubppa-5ITGgq0p0rjTi_13rFY6uojkI",
+    "klucz": "DbvEvv-k_O95KeaqzEZe6nh6wZLFqSBwuV57-q5HHwE",
+    "sesja": "Yyey8ORs8RG_GWpeyPfeiRtvkqSsYeUbknFCeJMDPdE",
+    "od_komputera": "WExsVrAWtACd8RJmjl0-LKZ4ikMV7DCipNqIx9dRmyvuiaXpJLRqWu9JylO6THeC5SPb_b8ivOnatossWm_Fth8"
+  }
+}

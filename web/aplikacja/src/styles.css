@@ -1,8 +1,8 @@
 /*
  * Aplikacja OpenKamil: konfiguracja.
  * Miary i układ:
- * kolumna 620 px, tytuł 32 px, tekst 13/14/15 px, zaokrąglenia 6/8/12 px, przyciski wyboru 96 px.
- * Kolory ze strony OpenKamil. Kobalt tylko na drobnych sygnałach.
+ * kolumna 620 px, tytuł 38 px krojem nagłówków strony, tekst 13/14/16 px, przyciski i pola 48 px z rogiem 6 px.
+ * Kolory i przyciski ze strony OpenKamil: główny przycisk kobaltowy, na ciemnym biały.
  */
 
 :root {
@@ -21,15 +21,20 @@
   --border-strong: rgb(12 16 48 / 0.14);
   --hover: rgb(12 16 48 / 0.045);
 
+  --btn: var(--accent);
+  --btn-ink: #ffffff;
+  --btn-hover: var(--ink);
+
   --text-sm: 13px;
   --text-md: 14px;
   --text-lg: 15px;
-  --text-display: 32px;
+  --text-display: 38px;
   --r-sm: 6px;
   --r-md: 8px;
   --r-lg: 12px;
 
   --font-sans: "Instrument Sans Variable", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --font-display: "Newsreader Variable", Georgia, "Times New Roman", serif;
   --font-mono: "IBM Plex Mono", ui-monospace, "SF Mono", Menlo, monospace;
   --ease: cubic-bezier(0.22, 1, 0.36, 1);
 }
@@ -115,13 +120,10 @@ button {
   display: flex;
   flex-direction: column;
   box-sizing: content-box;
-  border: 1px solid rgb(255 255 255 / 0.7);
-  border-radius: 18px;
-  padding: 36px 40px 40px;
-  background: rgb(255 255 255 / 0.9);
-  box-shadow: 0 1px 2px rgb(12 16 48 / 0.06), 0 24px 60px rgb(12 16 48 / 0.16);
-  backdrop-filter: blur(24px) saturate(1.2);
-  -webkit-backdrop-filter: blur(24px) saturate(1.2);
+  border-radius: 16px;
+  padding: 40px 48px 48px;
+  background: var(--bg);
+  box-shadow: 0 1px 2px rgb(12 16 48 / 0.06), 0 24px 64px rgb(12 16 48 / 0.18);
   animation: ok-in 220ms var(--ease);
 }
 
@@ -137,11 +139,15 @@ button {
 }
 
 .ok-account-row {
-  min-height: 28px;
+  min-height: 36px;
   display: flex;
   align-items: center;
   gap: 8px;
-  margin-bottom: 28px;
+  margin-bottom: 24px;
+}
+
+.ok-account-row > .mark {
+  color: var(--accent);
 }
 
 .ok-account {
@@ -164,21 +170,21 @@ button {
 }
 
 .ok-back {
-  width: 28px;
-  height: 28px;
+  width: 36px;
+  height: 36px;
   display: grid;
   place-items: center;
-  margin-right: 3px;
+  margin-left: -10px; /* strzałka stoi równo z tytułem, a nie jej pole kliknięcia */
   border: 0;
-  border-radius: 999px;
+  border-radius: var(--r-sm);
   padding: 0;
   background: transparent;
-  color: var(--ink-3);
+  color: var(--ink-2);
 }
 
 .ok-back:hover {
   background: var(--hover);
-  color: var(--ink-2);
+  color: var(--ink);
 }
 
 .mark-tile {
@@ -187,10 +193,12 @@ button {
 }
 
 .ok-setup h1 {
+  font-family: var(--font-display);
   font-size: var(--text-display);
-  font-weight: 560;
-  letter-spacing: -0.035em;
-  line-height: 1.1;
+  font-weight: 420;
+  font-variation-settings: "opsz" 60;
+  letter-spacing: -0.022em;
+  line-height: 1.08;
   text-wrap: balance;
 }
 
@@ -202,8 +210,8 @@ button {
   max-width: 540px;
   margin-top: 12px;
   color: var(--ink-2);
-  font-size: var(--text-lg);
-  line-height: 1.55;
+  font-size: 16px;
+  line-height: 1.5;
   text-wrap: pretty;
 }
 
@@ -211,31 +219,30 @@ button {
 
 .ok-routes {
   display: grid;
-  gap: 10px;
-  margin-top: 30px;
+  gap: 12px;
+  margin-top: 32px;
 }
 
 .ok-route {
   width: 100%;
-  min-height: 96px;
+  min-height: 88px;
   display: grid;
-  grid-template-columns: 48px minmax(0, 1fr) 20px;
+  grid-template-columns: 44px minmax(0, 1fr) 20px;
   align-items: center;
-  gap: 15px;
-  border: 1px solid var(--border-strong);
-  border-radius: var(--r-lg);
-  padding: 15px 17px;
+  gap: 16px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 16px;
   background: var(--bg);
   color: var(--ink);
   text-align: start;
   transition:
-    border-color 120ms ease,
-    background-color 120ms ease,
-    transform 120ms ease;
+    border-color 160ms ease,
+    background-color 160ms ease;
 }
 
-/* Ostatni ekran: pierwsze zadanie jednym kliknięciem, pod nim zwykłe wejścia. */
-.ok-pierwsze {
+/* Ostatni ekran: pierwsze zadanie jednym kliknięciem, pod nim zwykłe wejścia. Tylko lista (ul): pierwsze konto AI ma tę samą klasę na innym elemencie. */
+ul.ok-pierwsze {
   margin-top: 28px;
   border: 1px solid var(--border-strong);
   border-radius: var(--r-lg);
@@ -243,11 +250,11 @@ button {
   overflow: hidden;
 }
 
-.ok-pierwsze li + li {
+ul.ok-pierwsze li + li {
   border-top: 1px solid var(--line);
 }
 
-.ok-pierwsze button {
+ul.ok-pierwsze button {
   width: 100%;
   min-height: 64px;
   display: grid;
@@ -261,31 +268,31 @@ button {
   text-align: left;
 }
 
-.ok-pierwsze button:hover {
+ul.ok-pierwsze button:hover {
   background: var(--surface);
 }
 
-.ok-pierwsze button:focus-visible {
+ul.ok-pierwsze button:focus-visible {
   outline-offset: -3px;
 }
 
-.ok-pierwsze span {
+ul.ok-pierwsze span {
   grid-row: 1 / 3;
   display: grid;
   color: var(--accent);
 }
 
-.ok-pierwsze b {
+ul.ok-pierwsze b {
   font-weight: 600;
 }
 
-.ok-pierwsze small {
+ul.ok-pierwsze small {
   grid-area: 2 / 2;
   color: var(--ink-3);
   font-size: var(--text-sm);
 }
 
-.ok-pierwsze button > svg {
+ul.ok-pierwsze button > svg {
   grid-area: 1 / 3 / 3;
   color: var(--ink-3);
 }
@@ -296,30 +303,34 @@ button {
 
 .ok-routes.is-male .ok-route {
   min-height: 72px;
+  padding-block: 12px;
 }
 
 .ok-route:hover {
-  border-color: var(--ink-3);
-  background: var(--surface);
-  transform: translateY(-1px);
+  border-color: var(--accent);
 }
 
 .ok-route:active {
-  transform: translateY(0);
+  background: var(--accent-soft);
 }
 
 .ok-route-icon {
   position: relative;
-  width: 46px;
-  height: 46px;
+  width: 44px;
+  height: 44px;
   display: grid;
   place-items: center;
   box-sizing: border-box;
+  border-radius: 10px;
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+/* Znaki marek (Slack, Teams) są rysowane na białe tło, także w ciemnym wyglądzie. */
+.ok-route-icon.is-znak {
   border: 1px solid var(--border);
-  border-radius: 12px;
   background: #fff;
-  box-shadow: 0 1px 2px rgb(12 16 48 / 0.06);
-  color: var(--ink);
+  color: #0c1030;
 }
 
 /* Znak OpenKamil sam jest kafelkiem, więc bez ramki. */
@@ -331,13 +342,8 @@ button {
 }
 
 .ok-route.is-main {
-  border-color: var(--ink);
-  box-shadow: inset 0 0 0 0.5px var(--ink), 0 8px 22px rgb(12 16 48 / 0.08);
-}
-
-.ok-route.is-main:hover {
-  border-color: var(--ink);
-  background: var(--bg);
+  border-color: var(--accent);
+  box-shadow: inset 0 0 0 1px var(--accent);
 }
 
 .ok-route-copy {
@@ -353,51 +359,69 @@ button {
 .ok-route-copy small {
   color: var(--ink-3);
   font-size: var(--text-sm);
-  line-height: 17px;
+  line-height: 18px;
 }
 
 .ok-route-arrow {
   color: var(--ink-3);
-  transition: transform 120ms ease;
+  transition:
+    color 160ms ease,
+    transform 160ms var(--ease);
+}
+
+.ok-route:hover .ok-route-arrow,
+.ok-route.is-main .ok-route-arrow {
+  color: var(--accent);
 }
 
 .ok-route:hover .ok-route-arrow {
-  transform: translateX(2px);
+  transform: translateX(3px);
 }
 
 /* ---------- Formularz ---------- */
 
 .ok-form {
   display: grid;
-  gap: 15px;
-  margin-top: 28px;
+  gap: 16px;
+  margin-top: 32px;
 }
 
 .ok-field {
   display: grid;
-  gap: 7px;
-  color: var(--ink-2);
+  gap: 8px;
+  color: var(--ink);
   font-size: var(--text-sm);
   font-weight: 560;
 }
 
 .ok-field input {
   width: 100%;
-  min-height: 43px;
+  min-height: 48px;
   box-sizing: border-box;
   border: 1px solid var(--border-strong);
-  border-radius: var(--r-lg);
+  border-radius: var(--r-sm);
   outline: 0;
-  padding: 11px 12px;
+  padding: 11px 14px;
   background: var(--bg);
   color: var(--ink);
-  font-size: var(--text-md);
+  font-size: 16px;
   font-weight: 400;
+  transition:
+    border-color 160ms ease,
+    box-shadow 160ms ease;
+}
+
+.ok-field input:hover {
+  border-color: var(--ink-3);
+}
+
+.ok-field input[aria-invalid='true'] {
+  border-color: var(--zle, #a3262b);
 }
 
 .ok-field input:focus {
-  border-color: var(--ink-3);
-  background: var(--surface);
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 18%, transparent);
 }
 
 .ok-field input::placeholder {
@@ -415,7 +439,7 @@ button {
 }
 
 .ok-inline .ok-small {
-  min-height: 43px;
+  min-height: 48px;
   padding-inline: 16px;
 }
 
@@ -578,6 +602,34 @@ button {
   color: #fff;
 }
 
+/* Zgody Maca. */
+.ok-dostep {
+  margin-top: 22px;
+  padding: 0;
+  list-style: none;
+}
+
+.ok-dostep-wszystkie {
+  margin-top: 20px;
+}
+
+.ok-dostep-nie {
+  color: var(--ink-3);
+  font-size: var(--text-sm);
+}
+
+.ok-dostep-info {
+  margin: 14px 2px 0;
+  color: var(--ink-3);
+  font-size: var(--text-sm);
+  line-height: 1.45;
+}
+
+.ok-dostep-info.is-wazne {
+  color: var(--ink);
+  font-weight: 560;
+}
+
 .ok-mono {
   font-family: var(--font-mono);
 }
@@ -702,8 +754,8 @@ button {
   display: flex;
   justify-content: flex-end;
   align-items: center;
-  gap: 9px;
-  margin-top: 20px;
+  gap: 12px;
+  margin-top: 28px;
 }
 
 .ok-actions .ok-later {
@@ -711,7 +763,7 @@ button {
 }
 
 .ok-form .ok-actions {
-  margin-top: 5px;
+  margin-top: 8px;
 }
 
 /* Aplikacja przy kroku komunikatora: dopisek, nie wybór. */
@@ -731,36 +783,44 @@ button {
 
 /* Wyjście awaryjne: można iść dalej bez komunikatora, ale to nie jest główna droga. */
 .ok-later {
-  min-height: 40px;
-  border: 0;
-  border-radius: var(--r-md);
-  padding: 0 12px;
+  min-height: 48px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--r-sm);
+  padding: 0 20px;
   background: none;
-  color: var(--ink-2);
+  color: var(--ink);
   font: inherit;
-  font-size: var(--text-sm);
-  font-weight: 500;
-  text-decoration: underline;
-  text-decoration-color: var(--border-strong);
-  text-underline-offset: 3px;
+  font-size: var(--text-lg);
+  font-weight: 600;
+  text-decoration: none;
+  transition:
+    border-color 160ms ease,
+    background-color 160ms ease;
 }
 
-.ok-later:hover {
-  color: var(--ink);
-  text-decoration-color: currentColor;
+.ok-later:hover:not(:disabled) {
+  border-color: var(--ink);
 }
 
 .ok-save {
   min-width: 180px;
-  min-height: 40px;
-  border: 1px solid var(--ink);
-  border-radius: var(--r-md);
-  padding: 10px 18px;
-  background: var(--ink);
-  color: #fff;
-  font-size: var(--text-md);
-  font-weight: 620;
-  transition: transform 160ms ease;
+  min-height: 48px;
+  border: 1px solid var(--btn);
+  border-radius: var(--r-sm);
+  padding: 10px 24px;
+  background: var(--btn);
+  color: var(--btn-ink);
+  font-size: var(--text-lg);
+  font-weight: 600;
+  transition:
+    border-color 160ms ease,
+    background-color 160ms ease,
+    transform 160ms ease;
+}
+
+.ok-save:hover:not(:disabled) {
+  border-color: var(--btn-hover);
+  background: var(--btn-hover);
 }
 
 .ok-header + .ok-save {
@@ -971,17 +1031,20 @@ button {
   .ok-setup {
     width: 100%;
     box-sizing: border-box;
-    border-radius: 16px;
-    padding: 24px 18px 22px;
+    padding: 20px 20px 24px;
+  }
+
+  .ok-account-row {
+    margin-bottom: 16px;
   }
 
   .ok-setup h1 {
-    font-size: 28px;
+    font-size: 32px;
   }
 
   .ok-route {
-    grid-template-columns: 46px minmax(0, 1fr) 18px;
-    gap: 13px;
+    grid-template-columns: 44px minmax(0, 1fr) 18px;
+    gap: 12px;
     padding: 14px;
   }
 
@@ -1081,8 +1144,15 @@ button {
   background: none;
   color: var(--accent);
   font: inherit;
+  font-weight: 560;
   text-decoration: underline;
+  text-decoration-color: color-mix(in srgb, currentColor 35%, transparent);
+  text-underline-offset: 3px;
   cursor: pointer;
+}
+
+.ok-link:hover {
+  text-decoration-color: currentColor;
 }
 
 .ok-sr {
@@ -1267,6 +1337,14 @@ a.ok-small.ok-pobierz {
   max-width: 460px;
 }
 
+.ok-nie-dziala .ok-wsieci-wpis {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  max-width: none;
+}
+
 /* ---------- Pasek strony nad konfiguracją (tylko w przeglądarce) ---------- */
 
 .ok-screen:has(> .ok-site) {
@@ -1284,13 +1362,6 @@ a.ok-small.ok-pobierz {
   align-items: center;
   gap: 4px;
   height: 56px;
-  padding: 0 10px 0 18px;
-  border: 1px solid rgb(255 255 255 / 0.7);
-  border-radius: 14px;
-  background: rgb(255 255 255 / 0.78);
-  box-shadow: 0 1px 2px rgb(12 16 48 / 0.05), 0 12px 32px rgb(12 16 48 / 0.1);
-  backdrop-filter: blur(20px) saturate(1.2);
-  -webkit-backdrop-filter: blur(20px) saturate(1.2);
 }
 
 .ok-site-logo {
@@ -1354,9 +1425,8 @@ a.ok-small.ok-pobierz {
 
   .ok-site {
     top: 12px;
-    width: calc(100% - 24px);
+    width: calc(100% - 40px);
     height: 52px;
-    padding-left: 14px;
   }
 }
 
@@ -1364,6 +1434,7 @@ a.ok-small.ok-pobierz {
 
 .ok-inst {
   display: grid;
+  margin-top: 28px;
   gap: 18px;
 }
 
@@ -1802,6 +1873,12 @@ ul.ok-pierwsze {
     width: 44px;
   }
 
+  .ok-back {
+    width: 44px;
+    height: 44px;
+    margin-left: -14px;
+  }
+
   .ok-small {
     min-height: 44px;
   }
@@ -1877,8 +1954,40 @@ ul.ok-pierwsze {
   margin-top: 20px;
 }
 
-.ok-setup > .ok-err {
-  margin-top: 16px;
+/* Co poszło nie tak: spokojny pasek ze znakiem, a nie sam czerwony tekst. */
+.ok-setup > .ok-err,
+.ok-setup > .ok-form > .ok-err {
+  position: relative;
+  margin-top: 20px;
+  border-radius: var(--r-sm);
+  padding: 12px 16px 12px 44px;
+  background: color-mix(in srgb, var(--zle, #a3262b) 8%, transparent);
+  color: var(--zle, #a3262b);
+  font-size: var(--text-md);
+  line-height: 1.45;
+  text-wrap: pretty;
+}
+
+.ok-setup > .ok-form > .ok-err {
+  margin-top: 0;
+}
+
+.ok-setup > .ok-err::before,
+.ok-setup > .ok-form > .ok-err::before {
+  content: "!";
+  content: "!" / "";
+  position: absolute;
+  top: 13px;
+  left: 16px;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: var(--zle, #a3262b);
+  color: var(--bg);
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 18px;
+  text-align: center;
 }
 
 .ok-sr-drobne {
@@ -1889,6 +1998,21 @@ ul.ok-pierwsze {
 
 .ok-setup > .ok-sr-drobne {
   margin-top: 18px;
+}
+
+/* Jedyny link do „Własny serwer” przy ofercie: ma być pod ręką, a nie w oczy. */
+.ok-wl-link {
+  margin-top: 16px;
+  font-size: var(--text-sm);
+  line-height: 1.5;
+}
+
+.ok-wl-link .ok-link {
+  color: var(--ink-3);
+}
+
+.ok-wl-link .ok-link:hover {
+  color: var(--ink);
 }
 
 .ok-sr-czekam {
@@ -1939,6 +2063,300 @@ ul.ok-pierwsze {
 .ok-sr-etapy .is-teraz {
   color: var(--ink);
   font-weight: 560;
+}
+
+/* ---------- „Własny serwer” (onboarding/WlasnySerwer.tsx) ---------- */
+
+.ok-wl-glowne {
+  display: grid;
+  gap: 14px;
+  margin-top: 22px;
+}
+
+.ok-wl-kod {
+  min-width: 0;
+  margin: 0;
+  padding: 12px 14px;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+  border: 1px solid var(--border);
+  border-radius: var(--r-md);
+  background: var(--surface);
+  color: var(--ink);
+  font: 500 13px/1.6 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  user-select: all;
+}
+
+.ok-wl-kod:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.ok-wl-przyciski {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+
+.ok-wl-przyciski button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+}
+
+.ok-wl-czas {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 4px 16px;
+  color: var(--ink-2);
+  font-size: var(--text-md);
+}
+
+.ok-wl-czas time {
+  color: var(--ink);
+  font-weight: 560;
+}
+
+.ok-wl-polecenia {
+  display: grid;
+  gap: 18px;
+  margin-top: 22px;
+}
+
+.ok-wl-polecenie > p {
+  margin-bottom: 7px;
+  color: var(--ink-2);
+  font-size: var(--text-md);
+  line-height: 1.45;
+}
+
+.ok-setup > .ok-wl-polecenie {
+  margin-top: 22px;
+}
+
+.ok-wl-polecenie > div {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 8px;
+}
+
+.ok-wl-polecenie .ok-small {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.ok-wl-polecenie .ok-wl-blad {
+  grid-column: 1 / -1;
+}
+
+.ok-wl-blad {
+  flex-basis: 100%;
+  color: var(--zle, #a3262b);
+  font-size: var(--text-sm);
+  line-height: 1.45;
+}
+
+.ok-wl-szczegoly {
+  display: grid;
+  margin-top: 18px;
+  border-top: 1px solid var(--border);
+}
+
+.ok-wl-szczegoly .ok-wl-wiecej {
+  border-bottom: 1px solid var(--border);
+}
+
+.ok-setup > .ok-wl-wiecej {
+  margin-top: 14px;
+}
+
+.ok-wl-wiecej summary {
+  padding: 11px 0;
+  border-radius: 6px;
+  color: var(--ink);
+  font-size: var(--text-md);
+  font-weight: 520;
+  cursor: pointer;
+}
+
+.ok-wl-wiecej ul,
+.ok-wl-granice ul {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  padding: 0 0 0 20px;
+  list-style: disc;
+  color: var(--ink-2);
+  font-size: var(--text-md);
+  line-height: 1.5;
+}
+
+.ok-wl-wiecej > ul:last-child,
+.ok-wl-wiecej > p,
+.ok-wl-wiecej > div {
+  margin-bottom: 14px;
+}
+
+.ok-wl-wiecej > p {
+  margin-top: 8px;
+  color: var(--ink-2);
+  font-size: var(--text-md);
+  line-height: 1.5;
+}
+
+.ok-wl-stopka {
+  display: grid;
+  gap: 6px;
+  margin-top: 26px;
+  padding-top: 16px;
+  border-top: 1px solid var(--border);
+  color: var(--ink-3);
+  font-size: var(--text-sm);
+  line-height: 1.5;
+}
+
+.ok-setup > .ok-wl-lewo {
+  justify-content: flex-start;
+}
+
+.ok-wl-prawo {
+  text-align: right;
+}
+
+.ok-setup > .ok-wl-prawo {
+  margin-top: 8px;
+}
+
+.ok-wl-procent {
+  color: var(--ink-3);
+  font-weight: 400;
+}
+
+.ok-wl-pasek {
+  display: block;
+  height: 4px;
+  margin-top: 8px;
+  overflow: hidden;
+  border-radius: 2px;
+  background: var(--border);
+}
+
+.ok-wl-pasek i {
+  display: block;
+  height: 100%;
+  background: var(--accent);
+  transform-origin: left;
+  transition: transform 0.4s ease-out;
+}
+
+.ok-wl-uwaga,
+.ok-wl-dobrze {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 10px;
+  margin-top: 22px;
+  padding: 12px 14px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-md);
+  background: var(--surface);
+  color: var(--ink);
+  font-size: var(--text-md);
+  line-height: 1.5;
+}
+
+.ok-wl-uwaga svg,
+.ok-wl-dobrze svg {
+  margin-top: 2px;
+}
+
+.ok-wl-dobrze svg {
+  color: var(--ok);
+}
+
+.ok-wl-kroki {
+  display: grid;
+  gap: 22px;
+  margin: 26px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.ok-wl-kroki > li {
+  display: grid;
+  grid-template-columns: 26px minmax(0, 1fr);
+  gap: 14px;
+}
+
+.ok-wl-kroki > li > span {
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  border: 1px solid var(--border-strong);
+  border-radius: 50%;
+  color: var(--ink-2);
+  font-size: var(--text-sm);
+  font-weight: 560;
+}
+
+.ok-wl-kroki h2,
+.ok-wl-granice h2 {
+  margin: 0;
+  color: var(--ink);
+  font-size: var(--text-lg);
+  font-weight: 560;
+  line-height: 26px;
+}
+
+.ok-wl-kroki li p {
+  margin-top: 2px;
+  color: var(--ink-2);
+  font-size: var(--text-md);
+  line-height: 1.5;
+}
+
+.ok-wl-kroki .ok-small {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 10px;
+}
+
+.ok-wl-tutaj {
+  margin-top: 10px;
+}
+
+.ok-wl-granice {
+  margin-top: 26px;
+}
+
+.ok-wl-granice ul {
+  margin-top: 6px;
+}
+
+@media (max-width: 620px) {
+  .ok-wl-przyciski > button {
+    flex: 1 1 100%;
+    min-height: 46px;
+  }
+}
+
+@media (pointer: coarse) {
+  .ok-wl-wiecej summary {
+    padding: 12px 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ok-wl-pasek i {
+    transition: none;
+  }
 }
 
 /* Ekran zakupu (onboarding/WyborPlanu.tsx): lewa strona mówi, co się kupuje, prawa ile się płaci. */
@@ -2670,14 +3088,17 @@ html:has(.ok-ciemny):not(:has(.ok-nad)) {
 }
 
 .ok-ciemny {
-  --bg: #1b1f33;
-  --surface: #23283f;
-  --ink: #eef0fa;
-  --ink-2: #c3c8de;
-  --ink-3: #9aa1bf;
-  --line: #333955;
-  --accent: #9aabff;
-  --accent-soft: #262d52;
+  --bg: #10142f;
+  --surface: #171c3d;
+  --ink: #f1f3ff;
+  --ink-2: #c3c8e4;
+  --ink-3: #979dbf;
+  --line: #2a3058;
+  --accent: #8fa2ff;
+  --accent-soft: #1d2450;
+  --btn: #ffffff;
+  --btn-ink: #0c1030;
+  --btn-hover: #dfe4ff;
   --ok: #3ecb7c;
   --zle: #ff9a9e;
   --border: rgb(255 255 255 / 0.1);
@@ -2694,17 +3115,9 @@ html:has(.ok-ciemny):not(:has(.ok-nad)) {
 }
 
 .ok-ciemny .ok-setup {
-  border-color: rgb(255 255 255 / 0.1);
-  background: rgb(20 23 40 / 0.93);
-  box-shadow: 0 24px 60px rgb(0 0 0 / 0.45);
+  box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.08), 0 24px 64px rgb(0 0 0 / 0.45);
 }
 
-.ok-ciemny .ok-site {
-  border-color: rgb(255 255 255 / 0.1);
-  background: rgb(20 23 40 / 0.82);
-}
-
-.ok-ciemny .ok-save,
 .ok-ciemny .ok-small.is-dark,
 .ok-ciemny .ok-done svg,
 .ok-ciemny .ok-check {
@@ -2725,7 +3138,6 @@ html:has(.ok-ciemny):not(:has(.ok-nad)) {
   border-color: rgb(255 255 255 / 0.34);
 }
 
-.ok-ciemny .ok-route-icon:not(:has(.mark-tile)),
 .ok-ciemny .ok-tile {
   border-color: var(--border);
   background: #fff;
@@ -2748,13 +3160,7 @@ html:has(.ok-ciemny):not(:has(.ok-nad)) {
 }
 
 .ok-ciemny.ok-zakup {
-  --bg: #10142f;
   --miekkie: #171c3d;
-  --ink: #f1f3ff;
-  --ink-2: #c3c8e4;
-  --ink-3: #979dbf;
-  --line: #2a3058;
-  --accent: #8fa2ff;
 }
 
 .ok-ciemny.ok-zakup .ok-sr-zamow:not(.is-nieczynny) {

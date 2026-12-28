@@ -39,6 +39,8 @@ log = logging.getLogger(__name__)
 OKNO_SERII_S = 3.0
 # Najdłużej tyle praca czeka z wysyłką i z końcem na rozstrzygnięcie, czy nowa wiadomość to poprawka do niej.
 CZEKAJ_NA_OCENE_S = 50.0
+MAX_CZYNNOSCI = 60
+MAX_FORMULARZ = 12000  # znaków danych z formularza dołożonych w trakcie pracy
 
 
 class Zmiana(str):
@@ -148,6 +150,10 @@ def slowa_z_reszty(zmiany: list[str]) -> str:
     return "\n\n".join(s for s in slowa_po_zmianach(("",), zmiany) if s)
 
 
+# (tekst dla modelu, wołane gdy go dostał, wołane gdy już nie dostanie)
+_Zawiadomienie = tuple[str, Callable[[], None], Callable[[], None]]
+
+
 class Sterowanie:
     def __init__(self, id_: int | None = None, *, zatrzymywalne: bool = True):
         self.id = id_
@@ -155,33 +161,64 @@ class Sterowanie:
         self.zatrzymywalne = zatrzymywalne
         # Kto chce wiedzieć, co Kamil robi w tej chwili (okno, telefon, wiadomość „Kamil pracuje…”).
         self.przy_czynnosci: list[Callable[[Czynnosc], None]] = []
+        self._czynnosci: list[Czynnosc] = []  # bez powtórzeń, w kolejności (`zrobione`)
         self.zatrzymane = threading.Event()
         self.wycofane = False  # osoba usunęła swoją prośbę: zatrzymane bez propozycji „Wznów”
+        self.trwa_od = time.monotonic()  # od kiedy praca trwa: miejsce krótkiej prośbie oddaje najpierw najdłuższa
+        self.prosby: set[str] = set()  # krótka prośba czeka na miejsce tej pracy: „kolejka” albo „konto”
         self._lock = threading.Lock()
         self._zapis_lock = threading.Lock()
         self._procesy: list[subprocess.Popen] = []
         self._czekajace: list[Zmiana] = []  # model jeszcze ich nie dostał
         self._w_drodze: dict[str, list[Zmiana]] = {}  # wysłane do programu na żywo, jeszcze bez potwierdzenia
         self._pokazane: list[Zmiana] = []  # dołożone do wyniku narzędzia: nadal niedostarczone
+        self._dawne: list[Zmiana] = []  # dostarczone w poprzedniej próbie (`wczytaj`)
         self._w_turze: list[Zmiana] = []  # w poleceniu przebiegu, który trwa
         self._na_zywo: Callable[[str, str], None] | None = None  # (id, tekst) na wejście działającego programu AI
+        # Wiadomości od OpenKamila (skończył się program w tle), osobno od słów osoby: nie są zgodą ani dopiskiem.
+        self._zawiadomienia: list[_Zawiadomienie] = []
+        self._zawiadomienia_w_drodze: dict[str, _Zawiadomienie] = {}
+        self._nie_doszly: list[Callable[[], None]] = []  # po `zamknij`: czekają, aż zlecenie ma zapisany stan
+        self.przyjmij_pliki: Callable[[tuple[Path, ...]], None] | None = None  # pliki programu, który skończył
+        self.odpisz_pod: Callable[[str], None] | None = None  # odpowiedź pod pytaniem zadanym w trakcie pracy
+        self.juz_oddane: Callable[[], bool] | None = None  # to zadanie dało już osobie jakiś wynik
+        # „Zatrzymaj” dla wszystkiego innego tej osoby w tym wątku; oddaje, co zatrzymał.
+        self.zatrzymaj_w_watku: Callable[[], list[str]] | None = None
         self.przy_dopisku: Callable[[list[str]], str | None] | None = None  # słowa osoby do zgody wprost (Praca.slowa)
         self.dopiski: list[Zmiana] = []  # wszystkie zmiany tego zlecenia, w kolejności
         self.przy_zmianie: Callable[[list[dict]], None] | None = None  # trwały zapis przy zleceniu (kolejka)
+        # Długie zadanie (kolejka): sesja programu AI od pierwszej chwili, żeby po restarcie do niej wrócić, i znak, że
+        # praca posunęła się naprzód, żeby próby i czekania sprzed tego kroku nie liczyły się przeciw niej.
+        self.przy_sesji: Callable[[object], None] | None = None
+        # Formularz (id ankiety) pokazany człowiekowi od razu, a praca idzie dalej (formularz.py). False: nie da się.
+        self.przy_formularzu: Callable[[str], bool] | None = None
+        self.daj_pliki: Callable[[Path], None] | None = None  # pliki z formularza do załączników tej pracy
+        # Załączniki rozmowy z aplikacji dla pracy, która zaczęła się bez nich (formularze_okna.py):
+        self.przyjmij_katalog: Callable[[Path], None] | None = None
+        self.przy_postepie: Callable[[str], None] | None = None
+        self.przy_przerwie: Callable[..., None] | None = None  # między przebiegami: oddaje miejsce czekającym
+        self.przy_zatrzymaniu: Callable[[], None] | None = None  # „Zatrzymaj” zapisane od razu (kolejka)
         self.dociagnij: Callable[[], object] | None = None  # pobiera dosłane pliki do załączników zlecenia
         self._zamkniete = False  # praca skończona: kolejne dopiski to już nowe zlecenie
         self._w_ocenie = 0  # wiadomości osoby, o których jeszcze nie wiadomo, czy to poprawki do tej pracy
         self._ocenione = threading.Condition(self._lock)
+        self.napisano: float | None = (
+            None  # kiedy osoba napisała tę wiadomość (sekundy unix); None: to dalszy ciąg pracy
+        )
         self.odlozone = False  # konto AI miało wyczerpany limit, zanim praca ruszyła: kolejka odkłada zlecenie
         self.odloz_do: float | None = None  # kiedy limit się odnowi (sekundy unix), jeśli wiadomo
         self.przerwanie: Przerwanie | None = None  # dlaczego praca stanęła i co jest zrobione (openkamil.przerwanie)
         self.ok: bool | None = None  # wynik pracy według wykonawcy (None: nie wiadomo)
         self.blad: str | None = None  # co poszło nie tak, prostymi słowami (dla alarmu rutyny)
         self.slad: str | None = None  # klucz niedokończonej pracy (slad_pracy.py), gdy zlecenie nie jest z kolejki
+        self.ponownie = False  # to kolejna próba przerwanej pracy (powtorki.py)
+        # Wraca po zwykłej przerwie (limit, przeciążenie): ponownie tylko wtedy, gdy nie ta sama sesja modelu.
+        self.po_czekaniu = False
         self.rutyna: int | None = None  # uruchomienie rutyny: wpis z wynikiem sprawdza zgodę (rutyny.zgody_rutyn)
         self.doszlo = False  # osoba ma już wynik
         self.oddane: str | None = None  # wynik rutyny, który doszedł do osoby (rutyny/przebieg.py)
         self.gotowe_pliki: tuple[Path, ...] = ()  # pliki tego wyniku, dla następnego uruchomienia
+        self.zostaja: tuple[Path, ...] = ()  # zrobione w tej pracy i niewysłane człowiekowi (wybor_plikow.py)
         self.cisza: str | None = None  # rutyna skończona bez wiadomości: co sprawdzone
         self.notatka: str | None = None  # notatka Kamila dla następnego uruchomienia rutyny
         # Źródła treści spoza kanału (rutyny/pochodzenie.py), na żywo z pracy. Puste: jeszcze niczego nie czytał, więc
@@ -199,6 +236,15 @@ class Sterowanie:
         self.nieoddane: NieOddane | None = None
         self.po_oddaniu: Callable[[], None] | None = None  # poprawia wiadomość „Kamil pracuje…”, gdy łącze wróci
 
+    def popros_o_miejsce(self, kto: str) -> None:
+        self.prosby.add(kto)
+
+    def odwolaj_prosbe(self, kto: str | None = None) -> None:
+        if kto is None:
+            self.prosby.clear()
+        else:
+            self.prosby.discard(kto)
+
     @property
     def czy_zatrzymane(self) -> bool:
         return self.zatrzymane.is_set()
@@ -213,6 +259,11 @@ class Sterowanie:
 
     def zatrzymaj(self) -> None:
         self.zatrzymane.set()
+        if self.przy_zatrzymaniu is not None:
+            try:
+                self.przy_zatrzymaniu()
+            except Exception:
+                log.exception("zapis zatrzymania")
         with self._lock:
             procesy = list(self._procesy)
             self._ocenione.notify_all()
@@ -250,11 +301,17 @@ class Sterowanie:
 
     def czynnosc(self, c: Czynnosc) -> None:
         """Kamil użył narzędzia: mówimy, co teraz robi, każdemu, kto patrzy na tę pracę."""
+        if c not in self._czynnosci[-MAX_CZYNNOSCI:]:
+            self._czynnosci = [*self._czynnosci[1 - MAX_CZYNNOSCI :], c]
         for pokaz in list(self.przy_czynnosci):
             try:
                 pokaz(c)
             except Exception:
                 log.exception("czynność do pokazania")
+
+    def zrobione(self, *, szczegol: bool = True) -> tuple[str, ...]:
+        """Czynności z tej pracy po kolei, dla tego, co po niej (krok_a_wynik.py)."""
+        return tuple(dict.fromkeys(c.tekst(szczegol=szczegol) for c in self._czynnosci))
 
     def zapisz(self) -> None:
         if self.przy_zmianie is None:
@@ -268,12 +325,23 @@ class Sterowanie:
                 log.exception("zapis dopisków zlecenia")
 
     def wczytaj(self, zapisane: list[dict]) -> None:
-        """Zmiany z poprzedniej próby (restart, „Dokończ”, limit konta): nowa sesja ich nie zna."""
-        stare = [Zmiana(z["tekst"], z.get("slowa"), z.get("cofa") or "") for z in zapisane if z.get("tekst")]
+        """Zmiany z poprzedniej próby (restart, „Dokończ”, limit konta). Te, które model już dostał, nie są nowe: wracana
+        sesja je ma, a świeżej podajemy je jako wcześniejsze (`dawne`). Reszta czeka jak każda nowa."""
+        stare = [
+            Zmiana(z["tekst"], z.get("slowa"), z.get("cofa") or "", bool(z.get("dostarczona")))
+            for z in zapisane
+            if z.get("tekst")
+        ]
         with self._lock:
             self.dopiski[:0] = stare
-            self._czekajace[:0] = stare
+            self._czekajace[:0] = [z for z in stare if not z.dostarczona]
+            self._dawne = [z for z in stare if z.dostarczona]
         self.zapisz()
+
+    def dawne(self) -> list[Zmiana]:
+        """Zmiany, które model dostał w poprzedniej próbie."""
+        with self._lock:
+            return list(self._dawne)
 
     def dopisz(self, tekst: str) -> bool:
         """False: zlecenie zatrzymane albo już skończone, więc zmiana tu nie trafi."""
@@ -295,6 +363,33 @@ class Sterowanie:
         if wyslij is not None:
             self._wyslij(wyslij, id_, [z])
         return True
+
+    def zawiadom(self, tekst: str, doszlo: Callable[[], None], nie_doszlo: Callable[[], None]) -> bool:
+        """Wiadomość OpenKamila dla pracy w toku: na żywo albo w wyniku następnego narzędzia. False: praca już się
+        kończy. `nie_doszlo`: przyjęta, ale model jej nie dostał przed końcem."""
+        wpis: _Zawiadomienie = (tekst, doszlo, nie_doszlo)
+        with self._lock:
+            if self._zamkniete or self.zatrzymane.is_set():
+                return False
+            wyslij, id_ = self._na_zywo, str(uuid.uuid4())
+            if wyslij is None:
+                self._zawiadomienia.append(wpis)
+                return True
+            self._zawiadomienia_w_drodze[id_] = wpis
+        try:
+            wyslij(id_, tekst)
+        except Exception:  # noqa: BLE001  (program właśnie się kończy: pójdzie z wynikiem narzędzia albo po końcu)
+            with self._lock:
+                if wraca := self._zawiadomienia_w_drodze.pop(id_, None):
+                    self._zawiadomienia.append(wraca)
+        return True
+
+    def odbierz_zawiadomienia(self) -> list[str]:
+        with self._lock:
+            nowe, self._zawiadomienia = self._zawiadomienia, []
+        for _, doszlo, _ in nowe:
+            _bez_bledu(doszlo)
+        return [tekst for tekst, _, _ in nowe]
 
     @property
     def skonczone(self) -> bool:
@@ -461,15 +556,18 @@ class Sterowanie:
             wziete = self._w_drodze.pop(id_, None) if isinstance(id_, str) else None
             for z in wziete or ():
                 z.dostarczona = True
+            zawiadomienie = self._zawiadomienia_w_drodze.pop(id_, None) if isinstance(id_, str) else None
         if wziete:
             self.zapisz()
-        return wziete is not None
+        if zawiadomienie:
+            _bez_bledu(zawiadomienie[1])
+        return wziete is not None or zawiadomienie is not None
 
     def koniec_tury(self) -> bool:
         """Program AI skończył turę. True: nic nie jest w drodze, więc można zamknąć mu wejście (proces się skończy).
         False: dopisek czeka w programie i zaraz zacznie kolejną turę w tej samej sesji."""
         with self._lock:
-            if self._w_drodze:
+            if self._w_drodze or self._zawiadomienia_w_drodze:
                 return False
             self._na_zywo = None
             return True
@@ -481,6 +579,8 @@ class Sterowanie:
             wraca = [t for teksty in self._w_drodze.values() for t in teksty]
             self._w_drodze.clear()
             self._czekajace[:0] = wraca
+            self._zawiadomienia += self._zawiadomienia_w_drodze.values()
+            self._zawiadomienia_w_drodze.clear()
 
     def zamknij(self) -> list[str]:
         """Koniec pracy: zmiany, których nie udało się dostarczyć (do nowego zlecenia), i żadnych nowych."""
@@ -495,7 +595,26 @@ class Sterowanie:
             ]
             self._w_drodze.clear()
             self._czekajace, self._pokazane, self._w_turze = [], [], []
-            return reszta
+            nieoddane = [*self._zawiadomienia_w_drodze.values(), *self._zawiadomienia]
+            self._zawiadomienia_w_drodze.clear()
+            self._zawiadomienia = []
+            self._nie_doszly += [nie_doszlo for _, _, nie_doszlo in nieoddane]
+        return reszta
+
+    def zwroc_zawiadomienia(self) -> None:
+        """Po zapisaniu, jak skończyło się zlecenie: to, czego model już nie dostał, wraca do nadawcy. Wcześniej
+        nadawca nie wiedziałby, czy to zlecenie jeszcze wróci (odłożone), i założyłby drugie."""
+        with self._lock:
+            wracaja, self._nie_doszly = self._nie_doszly, []
+        for nie_doszlo in wracaja:
+            _bez_bledu(nie_doszlo)
+
+
+def _bez_bledu(f: Callable[[], None]) -> None:
+    try:
+        f()
+    except Exception:
+        log.exception("zawiadomienie zlecenia")
 
 
 def godzina(chwila: datetime) -> str:
@@ -527,13 +646,37 @@ def nota_w_trakcie(zmiany: list[Zmiana], skonczone: datetime) -> str:
     )
 
 
+def _tresc_dopiskow(dopiski: list[str]) -> str:
+    """Dane z formularza układa OpenKamil i kończy je tym, jak ich użyć, więc nie wolno ich uciąć w połowie."""
+    from openkamil import pytania  # tu, bo pytania nie muszą wczytywać się z każdym sterowaniem
+
+    return "\n".join(
+        d[:MAX_FORMULARZ] if d.startswith(pytania.NAGLOWEK_FORMULARZA) else f"„{d[:2000]}”" for d in dopiski
+    )
+
+
+def nota_dawnych(dopiski: list[str]) -> str:
+    """Dla świeżej sesji po przerwie: to, co osoba dopisała wcześniej, należy do zadania, ale nie jest nową wiadomością."""
+    tresc = _tresc_dopiskow(dopiski)
+    return (
+        "\n\n[OpenKamil: wcześniej, w trakcie tej pracy, osoba dopisała:\n"
+        f"{tresc}\nTo należy do zadania i przy różnicy wygrywa ze zleceniem. Mogło już być wykonane: nie traktuj tego jak "
+        "nowej prośby i niczego, co już zrobione lub wysłane, nie powtarzaj.]"
+    )
+
+
 def nota_dopisku(dopiski: list[str]) -> str:
     """Dopisek dla modelu. Treść to słowa osoby, która zleciła; ramka jest od OpenKamila."""
-    tresc = "\n".join(f"„{d[:2000]}”" for d in dopiski)
+    tresc = _tresc_dopiskow(dopiski)
     return (
         "[OpenKamil: osoba, która zleciła to zadanie, dopisała w trakcie Twojej pracy:\n"
         f"{tresc}\nTo nowsze niż zlecenie i przy różnicy wygrywa. Uwzględnij to i przed oddaniem sprawdź wynik i pliki. "
         "Jeśli to osobna prośba, a nie zmiana tej, niczego z pierwszej nie porzucaj: zrób obie i odpowiedz na obie. "
+        "Dopisek, który tylko coś dodaje, nie unieważnia tego, co już masz albo co właśnie się robi, także u pomocników: "
+        "nie zatrzymuj tego i nie zaczynaj od nowa, tylko dozbierz brakujące. "
+        "Gdy to pytanie o to, co robisz albo na jakim jesteś etapie, odpowiedz od razu narzędziem postep z odpowiedz: true "
+        "(co już gotowe, co teraz trwa) i pracuj dalej: samo „uwzględnię” nie jest odpowiedzią. Gdy prosi, żeby "
+        "przestać ze wszystkim, co tu robisz, użyj prace_zatrzymaj i napisz, co zatrzymane. "
         "Tego, co już zrobione lub wysłane, nie powtarzaj. Odpowiedź daj pełną, bo zastępuje poprzednią. "
         "Poprzedniej osoba nie widziała, więc nie pisz o poprawionej ani zaktualizowanej wersji.]"
     )

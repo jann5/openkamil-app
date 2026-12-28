@@ -55,9 +55,9 @@ export const zUwagami = (tekst: string, uwagi: string[]) => (uwagi.length ? `${t
 /* ---------- Ekran „Pliki” w prawdziwej aplikacji: tylko pliki z dysku, bez przykładów ---------- */
 
 /** Plik zlecenia na komputerze, tak jak podaje go serwer (GET /ai/pliki). */
-export type PlikDysku = { klucz: string; nazwa: string; rozmiar: number; zmieniono: number; od: 'kamil' | 'ty'; zlecenie: string | null; zachowany?: boolean; zniknie?: number | null };
+export type PlikDysku = { klucz: string; nazwa: string; rozmiar: number; zmieniono: number; od: 'kamil' | 'ty'; zlecenie: string | null; zachowany?: boolean; zniknie?: number | null; folder?: string };
 /** Wiersz ekranu „Pliki”. */
-export type WpisPliku = { klucz: string; nazwa: string; rozmiar: number; skad: string; kiedy: string; od: 'kamil' | 'ty'; zlecenie?: string; zachowany?: boolean; znika?: number };
+export type WpisPliku = { klucz: string; nazwa: string; rozmiar: number; skad: string; kiedy: string; od: 'kamil' | 'ty'; zlecenie?: string; zachowany?: boolean; znika?: number; folder?: string };
 /** Zlecenie z okna aplikacji, jakie zna ten ekran: tytuł i klucze plików, które Kamil w nim oddał. */
 export type ZlecenieZPlikami = { id: string; tytul: string; klucze: string[] };
 
@@ -96,6 +96,7 @@ export function doBiblioteki(dysk: PlikDysku[], zlecenia: ZlecenieZPlikami[], te
       zlecenie: z?.id,
       zachowany: !!p.zachowany,
       znika: znika !== undefined && znika <= NIEDLUGO_DNI ? znika : undefined,
+      ...(p.folder ? { folder: p.folder } : {}),
     };
   });
 }
@@ -103,13 +104,18 @@ export function doBiblioteki(dysk: PlikDysku[], zlecenia: ZlecenieZPlikami[], te
 /* ---------- filtry w Plikach ---------- */
 
 /** „znikna”: pliki, które niedługo znikną same. „usuniete”: ostatnio usunięte, osobna lista z serwera (tylko w oknie aplikacji). */
-export type FiltrPlikow = 'wszystkie' | 'kamil' | 'ty' | 'arkusze' | 'dokumenty' | 'pdf' | 'obrazy' | 'znikna' | 'usuniete';
+export type FiltrPlikow = 'wszystkie' | 'kamil' | 'ty' | 'arkusze' | 'dokumenty' | 'pdf' | 'obrazy' | 'znikna' | 'usuniete' | `folder:${string}`;
 export const FILTRY_PLIKOW: FiltrPlikow[] = ['wszystkie', 'kamil', 'ty', 'arkusze', 'dokumenty', 'pdf', 'obrazy', 'znikna'];
+
+/** Folder wybrany w panelu Plików; pusty, gdy wybrany jest zwykły filtr. */
+export const folderFiltra = (f: FiltrPlikow) => (f.startsWith('folder:') ? f.slice('folder:'.length) : '');
 
 const rozszerzenie = (n: string) => n.split('.').pop()?.toLowerCase() ?? '';
 
 /** Czy plik pasuje do filtra w Plikach. */
-export function pasujeDoFiltra(p: { nazwa: string; od: 'kamil' | 'ty'; znika?: number }, f: FiltrPlikow): boolean {
+export function pasujeDoFiltra(p: { nazwa: string; od: 'kamil' | 'ty'; znika?: number; folder?: string }, f: FiltrPlikow): boolean {
+  const folder = folderFiltra(f);
+  if (folder) return p.folder === folder;
   const e = rozszerzenie(p.nazwa);
   if (f === 'kamil' || f === 'ty') return p.od === f;
   if (f === 'arkusze') return ['xls', 'xlsx', 'csv'].includes(e);
@@ -129,6 +135,25 @@ export function widoczneFiltry(pliki: { nazwa: string; od: 'kamil' | 'ty'; znika
   return [...FILTRY_PLIKOW.map((id) => ({ id, ile: pliki.filter((p) => pasujeDoFiltra(p, id)).length })), { id: 'usuniete' as const, ile: usunietych }]
     .filter((f) => f.id === 'wszystkie' || f.ile > 0 || f.id === wybrany)
     .map((f) => ({ id: f.id, ile: f.ile > 0 ? f.ile : null }));
+}
+
+/* ---------- foldery ---------- */
+
+export type FolderPlikow = { nazwa: string; ile: number };
+/** Tyle znaków przyjmuje serwer (`pliki_foldery.MAX_NAZWA`). */
+export const MAX_NAZWA_FOLDERU = 60;
+
+/** Foldery z liczbą plików, alfabetycznie. Folder jest tam, gdzie jest w nim plik. */
+export function folderyPlikow(pliki: { folder?: string }[], jezyk = 'pl'): FolderPlikow[] {
+  const ile = new Map<string, number>();
+  for (const { folder } of pliki) if (folder) ile.set(folder, (ile.get(folder) ?? 0) + 1);
+  return [...ile].map(([nazwa, n]) => ({ nazwa, ile: n })).sort((a, b) => a.nazwa.localeCompare(b.nazwa, jezyk, { numeric: true }));
+}
+
+/** Nazwa wpisana przez człowieka: bez zbędnych odstępów, a gdy taki folder już jest (także inną wielkością liter), to właśnie on. */
+export function nazwaFolderu(tekst: string, foldery: FolderPlikow[]): string {
+  const n = tekst.trim().replace(/\s+/g, ' ');
+  return foldery.find((f) => f.nazwa.toLowerCase() === n.toLowerCase())?.nazwa ?? n;
 }
 
 /* ---------- zaznaczanie wielu plików ---------- */

@@ -283,7 +283,7 @@ def test_co_dzien_ta_sama_osoba_nie_dostaje_z_karty_dwoch(poczta, arkusz):
 def test_poza_stalym_zadaniem_karty_z_roznych_zlecen_zostaja_osobno(poczta, arkusz, zadanie):
     pierwsza = _odlozone(poczta, arkusz, "x@obcy.com")
     p = praca("napisz do y@obcy.com o spotkaniu", watek="1800.1")
-    mail(p, "y@obcy.com", najpierw_pokaz="tak")
+    mail(p, "y@obcy.com", najpierw_pokaz=p.slowa[0])
     assert len(p.szkice) == 1 and szkice.szkic(pierwsza).stan == szkice.CZEKA
 
 
@@ -304,6 +304,18 @@ def test_dopisany_do_listy_idzie_zamiast_karty_a_po_kliknieciu_nie_drugi_raz(poc
     assert "po kliknięciu" in mail(p, "klik@obcy.com", "inna treść")
     assert poczta == ["klik@obcy.com", "nowy@obcy.com"]
     assert not szkice.zatwierdz(karta_, JA).ok and poczta.count("nowy@obcy.com") == 1
+
+
+def test_jeden_odbiorca_bez_liczb_a_z_rzecza_na_karcie_z_liczbami(poczta):
+    slowa = "wysyłaj raport na a@firma.pl bez pytania"
+    p = praca(slowa)
+    zrob(p, "zadanie_zgoda", cytat=slowa, dzialania=["poczta_wyslij"], komu=["a@firma.pl"])
+    mail(p, "a@firma.pl")
+    t = zrob(p, "zadanie_zgoda")
+    assert "Dziś już poszło: a@firma.pl." in t and "Dziś zrobione" not in t and "razem:" not in t
+    mail(p, "b@obcy.com")
+    t = zrob(p, "zadanie_zgoda")
+    assert "Dziś zrobione: 1, razem: 1." in t and "na kliknięcie człowieka: 1" in t
 
 
 def test_raport_liczy_odpowiedzi_z_dziennika_i_z_kart(poczta, arkusz, zadanie, monkeypatch):
@@ -1184,14 +1196,14 @@ def test_osoba_na_wlasnej_liscie_dostaje_bez_karty_i_raz(poczta, arkusz):
 
 
 def test_bez_zgody_seria_dalej_pokazuje_karte_i_podpowiada_zgode(poczta, arkusz):
-    p = praca("wyślij wszystkim z listy")
+    p = praca("przygotuj maile do osób z listy")
     t = seria(p, arkusz, "a@firma.pl", "b@firma.pl")
     assert poczta == [] and len(p.szkice) == 1 and "zadanie_zgoda" in t and "Na karcie: 2 maile" in t
 
 
 def test_pokaz_najpierw_zatrzymuje_serie_na_karcie(poczta, arkusz, zadanie):
-    p = uruchomienie()
-    seria(p, arkusz, "a@firma.pl", **{narzedzia.POKAZ: "tak"})
+    p = praca("tym razem najpierw pokaż", watek="", rutyna=7)
+    seria(p, arkusz, "a@firma.pl", **{narzedzia.POKAZ: p.slowa[0]})
     assert poczta == [] and len(p.szkice) == 1
 
 
@@ -1238,3 +1250,16 @@ def test_limit_dostawcy_zatrzymuje_karte_z_wieloma(poczta, arkusz, monkeypatch):
     monkeypatch.setattr(smtp, "wyslij", pelno)
     r = szkice.zatwierdz(p.szkice[0], JA)
     assert len(proby) == 1 and not r.ok and "Pozostałych (2) nie zaczynałem" in r.tekst
+
+
+# --- „Nie, zawsze pytaj”, a nie widać, o którą zgodę chodzi --------------------------------------------------------------
+def test_niejasna_odmowa_zatrzymuje_tez_zgode_na_cale_zadanie(arkusz, zadanie, poczta):
+    """Dopisek obiecuje „w tej pracy każda wysyłka pokaże kartę”, więc dotyczy to też zgody na całe zadanie."""
+    _, otworz = arkusz
+    p = uruchomienie()
+    otworz(p)
+    mail(p, "a@firma.pl")
+    assert poczta == ["a@firma.pl"]
+    p.pytaj_teraz = True
+    zostaje = mail(p, "b@firma.pl")
+    assert zakres.PYTAJ_TERAZ in zostaje and poczta == ["a@firma.pl"]

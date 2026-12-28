@@ -103,6 +103,7 @@ export const kreator: Slownik['kreator'] = {
     intro: 'You can change this any time in settings.',
     miejsce: 'Where Kamil works',
     komputer: 'On this computer',
+    mojKomputer: 'On my computer',
     komputerWAplikacji: 'Free, and your data stays with you. Kamil works in this app while your computer is on.',
     komputerZTelefonu: (systemy: string) =>
       `Kamil works on your computer in the OpenKamil app (${systemy}), and you connect your phone to it with a QR code.`,

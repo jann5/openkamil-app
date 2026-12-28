@@ -214,15 +214,29 @@ export async function obcyWTeams(env, serviceUrl, rozmowa, tenant, pobierz = fet
 /** Wiadomość do Kamila (rozmowa 1:1 albo @wzmianka bota), na którą przy wyłączonym komputerze warto odpisać, że jest
  * wyłączony: `klucz` wątku (raz na wątek), rozmowa do odpowiedzi i język osoby (odpowiedzi.js). null: inna aktywność, wiadomość bota albo bez wzmianki. */
 export function prosbaZTeams(a) {
+  if (a?.type !== 'message' || !doKamila(a)) return null;
+  const id = String(a.conversation.id);
+  return { klucz: kluczRozmowy(a), rozmowa: id, jezyk: jezykTeams(a) };
+}
+
+/** Człowiek mówi do Kamila: rozmowa 1:1 albo @wzmianka. */
+function doKamila(a) {
   const bot = String(a?.recipient?.id || '');
   const osoba = String(a?.from?.id || '');
+  if (!bot || !osoba || !a?.conversation?.id || osoba === bot || osoba.startsWith('28:')) return false;
+  if (a.conversation.conversationType === 'personal') return true;
+  return (a.entities || []).some((e) => e?.type === 'mention' && e.mentioned?.id === bot);
+}
+
+/** Kanał: wątek to `;messageid=` w rozmowie. Rozmowa 1:1 i czat grupowy: jedna informacja na całą rozmowę. */
+function kluczRozmowy(a) {
   const id = String(a?.conversation?.id || '');
-  if (a?.type !== 'message' || !bot || !osoba || !id || osoba === bot || osoba.startsWith('28:')) return null;
-  const rodzaj = a.conversation.conversationType;
-  const wzmianka = (a.entities || []).some((e) => e?.type === 'mention' && e.mentioned?.id === bot);
-  if (rodzaj !== 'personal' && !wzmianka) return null;
-  // Kanał: wątek to `;messageid=` w rozmowie. Rozmowa 1:1 i czat grupowy: jedna informacja na całą rozmowę.
-  return { klucz: rodzaj === 'channel' ? id : bazaRozmowy(id), rozmowa: id, jezyk: jezykTeams(a) };
+  return a?.conversation?.conversationType === 'channel' ? id : bazaRozmowy(id);
+}
+
+/** Zmieniona wiadomość: która i czy jest do Kamila (przekaznik.js zmianaWTeams). Inna aktywność: null. */
+export function zmianaZTeams(a) {
+  return a?.type === 'messageUpdate' ? { klucz: kluczRozmowy(a), id: String(a.id || ''), doKamila: doKamila(a) } : null;
 }
 
 // Organizacja bez komputera: nie ma gdzie odłożyć wiadomości, więc mówimy, co zrobić i że trzeba napisać jeszcze raz.
@@ -340,6 +354,7 @@ async function aktywnosc(req, env) {
     bazaRozmowy(a.conversation?.id),
     prosbaZTeams(a),
     a.type === 'message',
+    zmianaZTeams(a),
   );
   if (a.type === 'installationUpdate' && String(a.action || '').startsWith('remove') && a.conversation?.conversationType === 'personal') {
     await rej.usunOsobe(tenant, osoba);

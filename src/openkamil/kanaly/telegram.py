@@ -24,7 +24,7 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 from urllib.parse import urlparse
 
-from openkamil import nagrania, obrazy, pytania, szkice, wysylka_plikow, zgoda
+from openkamil import nagrania, obrazy, po_zgodzie, pytania, szkice, wysylka_plikow, zgoda
 from openkamil import pliki as pl
 from openkamil import pliki_rozmowy as pr
 from openkamil import uwaga as prosby
@@ -689,7 +689,8 @@ def _poprawka(m: dict, rozmowa: Rozmowa, kanal: TelegramKanal) -> str | None:
         return "poprawka-odrzucona"
     watek = sz.watek or (gdzie[1] if gdzie else str(m["message_id"]))
     miejsce = Miejsce(KANAL, kanal.zespol, sz.rozmowa or rozmowa_tg, watek)
-    rozmowa.popraw(miejsce, osoba, zgoda.polecenie_poprawki(sz, uwaga), uwaga, prywatna=prywatny(m["chat"]))
+    czyja = po_zgodzie.do_poprawki(sz, prywatny(m["chat"]))
+    rozmowa.popraw(miejsce, osoba, zgoda.polecenie_poprawki(sz, uwaga), uwaga, **czyja)
     return "poprawka"
 
 

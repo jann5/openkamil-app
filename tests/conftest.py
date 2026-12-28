@@ -7,24 +7,48 @@ Domyślnie każdy test dostaje świeży plik SQLite. Gdy ustawione jest OPENKAMI
 import ipaddress
 import os
 import re
+import shlex
 import socket
+import subprocess
+import tempfile
+import threading
 from dataclasses import replace
+from pathlib import Path
 
 import pytest
 from sqlalchemy import create_engine, text
 from sqlalchemy.exc import DBAPIError
 
-from openkamil import config, narzedzia, nowosci, opis_wyjatku, poprawka, tekst_skanu
+from openkamil import config, dysk, narzedzia, nowosci, opis_wyjatku, poprawka, straznik, tekst_skanu, zgody
 from openkamil.db import polaczenie as sesja_mod
 from openkamil.kanaly import zewnetrzne
 from openkamil.pamiec import BladPamieci
+from openkamil.przegladarka import narzedzia_przegladarki, zajete_karty
 from openkamil.szkice import Podglad
 
+from . import miejsce_testow
+
+try:
+    import Quartz  # tylko macOS
+except ImportError:
+    Quartz = None
+
 BAZA_TESTOWA = os.environ.get("OPENKAMIL_TEST_BAZA_URL")
+DOM_CZLOWIEKA = Path.home()
 
 
-def pytest_configure(config):  # noqa: ARG001
+@pytest.hookimpl(tryfirst=True)  # przed tym, jak pytest wybierze miejsce na `tmp_path`
+def pytest_configure(config):
     config.addinivalue_line("markers", "tylko_sqlite: test zachowania właściwego dla SQLite")
+    config.addinivalue_line(
+        "markers", "naprawde_na_macu: test celowo uruchamia program systemu Maca i pracuje tylko w folderze tymczasowym"
+    )
+    if os.environ.get(miejsce_testow.ZOSTAW) or hasattr(config, "workerinput"):
+        return
+    miejsce = miejsce_testow.Miejsce()
+    if not config.option.basetemp:
+        config.option.basetemp = str(miejsce.folder / "p")
+    config.add_cleanup(miejsce.koniec)
 
 
 def pytest_collection_modifyitems(config, items):  # noqa: ARG001
@@ -37,6 +61,15 @@ def pytest_collection_modifyitems(config, items):  # noqa: ARG001
 
 
 @pytest.fixture(autouse=True)
+def dawne_wzory(request, monkeypatch):
+    """Testy zapisów sprzed `decyzje_zgody` tworzą je tak, jak robiły to wydane wersje (`tests/dawne_wzory.py`)."""
+    from tests import dawne_wzory as dawne
+
+    if request.path.stem in dawne.PLIKI and request.function.__name__ not in dawne.BEZ_WZOROW:
+        dawne.wlacz(monkeypatch)
+
+
+@pytest.fixture(autouse=True)
 def bez_oceny_poprawek(monkeypatch):
     """Ocena „czy to poprawka do trwającej pracy” pyta model; w testach nie ma prawdziwego, więc test, który jej
     potrzebuje, sam podstawia odpowiedź."""
@@ -45,6 +78,50 @@ def bez_oceny_poprawek(monkeypatch):
         return "0"
 
     monkeypatch.setattr(poprawka, "zapytaj", brak)
+
+
+@pytest.fixture(autouse=True)
+def nikt_nie_uzywal_kart():
+    """Każdy test zaczyna z przeglądarką, w której nikt jeszcze nie pracował i nikt nie zatwierdził żadnego kroku."""
+    zajete_karty.zapomnij()
+    narzedzia_przegladarki._zatwierdzone.clear()
+
+
+@pytest.fixture(autouse=True)
+def bez_budzika_pytan(request, monkeypatch):
+    """Karta z pytaniami po 10 minutach ciszy rusza sama: w długim biegu testów ruszyłaby w cudzym teście."""
+    if not any(plik in request.node.nodeid for plik in ("test_pytania_cisza", "test_formularz")):
+        monkeypatch.setattr("openkamil.pytania._nastaw", lambda *_: None)
+
+
+@pytest.fixture(autouse=True)
+def bez_budzikow_z_innych_testow():
+    """Budzik (`threading.Timer`) nastawiony w teście kończy się razem z nim. Ten od kart drugiego komputera dzwoni po
+    10 minutach: w długim biegu testów wycofałby w cudzym teście kartę o tym samym numerze."""
+    dawne = set(threading.enumerate())
+    yield
+    for budzik in threading.enumerate():
+        if isinstance(budzik, threading.Timer) and budzik not in dawne:
+            budzik.cancel()
+
+
+@pytest.fixture(autouse=True)
+def bez_cofniec_z_innych_testow(monkeypatch):
+    """Test, który nie kończy swojej pracy, zostawiałby cofnięcie czekające na zapis, a cudzy test pytałby o wszystko."""
+    monkeypatch.setattr("openkamil.zgoda_start._cofane", {})
+
+
+@pytest.fixture
+def najpierw_karta(monkeypatch):
+    """Test samej karty (treść, poprawki, powtórki, kliknięcie): zlecenie nie nazwało tej rzeczy, więc zmiana czeka.
+    Kiedy karta w ogóle przychodzi, sprawdza test_jedna_decyzja."""
+    prawdziwa = zgody._ocen_skutek
+
+    def ocen(d: zgody.Dzialanie) -> zgody.Decyzja:
+        r = prawdziwa(d)
+        return zgody.Decyzja(False, zgody.PYTA, "w zleceniu nie było o tym mowy wprost") if r.sam else r
+
+    monkeypatch.setattr(zgody, "_ocen_skutek", ocen)
 
 
 @pytest.fixture(autouse=True)
@@ -80,6 +157,18 @@ def bez_czytania_skanow(monkeypatch):
     """Tekst z obrazu czyta system Maca, a testy mają dawać to samo na każdym komputerze. Test, który go potrzebuje, sam
     podstawia odczyt."""
     monkeypatch.setattr(tekst_skanu, "mozna", lambda: False)
+
+
+@pytest.fixture(autouse=True)
+def pobrane_nie_czlowieka(tmp_path, monkeypatch):
+    """Testy nie zaglądają do prawdziwych Pobranych: na Macu system pyta wtedy człowieka o zgodę, a wynik zależy od tego,
+    co ktoś ma na dysku. Test, który podstawia własny folder domowy, dalej używa swojego."""
+
+    def pobrane() -> Path:
+        dom = Path.home()
+        return (tmp_path / "dom" if dom == DOM_CZLOWIEKA else dom) / "Downloads" / "Kamil"
+
+    monkeypatch.setattr(narzedzia_przegladarki, "pobrane_kamila", pobrane)
 
 
 # --- narzędzie próbne (tylko w testach): „bez kliknięcia nic, po kliknięciu dokładnie raz” ----------------------------
@@ -127,6 +216,76 @@ if not any(n.nazwa == "plik_dopisz" for n in narzedzia.NARZEDZIA):
             wlaczone=lambda: os.environ.get("OPENKAMIL_NARZEDZIE_PROBNE", "").lower() in ("1", "true"),
         )
     )
+
+
+# Programy, które działają na prawdziwym Macu tej osoby: okna, schowek, ustawienia, hasła, usypianie, inne programy.
+PROGRAMY_MACA = frozenset(
+    "osascript open defaults launchctl pbcopy pbpaste screencapture shortcuts automator tccutil security say killall "
+    "pkill diskutil networksetup scutil pmset mdutil softwareupdate sudo".split()
+)
+POWLOKI = frozenset(("sh", "bash", "zsh", "dash", "ksh"))
+DOM = Path.home()
+_uruchom_proces = subprocess.Popen.__init__
+
+
+def _w_tymczasowym(sciezka: object) -> bool:
+    p = Path(str(sciezka)).resolve()
+    return any(p.is_relative_to(Path(x).resolve()) for x in (tempfile.gettempdir(), "/tmp"))  # noqa: S108
+
+
+def _dotyka_maca(argv: object, shell: bool, cwd: object) -> str | None:
+    """Co z tego polecenia zadziałałoby na prawdziwym Macu; None: nic."""
+    czesci = [os.fsdecode(x) for x in argv] if isinstance(argv, list | tuple) else [os.fsdecode(argv)]
+    program = Path(czesci[0]).name if czesci else ""
+    tekst = czesci[0] if shell else ""
+    if program in POWLOKI and len(czesci) > 2 and czesci[1].startswith("-") and "c" in czesci[1]:
+        tekst = czesci[2]
+    if not tekst:
+        return program if program in PROGRAMY_MACA else None
+    if tekst == straznik._SKRYPT:  # nasz strażnik: tylko kończy programy, które sami uruchomiliśmy
+        return None
+    if not _w_tymczasowym(cwd or Path.cwd()):
+        return "polecenie w Terminalu poza folderem tymczasowym"
+    try:
+        slowa = shlex.split(tekst.replace(";", " ; ").replace("|", " | ").replace("&", " & "))
+    except ValueError:
+        slowa = tekst.split()
+    return next((Path(s).name for s in slowa if Path(s).name in PROGRAMY_MACA), None)
+
+
+@pytest.fixture(autouse=True)
+def bez_prawdziwego_maca(request, monkeypatch):
+    """Testy nie ruszają komputera, na którym biegną: polecenie w Terminalu, AppleScript, program Maca, klawiatura, mysz
+    ani Kosz nie działają naprawdę. Test, który ma to robić, mówi to znacznikiem `naprawde_na_macu` i pracuje w folderze
+    tymczasowym; Kosza i Terminala w katalogu domowym nie odblokowuje nawet on. Próba kończy test błędem także wtedy, gdy
+    program złapał wyjątek."""
+    wolno = request.node.get_closest_marker("naprawde_na_macu") is not None
+    proby: list[str] = []
+
+    def nie(co: str):  # noqa: ANN202
+        proby.append(co)
+        raise OSError(f"test próbował użyć prawdziwego Maca: {co}")
+
+    def start(self, args, *a, **k):  # noqa: ANN001, ANN202
+        self.returncode, self._child_created = None, False  # __del__ czyta je także po odmowie
+        co = _dotyka_maca(args, bool(k.get("shell")), k.get("cwd"))
+        if co and not (wolno and co in PROGRAMY_MACA):
+            nie(co)
+        return _uruchom_proces(self, args, *a, **k)
+
+    def kosz_testu() -> Path:
+        k = kosz()
+        return nie("Kosz") if k == DOM / ".Trash" else k
+
+    kosz = dysk.kosz
+    monkeypatch.setattr(subprocess.Popen, "__init__", start)
+    monkeypatch.setattr(dysk, "kosz", kosz_testu)
+    monkeypatch.setattr(os, "system", lambda polecenie: nie(f"os.system {polecenie}"))
+    if Quartz is not None:
+        monkeypatch.setattr(Quartz, "CGEventPost", lambda *_a: nie("klawiatura albo mysz"))
+    yield proby
+    if proby:
+        pytest.fail(f"test próbował użyć prawdziwego Maca: {', '.join(proby)}", pytrace=False)
 
 
 _polacz = socket.socket.connect
@@ -213,3 +372,11 @@ def bez_kamili_zespolu():
     kamile.ustaw(None)
     yield
     kamile.ustaw(None)
+
+
+@pytest.fixture(autouse=True)
+def pobrane_kamila_w_tescie(tmp_path, monkeypatch):
+    """Plik kliknięty na stronie testowej nie może trafić do prawdziwego folderu Pobrane człowieka."""
+    from openkamil.przegladarka import pobrania
+
+    monkeypatch.setattr(pobrania, "katalog_pobranych", lambda: tmp_path / "Pobrane" / "Kamil")

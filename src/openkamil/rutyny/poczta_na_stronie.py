@@ -131,7 +131,11 @@ def _uslugi_hosta(host: str) -> tuple[str, ...]:
     return next((u.hosty for u in USLUGI.values() if host in u.hosty), (host,))
 
 
-def _adres(host: str) -> str:
+def _adres(id_: str, host: str) -> str:
+    from openkamil.przegladarka import wybor
+
+    if znany := wybor.zapamietany_adres(id_, host):  # np. firmowa pod :2096
+        return f"{znany}/"
     if host == "mail.google.com":  # wszystkie odebrane, także z kart „Oferty” i „Powiadomienia”
         return f"https://{host}/mail/#search/in%3Ainbox"
     return f"https://{host}/mail/" if len(_uslugi_hosta(host)) > 1 else f"https://{host}/"
@@ -178,7 +182,7 @@ def _czytaj(id_: str, host: str) -> Listy:
     try:
         b = np.okno(id_)
         wczesniej = b.aktywna
-        karta = b.nowa_karta(_adres(host))
+        karta = b.nowa_karta(_adres(id_, host))
         try:
             koniec, przed = time.monotonic() + CZAS_STRONY_S, 0
             while time.monotonic() < koniec:

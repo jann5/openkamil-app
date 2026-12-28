@@ -861,7 +861,7 @@ def test_wpis_w_grupie_dopiero_po_zgodzie(tg_wpis):
         nazwy = [n.nazwa for n in narzedzia._wszystkie() if n.dostepne(p)]  # noqa: SLF001
         assert "telegram_napisz" in nazwy and "slack_napisz" not in nazwy and "teams_napisz" not in nazwy
         wynik, blad = narzedzia.wywolaj(
-            p, "telegram_napisz", {"kanal": "biuro", "tekst": "Jutro spotkanie o 10.", "najpierw_pokaz": True}
+            p, "telegram_napisz", {"kanal": "biuro", "tekst": "Jutro spotkanie o 10.", "najpierw_pokaz": "tak"}
         )
         assert not blad, wynik
         assert _wiadomosci(tg_wpis) == []  # najpierw szkic, nic nie poszło
@@ -912,9 +912,9 @@ def _praca_z_aplikacji(*slowa: str, kto: str | None = None, miejsce: Miejsce | N
 def test_z_aplikacji_wpis_w_grupie_przez_karte(tg_wpis):
     token, p = _praca_z_aplikacji("Napisz do naszej grupy o spotkaniu. Nie wysyłaj bez mojej zgody.")
     try:
-        wynik, blad = narzedzia.wywolaj(
-            p, "telegram_napisz", {"kanal": "biuro", "tekst": "Jutro spotkanie o 10.", "najpierw_pokaz": True}
-        )
+        a = {"kanal": "biuro", "tekst": "Jutro spotkanie o 10.", "najpierw_pokaz": p.slowa[0]}
+        assert "Najpierw zapisz" in narzedzia.wywolaj(p, "telegram_napisz", a)[0] and p.szkice == []
+        wynik, blad = narzedzia.wywolaj(p, "telegram_napisz", a)
         assert not blad and "chce najpierw zobaczyć treść" in wynik and _wiadomosci(tg_wpis) == []
         (id_,) = p.szkice
         tekst, blad = narzedzia.wywolaj(p, "telegram_napisz", {"kanal": "tutaj", "tekst": "hej"})

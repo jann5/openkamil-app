@@ -1,5 +1,133 @@
 [
   {
+    "id": "2026-12-27-spotkania",
+    "data": "2026-12-27",
+    "nowe": [
+      "Przygotowanie do spotkań: włącz je w Zaplanowanych, a Kamil przed spotkaniem z Kalendarza na Macu zbierze najważniejsze informacje."
+    ],
+    "ulepszone": [
+      "Włączanie aplikacji jest dopracowane: ikona zawsze siada na swoim miejscu, a ciemny wygląd jest ciemny od pierwszej chwili."
+    ],
+    "en": {
+      "nowe": [
+        "Meeting prep: turn it on in Scheduled and Kamil will gather the key facts before a meeting in your Mac’s Calendar."
+      ],
+      "ulepszone": [
+        "A more polished launch: the icon always settles into place, and dark mode is dark from the very first moment."
+      ]
+    }
+  },
+  {
+    "id": "2026-12-27-nowy-start",
+    "data": "2026-12-27",
+    "ulepszone": [
+      "Nowe włączanie aplikacji: ikona Kamila wchodzi płynnie i siada na swoim miejscu."
+    ],
+    "en": {
+      "ulepszone": [
+        "New launch screen: Kamil’s icon glides in and settles into place."
+      ]
+    }
+  },
+  {
+    "id": "2026-12-27-cala-doba",
+    "data": "2026-12-27",
+    "nowe": [
+      "Masz Maca, który zawsze stoi włączony? W Ustawieniach, w części „Dane i prywatność”, włącz „Ten Mac pracuje całą dobę”: Mac nie zaśnie, a Kamil będzie gotowy także nocą. Na początku jest to wyłączone."
+    ],
+    "ulepszone": [
+      "Ekrany pierwszego uruchomienia mają nowy wygląd, a „Profil” w Ustawieniach nazywa się teraz „Konto”."
+    ],
+    "en": {
+      "nowe": [
+        "Have a Mac that is always on? In Settings, under “Data and privacy”, turn on “This Mac works around the clock”: the Mac won’t fall asleep and Kamil will be ready at night too. It is off at first."
+      ],
+      "ulepszone": [
+        "The first-start screens have a new look, and “Profile” in Settings is now called “Account”."
+      ]
+    }
+  },
+  {
+    "id": "2026-12-26-rozmowy-na-zywo",
+    "data": "2026-12-26",
+    "ulepszone": [
+      "Rozmowa odświeża się od razu na telefonie i komputerze, a na telefonie widać na bieżąco, co Kamil robi."
+    ],
+    "en": {
+      "ulepszone": [
+        "Conversations refresh right away on your phone and computer, and your phone shows what Kamil is doing as it happens."
+      ]
+    }
+  },
+  {
+    "id": "2026-12-26-duze-wydanie",
+    "data": "2026-12-26",
+    "nowe": [
+      "Panele: napisz „pokazuj mi co rano sprzedaż i zaległe faktury”, a dostaniesz liczby, wykresy i tabele, które odświeżają się same. Panel zapiszesz jako PDF albo obraz.",
+      "Gdy Kamil potrzebuje kilku informacji, daje jeden krótki formularz zamiast serii pytań: w aplikacji, w Slacku i na telefonie. Hasła wpisujesz tylko w oknie OpenKamil.",
+      "„Pokaż Kamilowi”: zrób coś raz w przeglądarce Kamila, a on zapamięta to jako umiejętność.",
+      "Kamil robi filmy z lektorem, buduje małe aplikacje i daje link, który otwierasz na swoim komputerze.",
+      "Kamil potrafi poczekać na mail, plik albo zmianę na stronie i wtedy sam wraca do zadania.",
+      "Szablony wiadomości: napisz „zapisz ten mail jako szablon”. Gdy zabraknie imienia albo kwoty, wiadomość nie wyjdzie. Zanim założysz regułę na pocztę, Kamil pokaże, których ostatnich maili by dotyczyła.",
+      "Program napisany przez Kamila może pobrać dane z podłączonej usługi, a klucza do niej nie widzi."
+    ],
+    "ulepszone": [
+      "Po tej aktualizacji Mac raz jeszcze poprosi o zgodę na sterowanie i widok ekranu, jeśli Kamil z nich korzystał. Kliknij „Napraw teraz”. Przy następnych aktualizacjach zgoda powinna już zostać.",
+      "Kamil rzadziej pyta. Karta pojawia się przy tym, czego nie było w Twoim poleceniu, i mówi prosto, co się stanie, na przykład „Usunąć na stałe 40 plików z folderu Faktury?”.",
+      "Łączy i liczy dane z kilku plików Excel, CSV i PDF naraz. Zmianę wielu wierszy cofniesz jednym kliknięciem.",
+      "Jedno zadanie może mieć kilka godzin: „codziennie o 9 i o 15” albo „co 2 godziny od 8 do 16”.",
+      "Krótkie prośby nie czekają, aż skończy się długie zadanie. To, co trwa, widzisz na liście „Działa w tle” i możesz zatrzymać.",
+      "Pierwsze uruchomienie na Macu jest prostsze: jeden przycisk „Daj dostęp”. Ikony na pasku bocznym można ukryć i przestawić."
+    ],
+    "naprawione": [
+      "Po ponownym uruchomieniu Kamil kończy przerwane zadanie i nie robi tego samego drugi raz.",
+      "Kamil odpowiada na właściwe pytanie, także gdy piszesz kilka wiadomości pod rząd.",
+      "Kamil wypełnia całe formularze na stronach, także daty i godziny. Gdy strona czegoś nie przyjmie, mówi o tym, zamiast pisać „gotowe”.",
+      "Plik wysłany do osoby w Slacku trafia do rozmowy z nią. Gdy nie dojdzie, zobaczysz przycisk „Wyślij plik jeszcze raz”.",
+      "Gdy Kamil robi kilka rzeczy naraz, jedno zadanie nie nadpisuje plików drugiego.",
+      "Zgoda „bez pytania” na jeden kanał, folder albo kalendarz działa tylko tam."
+    ],
+    "en": {
+      "nowe": [
+        "Dashboards: write “show me sales and overdue invoices every morning” and get numbers, charts and tables that refresh on their own. Save a dashboard as a PDF or an image.",
+        "When Kamil needs several details, it gives you one short form instead of a string of questions: in the app, in Slack and on your phone. You type passwords only in the OpenKamil window.",
+        "“Show Kamil”: do something once in Kamil’s browser and it saves the steps as a skill.",
+        "Kamil makes narrated videos, builds small apps and gives you a link that opens on your computer.",
+        "Kamil can wait for an email, a file or a change on a web page, then return to the task on its own.",
+        "Message templates: write “save this email as a template”. If a name or an amount is missing, the message won’t go out. Before you set up an email rule, Kamil shows which recent emails it would match.",
+        "A program written by Kamil can read data from a connected service without ever seeing its key."
+      ],
+      "ulepszone": [
+        "After this update, your Mac will ask once more for permission to control it and see the screen, if Kamil was using them. Click “Fix now”. The permission should then stay through future updates.",
+        "Kamil asks less often. A card appears for things you didn’t ask for and says plainly what will happen, such as “Permanently delete 40 files from the Invoices folder?”.",
+        "It combines and calculates data from several Excel, CSV and PDF files at once. You can undo a change to many rows with one click.",
+        "One task can run at several times: “every day at 9 and 15” or “every 2 hours from 8 to 16”.",
+        "Short requests no longer wait for a long task to finish. You can see what is running in the background and stop it.",
+        "Setting up on a Mac is simpler: one “Give access” button. You can hide and reorder the sidebar icons."
+      ],
+      "naprawione": [
+        "After a restart, Kamil finishes the interrupted task and doesn’t do the same thing twice.",
+        "Kamil answers the right question, even when you send several messages in a row.",
+        "Kamil fills in whole web forms, including dates and times. If a page doesn’t accept something, it tells you instead of saying “done”.",
+        "A file sent to a person in Slack lands in the chat with them. If it doesn’t get through, you’ll see a button to send it again.",
+        "When Kamil works on several things at once, one task no longer overwrites another task’s files.",
+        "Permission to act without asking in one channel, folder or calendar works only there."
+      ]
+    }
+  },
+  {
+    "id": "2026-12-23-zawsze-pytaj",
+    "data": "2026-12-23",
+    "naprawione": [
+      "Gdy odpowiesz Kamilowi „Nie, zawsze pytaj”, będzie pytać za każdym razem. Zgody zapisane wcześniej z takiej odpowiedzi już nie działają. Zajrzyj jednak do Ustawień, „Na co Kamil ma zgodę”, i cofnij to, na co się nie zgadzasz."
+    ],
+    "en": {
+      "naprawione": [
+        "When you answer “Nie, zawsze pytaj” (No, always ask), Kamil asks every time. Approvals saved earlier from that answer no longer work. Still, open Settings, “What Kamil may do”, and undo anything you don’t agree to."
+      ]
+    }
+  },
+  {
     "id": "2026-12-23-kamil-od-pierwszej-minuty",
     "data": "2026-12-23",
     "nowe": [

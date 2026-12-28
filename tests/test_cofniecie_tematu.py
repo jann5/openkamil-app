@@ -174,7 +174,11 @@ def test_odpowiedz_wymienia_kazda_cofnieta_zgode(jana):
     assert len(p.cofniete_zgody) == 3
     lista = zgoda_cofnij.po_odpowiedzi(p, "Jasne, wpisy o parkingu będę najpierw pokazywać.")
     assert "dzień i data" in lista and "menu" in lista and "<#" not in lista
-    assert zgoda_cofnij.po_odpowiedzi(p, "Pytam o: „dzień i data”, menu na #social i parking.") == ""
+    # Wszystkie wymienione: zostaje tylko zdanie, którym osoba przywróci poprzedni stan.
+    wymienione = "Pytam o: „dzień i data”, menu na #social i parking."
+    powrot = zgoda_cofnij.po_odpowiedzi(p, wymienione)
+    assert powrot == "Żeby wrócić do poprzedniego stanu, napisz „przywróć zgody”."
+    assert zgoda_cofnij.po_odpowiedzi(p, f"{wymienione} {powrot}") == ""
     p.jezyk_karty = True
     assert zgoda_cofnij.po_odpowiedzi(p, "Sure.").startswith("Consents withdrawn")
     p.cofniete_zgody = p.cofniete_zgody[:1]

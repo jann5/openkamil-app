@@ -23,6 +23,7 @@ from typing import TYPE_CHECKING
 
 from sqlalchemy import select
 
+from openkamil import zgody
 from openkamil.db import sesja
 from openkamil.db.modele import Meta
 from openkamil.jezyk_okna import dwa, polacz, wersja
@@ -56,8 +57,12 @@ WOLNE = frozenset(
         "kod_uruchom",
         "powloka_uruchom",
         "powloka_zatrzymaj",
+        "powloka_podglad",
+        "powloka_napisz",
         "postep",
         "pytania_zadaj",
+        "formularz_zadaj",
+        "pytania_odpowiedz",  # odpowiedź na pytanie zadane w tej samej rozmowie
         "rozmowa_szukaj",
         "rozmowa_cala",
         "ustalenia_z_rozmowy",
@@ -79,6 +84,7 @@ OPISY = {
         "Czytaj wcześniejsze wiadomości i pliki z tej rozmowy (tylko z niej). Bez czego: najnowsze. W Slacku pobierz "
         "kopiuje wskazane pliki do plików zlecenia. Tylko czyta."
     ),
+    "rozmowa_cala": "Przeczytaj całą tę rozmowę po kolei, z odpowiedziami w wątkach i plikami (tylko tę). Tylko czyta.",
 }
 KONTEKST_WIEDZA = (
     "Pamięć i wiedza: w tej rozmowie są osoby spoza zespołu. Masz to, co jest w rozmowie, pliki zlecenia i publiczne "
@@ -128,11 +134,13 @@ def _odczytaj(klucz: str) -> dict | None:
 
 # --- czy rozmowę czytają obcy --------------------------------------------------------------------------------------------
 def _prywatny_slack(rozmowa: str) -> bool:
-    return rozmowa.startswith("D")
+    from openkamil.kanaly import slack_rozmowa
+
+    return slack_rozmowa.prywatna(rozmowa)
 
 
 def _slack_obcy(m: Miejsce, osoba: str, *, znana: bool) -> bool:
-    from openkamil.kanaly import slack_wpis
+    from openkamil.kanaly import slack_rozmowa, slack_wpis
 
     client = slack_wpis.klient(m.zespol)
     if client is None:
@@ -140,7 +148,9 @@ def _slack_obcy(m: Miejsce, osoba: str, *, znana: bool) -> bool:
     if not znana and not _slack_z_zespolu(client, m.zespol, osoba):
         return True
     if _prywatny_slack(m.rozmowa):
-        return False  # tylko ta osoba i Kamil
+        # Zwykle czyta to tylko ta osoba. Rozmowa podana numerem innej osoby jest jej, więc sprawdzamy też ją.
+        inna = slack_rozmowa.to_osoba(m.rozmowa) and m.rozmowa != osoba
+        return inna and not _slack_z_zespolu(client, m.zespol, m.rozmowa)
     k = client.conversations_info(channel=m.rozmowa).get("channel") or {}
     if "is_ext_shared" not in k:
         return True
@@ -299,8 +309,8 @@ def inna_rozmowa(p: Praca, a: dict) -> bool:
         return True
     from openkamil.kanaly import slack_szukaj
 
-    linki = [x for k in ("link", "czego") if a.get(k) and (x := slack_szukaj.link(str(a[k])))]
-    return any(x[0] != p.miejsce.rozmowa for x in linki) or bool(a.get("link") and not linki)
+    adresy = [x for k in ("link", "czego") if a.get(k) and (x := slack_szukaj.adres(str(a[k])))]
+    return any(x.plik or x.kanal != p.miejsce.rozmowa for x in adresy) or bool(a.get("link") and not adresy)
 
 
 # --- pytanie do osoby z zespołu ------------------------------------------------------------------------------------------
@@ -420,6 +430,25 @@ def _odpowiedz_podglad(p: Praca, a: dict) -> Podglad:
     )
 
 
+def _skutek_odpowiedzi(p: Praca, _a: dict) -> zgody.Skutek:
+    q = pytanie_tutaj(p) or {}
+    tam = (
+        "im",
+        "mu",
+        "jej",
+        "tam",
+        "nim",
+        "odpisz",
+        "odpisac",
+        "odpowiedz",
+        "odpowiedziec",
+        "klientowi",
+        "reply",
+        "answer",
+    )
+    return zgody.do_ludzi((str(q.get("gdzie") or ""), *tam, "them", "there"))
+
+
 def _odpowiedz(_p: Praca, a: dict) -> str:
     from openkamil.zespol_prosby import _rozmowa_kanalu
 
@@ -534,12 +563,12 @@ def narzedzia() -> list[Narzedzie]:
         ),
         Narzedzie(
             "kanal_odpowiedz",
-            "Odpowiedz w rozmowie z osobami spoza zespołu, której dotyczy ten wątek. Osoba widzi na karcie dokładny "
-            "tekst i dopiero po „Zatwierdź” trafia on do tamtej rozmowy.",
+            "Odpowiedz w rozmowie z osobami spoza zespołu, której dotyczy ten wątek. Gdy osoba kazała tam odpisać, tekst "
+            "idzie od razu; w innym razie widzi go najpierw na karcie.",
             {"tekst": ("string", True, "sama odpowiedź, dokładnie tak, jak ma się tam pojawić")},
             _odpowiedz,
             podglad=_odpowiedz_podglad,
-            tylko_karta=True,
+            skutek=_skutek_odpowiedzi,
             kanal=KOMUNIKATORY,
             dla=lambda p: pytanie_tutaj(p) is not None,
         ),
@@ -553,6 +582,7 @@ def narzedzia() -> list[Narzedzie]:
             powtarzalne=True,  # włącz, wyłącz i znowu włącz w jednym zleceniu
             podglad=_wlacz_podglad,
             tylko_karta=True,
+            skutek=zgody.Skutek(wybor="wiedza zespołu dla osób spoza firmy, na stałe: to Twój wybór"),
             kanal=KOMUNIKATORY,
             dla=lambda p: p.gdzie.prywatna and _wlasciciela(p),
         ),

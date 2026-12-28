@@ -401,17 +401,20 @@ def test_mail_na_adres_ktorego_osoba_nie_podala_idzie_raz_karta():
 def test_najpierw_pokaz_daje_karte_mimo_slow_polecenia(mcp):
     _, narzedzie, praca = mcp(slowa=("Dopisz linię „hej” do pliku, tylko daj rzucić okiem.",))
     zgoda = {"zgoda_czlowieka": "Dopisz linię „hej”"}
-    tekst, blad = narzedzie("plik_dopisz", plik="proba.txt", linia="hej", najpierw_pokaz=True, **zgoda)
+    tekst, blad = narzedzie(
+        "plik_dopisz", plik="proba.txt", linia="hej", najpierw_pokaz="tylko daj rzucić okiem", **zgoda
+    )
     assert not blad and "czeka na zgodę" in tekst and "nie są zgodą napisaną" not in tekst
     assert linie() == [] and len(praca.szkice) == 1
-    narzedzie("plik_dopisz", plik="proba.txt", linia="hej", najpierw_pokaz=False, **zgoda)
+    narzedzie("plik_dopisz", plik="proba.txt", linia="hej", **zgoda)
     assert linie() == ["hej"] and len(praca.szkice) == 1
 
 
 def test_pole_najpierw_pokaz_ma_kazde_narzedzie_ktore_bywa_bez_karty():
     for n in (n for n in narzedzia._wszystkie() if n.podglad is not None):  # noqa: SLF001
         pola = n.schemat()["properties"]
-        bez_karty = narzedzia.ZGODA in pola or n.doslownie or n.bez_karty or (n.dzialanie and not n.tylko_karta)
+        opis = n.dzialanie or n.skutek
+        bez_karty = narzedzia.ZGODA in pola or n.doslownie or n.bez_karty or (opis and not n.tylko_karta)
         assert (narzedzia.POKAZ in pola) == bool(bez_karty), n.nazwa
 
 
@@ -576,7 +579,7 @@ def _droga(droga: str, napisal: str, monkeypatch) -> tuple[str, ...]:
             slowa = rutyny.slowa(s, id_)
         zl = Zlecenie(Miejsce("aplikacja", "", "w1", ""), "wlasciciel", CUDZE, [], True, slowa=slowa)
         wziete = []
-        monkeypatch.setattr(wykonawca, "wykonaj_tekst", lambda *a, **k: wziete.append(k["slowa"]) or Wynik(True, "ok"))
+        monkeypatch.setattr(wykonawca, "wykonaj_tekst", lambda *a, **k: wziete.append(k["slowa"]) or Wynik("ok"))
         wykonawca_aplikacji()(_z_kolejki(kolejka.zapisz(zl, "1")))
         return wziete[0]
 
@@ -610,7 +613,7 @@ def _droga(droga: str, napisal: str, monkeypatch) -> tuple[str, ...]:
         monkeypatch.setattr(slack, "SlackKanal", Kanal)
         k = {"kanal": "slack", "zespol": "T1", "rozmowa": "C1", "watek": "1.1", "zlecajacy": "UANIA", "prywatna": True}
         k |= {"zadanie": f"{napisal}\n{CUDZE}", "slowa": napisal}
-        c = SimpleNamespace(_app=SimpleNamespace(client=None), wykonawca=None)
+        c = SimpleNamespace(_app=SimpleNamespace(client=None), wykonawca=None, klient=lambda: None)
         w = SimpleNamespace(stan="dane", pliki=(), fakty=(CUDZE,), katalog=None, powod="")
         SlackPrzezCentrale._wznow(c, {"kontekst": k, "do": "UOLA"}, w)  # noqa: SLF001
     (zl,) = zlecenia
@@ -767,7 +770,7 @@ def test_bez_podanych_slow_karta_mowi_jak_je_podac_i_drugie_wywolanie_nie_zostaw
     "slowa,arg",
     [
         ((), {}),  # zlecenie bez wiadomości człowieka
-        (("Dopisz linię, ale najpierw pokaż",), {"najpierw_pokaz": True}),
+        (("Dopisz linię, ale najpierw pokaż",), {"najpierw_pokaz": "ale najpierw pokaż"}),
     ],
 )
 def test_podpowiedz_o_slowach_tylko_tam_gdzie_moga_pomoc(mcp, slowa, arg):
@@ -814,3 +817,19 @@ def test_rezygnacja_z_podgladu_to_nie_zakaz(wiadomosc, cytat):
 )
 def test_zakaz_dzialania_zostaje_zakazem(wiadomosc):
     assert wlasne_slowa.zakazuje(wiadomosc) and not wlasne_slowa.zgoda(wiadomosc, wiadomosc)
+
+
+@pytest.mark.parametrize(
+    ("wiadomosc", "zakaz"),
+    [
+        ("maile do Ani wysyłaj bez pytania", False),
+        ("Napisz do Ani i Tomka", False),
+        ("wyślij Ani ofertę", False),
+        ("do Ani nie wysyłaj", True),
+        ("Ani mi się waż wysyłać", True),
+        ("nie wysyłaj do Ani ani do Tomka", True),
+        ("nie wysyłaj ani nie kasuj", True),
+    ],
+)
+def test_imie_ani_to_nie_zakaz(wiadomosc, zakaz):
+    assert wlasne_slowa.zakazuje(wiadomosc) is zakaz

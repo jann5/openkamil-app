@@ -9,8 +9,10 @@ const { app, BrowserWindow, Menu, Notification, WebContentsView, dialog, ipcMain
 const crypto = require('node:crypto');
 const fs = require('node:fs');
 const http = require('node:http');
+const os = require('node:os');
 const path = require('node:path');
 const sejfy = require('./sejf');
+const bezPeku = require('./bez-peku');
 const pobrania = require('./pobrania');
 const uprawnieniaStron = require('./uprawnienia_stron');
 const logowanieOsobne = require('./logowanie_osobne');
@@ -22,6 +24,7 @@ const przejecieOkno = require('./przejecie-okno');
 const profilPrzegladarki = require('./profil-przegladarki');
 const usypianie = require('./usypianie');
 const okienkaStron = require('./okienka-strony');
+const { wyslijDoStrony } = require('./miedzy-stronami');
 const teksty = require('./teksty-aplikacji');
 
 // Napisy dla człowieka idą w języku aplikacji; powody i notatki dla Kamila zostają po polsku (`dlaKamila`).
@@ -43,8 +46,17 @@ const METODY = new Set([
   'Input.insertText',
   'Input.dispatchKeyEvent',
   'Page.captureScreenshot',
+  'Page.printToPDF', // karta jako plik do zlecenia; okna drukarki nie ma
+  // Strona jak na telefonie, tablecie i w ciemnych kolorach: karta udaje inny ekran, nic poza nią się nie zmienia.
+  'Emulation.setDeviceMetricsOverride',
+  'Emulation.clearDeviceMetricsOverride',
+  'Emulation.setTouchEmulationEnabled',
+  'Emulation.setUserAgentOverride',
+  'Emulation.setEmulatedMedia',
   'DOM.setFileInputFiles', // plik zlecenia do pola wyboru pliku (np. załącznik maila); sprawdza go plikDoPola
 ]);
+// A4, a gdy strona ma w stylu własny rozmiar kartki (bilet, etykieta), to jej.
+const KARTKA = { printBackground: true, pageSize: 'A4', preferCSSPageSize: true };
 const PLIKOW_NARAZ = 50;
 const NAJDLUZEJ_MS = 60000;
 
@@ -66,13 +78,18 @@ const chronionePorty = new Set(); // most i serwer Kamila: strony w przeglądarc
 
 /** Przed „ready”: ukryte okno nie zasypia (liczniki na stronach, rysowanie i zrzuty działają w tle). */
 function przygotuj() {
+  bezPeku.przelaczniki(app);
   app.commandLine.appendSwitch('disable-renderer-backgrounding');
   app.commandLine.appendSwitch('disable-backgrounding-occluded-windows');
   app.commandLine.appendSwitch('disable-background-timer-throttling');
+  // Nowy silnik wyrzuca bez śladu klawisze i kliknięcia, które przyszły przed pierwszym narysowaniem strony, a samo
+  // rysowanie wstrzymuje po przejściu na nią. Kamil bywa szybszy, więc hasło czy kliknięcie by przepadło.
+  app.commandLine.appendSwitch('allow-pre-commit-input');
+  app.commandLine.appendSwitch('disable-features', 'PaintHolding');
 }
 
 // Przedstawiamy się jak zwykły Chrome tej samej wersji co silnik: bez „Electron/…” i nazwy aplikacji, z numerem
-// skróconym do „142.0.0.0” (pełnego numeru w UA prawdziwy Chrome od dawna nie wysyła). Wersja Chromium i
+// skróconym do „156.0.0.0” (pełnego numeru w UA prawdziwy Chrome od dawna nie wysyła). Wersja Chromium i
 // navigator.userAgentData zostają prawdziwe, więc strona nie widzi sprzeczności.
 function uaJakChrome(ua) {
   const zostaw = new Set(['Mozilla', 'AppleWebKit', 'Chrome', 'Safari', 'Version', 'Mobile']);
@@ -196,12 +213,23 @@ function zrodloAdresu(adres) {
   }
 }
 
-/** Nagłówki żądania z przeglądarki Kamila: UA zależny od adresu i dane o przeglądarce jak w Chrome. */
-function naglowkiZadania(adres, strona, naglowki) {
+/** Nagłówki żądania z przeglądarki Kamila: UA zależny od adresu i dane o przeglądarce jak w Chrome. `uaWidoku`: karta
+ *  udaje telefon albo tablet, więc serwis ma dostać to samo, co widzi jego skrypt. */
+function naglowkiZadania(adres, strona, naglowki, uaWidoku = '') {
   const wynik = {};
+  const naTelefon = Boolean(uaWidoku) && !logowanieGoogle(adres);
   for (const [k, v] of Object.entries(naglowki)) if (k.toLowerCase() !== 'user-agent') wynik[k] = v;
-  wynik['User-Agent'] = uaDla(adres);
+  wynik['User-Agent'] = naTelefon ? uaWidoku : uaDla(adres);
   if (!bezpieczne(adres)) return wynik;
+  if (naTelefon) {
+    for (const k of Object.keys(wynik)) if (/^sec-ch-ua(-mobile|-platform)?$/i.test(k)) delete wynik[k];
+    return {
+      ...wynik,
+      'Sec-CH-UA': markiNaglowek(process.versions.chrome, false),
+      'Sec-CH-UA-Mobile': / Mobile /.test(uaWidoku) ? '?1' : '?0',
+      'Sec-CH-UA-Platform': '"Android"',
+    };
+  }
   const zrodlo = zrodloAdresu(adres);
   const prosba = zrodlo && zrodlo === zrodloAdresu(strona) ? prosbyOWskazowki.get(zrodlo) : null;
   const dodaj = { ...podstawoweWskazowki() };
@@ -281,7 +309,7 @@ function sesja(id = GLOWNA) {
     const wc = d.webContents && !d.webContents.isDestroyed() ? d.webContents : null;
     const strona = d.resourceType === 'mainFrame' ? d.url : wc?.getURL() || '';
     if (wc && d.resourceType === 'mainFrame') wc.__wyslanyFormularz = d.method !== 'GET';
-    odpowiedz({ requestHeaders: naglowkiZadania(d.url, strona, d.requestHeaders) });
+    odpowiedz({ requestHeaders: naglowkiZadania(d.url, strona, d.requestHeaders, wc?.__uaWidoku) });
   });
   s.webRequest.onHeadersReceived({ urls: ['http://*/*', 'https://*/*'] }, (d, odpowiedz) => {
     if (d.resourceType === 'mainFrame') zapiszProsbe(d.url, d.responseHeaders);
@@ -300,6 +328,10 @@ const PREFERENCJE_STRONY = {
   spellcheck: false,
 };
 
+// Kolor paska (jasny albo ciemny jak system): bez błysku przed narysowaniem paska i Nowej karty i przy powiększaniu okna.
+const tloOkna = () => (nativeTheme.shouldUseDarkColors ? '#182040' : '#f3f6fc');
+nativeTheme?.on('updated', () => okno && !okno.isDestroyed() && okno.setBackgroundColor(tloOkna()));
+
 function oknoPrzegladarki() {
   if (okno && !okno.isDestroyed()) return okno;
   okno = new BrowserWindow({
@@ -310,8 +342,7 @@ function oknoPrzegladarki() {
     show: false,
     paintWhenInitiallyHidden: true,
     title: napisy().okno,
-    // Kolor paska (jasny albo ciemny jak system): bez błysku przed narysowaniem paska i Nowej karty.
-    backgroundColor: nativeTheme.shouldUseDarkColors ? '#182040' : '#f3f6fc',
+    backgroundColor: tloOkna(),
     // Na Macu karty siedzą w pasku tytułu, obok świateł okna (pasek.html zostawia im miejsce).
     ...(process.platform === 'darwin' ? { titleBarStyle: 'hiddenInset', trafficLightPosition: { x: 14, y: 13 } } : {}),
     webPreferences: { ...PREFERENCJE_STRONY },
@@ -386,7 +417,7 @@ function ulozWidoki() {
 function opisKarty(id, v) {
   const wc = v.webContents;
   const spi = wc.isCrashed();
-  return { id, tytul: wc.getTitle() || '', adres: wc.getURL() || '', laduje: !spi && wc.isLoading(), spi, przegladarka: przegladarkaKarty.get(v) };
+  return { id, tytul: wc.getTitle() || '', adres: wc.getURL() || '', laduje: !spi && wc.isLoading(), wDrodze: !spi && wc.__wDrodze === true, spi, przegladarka: przegladarkaKarty.get(v) };
 }
 
 function listaKart() {
@@ -590,6 +621,7 @@ function zacznijPrzejecie({ karta, powod, opis, pokazOkno }) {
     if (!innychTrwa) dockUkrytyPrzedPrzejeciem = process.platform === 'darwin' && !app.dock.isVisible();
     oknoPrzejec.poczatek(innychTrwa);
     // Numer losowy, nie kolejny: karta na czacie sprzed ponownego uruchomienia nie może zamknąć nowej prośby.
+    uzylCzlowiek(id0);
     p = { id: `j${crypto.randomBytes(6).toString('hex')}`, karta: id0, powod: pw, opis: tekst, stan: 'czeka', koniec: 0 };
     przejecia.set(p.id, p);
   }
@@ -682,6 +714,7 @@ function nowaKarta(adres = 'about:blank', przyjete = null, przegladarka = biezac
         createWindow: (opcje) => {
           const corka = nowaKarta(null, opcje.webContents, przegladarka, aktywna !== id && czlowiekPomaga());
           otwartaPrzez.set(corka, id);
+          if (kartyKamila.has(id)) kartyKamila.add(corka);
           return karty.get(corka).webContents;
         },
       };
@@ -714,6 +747,13 @@ function nowaKarta(adres = 'about:blank', przyjete = null, przegladarka = biezac
     wyslijStan();
   });
   wc.debugger.attach('1.3');
+  // Serwer jeszcze nie odpowiedział: na karcie jest dalej poprzednia strona, więc Kamil czeka na nową. Reklama w ramce,
+  // która wczytuje się bez końca, tu się nie liczy.
+  wc.__wDrodze = wc.isLoadingMainFrame();
+  wc.on('did-start-navigation', (s) => {
+    if (s?.isMainFrame && !s.isSameDocument) wc.__wDrodze = true;
+  });
+  for (const zd of ['did-navigate', 'did-stop-loading']) wc.on(zd, () => (wc.__wDrodze = false));
   wc.on('did-start-navigation', (szczegoly) => {
     if (!szczegoly?.isMainFrame || szczegoly.isSameDocument) return;
     if (aktywna === id) schowajPodpowiedz();
@@ -857,23 +897,43 @@ async function zamknijKarteKamila(id) {
   zamknijKarte(id);
 }
 
+/** Karta jako PDF. Elektron nie ma `Page.printToPDF` w DevTools, więc te same ustawienia idą przez jego funkcję. */
+async function wydruk(wc, p) {
+  const pdf = await wc.printToPDF({
+    ...KARTKA,
+    landscape: p.landscape === true,
+    scale: Math.min(2, Math.max(0.1, Number(p.scale) || 1)),
+    displayHeaderFooter: p.displayHeaderFooter === true,
+    headerTemplate: String(p.headerTemplate || ''),
+    footerTemplate: String(p.footerTemplate || ''),
+    margins: { top: p.marginTop, bottom: p.marginBottom, left: p.marginLeft, right: p.marginRight },
+  });
+  return { data: pdf.toString('base64') };
+}
+
 /** Jedno polecenie DevTools na stronie karty, z limitem czasu (zawieszona strona nie blokuje Kamila). */
 async function polecenie(id, metoda, parametry, czasS) {
   if (!METODY.has(metoda)) throw new Error(`polecenie ${metoda} jest niedostępne`);
   if (metoda === 'DOM.setFileInputFiles') parametry = plikDoPola(parametry);
-  if (metoda.startsWith('Input.') && karty.has(id)) karty.get(id).webContents.__ruszana = true;
+  if ((metoda.startsWith('Input.') || metoda === 'DOM.setFileInputFiles') && karty.has(id)) {
+    Object.assign(karty.get(id).webContents, { __ruszana: true, __kamilRusza: Date.now() });
+  }
   const v = karty.get(id);
   if (!v || v.webContents.isDestroyed()) throw new Error('nie ma takiej karty');
+  // Nagłówki wysyła sesja (naglowkiZadania), więc sama zmiana nazwy na stronie by do serwisu nie doszła.
+  if (metoda === 'Emulation.setUserAgentOverride') v.webContents.__uaWidoku = String(parametry?.userAgent || '');
   // Zrzut i kliknięcia potrzebują narysowanej strony: karta musi być tą widoczną w oknie (nawet ukrytym).
   if (aktywna !== id && (metoda === 'Page.captureScreenshot' || metoda.startsWith('Input.'))) przelacz(id);
   const ms = Math.min(NAJDLUZEJ_MS, Math.max(1000, Number(czasS) * 1000 || 20000));
-  const ruch = !['Runtime.evaluate', 'Page.captureScreenshot'].includes(metoda);
+  const ruch = !['Runtime.evaluate', 'Page.captureScreenshot', 'Page.printToPDF'].includes(metoda);
   if (ruch) ruchyKamila.set(id, Date.now());
   let zegar;
   try {
     const praca = () =>
       Promise.race([
-        v.webContents.debugger.sendCommand(metoda, parametry || {}),
+        metoda === 'Page.printToPDF'
+          ? wydruk(v.webContents, parametry || {})
+          : wyslijDoStrony(v.webContents, metoda, parametry || {}, Math.min(ms - 500, 5000)),
         new Promise((_, zle) => {
           zegar = setTimeout(() => zle(new Error(`brak odpowiedzi na ${metoda}`)), ms);
         }),
@@ -916,10 +976,15 @@ function pokaz(karta = null) {
 const uzyte = new Map(); // karta -> kiedy ktoś jej ostatnio używał (ms)
 const trzymane = new Map(); // karta -> do kiedy nie zasypia, bo jej krok czeka na zgodę człowieka (ms)
 const otwartaPrzez = new Map(); // karta -> karta, której strona ją otworzyła (np. okienko logowania)
+const kartyKamila = new Set(); // karty otwarte przez Kamila, na których człowiek nic nie robił
+let poPracy = false; // Kamil skończył wszystkie zlecenia i nic od tej pory nie robił w przeglądarce
+let limitMB = usypianie.limitStron(os.totalmem() / 1048576);
 const budzone = new Map(); // karta -> obietnica trwającego wczytywania
 const BUDZENIE_MS = 8000; // tyle najwyżej czekamy na stronę, potem polecenie idzie do tego, co już jest
 
 const uzyj = (id) => id && uzyte.set(id, Date.now());
+/** Człowiek zrobił coś na karcie: od tej pory zasypia tylko po długim czasie, jak każda jego karta. */
+const uzylCzlowiek = (id) => kartyKamila.delete(id);
 
 function pilnujUsypiania(id, wc) {
   wc.on('did-navigate', () => {
@@ -927,7 +992,9 @@ function pilnujUsypiania(id, wc) {
     trzymane.delete(id);
   });
   wc.on('input-event', (_e, ruch) => {
-    if (/^(mouseDown|keyDown|rawKeyDown|char|touchStart)$/.test(ruch.type)) wc.__ruszana = true;
+    if (!/^(mouseDown|keyDown|rawKeyDown|char|touchStart)$/.test(ruch.type)) return;
+    wc.__ruszana = true;
+    if (Date.now() - (wc.__kamilRusza || 0) > 1500) uzylCzlowiek(id); // klik Kamila przychodzi tą samą drogą
   });
   wc.on('render-process-gone', () => {
     if (konczymy) return;
@@ -946,7 +1013,7 @@ function zajetaKarta(id, wc) {
     (id === aktywna && oknoWidac()) ||
     !zwyklyAdres(wc.getURL()) || // pusta karta albo strona, której adresu nie da się wczytać drugi raz
     wc.__wyslanyFormularz === true || // wynik wysłanego formularza: nie wysyłamy go ponownie
-    wc.isLoading() ||
+    wc.isLoadingMainFrame() || // reklama w ramce potrafi wczytywać się bez końca
     wc.isCurrentlyAudible() ||
     budzone.has(id) ||
     (trzymane.get(id) || 0) > Date.now() ||
@@ -980,30 +1047,67 @@ async function uspij(id) {
   const wc = karty.get(id)?.webContents;
   if (!wc || wc.isDestroyed()) return;
   const kiedy = uzyte.get(id);
-  if (await maNiezapisane(wc)) {
+  // Karta Kamila, na której nikt nic nie robił: pola wypełnił najwyżej skrypt strony, więc wrócą po wczytaniu.
+  const nietknieta = kartyKamila.has(id) && wc.__ruszana !== true;
+  if (!nietknieta && (await maNiezapisane(wc))) {
     uzyj(id); // zapytamy znowu dopiero po następnym takim czasie
     return;
   }
+  const przewiniecie = await wc.executeJavaScript('window.scrollY').catch(() => 0);
   if (wc.isDestroyed() || uzyte.get(id) !== kiedy || zajetaKarta(id, wc)) return;
   const pid = wc.getOSProcessId();
   const wspolny = webContents.getAllWebContents().some((o) => o !== wc && !o.isDestroyed() && !o.isCrashed() && procesy(o).includes(pid));
   if (!pid || wspolny) return;
   wc.__uspiona = true;
+  wc.__przewiniecie = przewiniecie > 0 ? Math.round(przewiniecie) : 0;
   wc.__padla = Date.now();
   process.kill(pid, 'SIGKILL');
 }
 
+let sprawdzamy = false;
 async function uspijNieuzywane() {
-  if (konczymy) return;
+  if (konczymy || sprawdzamy) return;
+  sprawdzamy = true;
+  try {
+    await sprawdzNieuzywane();
+  } finally {
+    sprawdzamy = false;
+  }
+}
+
+async function sprawdzNieuzywane() {
   if (oknoWidac()) uzyj(aktywna);
+  const mb = new Map(app.getAppMetrics().map((p) => [p.pid, p.memory.workingSetSize / 1024]));
+  const stron = new Set(); // procesy wszystkich wczytanych stron, każdy raz
   const stan = [...karty]
     .filter(([, v]) => !v.webContents.isDestroyed())
     .map(([id, v]) => {
       const spi = v.webContents.isCrashed();
-      return { id, uzyta: uzyte.get(id) || 0, spi, zajeta: !spi && zajetaKarta(id, v.webContents) };
+      const pidy = spi ? [] : [...new Set(procesy(v.webContents))];
+      pidy.forEach((p) => stron.add(p));
+      return {
+        id,
+        uzyta: uzyte.get(id) || 0,
+        spi,
+        zajeta: !spi && zajetaKarta(id, v.webContents),
+        kamila: kartyKamila.has(id),
+        ruszana: v.webContents.__ruszana === true,
+        mb: pidy.reduce((s, p) => s + (mb.get(p) || 0), 0),
+      };
     });
-  for (const id of usypianie.doUspienia(stan, Date.now())) await uspij(id);
+  const zajete = [...stron].reduce((s, p) => s + (mb.get(p) || 0), 0);
+  for (const id of usypianie.doUspienia(stan, Date.now(), usypianie.CZASY, { zajete, limit: limitMB, poPracy })) await uspij(id);
 }
+
+/** Strona wraca w to samo miejsce. Rośnie w miarę wczytywania, więc próbujemy przez 3 s; ruch człowieka to kończy. */
+const PRZEWIN = (y) => `(async () => {
+  let stop = false;
+  for (const z of ['wheel', 'keydown', 'mousedown', 'touchstart']) addEventListener(z, () => (stop = true), { once: true, passive: true });
+  for (let i = 0; i < 30 && !stop && scrollY < ${y} - 5; i++) {
+    scrollTo({ top: ${y}, behavior: 'instant' });
+    await new Promise((r) => setTimeout(r, 100));
+  }
+})()`;
 
 /** Wczytuje stronę uśpionej karty (albo takiej, która padła) i czeka, aż da się na niej pracować. */
 function obudz(id) {
@@ -1011,6 +1115,7 @@ function obudz(id) {
   const wc = karty.get(id)?.webContents;
   if (!wc || wc.isDestroyed() || !wc.isCrashed()) return Promise.resolve();
   notujStrone({ karta: id, stan: wc.__uspiona ? 'wczytana_po_przerwie' : 'wczytana_po_bledzie', strona: hostKarty(id) });
+  const y = wc.__uspiona ? wc.__przewiniecie : 0;
   wc.__uspiona = false;
   let zegar;
   const praca = new Promise((ok) => {
@@ -1018,6 +1123,8 @@ function obudz(id) {
     wc.once('dom-ready', ok);
     wc.once('did-fail-load', ok);
     wc.loadURL(wc.getURL() || 'about:blank').then(ok, ok);
+  }).then(() => {
+    if (y && !wc.isDestroyed()) wc.executeJavaScript(PRZEWIN(y)).catch(() => {}); // w tle: karta już działa
   }).finally(() => {
     clearTimeout(zegar);
     budzone.delete(id);
@@ -1034,8 +1141,10 @@ async function doUzycia(trasa, d) {
   const zPrzejecia = trasa.startsWith('POST /przejecie/') ? przejecia.get(String(d.id))?.karta : null;
   const id = [d.karta, trasa === 'POST /przelacz' ? d.id : null, zPrzejecia, bezKarty].find((x) => karty.has(x));
   if (!id) return;
+  poPracy = false;
   uzyj(id);
-  if (!(trasa === 'POST /cdp' && d.metoda === 'Page.navigate')) await obudz(id);
+  if (trasa === 'POST /cdp' && d.metoda === 'Page.navigate') uspijNieuzywane().catch(() => {}); // miejsce na nową stronę
+  else await obudz(id);
 }
 
 // --- przypięte strony na Nowej karcie ------------------------------------------------------------------------------
@@ -1841,6 +1950,7 @@ function porzucKarte(id) {
   okienka.porzuc(id);
   trzymane.delete(id);
   otwartaPrzez.delete(id);
+  kartyKamila.delete(id);
   zakonczPrzejecie(przejecieKarty(id), 'anulowane', { zostawOkno: true });
   nawigacjaKarty(id, '');
   adresWToku.delete(id);
@@ -2239,7 +2349,7 @@ ipcMain.on('kamil-strona', async (e, co) => {
   if (Date.now() - (ostatniWydruk.get(karta) || 0) < 10000) return;
   ostatniWydruk.set(karta, Date.now());
   try {
-    const pdf = await wc.printToPDF({ printBackground: true });
+    const pdf = await wc.printToPDF(KARTKA);
     pobieranie().zapiszWydruk(karta, wc.getURL(), wc.getTitle(), pdf);
   } catch (blad) {
     notujStrone({ karta, strona: host, stan: 'wydruk_blad', powod: String(blad?.message || blad) });
@@ -2356,8 +2466,15 @@ async function obsluz(req, res, klucz, port) {
         return odpowiedz(res, 200, { karty: listaKart(), aktywna });
       case 'POST /nowa': {
         const adres = typeof d.adres === 'string' && (zwyklyAdres(d.adres) || d.adres === 'about:blank') ? d.adres : 'about:blank';
-        return odpowiedz(res, 200, { id: nowaKarta(adres, null, wskazana(d), czlowiekPomaga()) });
+        const id = nowaKarta(adres, null, wskazana(d), czlowiekPomaga());
+        kartyKamila.add(id);
+        poPracy = false;
+        uspijNieuzywane().catch(() => {});
+        return odpowiedz(res, 200, { id });
       }
+      case 'POST /po-pracy': // Kamil skończył wszystkie zlecenia: jego przeczytane karty mogą zasnąć
+        poPracy = true;
+        return odpowiedz(res, 200, { ok: true });
       case 'GET /przegladarki':
         return odpowiedz(res, 200, { przegladarki: opisPrzegladarek(), kolory: przegladarki.KOLORY });
       case 'POST /przegladarki/dodaj': {
@@ -2383,6 +2500,7 @@ async function obsluz(req, res, klucz, port) {
       }
       case 'POST /cdp':
         kamilCos();
+        if (d.zmienia === true && karty.has(d.karta)) karty.get(d.karta).webContents.__ruszana = true;
         return odpowiedz(res, 200, { wynik: await polecenie(String(d.karta), String(d.metoda), d.parametry, d.czas) });
       case 'POST /okienko/odpowiedz': {
         const stoi = okienka.przeszkoda(String(d.karta));
@@ -2396,7 +2514,7 @@ async function obsluz(req, res, klucz, port) {
         const karta = typeof d.karta === 'string' && karty.has(d.karta) ? d.karta : aktywna;
         // Z sejfem: okno „Hasła” w aplikacji z wpisaną stroną karty (człowiek zapisuje tam login i hasło).
         if (d.sejf) {
-          sejfy.pokaz(hostKarty(karta));
+          sejfy.pokaz(typeof d.strona === 'string' ? d.strona : hostKarty(karta));
           return odpowiedz(res, 200, { ok: true, pokazano: true });
         }
         // Do logowania: okno tylko z formularzem na karcie (człowiek ma trafić od razu na pola, nie na stronę główną).
@@ -2408,6 +2526,8 @@ async function obsluz(req, res, klucz, port) {
       }
       case 'POST /sejf':
         return odpowiedz(res, 200, sejfKarty(String(d.karta)));
+      case 'POST /sejf/strona': // czy jest konto do strony, o którą Kamil prosi w formularzu; bez loginów
+        return odpowiedz(res, 200, { jest: sejfy.sejf().doStrony(String(d.strona || '')).length > 0 });
       case 'POST /sejf/wpisz': {
         const co = ['login', 'kod'].includes(d.co) ? d.co : 'haslo';
         tylkoTutaj(String(d.karta), d.id);
@@ -2466,6 +2586,13 @@ async function obsluz(req, res, klucz, port) {
         const co = String(d.co || '').slice(0, 200);
         if (!naEkran || !co) return odpowiedz(res, 200, { ok: false });
         naEkran('napraw-pokaz', { co });
+        return odpowiedz(res, 200, { ok: true });
+      }
+      case 'POST /ekran': {
+        // „Otwórz panel” w komunikatorze: okno aplikacji od razu na tym panelu.
+        const panel = Number(d.panel);
+        if (!naEkran || d.strona !== 'panele' || !Number.isSafeInteger(panel) || panel < 1) return odpowiedz(res, 200, { ok: false });
+        naEkran('ekran-pokaz', { strona: 'panele', panel });
         return odpowiedz(res, 200, { ok: true });
       }
       case 'POST /powiadom': {
@@ -2532,12 +2659,25 @@ ipcMain.on('pasek-idz', (e, tekst) => {
   }
   if (!zwyklyAdres(a)) return;
   if (!aktywna) nowaKarta(a);
-  else karty.get(aktywna)?.webContents.loadURL(a).catch(() => {});
+  else {
+    uzylCzlowiek(aktywna);
+    karty.get(aktywna)?.webContents.loadURL(a).catch(() => {});
+  }
 });
-ipcMain.on('pasek-wstecz', (e) => zPaska(e) && karty.get(aktywna)?.webContents.navigationHistory.goBack());
-ipcMain.on('pasek-dalej', (e) => zPaska(e) && karty.get(aktywna)?.webContents.navigationHistory.goForward());
-ipcMain.on('pasek-odswiez', (e) => zPaska(e) && karty.get(aktywna)?.webContents.reload());
-ipcMain.on('pasek-karta', (e, id) => zPaska(e) && karty.has(id) && przelacz(id));
+/** Strona, na której człowiek właśnie nacisnął przycisk paska. */
+function naPasku(e) {
+  if (!zPaska(e) || !karty.has(aktywna)) return null;
+  uzylCzlowiek(aktywna);
+  return karty.get(aktywna).webContents;
+}
+ipcMain.on('pasek-wstecz', (e) => naPasku(e)?.navigationHistory.goBack());
+ipcMain.on('pasek-dalej', (e) => naPasku(e)?.navigationHistory.goForward());
+ipcMain.on('pasek-odswiez', (e) => naPasku(e)?.reload());
+ipcMain.on('pasek-karta', (e, id) => {
+  if (!zPaska(e) || !karty.has(id)) return;
+  uzylCzlowiek(id);
+  przelacz(id);
+});
 ipcMain.on('pasek-nowa', (e) => {
   if (!zPaska(e)) return;
   nowaKarta('about:blank');
@@ -2734,6 +2874,11 @@ if (process.argv.includes('--przegladarka-sam')) {
   // Testy: `--usypiaj=<sekundy>` skraca czekanie na uśpienie.
   const usypiaj = Number(process.argv.find((a) => a.startsWith('--usypiaj='))?.slice(10)) * 1000;
   if (usypiaj) Object.assign(usypianie.CZASY, { dlugoMs: usypiaj, krotkoMs: usypiaj, coIleMs: 300 });
+  // Testy i pomiary: `--pamiec=<MB>` ustawia limit stron, `--ciasno=<sekundy>` skraca czekanie kart Kamila.
+  const flaga = (n) => Number(process.argv.find((a) => a.startsWith(`--${n}=`))?.slice(n.length + 3));
+  if (flaga('pamiec')) limitMB = flaga('pamiec');
+  const ciasno = flaga('ciasno') * 1000;
+  if (ciasno) Object.assign(usypianie.CZASY, { ciasnoMs: ciasno, poPracyMs: ciasno, coIleMs: 300 });
   przygotuj();
   app.on('window-all-closed', () => {});
   app.whenReady().then(async () => {

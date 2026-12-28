@@ -21,6 +21,8 @@ export interface PlikBiblioteki {
   zachowany?: boolean;
   /** Za ile dni zniknie sam, tylko gdy to już niedługo. */
   znika?: number;
+  /** Folder na ekranie „Pliki”. */
+  folder?: string;
 }
 
 export interface KamilCtx {
@@ -33,6 +35,8 @@ export interface KamilCtx {
   aplikacje: Record<string, string[]>;
   pliki: PlikBiblioteki[];
   dodajKonto: () => void;
+  /** „Pokaż Kamilowi”; brak tam, gdzie nie da się pokazać przeglądarki Kamila. */
+  pokazKamilowi?: () => void;
   idzUstawienia: (s: StronaUst) => void;
   /** Prawdziwy Kamil w aplikacji: modele konta z katalogu CLI (null: jeszcze się wczytują albo brak serwera). */
   katalog?: (kontoId: string) => ModelAi[] | null;

@@ -35,7 +35,7 @@ from openkamil import pamiec_procesow, uwaga
 from openkamil.przegladarka.aplikacja import CzlowiekMaOkno
 from openkamil.przegladarka.cdp import BladCDP, OkienkoStrony, Polaczenie
 from openkamil.przegladarka.listy_strony import Listy
-from openkamil.przegladarka.okno import PUSTA, BladPrzegladarki, Przegladarka
+from openkamil.przegladarka.okno import PUSTA, BladPrzegladarki, Przegladarka, parametry_zrzutu
 from openkamil.przegladarka.przegladarki import GLOWNA
 from openkamil.przegladarka.strona import RUSZA
 
@@ -49,7 +49,7 @@ TRZYMAMY_S = 24 * 3600  # krok na karcie czeka na zgodę człowieka
 JAKOSCI = (70, 45, 25)
 # Polecenia, które zmieniają stronę: gdy na karcie pomaga człowiek, Kamil ich nie wykona.
 _RUSZAJACE = re.compile(
-    r"Input\.|Page\.(navigate|navigateToHistoryEntry|reload|close|handleJavaScriptDialog)$|DOM\.setFileInputFiles$"
+    r"Input\.|Page\.(navigate|navigateToHistoryEntry|reload|close|handleJavaScriptDialog)$|DOM\.setFileInputFiles$|Emulation\."
 )
 _KLAWISZE = {  # klawisz z podglądu -> (kod Windows, tekst)
     "Enter": (13, "\r"),
@@ -181,6 +181,7 @@ class OknoSerwera(Przegladarka):
     def uruchom(self) -> None:
         self._uzyta = time.monotonic()
         if self._z_pliku():
+            self._pozwol_zapisywac()
             self._pilnuj()
             return
         self.profil.mkdir(parents=True, exist_ok=True)
@@ -313,7 +314,7 @@ class OknoSerwera(Przegladarka):
         adres = next((k["adres"] for k in self.karty() if k["id"] == karta), "")
         if (stare := self._kanaly.pop(karta, None)) is not None:
             stare.zamknij()
-        self.okienka.zamkniete(karta)
+        self._rozlaczona_karta(karta)
         za_ciezka = adres not in ("", PUSTA) and time.monotonic() - self._podniesione.pop(karta, -Z_RZEDU_S) < Z_RZEDU_S
         with Polaczenie(f"ws://127.0.0.1:{self._port}/devtools/page/{karta}") as c:
             c.wyslij("Page.navigate", {"url": PUSTA if za_ciezka else adres or PUSTA}, czas=30)
@@ -410,7 +411,8 @@ class OknoSerwera(Przegladarka):
         return {"strona": "", "wpisy": [], "gdzie_indziej": []}
 
     def uwagi(self, karta: str | None) -> dict:
-        u: dict = {"strona": self._notatki.pop(karta or "", [])}
+        u: dict = super().uwagi(karta)
+        u["strona"] = self._notatki.pop(karta or "", []) + u.get("strona", [])
         if p := next((p for p in self.przejecia() if p["karta"] == karta), None):
             u["przejecie"] = p
         return u
@@ -539,9 +541,9 @@ class OknoSerwera(Przegladarka):
         elif not (nr.isdecimal() and self._listy.wybierz(prosba, str(d.get("okienko")), int(nr))):
             raise BladPrzegladarki("ta lista na stronie zmieniła się w międzyczasie")
 
-    def zrzut(self, karta: str) -> bytes:
+    def zrzut(self, karta: str, wycinek: dict | None = None) -> bytes:
         """Bez przełączania: człowiek może w tym czasie pracować na innej karcie."""
-        r = self.polecenie_karty(karta, "Page.captureScreenshot", {"format": "png"}, 30)
+        r = self.polecenie_karty(karta, "Page.captureScreenshot", parametry_zrzutu(wycinek), 30)
         self.aktywna = karta
         if not r.get("data"):
             raise BladCDP("przeglądarka nie oddała obrazu")

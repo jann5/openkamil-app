@@ -9,7 +9,7 @@ import { BrandColor } from '../ui/Brand';
 import { apiAi, wAplikacji, type SzkicApi } from '../onboarding/apiAi';
 import { trescBledu, wJezykuOkna } from '../onboarding/bledyApi';
 import { pilot, pilotAktywny } from '../onboarding/telefon';
-import { T } from '../i18n';
+import { jezyk, slownik, T } from '../i18n';
 import { useTrwaDyktowanie } from './Dyktowanie';
 import { OtworzEkran, useEkranZTekstu } from './OtworzEkran';
 import { PoleGlosem } from './PoleGlosem';
@@ -108,7 +108,8 @@ export const ZgodaKontekst = createContext<{ popraw: Poprawka } | null>(null);
 
 /* ---------- karta szkicu ---------- */
 
-const ODZNAKA: Record<SzkicApi['stan'], string | null> = { czeka: null, ...Z.odznaki };
+/** Słowa ramki karty: w języku samej karty, żeby nigdy nie była pół na pół. */
+const slowaKarty = (sz: SzkicApi | undefined) => (sz?.jezyk && sz.jezyk !== jezyk ? slownik(sz.jezyk) : T);
 
 export function KartaSzkicu({ id }: { id: number }) {
   const { szkice: wszystkie } = useSzkice();
@@ -131,9 +132,11 @@ export function KartaSzkicu({ id }: { id: number }) {
     if (!brak) setKomunikat(undefined);
   }, [brak]);
   const powod = komunikat ?? brak ?? undefined;
-  const ekran = useEkranZTekstu(powod ?? (sz?.stan === 'blad' ? sz.wynik : null));
+  const S = slowaKarty(sz);
+  const ekran = useEkranZTekstu(powod ?? (sz?.stan === 'blad' ? sz.wynik : null), S);
   if (!sz) return null;
 
+  const Z = S.zgody;
   const otwarty = sz.stan === 'czeka';
   const wybory = sz.wybory ?? [];
   const decyzja = async (jak: 'zatwierdz' | 'odrzuc', wybor?: string) => {
@@ -169,7 +172,7 @@ export function KartaSzkicu({ id }: { id: number }) {
   };
 
   const stanKarty = sz.stan === 'wykonany' ? 'tak' : sz.stan === 'czeka' ? (trwa ? 'trwa' : 'czeka') : 'nie';
-  const odznaka = sz.wycofana ? Z.wycofane : ODZNAKA[sz.stan];
+  const odznaka = sz.wycofana ? Z.wycofane : sz.stan === 'czeka' ? null : Z.odznaki[sz.stan];
   const pokazCo = sz.co !== sz.tytul; // zwykle to samo zdanie co nagłówek: drugi raz nic nie mówi
   return (
     <section className={`ka-ask is-${stanKarty}`} aria-labelledby={tid}>
@@ -238,7 +241,7 @@ export function KartaSzkicu({ id }: { id: number }) {
       {otwarty && !poprawiam && powod && ekran && (
         <div className="ka-ask-brak" role="status">
           <span>{powod}</span>
-          <OtworzEkran ekran={ekran} glowny />
+          <OtworzEkran ekran={ekran} slowa={S} glowny />
         </div>
       )}
 
@@ -248,7 +251,7 @@ export function KartaSzkicu({ id }: { id: number }) {
             <>
               <button type="button" className="ka-tool-btn" onClick={() => setPoprawiam(false)} disabled={!!trwa}>
                 <X size={15} />
-                {T.wspolne.anuluj}
+                {S.wspolne.anuluj}
               </button>
               <span className="ka-ask-q" />
               <button type="button" className="ka-pill" onClick={() => void wyslijUwage()} disabled={!!trwa || dyktuje || !uwaga.trim()}>
@@ -306,7 +309,7 @@ export function KartaSzkicu({ id }: { id: number }) {
             {ekran && (
               <>
                 <span className="ka-ask-q" />
-                <OtworzEkran ekran={ekran} />
+                <OtworzEkran ekran={ekran} slowa={S} />
               </>
             )}
           </>

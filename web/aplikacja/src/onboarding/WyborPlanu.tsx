@@ -7,8 +7,9 @@ import { CaretLeft, Check, Cpu, HardDrives, MapPin, Memory, type Icon } from '@p
 import { odpytuj } from '../app/odpytuj';
 import { T } from '../i18n';
 import Logo from '../ui/Logo';
-import { wAplikacji } from './apiAi';
+import { wOknie } from './apiAi';
 import { BladCzlowieka, useCzlowiek } from './Czlowiek';
+import { LinkWlasny } from './LinkWlasny';
 import { NadAplikacja, useCiemny } from './ramaKontekst';
 import Rama, { Tlo, useTytul } from './Rama';
 import { SerwerWkrotce } from './SerwerWkrotce';
@@ -24,20 +25,20 @@ const MOWIA_O_PIENIADZACH = ['nowe_dokumenty', 'proba', 'sprawdzenie', 'sprawdze
 /** Strona: cały zakup tutaj. Aplikacja: te same dane i układ, a zgody i zapłata w przeglądarce. Potwierdzenie: ta druga część zakupu z aplikacji. */
 type Droga = 'strona' | 'aplikacja' | 'potwierdzenie';
 
-export default function WyborPlanu({ oferta: zGory, onWroc, onMam, onZamowienie }: { oferta: Oferta | null; onWroc: () => void; onMam: () => void; onZamowienie: () => void }) {
+export default function WyborPlanu({ oferta: zGory, onWroc, onMam, onWlasny, onZamowienie }: { oferta: Oferta | null; onWroc: () => void; onMam: () => void; onWlasny: () => void; onZamowienie: () => void }) {
   const [nowsza, setNowsza] = useState<Oferta | null>(null);
   const oferta = nowsza ?? zGory;
   if (!oferta || oferta.sprzedaz === 'wylaczona')
     return (
       <Rama ekran="serwer/wkrotce" tytul={T.kreator.serwerKrok.tytul} intro={T.kreator.serwerKrok.intro} auto>
-        <SerwerWkrotce onBack={onWroc} />
+        <SerwerWkrotce onBack={onWroc} onWlasny={onWlasny} />
       </Rama>
     );
-  const droga: Droga = !mozeKupowac(wAplikacji(), location.origin) ? 'aplikacja' : planZAplikacji() ? 'potwierdzenie' : 'strona';
-  return <Zakup droga={droga} oferta={oferta} onOferta={setNowsza} onWroc={onWroc} onMam={onMam} onZamowienie={onZamowienie} />;
+  const droga: Droga = !mozeKupowac(wOknie(), location.origin) ? 'aplikacja' : planZAplikacji() ? 'potwierdzenie' : 'strona';
+  return <Zakup droga={droga} oferta={oferta} onOferta={setNowsza} onWroc={onWroc} onMam={onMam} onWlasny={onWlasny} onZamowienie={onZamowienie} />;
 }
 
-function Zakup({ droga, oferta, onOferta, onWroc, onMam, onZamowienie }: { droga: Droga; oferta: Oferta; onOferta: (o: Oferta) => void; onWroc: () => void; onMam: () => void; onZamowienie: () => void }) {
+function Zakup({ droga, oferta, onOferta, onWroc, onMam, onWlasny, onZamowienie }: { droga: Droga; oferta: Oferta; onOferta: (o: Oferta) => void; onWroc: () => void; onMam: () => void; onWlasny: () => void; onZamowienie: () => void }) {
   const P = T.serwer.plan;
   const nad = useContext(NadAplikacja);
   const ciemny = useCiemny();
@@ -122,7 +123,7 @@ function Zakup({ droga, oferta, onOferta, onWroc, onMam, onZamowienie }: { droga
               <CaretLeft size={20} />
             </button>
           )}
-          {nad || wAplikacji() ? (
+          {nad || wOknie() ? (
             <Logo size={26} />
           ) : (
             <a className="ok-site-logo" href="../" aria-label={T.pasekStrony.logo}>
@@ -161,6 +162,7 @@ function Zakup({ droga, oferta, onOferta, onWroc, onMam, onZamowienie }: { droga
               <p className="ok-zakup-konto">
                 <b>{P.konto.tytul}</b> {P.konto.opis}
               </p>
+              <LinkWlasny onWlasny={onWlasny} />
             </section>
           )}
 

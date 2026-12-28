@@ -22,10 +22,11 @@ from urllib.parse import urlsplit
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from pydantic import BaseModel, Field
 
-from openkamil import pamiec, pamiec_firma, pamiec_md
+from openkamil import pamiec, pamiec_firma, pamiec_md, pamiec_o_pytaniu, przypiete
 from openkamil import pliki as pl
 from openkamil.ai.api import LOKALNE, tylko_lokalnie
 from openkamil.config import ustawienia
+from openkamil.ludzki_tekst import ludzki, z_powrotem
 from openkamil.pamiec import WLASCICIEL, BladPamieci, Gdzie
 from openkamil.zdania_serwera import tu
 
@@ -79,6 +80,8 @@ class FaktApi(BaseModel):
     zrobione: bool
     stan: str
     zmieniono: str
+    przypiety: bool = False
+    o_pytaniu: str | None = None  # „bez_pytania”: to nie jest zgoda; „pozniejsza_zgoda”: osoba dała ją po tej prośbie
 
 
 class ProceduraApi(BaseModel):
@@ -110,6 +113,10 @@ class Przeniesienie(BaseModel):
 
 class Zrobione(BaseModel):
     zrobione: bool = True
+
+
+class Przypiecie(BaseModel):
+    przypiety: bool = True
 
 
 class Wynik(BaseModel):
@@ -168,6 +175,14 @@ def _data(t: datetime | None) -> str | None:
     return (t if t.tzinfo else t.replace(tzinfo=UTC)).isoformat()
 
 
+def _o_pytaniu(f: pamiec.WidokFaktu) -> str | None:
+    if not (f.stan == pamiec.AKTUALNY and pamiec_o_pytaniu.o_pytaniu(f.tekst)):
+        return None
+    if pamiec_o_pytaniu.bez_pytania(f.tekst):
+        return "bez_pytania"
+    return "pozniejsza_zgoda" if f.pozniejsze_zgody() else None
+
+
 def _iso(t: str | None) -> str:
     """Daty z historii zapisane bez strefy to UTC: aplikacja pokaże je w czasie lokalnym."""
     if not t:
@@ -178,10 +193,10 @@ def _iso(t: str | None) -> str:
         return t
 
 
-def _fakt_api(f: pamiec.WidokFaktu) -> FaktApi:
+def _fakt_api(g: Gdzie, f: pamiec.WidokFaktu) -> FaktApi:
     return FaktApi(
         id=f.id,
-        tekst=f.tekst,
+        tekst=ludzki(g.osoba, f.tekst),
         zakres=f.zakres,
         rodzaj=f.rodzaj,
         temat=f.temat,
@@ -190,6 +205,8 @@ def _fakt_api(f: pamiec.WidokFaktu) -> FaktApi:
         zrobione=f.zrobione,
         stan=f.stan,
         zmieniono=_data(f.zmieniono) or "",
+        przypiety=f.przypiety,
+        o_pytaniu=_o_pytaniu(f),
     )
 
 
@@ -203,11 +220,18 @@ def pamiec_stan(
     procedury: dict[tuple[str, str], ProceduraApi] = {}
     for g in _ja():
         for f in pamiec.fakty(g, stany=stany):
-            fakty.setdefault(f.id, _fakt_api(f))
+            if f.id not in fakty:
+                fakty[f.id] = _fakt_api(g, f)
         for p in pamiec.procedury(g):
             procedury.setdefault(
                 (p.zakres, p.klucz, p.nazwa),
-                ProceduraApi(nazwa=p.nazwa, opis=p.opis, tresc=p.tresc, wersja=p.wersja, zakres=p.zakres),
+                ProceduraApi(
+                    nazwa=p.nazwa,
+                    opis=ludzki(g.osoba, p.opis),
+                    tresc=ludzki(g.osoba, p.tresc),
+                    wersja=p.wersja,
+                    zakres=p.zakres,
+                ),
             )
     return StanPamieci(
         fakty=sorted(fakty.values(), key=lambda f: (f.zmieniono, f.id), reverse=True),
@@ -227,7 +251,7 @@ def pamiec_dodaj(n: NowyFakt):
         )
     except BladPamieci as e:
         raise _blad(e) from None
-    return _fakt_api(f)
+    return _fakt_api(_ja()[0], f)
 
 
 def _akcja(id_: int, f) -> Wynik:  # noqa: ANN001
@@ -240,7 +264,12 @@ def _akcja(id_: int, f) -> Wynik:  # noqa: ANN001
 
 @router.post("/pamiec/fakty/{id_}", response_model=Wynik)
 def pamiec_zmien(id_: int, z: ZmianaFaktu):
-    return _akcja(id_, lambda g: pamiec.zmien_fakt(g, id_, z.tekst, powod="poprawione na ekranie Pamięć"))
+    def zmien(g: Gdzie) -> str:
+        # Okno pokazuje „#social”, a w pamięci stoi kod kanału: to, czego człowiek nie ruszył, zostaje z kodem.
+        dawny = pamiec.historia_faktu(g, id_)["tekst"]
+        return pamiec.zmien_fakt(g, id_, z_powrotem(dawny, z.tekst), powod="poprawione na ekranie Pamięć")
+
+    return _akcja(id_, zmien)
 
 
 @router.post("/pamiec/fakty/{id_}/zapomnij", response_model=Wynik)
@@ -264,10 +293,19 @@ def pamiec_zrobione(id_: int, z: Zrobione):
     return _akcja(id_, lambda g: pamiec.oznacz_zrobione(g, id_, z.zrobione))
 
 
+@router.post("/pamiec/fakty/{id_}/przypnij", response_model=Wynik)
+def pamiec_przypnij(id_: int, p: Przypiecie):
+    """Przypięty wpis idzie do każdego zlecenia, a nie tylko do pasujących."""
+    return _akcja(id_, lambda g: przypiete.przypnij(g, id_, p.przypiety))
+
+
 @router.get("/pamiec/fakty/{id_}/historia", response_model=HistoriaFaktu)
 def pamiec_historia(id_: int):
-    h = pamiec.historia_faktu(_dla_faktu(id_), id_)
+    g = _dla_faktu(id_)
+    h = pamiec.historia_faktu(g, id_)
+    h["tekst"] = ludzki(g.osoba, h["tekst"])
     for w in h["wersje"]:
+        w["tekst"] = ludzki(g.osoba, w["tekst"])
         w["zapisano"] = _iso(w.get("zapisano"))
     for z in h["zrodla"]:
         z["kiedy"] = _iso(z.get("kiedy"))
@@ -284,14 +322,25 @@ def pamiec_usun(id_: int):
 def pamiec_procedura(n: NowaProcedura):
     """Nowa procedura albo nowa wersja istniejącej (poprzednia zostaje do przywrócenia)."""
     g = _znajdz_procedure(n.nazwa, n.zakres) or _ja()[0]
+    tresc, opis = jak_zapisane(g, n.nazwa, n.zakres, n.tresc, n.opis)
     try:
         return Wynik(
-            opis=pamiec.zapisz_procedure(
-                g, n.nazwa, n.tresc, opis=n.opis, powod="zmienione w aplikacji", zakres=n.zakres
-            )
+            opis=pamiec.zapisz_procedure(g, n.nazwa, tresc, opis=opis, powod="zmienione w aplikacji", zakres=n.zakres)
         )
     except BladPamieci as e:
         raise _blad(e) from None
+
+
+def jak_zapisane(g: Gdzie, nazwa: str, zakres: str, tresc: str, opis: str) -> tuple[str, str]:
+    """Okno pokazuje „#social” zamiast kodu kanału i czynność zamiast nazwy narzędzia, a Kamil czyta jedno i drugie:
+    to, czego człowiek nie ruszył, wraca do dawnej postaci. Własna wersja gotowej umiejętności: z tej gotowej."""
+    from openkamil import umiejetnosci
+
+    nazwa = pamiec.czysta_nazwa(nazwa)
+    moje = (p for p in pamiec.procedury(g) if (p.nazwa, p.zakres, p.klucz) == (nazwa, zakres, g.klucz(zakres)))
+    gotowe = (p for p in umiejetnosci.gotowe().values() if p.nazwa.casefold() == nazwa.casefold())
+    p = next(moje, None) or next(gotowe, None)
+    return (z_powrotem(p.tresc, tresc), z_powrotem(p.opis, opis)) if p else (tresc, opis)
 
 
 def _znajdz_procedure(nazwa: str, zakres: str | None = None, id_: int | None = None) -> Gdzie | None:
@@ -313,7 +362,7 @@ def pamiec_procedura_historia(nazwa: Annotated[str, Query(min_length=2, max_leng
         WersjaProceduryApi(
             wersja=w["wersja"],
             obecna=bool(w.get("obecna")),
-            tresc=w.get("tresc"),
+            tresc=ludzki(g.osoba, w["tresc"]) if w.get("tresc") else w.get("tresc"),
             powod=w.get("powod_zmiany_po"),
             zapisano=_iso(w.get("zapisano") or w.get("zmieniono")),
         )
@@ -590,7 +639,7 @@ def _wynik_md(w: pamiec_md.WynikImportu) -> WynikImportuMd:
 @router.get("/pamiec/pliki", response_model=EksportMd)
 def pamiec_eksport():
     """Cała pamięć jako folder .md (zgodny z Obsidianem) w archiwum ZIP."""
-    pliki = pamiec_md.eksport(_ja())
+    pliki = pamiec_md.eksport(_ja(), do_pobrania=True)
     dzien = datetime.now().astimezone().date().isoformat()
     return EksportMd(nazwa=f"Pamięć Kamila {dzien}.zip", zip=pamiec_md.zip_base64(pliki), plikow=len(pliki))
 

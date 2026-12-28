@@ -16,6 +16,8 @@ import logging
 import os
 import platform
 import shutil
+import socket
+import stat
 import struct
 import subprocess  # noqa: S404 - stałe argv: bwrap i próba /usr/bin/true
 import sys
@@ -23,6 +25,8 @@ import tempfile
 import threading
 import time
 from pathlib import Path
+
+from openkamil.config import ustawienia
 
 log = logging.getLogger(__name__)
 
@@ -76,6 +80,13 @@ _BRAK_ZGODY = (
     "który pozwala na przestrzenie nazw użytkownika, i z opcją systempaths=unconfined."
 )
 
+# Własny serwer człowieka: „opiekunem” jest on sam, a naszych plików z repozytorium nie ma.
+_BRAK_ZGODY_U_SIEBIE = (
+    "Kamil nie może tu uruchomić programu, bo system tego serwera nie pozwala zamknąć go w osobnym miejscu ({}). Bez tego "
+    "niczego nie uruchamia. Co dalej: właściciel wpisuje na serwerze `sudo openkamil status` i widzi, co zrobić (przy "
+    "Docker Compose jest to w pliku compose.yml)."
+)
+
 PROCESOW = 512  # program, który mnoży się bez końca, zatrzyma się u siebie, a nie zajmie miejsca Kamilowi
 
 # Pierwszy program w piaskownicy: sprawdza, co naprawdę zamontowano, stawia łącznik z internetem (127.0.0.1:PORT ->
@@ -84,6 +95,7 @@ PROCESOW = 512  # program, który mnoży się bez końca, zatrzyma się u siebie
 # dowiązanie do cudzego katalogu. System podaje, skąd naprawdę jest każdy montaż, więc obcego nie przepuszczamy.
 _START = """import os, resource, socket, sys, threading
 port, gniazdo, praca, zespol = int(sys.argv[1]), sys.argv[2], sys.argv[3], sys.argv[4]
+nasluch, polecenie = [int(x) for x in sys.argv[5].split(",") if x], sys.argv[6:]
 if zespol:
     kod = lambda t: "".join("\\\\%03o" % ord(c) if c in " \\t\\n\\\\" else c for c in t)
     skad = {}
@@ -95,15 +107,24 @@ if zespol:
         if gdzie.startswith(kod(zespol) + "/") and zrodlo != baza + gdzie[len(os.path.dirname(kod(zespol))):]:
             sys.exit("Folder zespołu zmienił się w chwili startu. Uruchom program jeszcze raz.")
 resource.setrlimit(resource.RLIMIT_NPROC, (%PROCESOW%, %PROCESOW%))
-if not port:
-    os.execvp(sys.argv[5], sys.argv[5:])
-s = socket.socket()
-s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
-s.bind(("127.0.0.1", port))
-s.listen(64)
+if not port and not nasluch:
+    os.execvp(polecenie[0], polecenie)
+bramy = []
+if port:
+    s = socket.socket()
+    s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+    s.bind(("127.0.0.1", port))
+    bramy.append((s, lambda: przez(gniazdo)))
+for n in nasluch:
+    s = socket.socket(socket.AF_UNIX)
+    s.bind("/tmp/.serwer-%d" % n)
+    bramy.append((s, lambda n=n: socket.create_connection(("localhost", n), 10)))
+for s, _ in bramy:
+    s.listen(64)
 if os.fork():
-    s.close()
-    os.execvp(sys.argv[5], sys.argv[5:])
+    for s, _ in bramy:
+        s.close()
+    os.execvp(polecenie[0], polecenie)
 cisza = os.open("/dev/null", os.O_RDWR)
 for fd in (0, 1, 2):
     os.dup2(cisza, fd)
@@ -118,10 +139,15 @@ def przelej(a, b):
             g.shutdown(jak)
         except OSError:
             pass
-def polacz(k):
+def przez(sciezka):
     p = socket.socket(socket.AF_UNIX)
+    p.connect(sciezka)
+    return p
+def polacz(k, dokad):
+    p = None
     try:
-        p.connect(gniazdo)
+        p = dokad()
+        p.settimeout(None)
         t = threading.Thread(target=przelej, args=(k, p), daemon=True)
         t.start()
         przelej(p, k)
@@ -130,10 +156,15 @@ def polacz(k):
         pass
     finally:
         k.close()
-        p.close()
-while True:
-    k, _ = s.accept()
-    threading.Thread(target=polacz, args=(k,), daemon=True).start()
+        if p is not None:
+            p.close()
+def przyjmuj(s, dokad):
+    while True:
+        k, _ = s.accept()
+        threading.Thread(target=polacz, args=(k, dokad), daemon=True).start()
+for s, dokad in bramy[1:]:
+    threading.Thread(target=przyjmuj, args=(s, dokad), daemon=True).start()
+przyjmuj(*bramy[0])
 """.replace("%PROCESOW%", str(PROCESOW))
 
 
@@ -231,12 +262,16 @@ def brak(odczyt: list[Path], programy: list[Path]) -> str:
         return _wynik[1]
 
 
+def _bez_zgody(powod: str) -> str:
+    return (_BRAK_ZGODY_U_SIEBIE if ustawienia().wlasny_serwer else _BRAK_ZGODY).format(powod)
+
+
 def _sprobuj(odczyt: list[Path], programy: list[Path]) -> str:
     """Prawdziwa próba z tymi samymi osłonami co program Kamila: sam plik bwrap na dysku niczego nie gwarantuje."""
     if _bwrap() is None:
         return _BRAK_PROGRAMU
     if filtr() is None:
-        return _BRAK_ZGODY.format(f"nieznany procesor {platform.machine()}")
+        return _bez_zgody(f"nieznany procesor {platform.machine()}")
     with tempfile.TemporaryDirectory(prefix="kamil-proba-") as d:
         tmp = Path(d).resolve()
         try:
@@ -251,10 +286,10 @@ def _sprobuj(odczyt: list[Path], programy: list[Path]) -> str:
                     pass_fds=p.fds,
                 )
         except (OSError, subprocess.SubprocessError) as e:
-            return _BRAK_ZGODY.format(type(e).__name__)
+            return _bez_zgody(type(e).__name__)
     if r.returncode == 0:
         return ""
-    return _BRAK_ZGODY.format((r.stderr.strip().splitlines() or [f"kod {r.returncode}"])[-1][:200])
+    return _bez_zgody((r.stderr.strip().splitlines() or [f"kod {r.returncode}"])[-1][:200])
 
 
 # --- polecenie --------------------------------------------------------------------------------------------------------
@@ -272,12 +307,19 @@ class Piaskownica:
         pomijane: tuple[str, ...] = (),
         gniazdo: Path | None = None,
         powloka: bool = False,
+        widok: Path | None = None,
+        zakryte: tuple[str, ...] = (),
+        nasluch: tuple[int, ...] = (),
     ) -> None:
         """`odczyt`: Python, biblioteki i Node; `zespol`: folder zespołu tylko do odczytu, bez `pomijane` (pliki
         zlecenia, które akurat tam pracuje); `gniazdo`: gniazdo pośrednika (None: bez internetu);
-        `powloka`: są też programy systemowe (bez niej tylko Python, jak na Macu)."""
+        `powloka`: są też programy systemowe (bez niej tylko Python, jak na Macu); `widok`: kopia robocza w `praca`,
+        jedyne miejsce do zapisu obok pakietów, a katalogów `zakryte` program wtedy nie widzi; `nasluch`: porty serwera
+        z projektu, do których prowadzą gniazda w katalogu tymczasowym (`polacz_z_serwerem`)."""
         self.praca, self.tmp, self.odczyt, self.programy = praca, tmp, odczyt, programy
         self.zespol, self.pomijane, self.gniazdo, self.powloka = zespol, pomijane, gniazdo, powloka
+        self.widok, self.zakryte = widok, zakryte
+        self.nasluch = nasluch
         self.python = [sys.executable, "-I", "-S", "-B"]
         self.fds: tuple[int, ...] = ()
 
@@ -340,14 +382,31 @@ class Piaskownica:
                 a += ["--ro-bind", str(k), str(k)]
         a += ["--bind", str(self.tmp), "/tmp"]  # noqa: S108 - w piaskownicy to katalog tylko tego uruchomienia
         a += ["--bind", str(self.tmp), str(self.tmp)]
-        if self.praca != self.tmp:
+        if self.widok is not None:
+            a += self._osobno()
+        elif self.praca != self.tmp:
             a += ["--bind", str(self.praca), str(self.praca)]
         if self.gniazdo is not None:
             a += ["--ro-bind", str(self.gniazdo), GNIAZDO]
         port = str(PORT if self.gniazdo is not None else 0)
         start = [*self.python, "-c", _START, port, GNIAZDO, str(self.praca), str(self.zespol or "")]
+        start.append(",".join(map(str, self.nasluch)))
         # Na końcu: nowe miejsca do zamontowania powstają w tych katalogach, więc zamykamy je dopiero teraz.
-        a += ["--remount-ro", "/dev", "--remount-ro", "/", "--chdir", str(self.praca), "--", *start, *polecenie]
+        dom = str(self.widok or self.praca)
+        a += ["--remount-ro", "/dev", "--remount-ro", "/", "--chdir", dom, "--", *start, *polecenie]
+        return a
+
+    def _osobno(self) -> list[str]:
+        """Folder tylko do odczytu, cudze kopie i pliki zleceń zasłonięte, zapis w swojej kopii i w pakietach."""
+        a = ["--ro-bind", str(self.praca), str(self.praca)]
+        for nazwa in self.zakryte:
+            if (k := self.praca / nazwa).is_dir() and not k.is_symlink():
+                a += ["--tmpfs", str(k)]
+        pakiety = self.praca / ".pakiety"
+        if not pakiety.is_symlink():
+            pakiety.mkdir(exist_ok=True)
+            a += ["--bind", str(pakiety), str(pakiety)]
+        a += ["--bind", str(self.widok), str(self.widok)]
         return a
 
     def _poza_odczytem(self) -> list[Path]:
@@ -360,7 +419,7 @@ class Piaskownica:
         k.mkdir(exist_ok=True)
         uid, gid = os.getuid(), os.getgid()
         tresci = {
-            "passwd": f"kamil:x:{uid}:{gid}:Kamil:{self.praca}:/bin/bash\n",
+            "passwd": f"kamil:x:{uid}:{gid}:Kamil:{self.widok or self.praca}:/bin/bash\n",
             "group": f"kamil:x:{gid}:\n",
             "hosts": f"127.0.0.1 localhost {os.uname().nodename}\n::1 localhost\n",
             "nsswitch.conf": "passwd: files\ngroup: files\nhosts: files\n",
@@ -368,6 +427,26 @@ class Piaskownica:
         for nazwa, tresc in tresci.items():
             (k / nazwa).write_text(tresc, encoding="utf-8")
         return {n: k / n for n in tresci}
+
+
+def polacz_z_serwerem(tmp: Path, port: int, czas_s: float = 10.0) -> socket.socket:
+    """Połączenie z serwerem, który działa w piaskownicy (ma własną sieć, więc zwykły adres do niego nie prowadzi).
+    Katalog należy do programu, więc plik gniazda otwieramy bez podążania za dowiązaniem i łączymy się dokładnie z
+    nim: podmiana na dowiązanie do cudzego gniazda na serwerze nic nie da."""
+    fd = os.open(tmp / f".serwer-{int(port)}", os.O_PATH | os.O_NOFOLLOW | os.O_CLOEXEC)  # type: ignore[attr-defined]
+    try:
+        if not stat.S_ISSOCK(os.fstat(fd).st_mode):
+            raise ConnectionRefusedError("to nie jest gniazdo serwera")
+        s = socket.socket(socket.AF_UNIX)
+        try:
+            s.settimeout(czas_s)
+            s.connect(f"/proc/self/fd/{fd}")
+        except OSError:
+            s.close()
+            raise
+        return s
+    finally:
+        os.close(fd)
 
 
 def _fd(dane: bytes) -> int:

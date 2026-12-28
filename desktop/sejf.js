@@ -626,11 +626,11 @@ let doEkranu = null; // pokazuje okno aplikacji i wysyła do ekranu prośbę (us
 function sejf() {
   if (sejfAplikacji) return sejfAplikacji;
   const { app, safeStorage } = require('electron');
-  // Testy aplikacji: własny klucz z pliku, żeby nie budzić pęku kluczy systemu.
-  const testowy = process.argv.includes('--przegladarka-sam') && process.argv.includes('--sejf-plik');
+  // Próba aplikacji: własny klucz z pliku zamiast pęku kluczy systemu.
+  const testowy = require('./bez-peku').bezPeku();
   if (process.platform === 'darwin') {
     // Mac: klucz w pęku kluczy przez /usr/bin/security, bez okna z hasłem po aktualizacji (pek-mac.js).
-    const sz = testowy ? null : require('./pek-mac').szyfrAplikacji();
+    const sz = require('./pek-mac').szyfrAplikacji();
     const naMacu = Boolean(sz?.dziala());
     sejfAplikacji = utworz({
       katalog: app.getPath('userData'),

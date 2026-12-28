@@ -4,7 +4,6 @@
 import json
 import threading
 import time
-from types import SimpleNamespace
 
 import pytest
 
@@ -420,13 +419,12 @@ def test_usun_moje_dane(start):
 
 
 # --- czekająca karta pytań i płeć ------------------------------------------------------------------------------------
-def _czekajaca_karta(monkeypatch) -> SimpleNamespace:
-    karta = SimpleNamespace(
-        id="k1", stan=pytania.CZEKA, miejsce=SimpleNamespace(watek=""), biezace=SimpleNamespace(tekst="Na kiedy?")
+def _czekajaca_karta(monkeypatch) -> pytania.Ankieta:
+    a = pytania.Ankieta(
+        "k1", (pytania.Pytanie("Na kiedy?", ("Dziś", "Jutro")),), "k", "o", 0.0, zadanie="umów fryzjera"
     )
-    monkeypatch.setattr(pytania, "czeka_w_rozmowie", lambda *a: karta)
-    monkeypatch.setattr(pytania, "krotka_obok", lambda *a: False)
-    return karta
+    monkeypatch.setattr(pytania, "czekaja_w_rozmowie", lambda *_: (a,))
+    return a
 
 
 def test_czekajaca_karta_nie_zabiera_propozycji(start, monkeypatch):
@@ -436,30 +434,17 @@ def test_czekajaca_karta_nie_zabiera_propozycji(start, monkeypatch):
     start.pokazane_zadania()
     assert start.zlecenia == []
     assert karta.stan == pytania.CZEKA
+    assert "Na kiedy?" in start.pytano[0] and "umów fryzjera" in start.pytano[0]  # ocena odróżni odpowiedź na kartę
 
 
-def test_inna_wiadomosc_przy_czekajacej_karcie_idzie_zwykla_droga(start, monkeypatch):
-    _czekajaca_karta(monkeypatch)
+def test_odpowiedz_na_karte_zapytana_przy_powitaniu_idzie_do_kamila(start, monkeypatch):
+    karta = _czekajaca_karta(monkeypatch)
     start.otworz()
-    start.model = odpowiedz(rodzaj="zadanie")
-    start.pisz("1.1", "policz mi VAT od 1200 zł")
+    start.model = odpowiedz(rodzaj="inne")
+    start.pisz("1.1", "jutro po pracy")
     gotowe(1)
     (z,) = start.zlecenia
-    assert "Na kiedy?" in z.nota and not start.z_zadaniami()
-
-
-def test_odpowiedz_na_karte_dalej_trafia_na_karte(start, monkeypatch):
-    _czekajaca_karta(monkeypatch)
-    wziete: list[str] = []
-    monkeypatch.setattr(pytania, "krotka_obok", lambda *a: True)
-    monkeypatch.setattr(pytania, "opis_dla_oceny", lambda k: "Czym zajmuje się firma?")
-    monkeypatch.setattr(poprawka, "odpowiada_na_karte", lambda *a: True)
-    monkeypatch.setattr(pytania, "odpowiedz_wiadomoscia", lambda m, kto, tekst, **kw: wziete.append(tekst) or True)
-    monkeypatch.setattr(obsluga.Rozmowa, "_karta_wziela", lambda *a: None)
-    start.otworz()
-    start.pisz("1.1", PRACA)
-    czekaj_az(lambda: wziete)
-    assert wziete == [PRACA] and start.pytano == [] and not start.z_zadaniami()
+    assert z.tekst == "jutro po pracy" and not start.z_zadaniami() and karta.stan == pytania.CZEKA
 
 
 @pytest.mark.parametrize("polecenie", [pz.SYSTEM, co_dalej.PROMPT])

@@ -20,6 +20,22 @@ NIC = dwa("Jeszcze nic nie zrobiłem.")
 POTEM = dwa("Potem zatwierdź jeszcze raz: ta karta dalej czeka.")
 ZA_CHWILE = dwa("Ta karta dalej czeka: zatwierdź ją jeszcze raz za kilka minut.")
 TYLKO_WLASCICIEL = dwa("Może to włączyć tylko właściciel Kamila: poproś o to.")
+NADAL = dwa("Nadal tego nie widzę, więc prośba czeka dalej.")
+GOTOWE_JESZCZE_RAZ = dwa("Potem kliknij „Gotowe” jeszcze raz.")
+GOTOWE_MAILEM = dwa("Potem odpisz jeszcze raz: GOTOWE.")
+
+# Powody inne niż brak podłączenia, na karcie dla człowieka: co jest nie tak i jeden krok.
+NIE_TUTAJ = dwa("Tego nie da się zrobić w tej rozmowie. Zleć to Kamilowi w prywatnej rozmowie.")
+WLASCICIELA = dwa("To dotyczy danych albo komputera właściciela Kamila. Poproś właściciela, żeby zlecił to Kamilowi.")
+SPECJALISTA = dwa("Ten specjalista nie pracuje na tej aplikacji. Zleć to samemu Kamilowi.")
+TYLKO_CZYTA = dwa("W tej rozmowie Kamil tylko czyta i niczego nie zmienia. Zleć to Kamilowi w prywatnej rozmowie.")
+# To samo dla osoby, która już pisze z Kamilem sam na sam: tam odesłanie do prywatnej rozmowy prowadzi donikąd.
+W_PRYWATNEJ = {
+    NIE_TUTAJ: dwa("Tego Kamil nie zrobi w tym zleceniu. Napisz o to do Kamila w osobnej wiadomości."),
+    TYLKO_CZYTA: dwa(
+        "W tej rozmowie Kamil tylko czyta i niczego nie zmienia. Poproś o gotową treść i wprowadź tę zmianę ręcznie."
+    ),
+}
 
 
 @dataclass(frozen=True)
@@ -29,6 +45,9 @@ class Brak:
     fakt: Dwujezyczny
     krok: Dwujezyczny
     serwer: Brak | None = None  # to samo na serwerze jednej osoby, gdzie nie ma okna aplikacji ani Maca
+    do_podlaczenia: bool = True  # False: niczego się nie włącza, więc po „Gotowe” nie ma czego sprawdzać
+    # Funkcja schowana w tym wydaniu: nikt jej nie włączy, więc bez karty i bez instrukcji. `krok` mówi, co zamiast niej.
+    niewydane: bool = False
 
     def tu(self) -> Brak:
         """Wersja na miejsce, w którym Kamil teraz działa."""
@@ -37,11 +56,21 @@ class Brak:
     @property
     def dla_modelu(self) -> str:
         b = self.tu()
+        if b.niewydane:
+            return (
+                f"{b.fakt} Nikt tego teraz nie włączy, więc nie proś o to, nie rób karty i nie każ niczego klikać. "
+                f"Powiedz to osobie zwykłym zdaniem i zaproponuj, co da się zrobić już teraz, np.: {b.krok}"
+            )
         return f"{b.fakt} Jak włączyć (robi to człowiek): {b.krok}"
 
     def dla_czlowieka(self, wlasciciel: bool = True) -> Dwujezyczny:
         b = self.tu()
-        return polacz(b.fakt, b.krok if wlasciciel else TYLKO_WLASCICIEL, sep=" ")
+        return polacz(b.fakt, b.krok if wlasciciel or not b.do_podlaczenia else TYLKO_WLASCICIEL, sep=" ")
+
+    def po_gotowe(self, wlasciciel: bool = True, mailem: bool = False) -> Dwujezyczny:
+        """Odpowiedź na „Gotowe”, gdy dalej tego nie widać: karta zostaje."""
+        potem = GOTOWE_MAILEM if mailem else GOTOWE_JESZCZE_RAZ
+        return polacz(NADAL, self.dla_czlowieka(wlasciciel), potem, sep=" ")
 
 
 _URUCHOM = dwa(tu("Uruchom aplikację OpenKamil na swoim komputerze."))
@@ -74,6 +103,12 @@ BAZA = Brak(
 INNA_BAZA = Brak(dwa("Baza z tej karty nie jest już podłączona."), BAZA.krok)
 
 # Według modułu warunku `wlaczone` narzędzia: jedno miejsce zamiast tekstu przy każdym narzędziu.
+APLIKACJA_WYLACZONA = Brak(  # logowanie zostaje, więc nic nie trzeba podłączać (aplikacje/wylaczanie.py)
+    dwa("Ta aplikacja jest podłączona, ale wyłączona."),
+    dwa(tu("Napisz do Kamila, żeby ją włączył, albo otwórz w aplikacji OpenKamil Ustawienia › Aplikacje i poczta.")),
+    do_podlaczenia=False,
+)
+
 BRAKI = {
     "openkamil.poczta.narzedzia_poczty": POCZTA,
     "openkamil.wiedza.uslugi": Brak(
@@ -85,9 +120,11 @@ BRAKI = {
         dwa(tu("Otwórz w aplikacji OpenKamil Wiedza › Źródła wiedzy i wskaż folder sejfu.")),
     ),
     "openkamil.bazy.narzedzia_baz": BAZA,
+    "openkamil.aplikacje.wylaczanie": APLIKACJA_WYLACZONA,
     "openkamil.kalendarz_adres": Brak(  # tylko tam, gdzie Kamil widzi ekran Maca, więc niczego nie trzeba podłączać
         dwa("Na tym Macu Kamil zagląda do programu Kalendarz."),
         dwa("Nic nie trzeba podłączać. Poproś Kamila, żeby sprawdził wydarzenia w Kalendarzu."),
+        do_podlaczenia=False,
     ),
     "openkamil.dysk": FOLDERY,
     "openkamil.przegladarka.narzedzia_przegladarki": Brak(
@@ -104,6 +141,7 @@ BRAKI = {
     "openkamil.ekran.narzedzia_ekranu": Brak(
         dwa(tu("Ekran komputera Kamil widzi tylko przez aplikację OpenKamil na Macu właściciela.")),
         dwa(ZRZUT_EKRANU[0]) if na_serwerze() else _URUCHOM,
+        do_podlaczenia=not na_serwerze(),
     ),
     "openkamil.zrodla": Brak(
         dwa(tu("Strony otwiera tylko Kamil w aplikacji OpenKamil na komputerze właściciela.")), _URUCHOM
@@ -111,6 +149,12 @@ BRAKI = {
     "openkamil.kamile": Brak(
         dwa("Kamile innych osób z firmy łączą się przez Slacka, a Slack nie jest teraz połączony."),
         dwa(tu("Otwórz w aplikacji OpenKamil Ustawienia › Komunikatory i połącz {}."), "Slack"),
+    ),
+    "openkamil.drugi_komputer": Brak(
+        dwa("Do innego komputera Kamil jeszcze nie sięga: pracuje tylko na tym, na którym działa."),
+        dwa("Przyślij tu pliki albo wrzuć je do folderu w chmurze, który Kamil otworzy w przeglądarce."),
+        do_podlaczenia=False,
+        niewydane=True,
     ),
 }
 
@@ -164,6 +208,15 @@ def komunikatora(nazwa: str) -> Brak:
     )
 
 
+def gdzie_indziej(kanaly: tuple[str, ...]) -> Dwujezyczny:
+    """Narzędzie działa tylko w rozmowie w tych miejscach."""
+    from openkamil.kanaly import tozsamosc
+
+    if komunikatory := [tozsamosc.NAZWY[k] for k in kanaly if k in tozsamosc.NAZWY]:
+        return dwa("To działa tylko w rozmowie w: {}. Napisz tam o to do Kamila.", ", ".join(komunikatory))
+    return dwa(tu("To działa tylko w aplikacji OpenKamil. Napisz tam o to do Kamila."))
+
+
 def aplikacji(narzedzie: str) -> Brak | None:
     """Narzędzie podłączonej aplikacji, której już nie ma na liście albo której logowanie wygasło."""
     from openkamil.aplikacje import narzedzia_aplikacji, rdzen
@@ -174,6 +227,8 @@ def aplikacji(narzedzie: str) -> Brak | None:
     r = rdzen.rekord(id_)
     if r is not None and rdzen.gotowa(r):  # aplikacja działa, tylko tego działania już w niej nie ma
         return None
+    if r is not None and r.get("wylaczona") and rdzen.polaczona(r):
+        return APLIKACJA_WYLACZONA
     nazwa = str((r or {}).get("nazwa") or "")
     return Brak(
         dwa("Aplikacja {} nie jest teraz połączona z Kamilem.", nazwa)

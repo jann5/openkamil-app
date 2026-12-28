@@ -20,7 +20,7 @@ from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING, Any
 
-from openkamil import listy, nieobecnosc, o_kliencie, pamiec, pamiec_szukanie, pamiec_tekst, szkice, umiejetnosci
+from openkamil import listy, nieobecnosc, o_kliencie, pamiec, pamiec_szukanie, pamiec_tekst, szkice, umiejetnosci, zgody
 from openkamil.jezyk_okna import dwa, polacz
 from openkamil.pamiec import BladPamieci
 from openkamil.wspolne import normalizuj
@@ -519,8 +519,8 @@ def narzedzia() -> list[Narzedzie]:
         ),
         Narzedzie(
             WYSLIJ,
-            "Wyślij nowej osobie stronę na start wiadomością prywatną w Slacku albo Teams. Zawsze przygotowuje kartę z całą "
-            "treścią, a wiadomość idzie dopiero po kliknięciu.",
+            "Wyślij nowej osobie stronę na start wiadomością prywatną w Slacku albo Teams. Idzie od razu, gdy zlecenie "
+            "nazwało tę osobę i kazało wysłać; w innym razie czeka na kartę z całą treścią.",
             {
                 "komu": ("string", True, "nowa osoba: imię i nazwisko albo <@U…>"),
                 "tekst": (
@@ -530,9 +530,9 @@ def narzedzia() -> list[Narzedzie]:
                 ),
             },
             _wyslij,
-            "Karta czeka na zgodę: nie pisz, że strona już poszła.",
+            "Napisz, że strona poszła, dopiero gdy mówi to wynik.",
             podglad=_podglad,
-            tylko_karta=True,
+            skutek=lambda _p, a: zgody.do_ludzi(zgody.imiona(a["_nazwa"], a.get("komu"), a["_osoba"])),
             wraca=False,
             nowosc="nowa_osoba",
         ),

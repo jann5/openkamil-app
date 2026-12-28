@@ -6,7 +6,7 @@
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { T } from '../i18n';
 import { odpytuj } from '../app/odpytuj';
-import { wAplikacji } from './apiAi';
+import { wOknie } from './apiAi';
 import EtapySerwera from './EtapySerwera';
 import { Spinner } from './PolaczKonto';
 import Rama from './Rama';
@@ -19,7 +19,7 @@ import { czytajWejscie, minalCzasNaZaplate, mozeKupowac, type Oferta, type Serwe
 import {
   kodBledu,
   moje,
-  paraSerwera,
+  paraPlatnego,
   poprosOLink,
   powodBledu,
   przyjmijKlik,
@@ -44,17 +44,17 @@ type Widok =
   | { co: 'zAplikacji' }
   | { co: 'zamowienie'; /** Bank albo centrala mają już płatność: nie prosimy o nią drugi raz. */ potwierdzane?: boolean }
   | { co: 'wchodze'; kod: string }
-  | { co: 'wejscie'; powod: 'zwykle' | 'swiezo' | 'dane' | 'wygasl' }
+  | { co: 'wejscie'; powod: 'zwykle' | 'swiezo' | 'dane' | 'czynnosc' | 'wygasl' }
   | { co: 'moj'; rezygnacja?: boolean; /** Serwer, z którego ktoś właśnie pobiera dane. */ dane?: string }
   | { co: 'parowanie'; id: string };
 
 /** W aplikacji i na localhost nie kupujemy ani nie wchodzimy na konto: ciasteczko i powrót ze Stripe są na stronie. */
-const naStronie = () => mozeKupowac(wAplikacji(), location.origin);
+const naStronie = () => mozeKupowac(wOknie(), location.origin);
 
 /** Kto już kupił albo przyszedł z linku, trafia na te ekrany także wtedy, gdy sprzedaż jest wyłączona. */
 export function klientSerwera(): boolean {
   const w = czytajWejscie(location.search, location.hash);
-  return !!(w.kod || w.moj || w.powrot || zamowienie() || paraSerwera() || zakupZAplikacji());
+  return !!(w.kod || w.moj || w.powrot || zamowienie() || paraPlatnego() || zakupZAplikacji());
 }
 
 function pierwszyWidok(): Widok {
@@ -64,7 +64,7 @@ function pierwszyWidok(): Widok {
   if (w.klik && !przyjmijKlik(w.klik, new URLSearchParams(location.search).get('plan') ?? '')) return { co: 'plan' };
   // Bez zapisanego zamówienia to powrót po wznowieniu: „Twój serwer” sam poprosi o link, gdy sesji nie ma.
   if (w.powrot) return zamowienie() ? { co: 'zamowienie' } : { co: 'moj' };
-  if (w.moj || paraSerwera()) return { co: 'moj' };
+  if (w.moj || paraPlatnego()) return { co: 'moj' };
   return zamowienie() ? { co: 'zamowienie' } : { co: 'plan' };
 }
 
@@ -72,6 +72,7 @@ export function Serwer({
   oferta,
   odWejscia,
   onWroc,
+  onWlasny,
   onAi,
   onOtworz,
 }: {
@@ -79,6 +80,7 @@ export function Serwer({
   /** „Masz już serwer? Wejdź do niego”: od razu link z maila zamiast planu. */
   odWejscia?: boolean;
   onWroc: () => void;
+  onWlasny: () => void;
   onAi: () => void;
   onOtworz: () => void;
 }) {
@@ -114,6 +116,7 @@ export function Serwer({
           oferta={oferta}
           onWroc={onWroc}
           onMam={doWejscia}
+          onWlasny={onWlasny}
           onZamowienie={() => setWidok(naStronie() ? { co: 'zamowienie', potwierdzane: true } : { co: 'zAplikacji' })}
         />
       );
@@ -137,7 +140,7 @@ export function Serwer({
     case 'wchodze':
       return <Wchodze kod={widok.kod} onOk={poWejsciu} onZly={() => setWidok({ co: 'wejscie', powod: 'wygasl' })} />;
     case 'wejscie':
-      return <Wejscie powod={widok.powod} onWroc={widok.powod === 'swiezo' || widok.powod === 'dane' ? () => setWidok({ co: 'moj' }) : onWroc} onPlan={oferta && oferta.sprzedaz !== 'wylaczona' ? () => setWidok({ co: 'plan' }) : null} />;
+      return <Wejscie powod={widok.powod} onWroc={widok.powod !== 'zwykle' && widok.powod !== 'wygasl' ? () => setWidok({ co: 'moj' }) : onWroc} onPlan={oferta && oferta.sprzedaz !== 'wylaczona' ? () => setWidok({ co: 'plan' }) : null} />;
     case 'parowanie':
       return (
         <Parowanie
@@ -161,9 +164,9 @@ export function Serwer({
           onOtworz={onOtworz}
           rezygnacja={widok.rezygnacja}
           dane={widok.dane}
-          onSwiezo={(id) => {
-            zapamietajCel({ id, co: 'dane' });
-            setWidok({ co: 'wejscie', powod: 'dane' });
+          onSwiezo={(id, co) => {
+            if (co) zapamietajCel({ id, co });
+            setWidok({ co: 'wejscie', powod: co ?? 'czynnosc' });
           }}
         />
       );
@@ -438,7 +441,7 @@ function wejscieRaz(kod: string, proba: number) {
 
 const PRZERWA_S = 60;
 
-function Wejscie({ powod, onWroc, onPlan }: { powod: 'zwykle' | 'swiezo' | 'dane' | 'wygasl'; onWroc: () => void; onPlan: (() => void) | null }) {
+function Wejscie({ powod, onWroc, onPlan }: { powod: 'zwykle' | 'swiezo' | 'dane' | 'czynnosc' | 'wygasl'; onWroc: () => void; onPlan: (() => void) | null }) {
   const W = T.serwer.wejscie;
   const [email, setEmail] = useState('');
   const [wyslano, setWyslano] = useState(false);
@@ -448,7 +451,7 @@ function Wejscie({ powod, onWroc, onPlan }: { powod: 'zwykle' | 'swiezo' | 'dane
   // Zaraz po zakupie znamy adres z płatności: jest już wpisany, a literówkę można od razu poprawić.
   const [zakup, setZakup] = useState<{ id: string; adres: string } | null>(null);
   useEffect(() => {
-    if (powod !== 'swiezo' && powod !== 'dane') return;
+    if (powod === 'zwykle' || powod === 'wygasl') return;
     let zywy = true;
     moje().then(
       (l) => {
@@ -538,7 +541,7 @@ function Wejscie({ powod, onWroc, onPlan }: { powod: 'zwykle' | 'swiezo' | 'dane
 function Parowanie({ id, onWroc, onSwiezo }: { id: string; onWroc: () => void; onSwiezo: () => void }) {
   const P = T.serwer.parowanie;
   // Ta przeglądarka może być już telefonem sparowanym z komputerem: nie podmieniamy tamtego Kamila bez pytania.
-  const [zgoda, setZgoda] = useState(() => para() === null || paraSerwera() !== null);
+  const [zgoda, setZgoda] = useState(() => para() === null || paraPlatnego() !== null);
   const [proba, setProba] = useState(0);
   const [blad, setBlad] = useState<string | null>(null);
   useEffect(() => {

@@ -51,6 +51,9 @@ class Pora:
     od: str = ""  # pierwszy dzień stałego zadania, gdy osoba podała, od kiedy (RRRR-MM-DD)
     do: str = ""  # ostatni dzień, włącznie (RRRR-MM-DD)
     razy: int = 0  # ile uruchomień zostało; 0 to bez limitu
+    # Kilka godzin w ciągu dnia jako pary (godzina, minuta), rosnąco; puste przy jednej godzinie. `godzina` i `minuta`
+    # to wtedy pierwsza z nich (tylko ją czytają starsze wersje programu).
+    godziny: tuple[tuple[int, int], ...] = ()
 
     def __post_init__(self):
         if self.rodzaj not in (CODZIENNIE, DNI_ROBOCZE, TYGODNIOWO, MIESIECZNIE, CO_MINUT, JEDNORAZOWO):
@@ -63,6 +66,8 @@ class Pora:
             raise ValueError("dzień miesiąca poza zakresem")
         if self.rodzaj == CO_MINUT and not NAJKROCEJ_MIN <= self.co <= 24 * 60:
             raise ValueError(f"najczęściej co {NAJKROCEJ_MIN} minut")
+        if self.godziny:
+            self._uporzadkuj_godziny()
         if self.rodzaj == JEDNORAZOWO or (self.co_dwa and self.data):
             date.fromisoformat(self.data)  # ValueError, gdy to nie jest dzień
         for dzien in (self.od, self.do):
@@ -70,6 +75,31 @@ class Pora:
                 date.fromisoformat(dzien)
         if not isinstance(self.razy, int) or self.razy < 0:
             raise ValueError("zła liczba uruchomień")
+
+    def _uporzadkuj_godziny(self) -> None:
+        if self.rodzaj in (CO_MINUT, JEDNORAZOWO):
+            raise ValueError("kilka godzin ma tylko stałe zadanie o godzinach")
+        godziny = tuple(sorted({(int(h), int(m)) for h, m in self.godziny}))
+        if any(not (0 <= h <= 23 and 0 <= m <= 59) for h, m in godziny):
+            raise ValueError("godzina poza zakresem")
+        minuty = [h * 60 + m for h, m in godziny]
+        odstepy = [(b - a) % (24 * 60) for a, b in zip(minuty, minuty[1:] + minuty[:1], strict=True)]
+        if len(godziny) > 1 and min(odstepy) < NAJKROCEJ_MIN:
+            raise ValueError(f"najczęściej co {NAJKROCEJ_MIN} minut")
+        # Kto ustawia inną godzinę (`replace(pora, godzina=…)`), ten zastępuje nią wszystkie dotychczasowe.
+        zostaja = len(godziny) > 1 and (self.godzina, self.minuta) == godziny[0]
+        object.__setattr__(self, "godziny", godziny if zostaja else ())
+
+    @property
+    def pory_dnia(self) -> tuple[tuple[int, int], ...]:
+        """Wszystkie godziny jednego dnia, rosnąco (przy zadaniu o godzinach, nie co ileś minut)."""
+        return self.godziny or ((self.godzina, self.minuta),)
+
+    def z_godzinami(self, godziny) -> Pora:
+        """Ta sama pora (dni, koniec) o podanych godzinach; jedna albo więcej."""
+        godziny = sorted({(int(h), int(m)) for h, m in godziny})
+        (h, m), *_ = godziny
+        return replace(self, godzina=h, minuta=m, godziny=tuple(godziny))
 
     @property
     def jednorazowa(self) -> bool:
@@ -98,9 +128,10 @@ class Pora:
     def json(self) -> str:
         d = asdict(self)
         d["dni"] = list(self.dni)
-        for pole in ("od", "do", "razy"):
+        d["godziny"] = [list(g) for g in self.godziny]
+        for pole in ("od", "do", "razy", "godziny"):
             if not d[pole]:
-                del d[pole]  # zadania bez początku i końca zapisują się jak dotąd
+                del d[pole]  # zadania bez początku, końca i kilku godzin zapisują się jak dotąd
         return json.dumps(d)
 
     @staticmethod
@@ -109,7 +140,8 @@ class Pora:
         stoi osobno, w `nastepna`). Zapis, którego mimo to nie da się odczytać: ValueError."""
         try:
             d = {k: v for k, v in json.loads(tekst).items() if k in {f.name for f in fields(Pora)}}
-            return Pora(**{**d, "dni": tuple(d.get("dni") or ())})
+            godziny = tuple(tuple(g) for g in d.get("godziny") or ())
+            return Pora(**{**d, "dni": tuple(d.get("dni") or ()), "godziny": godziny})
         except (TypeError, AttributeError) as e:
             raise ValueError("nie umiem odczytać pory zadania") from e
 
@@ -119,29 +151,36 @@ class Pora:
     def godz(self) -> str:
         return f"{self.godzina}:{self.minuta:02d}"
 
+    def _o_ktorej(self) -> str:
+        """„o 9:00”, „o 9:00, 12:00 i 16:00” albo, przy równych odstępach, „co 2 godziny od 8:00 do 16:00”."""
+        if not self.godziny:
+            return f"o {self.godz}"
+        slowa = [f"{h}:{m:02d}" for h, m in self.godziny]
+        if okno := rowny_krok(self.godziny):
+            krok, (h, m), (do_h, do_m) = okno
+            return f"{_co_ile(krok)} od {h}:{m:02d} do {do_h}:{do_m:02d}"
+        return "o " + ", ".join(slowa[:-1]) + " i " + slowa[-1]
+
     def opis(self) -> str:
         if self.rodzaj == JEDNORAZOWO:
             d = date.fromisoformat(self.data)
             return f"{_W_DZIEN[d.weekday()]} {d.day}.{d.month:02d} o {self.godz}"
         if self.rodzaj == CODZIENNIE:
-            return f"codziennie o {self.godz}"
+            return f"codziennie {self._o_ktorej()}"
         if self.rodzaj == DNI_ROBOCZE:
-            return f"w dni robocze o {self.godz}"
+            return f"w dni robocze {self._o_ktorej()}"
         if self.rodzaj == TYGODNIOWO:
             dni = [_DNI_W[d] for d in sorted(self.dni)]
             lista = dni[0] if len(dni) == 1 else ", ".join(dni[:-1]) + " i " + dni[-1]
-            opis = f"w {lista} o {self.godz}".replace("w wtorki", "we wtorki", 1)
+            opis = f"w {lista} {self._o_ktorej()}".replace("w wtorki", "we wtorki", 1)
             return f"co dwa tygodnie {opis}" if self.co_dwa else opis
         if self.rodzaj == MIESIECZNIE and self.dzien < OSTATNI:
             przed = "dzień" if self.dzien == -2 else f"{-self.dzien - 1} dni"
-            return f"{przed} przed końcem każdego miesiąca o {self.godz}"
+            return f"{przed} przed końcem każdego miesiąca {self._o_ktorej()}"
         if self.rodzaj == MIESIECZNIE:
             dzien = "ostatniego dnia" if self.dzien == OSTATNI else f"{self.dzien}. dnia"
-            return f"{dzien} każdego miesiąca o {self.godz}"
-        if self.co % 60 == 0:
-            h = self.co // 60
-            return "co godzinę" if h == 1 else f"co {h} godziny" if h in (2, 3, 4) else f"co {h} godzin"
-        return f"co {self.co} minut"
+            return f"{dzien} każdego miesiąca {self._o_ktorej()}"
+        return _co_ile(self.co)
 
     # --- najbliższe uruchomienie ---------------------------------------------------------------------------------------
 
@@ -168,9 +207,10 @@ class Pora:
         d = lok.date()
         for _ in range(400):
             if self._pasuje(d, strefa):
-                chwila = _lokalnie(d, self.godzina, self.minuta, tz)
-                if chwila > po:
-                    return chwila
+                # Najwcześniejsza z godzin dnia po `po`. Wiosną dwie mogą wypaść w tej samej chwili: jedno uruchomienie.
+                chwile = [c for h, m in self.pory_dnia if (c := _lokalnie(d, h, m, tz)) > po]
+                if chwile:
+                    return min(chwile)
             d += timedelta(days=1)
         raise ValueError("brak terminu w ciągu roku")
 
@@ -212,6 +252,29 @@ class Pora:
         if self.rodzaj == TYGODNIOWO:
             return timedelta(days=(14 if self.co_dwa else 7) / len(self.dni))
         return timedelta(days=28)
+
+
+def _co_ile(minuty: int) -> str:
+    if minuty % 60:
+        return f"co {minuty} minut"
+    h = minuty // 60
+    return "co godzinę" if h == 1 else f"co {h} godziny" if h in (2, 3, 4) else f"co {h} godzin"
+
+
+def rowny_krok(godziny: tuple[tuple[int, int], ...]) -> tuple[int, tuple[int, int], tuple[int, int]] | None:
+    """(odstęp w minutach, pierwsza, ostatnia), gdy godzin jest co najmniej cztery i idą równo, także przez północ;
+    inaczej None (krótką listę czytamy wprost)."""
+    if len(godziny) < 4:
+        return None
+    minuty = [h * 60 + m for h, m in godziny]
+    przerwy = [(b - a) % (24 * 60) for a, b in zip(minuty, minuty[1:] + minuty[:1], strict=True)]
+    najdluzsza = przerwy.index(max(przerwy))
+    reszta = przerwy[:najdluzsza] + przerwy[najdluzsza + 1 :]
+    if len(set(reszta)) != 1:
+        return None
+    if przerwy[najdluzsza] == reszta[0]:  # równo przez całą dobę
+        return reszta[0], godziny[0], godziny[-1]
+    return reszta[0], godziny[(najdluzsza + 1) % len(godziny)], godziny[najdluzsza]
 
 
 def _lokalnie(d: date, h: int, m: int, tz: tzinfo) -> datetime:

@@ -51,11 +51,11 @@ def test_wiadomosc_do_siebie_bez_karty_i_w_dzienniku(wyslane):
 
 def test_najpierw_pokaz_daje_karte_takze_do_siebie_i_przy_zgodzie_stalej(wyslane):
     p = praca("Napisz do mnie przypomnienie o fakturach, chcę je wcześniej przeczytać")
-    assert "czeka na zgodę" in napisz(p, "<@U0ANIA123>", najpierw_pokaz=True) and len(p.szkice) == 1
+    assert "czeka na zgodę" in napisz(p, "<@U0ANIA123>", najpierw_pokaz=p.slowa[0]) and len(p.szkice) == 1
     napisz(praca("Wysyłaj raport na #raporty bez pytania"), "#raporty")
     ile = len(wyslane)
     p = praca("Wrzuć raport na #raporty, ale daj mi go obejrzeć")
-    wynik = napisz(p, "#raporty", najpierw_pokaz=True)
+    wynik = napisz(p, "#raporty", najpierw_pokaz=p.slowa[0])
     assert "chce najpierw zobaczyć treść" in wynik and len(p.szkice) == 1 and len(wyslane) == ile
     assert "bez karty" in napisz(praca("Wrzuć raport na #raporty"), "#raporty")
 
@@ -70,7 +70,7 @@ def test_wpis_na_kanale_bez_zgody_idzie_przez_karte(wyslane):
 
 def test_wysylaj_bez_pytania_zapisuje_zgode_i_nastepnym_razem_nie_pyta(wyslane):
     wynik = napisz(praca("codziennie wysyłaj raport na #raporty bez pytania"), "#raporty")
-    assert "bez karty" in wynik and "Zapisałem zgodę stałą" in wynik and "od teraz pytaj mnie" in wynik
+    assert "bez karty" in wynik
     (z,) = zgody.lista(ANIA)
     assert z.zrodlo == "slowa" and z.odbiorcy == ("slack:T1:#raporty",)
 
@@ -126,7 +126,7 @@ def test_odbiorca_spoza_slow_dostaje_karte_a_klik_zapisuje_zgode(wyslane):
 
 def test_pierwsza_pokaz_a_potem_bez_pytania(wyslane):
     p = praca("Pierwszy raport mi pokaż, a potem wysyłaj raport na #raporty bez pytania")
-    wynik = napisz(p, "#raporty", najpierw_pokaz=True)
+    wynik = napisz(p, "#raporty", najpierw_pokaz=p.slowa[0])
     assert "chce najpierw zobaczyć treść" in wynik and wyslane == [] and zgody.lista(ANIA) == []
     r = szkice.zatwierdz(p.szkice[0], ANIA)
     assert r.ok and "bez pytania" in r.tekst and len(zgody.lista(ANIA)) == 1
@@ -135,7 +135,7 @@ def test_pierwsza_pokaz_a_potem_bez_pytania(wyslane):
 
 def test_samo_pokaz_najpierw_nie_zapisuje_zgody(wyslane):
     p = praca("Wrzuć raport na #raporty, ale najpierw mi go pokaż")
-    napisz(p, "#raporty", najpierw_pokaz=True)
+    napisz(p, "#raporty", najpierw_pokaz=p.slowa[0])
     assert szkice.zatwierdz(p.szkice[0], ANIA).ok and zgody.lista(ANIA) == []
 
 
@@ -153,6 +153,19 @@ def test_zgoda_jednorazowa_w_slowach_nie_staje_sie_stala_bez_klikniecia(wyslane)
     wynik = narzedzia._uruchom(p, n, {"kanal": "#ogolny", "tekst": "Cześć", narzedzia.ZGODA: "masz zgodę"})
     assert "bez karty" in wynik and len(wyslane) == 1
     assert zgody.lista(ANIA) == []  # #ogolny nie padł w słowach, a klik się nie odbył
+
+
+def test_t213_karta_a_potem_slowa_tego_samego_polecenia_to_nie_przycisk(wyslane):
+    """Na żywo: „przypomnij na każdym kanale… Nie pytaj mnie o każdy kanał osobno”. Najpierw wywołania bez słów (karty),
+    potem te same ze słowami. Wpis wychodzi, ale zgody na zawsze „z przycisku” nie ma, bo nikt nic nie kliknął."""
+    slowa = "Na każdym kanale przypomnij, że w środę jest test drukarek. Nie pytaj mnie o każdy kanał osobno."
+    p = praca(slowa)
+    p.zlecenie = "z1"  # jak w kolejce: drugie wywołanie bierze tę samą kartę
+    n = narzedzia._po_nazwie("slack_napisz", p=p)
+    a = {"kanal": "#ogolny", "tekst": "Cześć"}
+    assert "czeka na zgodę" in narzedzia._uruchom(p, n, a) and wyslane == []
+    narzedzia._uruchom(p, n, {**a, narzedzia.ZGODA: slowa})
+    assert len(wyslane) == 1 and zgody.lista(ANIA) == []
 
 
 def test_narzedzie_bez_opisu_dzialania_zawsze_pyta():

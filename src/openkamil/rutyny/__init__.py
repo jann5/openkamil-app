@@ -32,6 +32,8 @@ from openkamil.zdania_serwera import tu
 
 MAX_NAZWA = 120
 MAX_SLOW = 500  # tyle mieści tabela meta
+W_TOKU = ("czeka", "pracuje", "w_tle", "oddaje", "czeka_na_osobe")  # stany zlecenia, po których wynik dopiero będzie
+ZATRZYMANE = "zatrzymane"  # wynik uruchomienia, które zatrzymała osoba
 TRZYMAJ_ZROBIONE = timedelta(days=7)  # zrobione jednorazowe zadania znikają z listy po tylu dniach
 ILE_TERMINOW = 3  # tyle najbliższych pór widzi człowiek po zapisie: źle odczytaną porę widać od razu
 MINELO = "ten termin już minął; ustaw nowy (np. „jutro o 10”)"
@@ -168,9 +170,31 @@ def bez_slow(id_: int) -> set[str]:
 
 
 def ogranicz_slowa(id_: int, miejsca: Iterable[str]) -> None:
-    nowe = bez_slow(id_) | {x.casefold() for x in miejsca}
+    nowe = {x.casefold() for x in miejsca}
+    _zapisz_bez_slow(id_, (bez_slow(id_) | nowe) - ({_DO_POWROTU} if KAZDE_MIEJSCE in nowe else set()))
+
+
+def _zapisz_bez_slow(id_: int, miejsca: set[str]) -> None:
     with sesja() as s:
-        s.merge(Meta(klucz=_BEZ_SLOW.format(id_), wartosc=json.dumps(sorted(nowe))))
+        s.merge(Meta(klucz=_BEZ_SLOW.format(id_), wartosc=json.dumps(sorted(miejsca))))
+
+
+_DO_POWROTU = "?"  # przy `KAZDE_MIEJSCE`: słowa przestały działać po niejasnej odmowie i mogą wrócić po odpowiedzi
+
+
+def slowa_do_przywrocenia(id_: int) -> None:
+    ogranicz_slowa(id_, [KAZDE_MIEJSCE])
+    _zapisz_bez_slow(id_, bez_slow(id_) | {_DO_POWROTU})
+
+
+def slowa_czekaja(id_: int) -> bool:
+    return _DO_POWROTU in bez_slow(id_)
+
+
+def wznow_slowa(id_: int) -> None:
+    """Osoba powiedziała, że chodziło o coś innego: wraca dokładnie to, co było. Wcześniejsze ograniczenia zostają."""
+    if slowa_czekaja(id_):
+        _zapisz_bez_slow(id_, bez_slow(id_) - {_DO_POWROTU, KAZDE_MIEJSCE})
 
 
 def przywroc_slowa(id_: int) -> None:
@@ -227,8 +251,7 @@ def _pierwsza(warunek: dict | None, pora: Pora, teraz: datetime, strefa: str) ->
 
 def _adres_sygnalu(r: Rutyna) -> str | None:
     """Tajny adres zadania ruszanego sygnałem (webhook); pokazywany tylko właścicielowi i w prywatnej rozmowie."""
-    w = warunki.z_tekstu(r.warunek) or {}
-    if w.get("rodzaj") != "sygnal":
+    if (w := warunki.zapis_sygnalu(warunki.z_tekstu(r.warunek))) is None:
         return None
     from openkamil.rutyny.zaczep import zaczep
 
@@ -363,7 +386,7 @@ def widok(r: Rutyna) -> dict:
         "nastepna": nastepna.isoformat() if nastepna and r.aktywna else None,
         "terminy": [t.isoformat() for t in terminy],
         "ostatnio": ostatnio.isoformat() if ostatnio else None,
-        "wynik": r.wynik,
+        "wynik": None if _w_toku(object_session(r), r.id) else r.wynik,  # data jest już nowa, a wynik jeszcze poprzedni
         "bledy": r.bledy,
         "warunek": warunek,
         "adres_sygnalu": _adres_sygnalu(r),
@@ -374,11 +397,23 @@ def widok(r: Rutyna) -> dict:
         "zrobione": zrobiona(r),
         "skonczone": skonczone(r),
         "przed_spotkaniem": spotkania,
+        "minut_przed": (warunki.z_tekstu(r.warunek) or {}).get("minut") if spotkania else None,
         "pliki": pliki_zadania.nazwy(r.id),
         "ostatnie_pliki": przebieg.opisy_plikow(r),
         "program": program,
         "wylaczone": nowosci.stoi(program),
     }
+
+
+def _w_toku(s, id_: int) -> bool:
+    """Czy ostatnie uruchomienie jeszcze trwa: czeka, pracuje albo jego wynik nie doszedł do osoby."""
+    q = select(ZlecenieWKolejce.stan).where(ZlecenieWKolejce.rutyna_id == id_)
+    return s.scalar(q.order_by(ZlecenieWKolejce.id.desc()).limit(1)) in W_TOKU
+
+
+def zapisz_wynik(s, id_: int, wynik: str) -> None:
+    """Koniec uruchomienia bez wyniku od Kamila (np. osoba je zatrzymała). Licznika porażek nie zmienia."""
+    s.execute(update(Rutyna).where(Rutyna.id == id_).values(wynik=wynik))
 
 
 def zrobiona(r: Rutyna) -> bool:
@@ -389,7 +424,7 @@ def zrobiona(r: Rutyna) -> bool:
 
 def sprzatnij(teraz: datetime | None = None) -> int:
     """Usuwa jednorazowe zadania zrobione dawniej niż `TRZYMAJ_ZROBIONE`."""
-    from openkamil import cofanie
+    from openkamil import cofanie, zgoda_zadania
 
     cofanie.sprzatnij()
     granica = (teraz or _teraz()) - TRZYMAJ_ZROBIONE
@@ -401,7 +436,14 @@ def sprzatnij(teraz: datetime | None = None) -> int:
                     zb.odlacz(s, r.id)
                 s.execute(
                     delete(Meta).where(
-                        Meta.klucz.in_((f"rutyna_slowa:{r.id}", f"rutyna_zrodla:{r.id}", _BEZ_SLOW.format(r.id)))
+                        Meta.klucz.in_(
+                            (
+                                f"rutyna_slowa:{r.id}",
+                                f"rutyna_zrodla:{r.id}",
+                                _BEZ_SLOW.format(r.id),
+                                *zgoda_zadania.klucze(r.id),
+                            )
+                        )
                     )
                 )
                 s.delete(r)
@@ -456,11 +498,13 @@ def _moja(s, id_: int, kto: str | None) -> Rutyna | None:
 
 def _odwolaj_czekajace(s, id_: int) -> None:
     """Uruchomienie tej rutyny, które jeszcze czeka w kolejce (np. na limit konta AI), już nie ruszy."""
-    s.execute(
+    r = s.execute(
         update(ZlecenieWKolejce)
         .where(ZlecenieWKolejce.rutyna_id == id_, ZlecenieWKolejce.stan == "czeka")
         .values(stan="zatrzymane", zakonczono=_teraz())
     )
+    if r.rowcount:
+        zapisz_wynik(s, id_, ZATRZYMANE)
 
 
 def czeka_uruchomienie(id_: int) -> bool:
@@ -573,8 +617,9 @@ def zmien(
     slowa: str = "",
 ) -> bool:
     """Zmiana na prośbę osoby. Nowa `tresc` unieważnia poprzednie słowa: zgoda idzie za tym, co napisała teraz."""
-    from openkamil import wysylka_pozniej
+    from openkamil import wysylka_pozniej, zakres_wpis, zgoda_zadania
 
+    miejsca = zakres_wpis._miejsca_ze_slow(id_)[1] if tresc is not None and tresc.strip() else []
     with sesja() as s:
         r = _moja(s, id_, kto)
         if r is None:
@@ -596,6 +641,7 @@ def zmien(
         if tresc is not None and tresc.strip():
             if tresc.strip() != r.tresc:  # zmiana samej pory przysyła czasem ten sam opis: słowa zostają
                 _zapisz_slowa(s, id_, slowa)
+                zgoda_zadania.zachowaj_miejsca(s, id_, miejsca)
             r.tresc = tresc.strip()
         if nazwa is not None and nazwa.strip():
             r.nazwa = nazwa.strip()[:MAX_NAZWA]
@@ -635,8 +681,8 @@ def _z_sygnalem(s):
 
 def sa_sygnaly() -> bool:
     """Czy jest zadanie ruszane sygnałem z innego programu (wtedy komputer trzyma połączenie z przekaźnikiem)."""
-    with sesja() as s:
-        return bool(_z_sygnalem(s))
+    with sesja() as s:  # skończone czekanie nie trzyma już połączenia
+        return any(r.aktywna or r.ostatnio is None or czekanie.z_rutyny(r) is None for r in _z_sygnalem(s))
 
 
 def sygnal(klucz: str, tresc: str, teraz: datetime | None = None) -> bool:
@@ -647,8 +693,8 @@ def sygnal(klucz: str, tresc: str, teraz: datetime | None = None) -> bool:
         return False
     with sesja() as s:
         for r in _z_sygnalem(s):
-            w = warunki.z_tekstu(r.warunek) or {}
-            if not (r.aktywna and w.get("rodzaj") == "sygnal" and hmac.compare_digest(str(w.get("klucz")), klucz)):
+            w = warunki.zapis_sygnalu(warunki.z_tekstu(r.warunek))
+            if not (r.aktywna and w and hmac.compare_digest(str(w.get("klucz")), klucz)):
                 continue
             if _w_oknie(_okno(s, r.id), teraz, r.strefa):  # przerwa z datą: jak wstrzymane
                 continue
@@ -663,7 +709,7 @@ def sygnal(klucz: str, tresc: str, teraz: datetime | None = None) -> bool:
 def usun(id_: int, kto: str | None = None, zdjete: list | None = None) -> bool:
     """Usunięcie cofa też zgodę rutyny na wysyłanie bez pytania (moduł zgód) i zdejmuje jej karty, które czekały na zgodę.
     `zdjete`: tu trafiają te karty, gdy ktoś chce o nich powiedzieć osobie."""
-    from openkamil import czekajace_karty, zakres_usuniecie
+    from openkamil import czekajace_karty, zakres_usuniecie, zgoda_zadania
     from openkamil.rutyny import zgody_rutyn
 
     with sesja() as s:
@@ -679,7 +725,7 @@ def usun(id_: int, kto: str | None = None, zdjete: list | None = None) -> bool:
         _odwolaj_czekajace(s, id_)
         klucze = (
             f"rutyna_slowa:{id_}", f"rutyna_zrodla:{id_}", _PRZERWA.format(id_), _BEZ_SLOW.format(id_),
-            KONIEC_POWIEDZIANY.format(id_),
+            KONIEC_POWIEDZIANY.format(id_), *zgoda_zadania.klucze(id_),
         )  # fmt: skip
         s.execute(delete(Meta).where(Meta.klucz.in_(klucze)))
         warunek = warunki.z_tekstu(r.warunek)

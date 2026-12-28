@@ -665,7 +665,16 @@ def zapisz_klik(
         _ostatnie[klucz] = (kiedy, zaznaczone if odpowiedz is None else bylo)
         while len(_ostatnie) > 500:  # noqa: PLR2004
             _ostatnie.popitem(last=False)
+    if zmienione:
+        _zadania_za_lista(t.lista)
     return odpowiedz, zmienione
+
+
+def _zadania_za_lista(lista: int) -> None:
+    """Wiadomości z przydzielonymi zadaniami (zadania_osob.py) pokazują to samo co lista."""
+    from openkamil import zadania_osob
+
+    zadania_osob.po_zmianie_listy(lista, _w_tle)
 
 
 def przerysuj(id_: int) -> None:
@@ -685,6 +694,7 @@ def zywe(*warunki: Any) -> list[Tablica]:
 
 def po_zmianie_listy(lista: int) -> bool:
     """Kamil właśnie zmienił listę: jej tablice odświeżą się teraz, a nie przy następnym ruchu zegara. False: żadna."""
+    _zadania_za_lista(lista)
     ids = [t.id for t in zywe(Tablica.lista == lista, Tablica.stan == ZYWA)]
     if ids:
         _w_tle(lambda: [odswiez(id_) for id_ in ids])

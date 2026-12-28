@@ -368,11 +368,10 @@ def test_tresc_czlowieka_zostaje(okno):
 def test_naglowek_karty_po_angielsku_a_slowa_czlowieka_doslownie():
     prosba = {"tytul": "Kamil potrzebuje: Popraw szkic", "opis": "x", "polecenie": None, "barwa": None}
     assert j.przetlumacz(prosba)["tytul"] == "Kamil needs: Popraw szkic"
-    wybory = [{"klucz": "a", "nazwa": "Popraw szkic"}, {"klucz": "b", "nazwa": "Tylko dla Hurtowni Zorza"}]
-    szkic = {"tytul": "Kamil potrzebuje: Notion", "co": "Oferta", "podglad": "Popraw szkic", "wybory": wybory}
-    en = j.przetlumacz({"szkice": [szkic]})["szkice"][0]
-    assert (en["tytul"], en["co"], en["podglad"]) == ("Kamil needs: Notion", "Oferta", "Popraw szkic")
-    assert [w["nazwa"] for w in en["wybory"]] == ["Change draft", "Tylko dla Hurtowni Zorza"]
+    # Karta przychodzi już cała w jednym języku (`szkice.w_jezyku`), więc tu nic się w niej nie zmienia.
+    wybory = [{"klucz": "a", "nazwa": "Dla całego zespołu"}]
+    szkic = {"tytul": "Kamil potrzebuje: Notion", "co": "x", "podglad": "Popraw szkic", "wybory": wybory, "jezyk": "pl"}
+    assert j.przetlumacz({"szkice": [szkic]}) == {"szkice": [szkic]}
     zlecenie = {"tytul": "Kamil potrzebuje: Notion", "opis": "x"}  # nazwa zlecenia to słowa człowieka
     assert j.przetlumacz(zlecenie) == zlecenie
 
@@ -381,8 +380,7 @@ def test_karty_okna_maja_te_pola():
     """Po zmianie nazwy pola w API nagłówek karty po cichu wróciłby do polskiego."""
     from openkamil.ai.api import ProsbaApi, SzkicApi
 
-    szkic, prosba = j.KARTY_OKNA
-    assert szkic <= SzkicApi.model_fields.keys() and prosba <= ProsbaApi.model_fields.keys()
+    assert j.KARTA_OKNA <= SzkicApi.model_fields.keys() and j.PROSBA_OKNA <= ProsbaApi.model_fields.keys()
 
 
 def test_strumien_plik_i_duza_odpowiedz_przechodza(okno):

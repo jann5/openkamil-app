@@ -16,7 +16,7 @@ import re
 import threading
 from dataclasses import dataclass
 from datetime import UTC, datetime
-from urllib.parse import urlsplit
+from urllib.parse import quote, urlsplit
 
 from openkamil.pamiec import WLASCICIEL, BladPamieci
 from openkamil.poczta.konta import _katalog, _zapisz_plik
@@ -30,14 +30,24 @@ class Usluga:
     nazwa: str
     adres: str
     hosty: tuple[str, ...]
+    reklama: str = ""  # tu trafia ktoś niezalogowany zamiast do skrzynki: strona o usłudze, bez pól logowania
+    logowanie: str = ""  # stąd prosto do logowania, a zalogowaną osobę od razu do skrzynki, bez pytania
+    # (bez tego adresu Kamil klika „Zaloguj się” na tej stronie)
 
 
 USLUGI = {
-    "gmail": Usluga("Gmail", "https://mail.google.com/mail/", ("mail.google.com",)),
+    "gmail": Usluga(
+        "Gmail",
+        "https://mail.google.com/mail/",
+        ("mail.google.com",),
+        "workspace.google.com",
+        "https://accounts.google.com/ServiceLogin?service=mail&continue={}",
+    ),
     "outlook": Usluga(
         "Outlook",
         "https://outlook.office.com/mail/",
         ("outlook.office.com", "outlook.office365.com", "outlook.live.com"),
+        "www.microsoft.com",
     ),
 }
 TYLKO_W_APLIKACJI = tu("Przeglądarka Kamila działa tylko w aplikacji OpenKamil na komputerze.")
@@ -139,6 +149,23 @@ def w_skrzynce(usluga: str, adres: str, tytul: str) -> tuple[bool, str | None]:
     return jest, (adresy[-1].lower() if jest and adresy else None)
 
 
+def reklama(adres: str) -> Usluga | None:
+    """Usługa, o której opowiada ta strona, gdy to nie skrzynka ani logowanie (np. workspace.google.com/intl/pl/gmail/)."""
+    u = urlsplit(adres or "")
+    host = (u.hostname or "").lower()
+    return next((x for k, x in USLUGI.items() if x.reklama == host and k in u.path.lower()), None)
+
+
+def do_logowania(cel: str, jest: str) -> str:
+    """Skrzynka z adresu `cel` nie jest zalogowana i jej strona przeniosła na reklamę (`jest`): adres logowania, które
+    wraca do `cel`. Pusto: skrzynka albo logowanie już tam jest, więc zalogowanej osoby to nigdy nie rusza."""
+    c, host = urlsplit(cel or ""), (urlsplit(jest or "").hostname or "").lower()
+    u = next((u for u in USLUGI.values() if (c.hostname or "").lower() in u.hosty), None)
+    if u is None or not u.logowanie or host != u.reklama:
+        return ""
+    return u.logowanie.format(quote(cel if c.path.startswith("/mail") else u.adres, safe=":/"))
+
+
 def _znana(usluga: str) -> str:
     """Przeglądarka, w której ta poczta jest już zalogowana; bez niej pierwsza."""
     hosty = USLUGI[usluga].hosty
@@ -203,6 +230,9 @@ def zacznij(usluga: str, zadanie: str = "") -> dict:
             return {"zalogowana": _zapisz(usluga, adres, id_), "prosba": None}
         b, karta, id_ = _do_prywatnej(b, karta, id_, u.adres)
         k = _karta(b, karta)
+        if logowanie := do_logowania(u.adres, k["adres"]):  # człowiek ma zobaczyć logowanie, a nie reklamę
+            b.nawiguj(karta, logowanie)
+            k = _karta(b, karta)
         jest, adres = w_skrzynce(usluga, k["adres"], k["tytul"])
         if jest:
             return {"zalogowana": _zapisz(usluga, adres, id_), "prosba": None}

@@ -17,7 +17,7 @@ import subprocess  # noqa: S404 - tylko /usr/bin/osascript, pbcopy i pbpaste ze 
 from datetime import datetime, timedelta, tzinfo
 from typing import TYPE_CHECKING
 
-from openkamil import trafnosc
+from openkamil import dostepy, trafnosc
 from openkamil.config import ustawienia
 from openkamil.ekran import zgody_mac as zm
 from openkamil.ekran.narzedzia_ekranu import brak_zgody, wlaczone, wlasciciela
@@ -132,6 +132,7 @@ def _uruchom(skrypt: str, dane: dict, zgoda: str, czas: float = 60) -> dict:
         raise BladPamieci(_bez_zgody(zgoda, int(w["stan"])))
     if w.get("blad"):
         raise BladPamieci(f"macOS: {w['blad']}.")
+    dostepy.dziala(zgoda)
     return w
 
 

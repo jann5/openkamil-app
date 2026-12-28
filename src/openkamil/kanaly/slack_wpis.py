@@ -124,6 +124,12 @@ def zapamietaj(zespol: str | None, client: WebClient | None) -> None:
 
 
 def klient(zespol: str | None) -> WebClient | None:
+    from openkamil.kanaly import slack_odebrane
+
+    return slack_odebrane.z_pamiecia(_klient_zespolu(zespol), zespol)
+
+
+def _klient_zespolu(zespol: str | None) -> WebClient | None:
     with _blokada:
         if zespol and zespol in _klienci:
             return _klienci[zespol]
@@ -165,7 +171,14 @@ _BLEDY = {
 _NIEPEWNE = {"", "internal_error", "fatal_error", "service_unavailable"}
 
 
-def nie_ma_na_kanale(c: Cel) -> str:
+def nie_ma_na_kanale(c: Cel, client: WebClient | None = None) -> str:
+    from openkamil.kanaly import slack_dostep
+
+    if client is not None and slack_dostep.wejdzie(client, c.adres):
+        return (
+            f"Kamila nie ma na kanale {c.mrkdwn}, więc szkicu nie zrobiłem. {slack_dostep.jak_wejsc(c.mrkdwn)} Gdy "
+            "nie masz tu tego narzędzia, poproś osobę, żeby napisała na kanale /invite @Kamil."
+        )
     return (
         f"Kamila nie ma na kanale {c.mrkdwn}, więc szkicu nie zrobiłem: wpis i tak by tam nie przeszedł. Napisz "
         f"osobie wprost, co zrobić: „Dodaj mnie na {c.mrkdwn}: napisz na kanale /invite @Kamil, potem poproś mnie "
@@ -275,11 +288,11 @@ def brak_kanalu(c: Cel, kanaly: list[dict] | tuple[dict, ...]) -> str:
     )
 
 
-def sprawdz_kanal(kto: str | None, c: Cel, argumenty: dict | None = None) -> Cel:
+def sprawdz_kanal(kto: str | None, c: Cel, argumenty: dict | None = None, *, bez_kamila: bool = False) -> Cel:
     """Przed szkicem wpisu: czy kanał istnieje, czy Kamil na nim jest (inaczej wpis nie przejdzie dopiero po
     „Zatwierdź”) i jak się nazywa. Brak kanału albo Kamila: BladPamieci z tym, co Kamil ma zrobić albo powiedzieć.
     #nazwa znaleziona na liście trafia do `argumenty` jako <#C…|nazwa>, żeby wpis poszedł dokładnie tam.
-    Gdy Slacka nie da się zapytać, nie blokujemy."""
+    Gdy Slacka nie da się zapytać, nie blokujemy. `bez_kamila`: Kamil dopiero ma tam wejść."""
     client = klient(_zespol_z(kto))
     if client is None:
         return c
@@ -291,8 +304,8 @@ def sprawdz_kanal(kto: str | None, c: Cel, argumenty: dict | None = None) -> Cel
     s = slack_kanal.stan(client, (kto or "").rpartition(":")[2], c)
     if s.co == slack_kanal.BRAK:
         raise BladPamieci(brak_kanalu(s.cel, s.kanaly))
-    if s.co == slack_kanal.BEZ_KAMILA:
-        raise BladPamieci(nie_ma_na_kanale(s.cel))
+    if s.co == slack_kanal.BEZ_KAMILA and not bez_kamila:
+        raise BladPamieci(nie_ma_na_kanale(s.cel, client))
     nazwa = _nazwy.get(s.cel.adres) if s.co == slack_kanal.JEST or not _ID.match(c.adres) else None
     if nazwa and argumenty is not None:
         argumenty["kanal"] = f"<#{s.cel.adres}|{nazwa}>"
@@ -349,12 +362,16 @@ def _imiona(o: dict) -> list[str]:
 
 
 def osoba_po_imieniu(kto: str | None, kanal: str) -> str | None:
-    """„@Ania Nowak” → identyfikator osoby, „@mnie” → osoba, która zleca. None: to nie jest „@imię” (kanał, <@U…>)."""
+    """„@Ania Nowak” i „anna@firma.pl” → identyfikator osoby, „@mnie” → osoba, która zleca. None: to nie osoba po
+    imieniu ani adresie (kanał, <@U…>)."""
+    from openkamil.kanaly import slack_dostep
+
     k = " ".join((kanal or "").split())
     czesci = (kto or "").split(":")
     if k.casefold().lstrip("@") in MNIE and len(czesci) == 3 and czesci[2]:
         return czesci[2]
-    if not k.startswith("@"):
+    mail = slack_dostep.MAIL.match(k)
+    if not k.startswith("@") and not mail:
         return None
     szukane = k.lstrip("@").strip().casefold()
     if not szukane:
@@ -366,6 +383,10 @@ def osoba_po_imieniu(kto: str | None, kanal: str) -> str | None:
             f"nie mogę teraz sprawdzić w Slacku, kto to „{k}”. Napisz na kanale (kanal: #nazwa) albo poproś osobę, "
             "która zleca, o oznaczenie jej w Slacku"
         )
+    if mail:
+        o = slack_dostep.po_mailu(client, ludzie, mail.group(1))
+        _osoby[o["id"]] = (_imiona(o) or [mail.group(1)])[0]
+        return o["id"]
     dokladne = [o for o in ludzie if any(n.casefold() == szukane for n in _imiona(o))]
     pasuja = dokladne or [o for o in ludzie if any(n.casefold().split()[0] == szukane for n in _imiona(o))]
     if len(pasuja) == 1:
@@ -423,15 +444,19 @@ def _bez_kodow(kto: str | None, tekst: str, en: bool) -> str:
     return _WZMIANKA_OSOBY.sub(osoba, _WZMIANKA_KANALU.sub(kanal, tekst))
 
 
-def opublikuj(kto: str | None, kanal: str, tekst: str, po: Callable[[str, str, bool], None] | None = None) -> str:
+def opublikuj(
+    kto: str | None, kanal: str, tekst: str, po: Callable[[str, str, bool], None] | None = None, watek: str = ""
+) -> str:
     """Wykonanie po zgodzie. Błąd wraca jako BladPamieci z prostym opisem (karta pokaże go po kliknięciu).
-    `po`: dostaje, gdzie wpis stanął (kanał, numer wiadomości, czy w całości w jednej)."""
+    `po`: dostaje, gdzie wpis stanął (kanał, numer wiadomości, czy w całości w jednej).
+    `watek`: numer pierwszej wiadomości wątku, gdy to odpowiedź."""
     c, t = cel(kanal), tekst_wpisu(tekst)
     client = klient(_zespol_z(kto))
     if client is None:
         raise BladPamieci("Slack nie jest teraz połączony z tym komputerem. Nic nie zostało wysłane.")
     try:
-        r = client.chat_postMessage(channel=c.adres, text=t, unfurl_links=False, unfurl_media=False)
+        w_watku = {"thread_ts": watek} if watek else {}
+        r = client.chat_postMessage(channel=c.adres, text=t, unfurl_links=False, unfurl_media=False, **w_watku)
     except SlackApiError as e:
         kod = _kod(e)
         log.warning("wpis w Slacku: %s", kod)
@@ -440,6 +465,8 @@ def opublikuj(kto: str | None, kanal: str, tekst: str, po: Callable[[str, str, b
         raise BladPamieci(_BLEDY.get(kod, "Slack nie przyjął wpisu. Nic nie zostało wysłane.")) from None
     if po is not None and r is not None and r.get("ts"):  # po udanej wysyłce nic nie może się wywrócić
         po(str(r.get("channel") or c.adres), str(r["ts"]), True)
+    if watek:
+        return f"Odpowiedź jest w wątku na kanale {c.nazwa}."
     return f"Wpis jest na kanale {c.nazwa}." if not c.osoba else "Wiadomość wysłana."
 
 

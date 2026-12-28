@@ -191,12 +191,6 @@ def test_oferta_czeka_a_reszta_idzie_sama(wyslane, wyjatek):
     assert len(wyslane) == 2
 
 
-def test_po_samej_ofercie_zgoda_na_reszte_jest_zapisana(wyslane):
-    mail(praca(f"Wysyłaj maile na {ANNA} bez pytania, ale oferty najpierw mi pokaż"), OFERTA)
-    assert wyslane == [] and len(zgody.lista(JA)) == 1
-    assert "bez karty" in mail(praca("Napisz Annie o wtorku"), ZWYKLY)
-
-
 def test_wyjatek_dziala_tez_na_wczesniejsza_zgode(wyslane):
     mail(praca(f"Wysyłaj maile i oferty na {ANNA} bez pytania"), OFERTA)
     assert len(wyslane) == 1

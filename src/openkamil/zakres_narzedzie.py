@@ -22,6 +22,10 @@ from openkamil import (
     zakres_raport,
     zakres_strona,
     zakres_wpis,
+    zgoda_czas,
+    zgoda_powrot,
+    zgoda_prawda,
+    zgoda_zadania,
     zgody,
 )
 from openkamil.jezyk_okna import wersja
@@ -194,7 +198,9 @@ def _karta(p: Praca, id_: int, zdanie: str, en: bool) -> bool:
 
 def _wykonaj(p: Praca, a: dict) -> str:
     if a.get("zatrzymaj"):
-        return _zatrzymaj(p, a.get("numer"))
+        with zgoda_powrot.zapamietaj(p, zakres.osoba(p), p.slowa[0] if p.slowa else ""):
+            t = _zatrzymaj(p, a.get("numer"))
+        return f"{t}\nDopisz osobie: „{wersja(zgoda_powrot.JAK, p.en)}”" if p.droga_powrotu else t
     if not a.get("dzialania"):
         obecne = zakres.zakresy(p)
         if not obecne:
@@ -206,6 +212,15 @@ def _wykonaj(p: Praca, a: dict) -> str:
     from openkamil.narzedzia import zgoda_w_slowach
 
     cytat = zgoda_w_slowach(p, str(a.get("cytat") or ""))
+    ze_slow = zgoda_czas.slowa(p, cytat) if cytat is not None else None
+    if cytat is None:
+        from openkamil import zgoda_z_klikniecia
+
+        klik = zgoda_z_klikniecia.zgoda(p, a, _dzialania(p, a["dzialania"]))
+        if isinstance(klik, str):
+            return klik
+        if klik is not None:
+            p, cytat = klik.praca, klik.cytat
     if cytat is None:
         raise BladPamieci(
             "cytat: tych słów nie ma w wiadomościach tej osoby jako jej polecenia. Podaj dokładnie jej polecenie z tej "
@@ -223,34 +238,49 @@ def _wykonaj(p: Praca, a: dict) -> str:
     komu, o_kanale = kanal_zadania.w_zgodzie(p, [zakres.nazwa(n) for n in narzedzia_], a.get("komu") or [])
     mowa = dane_osob.osoby(p)
     dane, o_danych = _dane(a, mowa)
+    limity = any(a.get(x) for x in ("grupa", "zrodlo", "dziennie", "do_kiedy", "tekst"))
+    # Czy zgoda jest ogólna, czy na jedno stałe zadanie, wynika ze słów osoby: model potrafi zapisać co innego, niż mówi.
+    ile = zgoda_prawda.zakres_slow(
+        p, cytat, narzedzia_, rutyna, [str(x) for x in komu], na_stale=bool(a.get("na_stale")), limity=limity
+    )
     z, nowy = zakres.zapisz(
         p,
         narzedzia_,
         cytat,
-        komu=[str(x) for x in komu],
+        komu=ile.komu,
+        cele=ile.miejsca,
         grupa=str(a.get("grupa") or ""),
         zrodlo=str(a.get("zrodlo") or ""),
         dziennie=dziennie,
         kazdemu=a.get("kazdemu") or None,
         do_kiedy=_do_kiedy(str(a.get("do_kiedy") or "")),
         konto=konto,
-        rutyna=rutyna,
-        na_stale=bool(a.get("na_stale")),
+        rutyna=ile.rutyna,
+        na_stale=ile.na_stale or a.get("na_stale"),
         teksty=_teksty(p, a, len(narzedzia_)),
         dane=dane,
         bez_danych=[r for r, tak in mowa.items() if not tak],
+        gdzie=a.get("gdzie") or [],
+        zastepuje=a.get("zastepuje"),
+        ze_slow=ze_slow,
     )
     o_zrodlach = ""
     if a.get("stale_zadanie") is not None:
         o = zrodla_zalozenia.po_zapisie(p, a["stale_zadanie"], zrodla)
         o_zrodlach = f"{o.dla_modelu}{' Dopisz osobie jednym zdaniem:' if o.dla_osoby else ''}{o.dla_osoby}"
     o_wyniku = zakres_wpis.po_zapisie(p, z, cytat)
+    o_tresci = zgoda_zadania.o_tresci(int(z.zgoda.rutyna)) if z.zgoda.rutyna is not None else ""
+    o_tresci += zgoda_zadania.o_tematach(z.zgoda)
+    zdanie = zakres.zdanie(z)
     if not nowy:
+        p.zgody_w_pracy.setdefault(z.id, zdanie)
         return (
-            f"Ta zgoda już jest. Działaj dalej bez pytania.\n{zakres.stan(z)}{o_danych}{o_zrodlach}{o_wyniku.dla_modelu}"
-            f"{o_kanale.dla_modelu}"
+            f"Ta zgoda już jest i nic się w niej nie zmieniło. Działaj dalej bez pytania. O zgodzie możesz powiedzieć "
+            f"osobie tylko tyle: „{zdanie}”\n{zakres.stan(z)}{o_danych}{o_zrodlach}{o_wyniku.dla_modelu}"
+            f"{o_kanale.dla_modelu}{o_tresci}"
         )
     t = f"Zapisane, zgoda nr {z.id}. Wszystko w tym zakresie rób od razu, bez karty i bez pytania."
+    t += zakres.obok(p, z)
     if ile := _odloz_szkice(p, z):
         t += f" Działania, które już czekały na karcie ({ile}), zdjąłem z niej: powtórz je teraz, pójdą od razu."
     if dziennie is None and (moze := sorted(x for x in liczby if x > 1)):
@@ -265,17 +295,26 @@ def _wykonaj(p: Praca, a: dict) -> str:
             " Treść wysyłaj taką, jaką podała osoba (możesz dodać imię, zwrot i podpis): inna treść stanie na wspólnej "
             "karcie."
         )
-    t += o_danych + o_zrodlach + o_wyniku.dla_modelu + o_kanale.dla_modelu
-    zdanie = zakres.zdanie(z)
-    for dopisek in (o_wyniku.dla_osoby, o_kanale.dla_osoby):
+    t += o_danych + o_zrodlach + o_wyniku.dla_modelu + o_kanale.dla_modelu + o_tresci
+    for dopisek in (o_wyniku.dla_osoby, o_kanale.dla_osoby, zakres.obok_dla_osoby(p, z)):
         if dopisek:
             zdanie = f"{zdanie} {wersja(dopisek, bool(z.en))}"
-    if _karta(p, z.id, zdanie, bool(z.en)):
-        return f"{t} Osoba właśnie dostała informację: „{zdanie}” Nie powtarzaj jej i zacznij pracę."
-    if p.postep is not None:
-        p.postep(zdanie)
-        return f"{t} Osoba właśnie dostała informację: „{zdanie}” Nie powtarzaj jej i zacznij pracę."
-    return f"{t} Zacznij odpowiedź tym zdaniem dla osoby (to informacja, nie pytanie): „{zdanie}”"
+    p.zgody_w_pracy[z.id] = zdanie
+    if p.zgoda_ogloszona is None:  # jedna zmiana zgody to jedna wiadomość, choćby zapis szedł na raty
+        poszla = _karta(p, z.id, zdanie, bool(z.en))
+        if not poszla and p.postep is not None:
+            p.postep(zdanie)
+            poszla = True
+        if poszla:
+            p.zgoda_ogloszona = z.id
+            return f"{t} Osoba właśnie dostała informację: „{zdanie}” Nie powtarzaj jej i zacznij pracę."
+        return f"{t} Zacznij odpowiedź tym zdaniem dla osoby (to informacja, nie pytanie): „{zdanie}”"
+    if (taka := zgoda_prawda.kolejna_taka(p, z)) is not None:
+        return f"{t} {taka}"
+    return (
+        f"{t} Osobnej wiadomości o tym nie ma. W odpowiedzi końcowej powiedz osobie jednym zdaniem dokładnie to: "
+        f"„{zdanie}”"
+    )
 
 
 def narzedzia() -> list[Narzedzie]:
@@ -288,11 +327,19 @@ def narzedzia() -> list[Narzedzie]:
             "Zgoda raz na całe zadanie: gdy osoba sama zleciła serię działań (wysyłkę do wielu osób, coś codziennie, "
             "wpisy, wydarzenia, porządki), jej polecenie jest zgodą na wszystko, co z niego wynika. Zapisz tu jego "
             "zakres raz, na początku, a potem działaj bez kart i bez pytań. Nowe osoby dopisane do listy też się w nim "
-            "mieszczą. Rzecz spoza zakresu trafi na wspólną kartę, a reszta idzie dalej. Przy pojedynczej rzeczy to "
-            "narzędzie nie jest potrzebne. Bez argumentów poda liczby do raportu: zrobione, odłożone, kto odpisał; zatrzymaj=true kończy "
+            "mieszczą. Tak samo, gdy osoba pisze o stałym zadaniu „nie pytaj mnie o to” albo „rób to sam”, także po "
+            "wcześniejszym „pytaj mnie”: podaj stale_zadanie, bo bez tego zapisu każde uruchomienie dalej pyta. Gdy mówi "
+            "ogólnie („nie pytaj mnie o wpisy”), wystarczy jeden zapis bez stale_zadanie: obejmie też jej stałe zadania. O zgodzie mów osobie tylko to, co "
+            "odda wynik. Rzecz spoza zakresu trafi na wspólną kartę, a reszta idzie dalej. Przy pojedynczej rzeczy to "
+            "narzędzie nie jest potrzebne. Bez argumentów poda stan do raportu: co zrobione, co odłożone, kto odpisał; zatrzymaj=true kończy "
             "działanie bez pytania. Płatność i usunięcie na stałe pytają zawsze.",
             {
-                "cytat": ("string", False, "dokładne słowa polecenia z wiadomości osoby, bez zmian"),
+                "cytat": (
+                    "string",
+                    False,
+                    "dokładne słowa polecenia z wiadomości osoby, bez zmian; gdy je kliknęła (odpowiedź na pytanie, propozycja), "
+                    "kliknięty tekst",
+                ),
                 "dzialania": (
                     lista,
                     False,
@@ -304,10 +351,24 @@ def narzedzia() -> list[Narzedzie]:
                     "odbiorcy, których osoba podała wprost: adres, strona (np. firma.pl), <#C…|kanał> albo #kanał, <@U…>, "
                     "„tutaj”. Przy stale_zadanie i słowach „wrzucaj to sam” pomiń: wezmę kanał, na który to zadanie pisze",
                 ),
+                "gdzie": (
+                    {"type": "array", "items": {"type": "object"}},
+                    False,
+                    "w którym folderze, kalendarzu, bazie albo na której stronie w aplikacji to działa. Lista "
+                    '{"nazwa": nazwa miejsca z wiadomości osoby, "id": tak, jak podajesz je w narzędziu: pełna '
+                    "ścieżka folderu, nazwa kalendarza, numer strony}. Zgoda działa tylko tam. Kolejne miejsce („w biurze "
+                    'też”) zapisz osobną zgodą. {"nazwa": "wszędzie"} tylko, gdy osoba nie wskazała miejsca',
+                ),
+                "zastepuje": (
+                    {"type": "array", "items": {"type": "integer"}},
+                    False,
+                    "gdy osoba ma już zgodę na to samo w innym miejscu: numery tych, które ta nowa zastępuje; pusta lista, "
+                    "gdy tamte mają działać dalej",
+                ),
                 "grupa": (
                     "string",
                     False,
-                    "opis ludzi, do których to idzie, jej słowami, np. „klienci, którzy nie zapłacili”",
+                    "opis ludzi, do których to idzie, jej słowami, np. „klienci, którzy nie zapłacili”; nie kanał ani folder",
                 ),
                 "zrodlo": (
                     "string",
@@ -338,14 +399,20 @@ def narzedzia() -> list[Narzedzie]:
                 "skrzynka": ("string", False, "z której skrzynki, gdy podłączonych jest kilka"),
                 "stale_zadanie": ("integer", False, "numer stałego zadania, które ma działać na tej zgodzie"),
                 "zrodla": (*zrodla_zalozenia.POLE[:2], f"przy stale_zadanie: {zrodla_zalozenia.POLE[2]}"),
-                "na_stale": ("boolean", False, "true: także w innych rozmowach; tylko gdy osoba tak powiedziała"),
+                "na_stale": (
+                    "boolean",
+                    False,
+                    "false: jedno zlecenie albo ta rozmowa; true: także w innych rozmowach, tylko gdy osoba tak "
+                    "powiedziała albo zmienia zgodę na stałe",
+                ),
                 "zatrzymaj": ("boolean", False, "true: osoba chce, żebyś przestał albo znowu pytał"),
                 "numer": ("integer", False, "przy zatrzymaj: numer zgody, gdy jest ich kilka"),
             },
             _wykonaj,
             "Gdy brakuje czegoś ważnego (np. z której skrzynki), zadaj na początku jedno wspólne pytanie o wszystko. Na "
-            "końcu zamiast pytań daj liczby z tego narzędzia: ile zrobione, ile odłożone i czemu, ile osób "
-            "odpowiedziało. Wyjątek: wyniku stałego zadania, który idzie na kanał albo do innych ludzi, liczbami nie uzupełniaj.",
+            "końcu zamiast pytań powiedz, co wyszło. Przy wielu odbiorcach albo gdy coś odłożone lub nieudane podaj "
+            "liczby z tego narzędzia: ile zrobione, ile odłożone i czemu, ile osób odpowiedziało. Przy jednym wpisie "
+            "wystarczy zwykłe zdanie z miejscem, np. „Wpis jest na #kanał”. Wyjątek: wyniku stałego zadania, który idzie na kanał albo do innych ludzi, liczbami nie uzupełniaj.",
             zapisuje=True,
         )
     ]

@@ -34,6 +34,7 @@ from openkamil.biurko import Biurko, Gdzie
 from openkamil.db import sesja
 from openkamil.db.modele import Meta
 from openkamil.kanaly import slowa_kart, teams
+from openkamil.ludzki_tekst import ludzki
 from openkamil.rozmowa import Miejsce
 from openkamil.rutyny.pora import strefa_tz
 from openkamil.zdania_serwera import tu
@@ -386,6 +387,7 @@ def _skoncz(o: _Osoba, klucz: str, zrobione: bool) -> bool:
 def _cudzy(czasownik: str, dane: dict, o: _Osoba, zwykly: Callable[[], dict]) -> None:
     """Przycisk ze zwykłej karty: działa ta sama funkcja, a jej odpowiedź staje na górze Biurka."""
     tresc = str(dane.get(teams.POLE_UWAGI) or dane.get(teams.POLE_ODPOWIEDZI) or "")
+    tresc += "|".join(f"{k}={w}" for k, w in sorted(dane.items()) if k.startswith("pole_") or k == "sam")
     klucz = "|".join((czasownik, *(str(dane.get(k) or "") for k in ("id", "a", "n", "o", "akcja", teams.WYBOR)), tresc))
     szkic = int(dane["id"]) if czasownik == teams.ZATWIERDZ and str(dane.get("id")).isdigit() else None
     if _zacznij(o, klucz) and szkic is not None:
@@ -720,7 +722,7 @@ def _jeszcze(r: _Rysik, ile: int, wzor: str = "I jeszcze {}.") -> list[dict]:
 
 
 def _tytul(tytul: str, r: _Rysik) -> str:
-    return r.j(tytul) if tytul == "bez treści" else tytul
+    return r.j(tytul) if tytul == "bez treści" else ludzki(None, tytul)
 
 
 def _czeka(b: Biurko, r: _Rysik) -> list[dict]:
@@ -777,6 +779,10 @@ def _sprawa(s: biurko.Sprawa, r: _Rysik) -> list[dict]:
             *_drobne(_miejsce(s.gdzie)),
             {"type": "ActionSet", "actions": _na_biurko(karta["actions"])},
         ]
+    if s.karta.formularz and s.karta.biezace is not None:  # pola są w otwartej sprawie, na liście samo „Wypełnij”
+        j = slowa_kart.w_jezyku(s.karta)
+        tekst = [teams._surowy((s.karta.tytul, True)), *_drobne(slowa_kart.licznik_pytan(s.karta), _miejsce(s.gdzie))]
+        return [_wiersz(tekst, _przycisk(j("Wypełnij"), PYTANIE, s.karta.id))]
     j, body = slowa_kart.w_jezyku(s.karta), []
     for x in teams.karta_pytan(s.karta)["content"]["body"]:
         if x["type"] == "ActionSet":
@@ -867,7 +873,10 @@ def _stale(b: Biurko, r: _Rysik) -> list[dict]:
     wynik, stale = [_naglowek(r.j("Stałe zadania"))], b.stale[: r.ile(MAX_STALYCH)]
     for w in stale:
         przelacz = teams_rutyn._przyciski(w, r.en)["actions"][0]  # Wstrzymaj albo Wznów, bez Usuń
-        tekst = [teams._surowy((str(w["nazwa"])[:300], True)), *_drobne(opis(w, r.en)[:600])]
+        tekst = [
+            teams._surowy((ludzki(None, str(w["nazwa"]))[:300], True)),
+            *_drobne(ludzki(None, opis(w, r.en))[:600]),
+        ]
         wynik.append(_wiersz(tekst, _na_biurko([przelacz])[0]))
     reszta = len(b.stale) - len(stale)
     return wynik + _jeszcze(r, reszta, "I jeszcze {}. Napisz „pokaż moje stałe zadania”, żeby zobaczyć wszystkie.")
@@ -888,7 +897,9 @@ def _gotowe(b: Biurko, r: _Rysik) -> list[dict]:
 
 
 def _do_zlecenia(z: zadania_start.Zadanie, r: _Rysik) -> dict:
-    return _wiersz([teams._surowy((z.nazwa, True)), *_drobne(z.wynik)], _przycisk(r.j("Zleć"), ZLEC, z.id))
+    return _wiersz(
+        [teams._surowy((z.nazwa, True)), *_drobne(ludzki(None, z.wynik))], _przycisk(r.j("Zleć"), ZLEC, z.id)
+    )
 
 
 def _start(

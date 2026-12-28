@@ -20,6 +20,7 @@ from openkamil.kanaly.teams_centrala import TeamsPrzezCentrale
 from openkamil.poczta import konta
 from openkamil.rutyny.zaczep import Zaczep
 from openkamil.telefon import Telefony
+from openkamil.urzadzenia.sejf import Sejf
 
 HASLO, BOT, APP, BOT2 = "haslo-skrzynki-7Q", "xoxb-1-tajny-bot", "xapp-1-tajna-aplikacja", "xoxb-2-z-przycisku"
 HASLO_BAZY, TELEGRAM = "haslo-bazy-9W", "123456:token-telegrama"
@@ -71,6 +72,7 @@ def _zapisz_wszystko(dane) -> list[str]:
     (urz,) = t._dane["urzadzenia"].values()
     t.push.klucz_publiczny()
     zaczep = Zaczep(dane, "wss://x")._dane()
+    sejf = Sejf(dane).dane
     (dane / "baza.txt").write_text(polaczenia._szyfruj("b1", polaczenia.Dane(host="h", haslo=HASLO_BAZY)))
     (dane / "telegram.txt").write_text(telegram_lokalny._szyfruj(TELEGRAM))
     kalendarz_adres._zapisz({"slack:T1:U0ANNA": [{"id": "a" * 12, "adres": KALENDARZ}]})
@@ -85,6 +87,9 @@ def _zapisz_wszystko(dane) -> list[str]:
         t._dane["token"],
         c._dane["token"],
         zaczep["token"],
+        sejf["klucz"],
+        sejf["znak"],
+        sejf["pokoje"]["prosby"]["token"],
     ]
     return [*tajne, HASLO_BAZY, TELEGRAM, "PRIVATE KEY"]
 
@@ -101,6 +106,7 @@ def _odczytaj_wszystko(dane) -> str:
             json.dumps((t := _telefony(dane))._dane),
             t.push.plik.name + ("PRIVATE KEY" if b"PRIVATE KEY" in klucz_serwera.czytaj(t.push.plik) else ""),
             json.dumps(Zaczep(dane, "wss://x")._dane()),
+            json.dumps(Sejf(dane).dane),
             polaczenia._odszyfruj("b1", (dane / "baza.txt").read_text()).haslo,
             telegram_lokalny._odszyfruj((dane / "telegram.txt").read_text()),
             json.dumps(kalendarz_adres._wczytaj()),
@@ -116,7 +122,8 @@ def test_sam_katalog_danych_nic_nie_zdradza(dane, serwer, monkeypatch, tmp_path)
     klucz_serwera.przy_starcie()
     tajne = _zapisz_wszystko(dane)
     pliki = _tresc(dane)
-    assert set(klucz_serwera.PLIKI) <= set(pliki)
+    parowanie = {"drugie_komputery.json", "moje_komputery.json"}  # ich treść sprawdza test_drugi_komputer
+    assert set(klucz_serwera.PLIKI) - parowanie <= set(pliki)
     klucz = serwer.read_bytes()
     for nazwa, tresc in pliki.items():
         for t in [t.encode() for t in tajne] + [klucz]:

@@ -250,13 +250,15 @@ def wszystkie() -> list[dict]:
 
 def lista() -> list[dict]:
     """Prawdziwe pliki zleceń, od najnowszych: to, co zrobił Kamil (także w Slacku i Teams), i to, co dołączyłeś.
-    Zachowane widać zawsze, także gdy nowszych jest już `MAX_LISTY`."""
-    from openkamil import pliki_zachowane
+    Zachowane i odłożone do folderów widać zawsze, także gdy nowszych jest już `MAX_LISTY`."""
+    from openkamil import pliki_foldery, pliki_zachowane
 
-    pliki = wszystkie()
+    pliki, foldery = wszystkie(), pliki_foldery.bez_bledu()
     pliki_zachowane.terminy(pliki)
+    for o in pliki:
+        o["folder"] = foldery.get(o["klucz"], "")
     pliki.sort(key=lambda o: o["zmieniono"], reverse=True)
-    return pliki[:MAX_LISTY] + [o for o in pliki[MAX_LISTY:] if o["zachowany"]]
+    return pliki[:MAX_LISTY] + [o for o in pliki[MAX_LISTY:] if o["zachowany"] or o["folder"]]
 
 
 def pokaz_w_folderze(p: Path) -> None:

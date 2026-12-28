@@ -33,6 +33,7 @@ from openkamil.db.modele import Szkic
 from openkamil.rozmowa.model import Miejsce
 
 if TYPE_CHECKING:
+    from openkamil.narzedzia import Praca
     from openkamil.szkice import WidokSzkicu
 
 log = logging.getLogger(__name__)
@@ -76,6 +77,21 @@ def zapis(
             "slowa": slowa[:6000],
         }
     }
+
+
+def czyta_inna(p: Praca) -> str | None:
+    """Kto poza osobą, która zleca, czyta odpowiedź w tej rozmowie prywatnej: prośbę innej osoby wykonuje właściciel
+    konta, ale rozmowa jest jej. None: rozmowa jest zlecającego. Na kanale liczą się wszyscy, którzy na nim są."""
+    return None if p.gdzie.prywatna else p.od_innej or INNA_OSOBA
+
+
+def do_poprawki(sz: WidokSzkicu, prywatna: bool) -> dict:
+    """Czyja jest rozmowa, do której wraca „Popraw”. `prywatna`: czy to rozmowa z Kamilem jednej osoby; karta z prośby
+    innej osoby leży wtedy w jej rozmowie, choć klika właściciel konta."""
+    d = sz.argumenty.get(KLUCZ) or {}
+    if not prywatna:
+        return {"prywatna": False}
+    return {"prywatna": bool(d.get("prywatna", True)), "od_innej": d.get("od") or None}
 
 
 def ma_wrocic(sz: WidokSzkicu) -> bool:

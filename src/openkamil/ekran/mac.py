@@ -6,6 +6,7 @@ Pola haseł (AXSecureTextField) nigdy nie są odczytywane: w drzewie mają tylko
 
 from __future__ import annotations
 
+import os
 import plistlib
 import re
 import subprocess
@@ -15,7 +16,15 @@ from pathlib import Path
 
 import ApplicationServices as AS  # pyobjc-framework-ApplicationServices
 import Quartz  # pyobjc-framework-Quartz
-from AppKit import NSPasteboard, NSPasteboardItem, NSPasteboardTypeString, NSWorkspace  # pyobjc-framework-Cocoa
+from AppKit import (  # pyobjc-framework-Cocoa
+    NSPasteboard,
+    NSPasteboardItem,
+    NSPasteboardTypeString,
+    NSRunningApplication,
+    NSWorkspace,
+)
+
+from openkamil.ekran import wlasne
 
 HASLO = ("AXSecureTextField",)
 POMIN_ROLE = {"AXUnknown", "AXGrowArea", "AXSplitter", "AXScrollBar", "AXValueIndicator"}
@@ -25,10 +34,6 @@ MAX_GLEBOKOSC = 25
 
 class BladEkranu(RuntimeError):
     pass
-
-
-def zgody() -> dict[str, bool]:
-    return {"dostepnosc": bool(AS.AXIsProcessTrusted()), "ekran": bool(Quartz.CGPreflightScreenCaptureAccess())}
 
 
 # --- odczyt ------------------------------------------------------------------------------------------------------------
@@ -79,8 +84,56 @@ class Wezel:
         return f"{'  ' * self.glebokosc}[{self.nr}] {self.rola} „{self.nazwa}”{w}{gdzie}"
 
 
+def programy() -> list:
+    """Uruchomione programy według systemu w tej chwili.
+
+    NSWorkspace odświeża spis i program z przodu tylko w głównej pętli zdarzeń, której Kamil nie ma: pokazywałby stan z
+    chwili swojego startu. Dlatego numery procesów daje spis okien, a każdy program jest pytany osobno.
+
+    Gdy jakiś program właśnie się zamknął, system przez moment nie zna żadnego. Pusty spis albo brak programu, który
+    przed chwilą był i nadal działa, to znak, żeby zapytać jeszcze raz."""
+    for proba in range(PROBY_SPISU):
+        if proba:
+            time.sleep(0.05)
+        te = _spis_programow()
+        nowe = {int(a.processIdentifier()) for a in te}
+        if te and not any(_dziala(x) for x in _znane - nowe):
+            break
+    _znane.clear()
+    _znane.update(nowe)
+    return te
+
+
+PROBY_SPISU = 10
+_znane: set[int] = set()  # programy z ostatniego spisu
+
+
+def _dziala(pid: int) -> bool:
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    except OSError:
+        pass
+    return True
+
+
+def _spis_programow() -> list:
+    pidy = [int(w["kCGWindowOwnerPID"]) for w in Quartz.CGWindowListCopyWindowInfo(0, Quartz.kCGNullWindowID) or []]
+    pidy += [int(a.processIdentifier()) for a in NSWorkspace.sharedWorkspace().runningApplications()]
+    te = (NSRunningApplication.runningApplicationWithProcessIdentifier_(x) for x in dict.fromkeys(pidy) if x > 0)
+    return [a for a in te if a is not None and not a.isTerminated()]
+
+
+def _z_przodu():  # noqa: ANN202 - NSRunningApplication
+    te = [a for a in programy() if a.isActive()]
+    return next((a for a in te if a.activationPolicy() == 0), None) or (
+        te[0] if te else NSWorkspace.sharedWorkspace().frontmostApplication()
+    )
+
+
 def aplikacja_z_przodu() -> tuple[int, str]:
-    a = NSWorkspace.sharedWorkspace().frontmostApplication()
+    a = _z_przodu()
     pid, nazwa = int(a.processIdentifier()), str(a.localizedName())
     if pid <= 0:
         pid = pid_aplikacji(nazwa) or pid
@@ -88,15 +141,15 @@ def aplikacja_z_przodu() -> tuple[int, str]:
 
 
 def _nazwa_app(pid: int) -> str:
-    for a in NSWorkspace.sharedWorkspace().runningApplications():
-        if int(a.processIdentifier()) == int(pid) and a.localizedName():
-            return str(a.localizedName())
+    a = NSRunningApplication.runningApplicationWithProcessIdentifier_(int(pid))
+    if a is not None and a.localizedName():
+        return str(a.localizedName())
     # Niektóre programy (np. LibreOffice) nie są widoczne pod swoim numerem procesu: nazwa z drzewa dostępności.
     return str(_attr(AS.AXUIElementCreateApplication(int(pid)), "AXTitle") or "")
 
 
 def pid_aplikacji(nazwa: str) -> int | None:
-    for a in NSWorkspace.sharedWorkspace().runningApplications():
+    for a in programy():
         if str(a.localizedName() or "") == nazwa and int(a.processIdentifier()) > 0:
             return int(a.processIdentifier())
     # Zapasowo po nazwie procesu (LibreOffice: soffice).
@@ -115,17 +168,41 @@ def _okno(pid: int):  # noqa: ANN202
     return app, okno
 
 
-def drzewo(pid: int | None = None, maks: int = MAX_WEZLOW) -> tuple[str, list[Wezel]]:
-    """Zwięzłe drzewo okna aplikacji z przodu: numerowane elementy z rolą, nazwą, wartością i środkiem na ekranie."""
+def _rozwiniete(pid: int) -> list:
+    """Otwarte teraz menu programu. Menu spod prawego przycisku nie należy do drzewa okna, więc szukamy go po miejscu."""
+    app = AS.AXUIElementCreateApplication(pid)
+    wynik: list = []
+    for w in Quartz.CGWindowListCopyWindowInfo(1, Quartz.kCGNullWindowID) or []:  # tylko widoczne okna
+        if int(w["kCGWindowOwnerPID"]) != pid or int(w["kCGWindowLayer"]) != Quartz.kCGPopUpMenuWindowLevel:
+            continue
+        r = w["kCGWindowBounds"]
+        srodek = (float(r["X"] + r["Width"] / 2), float(r["Y"] + r["Height"] / 2))
+        err, el = AS.AXUIElementCopyElementAtPosition(app, *srodek, None)
+        for _ in range(3):
+            if err != 0 or el is None:
+                break
+            if str(_attr(el, "AXRole") or "") == "AXMenu":
+                if el not in wynik:
+                    wynik.append(el)
+                break
+            el = _attr(el, "AXParent")
+    return wynik
+
+
+def drzewo(pid: int | None = None, maks: int = MAX_WEZLOW, okno: object = None) -> tuple[str, list[Wezel]]:
+    """Zwięzłe drzewo okna aplikacji z przodu: numerowane elementy z rolą, nazwą, wartością i środkiem na ekranie.
+    `okno`: konkretne okno programu `pid` (okna()), a nie to, którego program ostatnio używał."""
     if pid is None:
         pid, nazwa_app = aplikacja_z_przodu()
     else:
         nazwa_app = _nazwa_app(pid)
-    app, okno = _okno(pid)
+    if okno is None:
+        _, okno = _okno(pid)
     if okno is None:
         return f"Aplikacja {nazwa_app}: brak okna", []
     wezly: list[Wezel] = []
-    kolejka = [(okno, 0)]
+    menu = _rozwiniete(pid)
+    kolejka = [(okno, 0), *((m, 1) for m in menu)]
     while kolejka and len(wezly) < maks:
         el, g = kolejka.pop(0)
         rola = str(_attr(el, "AXRole") or "")
@@ -142,6 +219,8 @@ def drzewo(pid: int | None = None, maks: int = MAX_WEZLOW) -> tuple[str, list[We
             dzieci = list(_attr(el, "AXChildren") or [])
             if rola == "AXTable":
                 dzieci = _komorki(dzieci)
+            if menu:
+                dzieci = [] if rola == "AXMenuItem" else [d for d in dzieci if d not in menu]
             kolejka += [(d, g + 1) for d in dzieci[:400]]
     tytul = _tekst(_attr(okno, "AXTitle"))
     naglowek = f"Aplikacja: {nazwa_app}; okno: „{tytul}”; elementów: {len(wezly)}"
@@ -203,11 +282,16 @@ def fokus() -> dict:
     el = _attr(sw, "AXFocusedUIElement")
     if el is None:
         return {"domyslny": _domyslny(_okno(aplikacja_z_przodu()[0])[1])}
+    return opis_fokusu(el)
+
+
+def opis_fokusu(el) -> dict:  # noqa: ANN001
     return {
         "rola": str(_attr(el, "AXRole") or "").removeprefix("AX"),
         "podrola": str(_attr(el, "AXSubrole") or "").removeprefix("AX"),
         "nazwa": _tekst(_attr(el, "AXTitle") or _attr(el, "AXDescription") or _attr(el, "AXPlaceholderValue")),
         "haslo": czy_haslo(el),
+        "ramka": _punkt(el),
         "domyslny": _domyslny(el),
     }
 
@@ -223,10 +307,11 @@ def _domyslny(el) -> str:  # noqa: ANN001
     return ""
 
 
-def program_z_przodu() -> dict:
-    """Rodzaj programu z przodu, jak sam się przedstawia systemowi (Info.plist): kategoria, schematy adresów i to, czy
-    prosi o mikrofon i kamerę (programy do rozmów z ludźmi)."""
-    a = NSWorkspace.sharedWorkspace().frontmostApplication()
+def program_z_przodu(pid: int | None = None) -> dict:
+    """Rodzaj programu z przodu (albo `pid`), jak sam się przedstawia systemowi (Info.plist): kategoria, schematy
+    adresów i to, czy prosi o mikrofon i kamerę (programy do rozmów z ludźmi)."""
+    a = NSRunningApplication.runningApplicationWithProcessIdentifier_(int(pid)) if pid else None
+    a = a or _z_przodu()
     url = a.bundleURL()
     info: dict = {}
     if url is not None:
@@ -254,12 +339,47 @@ def zrzut(sciezka: str | Path, szerokosc: int = 1280) -> Path:
 
 
 # --- działanie ---------------------------------------------------------------------------------------------------------
+def nie_wlasne(pid: int | None) -> None:
+    """W okna samego OpenKamil klika i pisze tylko człowiek (wlasne.py)."""
+    if pid is None:
+        return
+    a = NSRunningApplication.runningApplicationWithProcessIdentifier_(int(pid))
+    if wlasne.moje(int(pid), str((a.bundleIdentifier() if a is not None else "") or "")):
+        wlasne.odmow()
+
+
+def _wlasciciel(el) -> int | None:  # noqa: ANN001
+    err, pid = AS.AXUIElementGetPid(el, None) if el is not None else (1, None)
+    return int(pid) if err == 0 else None
+
+
+def _w_punkt(x: float, y: float) -> None:
+    """Czyje jest to, co dostanie prawdziwe kliknięcie. Gdy program nie odpowiada, liczy się okno na wierzchu."""
+    err, el = AS.AXUIElementCopyElementAtPosition(AS.AXUIElementCreateSystemWide(), float(x), float(y), None)
+    if err == 0 and (pid := _wlasciciel(el)) is not None:
+        nie_wlasne(pid)
+        return
+    for w in Quartz.CGWindowListCopyWindowInfo(1, Quartz.kCGNullWindowID) or []:  # od wierzchu, tylko widoczne
+        r = w["kCGWindowBounds"]
+        if r["X"] <= x < r["X"] + r["Width"] and r["Y"] <= y < r["Y"] + r["Height"] and w.get("kCGWindowAlpha"):
+            nie_wlasne(int(w["kCGWindowOwnerPID"]))
+            return
+
+
+def _z_klawiatury() -> None:
+    """Czyje jest to, co dostanie prawdziwy klawisz: pole z kursorem (także w okienku, które nie jest z przodu) i
+    program z przodu."""
+    nie_wlasne(_wlasciciel(_attr(AS.AXUIElementCreateSystemWide(), "AXFocusedUIElement")))
+    nie_wlasne(aplikacja_z_przodu()[0])
+
+
 def _mysz(typ: int, x: float, y: float) -> None:
     e = Quartz.CGEventCreateMouseEvent(None, typ, (x, y), Quartz.kCGMouseButtonLeft)
     Quartz.CGEventPost(Quartz.kCGHIDEventTap, e)
 
 
 def kliknij(x: float, y: float, razy: int = 1) -> None:
+    _w_punkt(x, y)
     _mysz(Quartz.kCGEventMouseMoved, x, y)
     time.sleep(0.05)
     for i in range(razy):
@@ -274,6 +394,7 @@ def kliknij(x: float, y: float, razy: int = 1) -> None:
 
 def kliknij_wezel(w: Wezel) -> str:
     if w.ramka is None:
+        nie_wlasne(_wlasciciel(w.el))
         if AS.AXUIElementPerformAction(w.el, "AXPress") == 0:
             return f"naciśnięto [{w.nr}] {w.rola} „{w.nazwa}”"
         raise BladEkranu(
@@ -355,8 +476,8 @@ MOD_KLAWISZE = {  # kod klawisza modyfikatora (lewy) i jego flaga
 }
 
 
-def klawisz(skrot: str) -> None:
-    """Np. "enter", "tab", "cmd+s", "cmd+shift+e"."""
+def rozbierz_skrot(skrot: str) -> tuple[int, int]:
+    """Kod klawisza i flagi modyfikatorów dla „cmd+shift+e”."""
     czesci = [c.strip().lower() for c in skrot.split("+") if c.strip()]
     if not czesci or czesci[-1] not in KLAWISZE:
         raise BladEkranu(
@@ -367,7 +488,14 @@ def klawisz(skrot: str) -> None:
         if m not in MODYFIKATORY:
             raise BladEkranu(f"nieznany modyfikator: {m}; dostępne: cmd, shift, alt, ctrl, np. cmd+shift+z")
         flagi |= MODYFIKATORY[m]
-    kod = KLAWISZE[czesci[-1]]
+    return KLAWISZE[czesci[-1]], flagi
+
+
+def klawisz(skrot: str) -> None:
+    """Np. "enter", "tab", "cmd+s", "cmd+shift+e"."""
+    kod, flagi = rozbierz_skrot(skrot)
+    _z_klawiatury()
+    czesci = [c.strip().lower() for c in skrot.split("+") if c.strip()]
     # Modyfikatory naciskamy i puszczamy jak prawdziwe klawisze. Sama flaga na zdarzeniu zostawia w systemie
     # „wciśnięty” Cmd i potem każdy Tab czy litera w innych programach działa jak skrót.
     mods = [MOD_KLAWISZE[m] for m in czesci[:-1]]
@@ -409,6 +537,7 @@ def puszczone() -> None:
 
 def wpisz(tekst: str) -> None:
     """Wpisuje tekst jak klawiatura (także polskie znaki), znak po znaku."""
+    _z_klawiatury()
     puszczone()
     for znak in tekst:
         if znak == "\n":
@@ -460,7 +589,14 @@ def otworz_aplikacje(nazwa: str) -> None:
 
 
 def na_przod(nazwa: str) -> bool:
-    for a in NSWorkspace.sharedWorkspace().runningApplications():
+    for a in programy():
         if str(a.localizedName() or "") == nazwa:
             return bool(a.activateWithOptions_(0))
     return False
+
+
+def okna():  # noqa: ANN201 - moduł
+    """Okna, ekrany i praca w tle na tym systemie (zestaw funkcji: mac_okna.py)."""
+    from openkamil.ekran import mac_okna
+
+    return mac_okna

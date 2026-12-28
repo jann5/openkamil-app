@@ -13,8 +13,9 @@ const kawalek = kod.slice(od, kod.indexOf('\n}\n', od) + 3);
 function otworz(adres) {
   const co = [];
   const nic = () => {};
-  new Function('pokazOkno', 'doEkranu', 'most', 'przegladarka', 'sejf', 'przekaznik', 'uiPrzekaznika', 'dane', 'zaproszenie', `${kawalek}; return obsluzAdres;`)(
+  new Function('pokazOkno', 'doEkranu', 'most', 'przegladarka', 'sejf', 'przekaznik', 'uiPrzekaznika', 'dane', 'zaproszenie', 'zgodyMaca', `${kawalek}; return obsluzAdres;`)(
     () => co.push('okno'), (k, d) => co.push([k, d]), true, { pokaz: nic }, { pokaz: () => co.push('hasla') }, { polacz: nic }, null, nic, { przyjmij: () => false },
+    { zLinku: (z) => ['dostepnosc', 'nagrywanie'].includes(z) && Boolean(co.push(['zgoda', z])) },
   )(adres);
   return co;
 }
@@ -31,4 +32,9 @@ test('pozostałe linki działają jak dotąd', () => {
   assert.deepEqual(otworz('openkamil://hasla'), ['hasla']);
   assert.deepEqual(otworz('openkamil://otworz'), ['okno']);
   assert.deepEqual(otworz('to nie adres'), []);
+});
+
+test('brak zgody macOS w trakcie pracy otwiera okienko z ikoną, a nieznana zgoda samo okno', () => {
+  assert.deepEqual(otworz('openkamil://zgoda?co=dostepnosc'), [['zgoda', 'dostepnosc']]);
+  for (const z of ['', '?co=', '?co=kamera']) assert.deepEqual(otworz(`openkamil://zgoda${z}`), ['okno']);
 });

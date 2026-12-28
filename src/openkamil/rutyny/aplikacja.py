@@ -34,6 +34,7 @@ SKAD = tu("okno aplikacji OpenKamil")
 # Wiadomość -> prośby o pomoc i ich opis w treści. Okno pokazuje prośbę jako kafelek z „Gotowe”; opis w treści zostaje
 # na wypadek, gdy prośby już nie ma (restart, minął jej czas).
 _prosby: dict[int, list[tuple[str, str]]] = {}
+_formularze: dict[int, list[tuple[str, str]]] = {}  # to samo dla formularzy
 
 
 def miejsce(zlecenie: str | None) -> Miejsce:
@@ -140,7 +141,14 @@ class KanalAplikacji:
         return nr
 
     def karta_pytan(self, miejsce: Miejsce, a: pytania.Ankieta) -> str | None:
-        """Pytania Kamila w treści: odpowiada się zwykłą wiadomością w tym samym zleceniu."""
+        """Pytania Kamila w treści: odpowiada się zwykłą wiadomością w tym samym zleceniu. Formularz jest kafelkiem."""
+        if a.formularz:
+            pola = [f"- {q.tekst}{f': {q.propozycja}' if q.propozycja else ''}" for q in a.pytania]
+            dol = f"Podaj te dane w jednej wiadomości, a {_ktore(miejsce.watek)}"
+            tekst = "\n".join([f"**{a.tytul}**", *pola, "", dol])
+            nr = _dolacz(miejsce.watek, tekst)
+            _formularze.setdefault(int(nr), []).append((a.id, tekst))
+            return nr
         linie = [
             f"{i}. {q.tekst}\n   Na przykład: {', '.join(f'„{o}”' for o in q.opcje)}."
             for i, q in enumerate(a.pytania, 1)
@@ -195,9 +203,11 @@ def nieodebrane() -> list[dict]:
             for i, t in _prosby.get(w["id"], ())
             if (p := uwaga.prosba(i)) and p.stan in (uwaga.CZEKA, uwaga.ZROBIONE)
         ]
-        for _, t in zywe:  # kafelek mówi to samo
+        formularze = [(i, t) for i, t in _formularze.get(w["id"], ()) if pytania.czekajace((i,))]
+        for _, t in (*zywe, *formularze):  # kafelek mówi to samo
             w["tekst"] = w["tekst"].replace(t, "").strip()
         w["prosby"] = tuple(i for i, _ in zywe)
+        w["formularze"] = [i for i, _ in formularze]
         w["zadania"] = _zadania(w["rutyna"])
     return wynik
 
@@ -216,6 +226,7 @@ def odebrane(ids: list[int]) -> int:
         return 0
     for i in ids:
         _prosby.pop(i, None)
+        _formularze.pop(i, None)
     with sesja() as s:
         return s.execute(
             update(WiadomoscAplikacji).where(WiadomoscAplikacji.id.in_(ids)).values(odebrana=True)
@@ -224,6 +235,7 @@ def odebrane(ids: list[int]) -> int:
 
 def wykonawca_aplikacji(katalog_pracy: Path | None = None) -> Callable[[Zlecenie], str | Odpowiedz]:
     """Stałe zadanie z aplikacji robi Kamil tak jak zlecenie z okna aplikacji: na koncie właściciela."""
+    from openkamil.rutyny import czekanie
     from openkamil.wykonawca import _co_jest, wykonaj_tekst
 
     def wykonaj(zl: Zlecenie) -> str | Odpowiedz:
@@ -232,6 +244,8 @@ def wykonawca_aplikacji(katalog_pracy: Path | None = None) -> Callable[[Zlecenie
             tekst += "\n\n[OpenKamil: " + " ".join(zl.uwagi) + " Tę uwagę OpenKamil sam dopisze pod Twoją odpowiedzią.]"
         if zl.nota:
             tekst += f"\n\n[OpenKamil: {zl.nota}]"
+        # Dalszy ciąg po czekaniu to dalej tamta rozmowa z okna: Kamil może w niej czekać na następną rzecz.
+        watek = zl.miejsce.watek if str(zl.ciag or "").startswith(czekanie.CIAG) else ROZMOWA
         w = wykonaj_tekst(
             tekst,
             "",
@@ -246,15 +260,19 @@ def wykonawca_aplikacji(katalog_pracy: Path | None = None) -> Callable[[Zlecenie
             wznowienie=zl.wznowienie,
             zaczynam=zl.zaczynam,
             w_kolejce=zl.w_kolejce,
+            aplikacja=None if watek == ROZMOWA else watek,
         )
         if w.przerwanie is not None and zl.sterowanie is not None and hasattr(zl.sterowanie, "odloz"):
             zl.sterowanie.odloz(w.przerwanie.kiedy, w.przerwanie)  # kolejka mówi, co i kiedy, i sama wraca do zadania
             return _co_jest(w, zl)
         if zl.sterowanie is not None and hasattr(zl.sterowanie, "wynik"):
             zl.sterowanie.wynik(w.ok, None if w.ok else w.tekst)
+        from openkamil.projekty import pokaz  # ma trasy z ai.api, a te sięgają tu z powrotem
+
+        t = pokaz.z_linkami(w.tekst, w.projekty)
         if w.szkice or w.pliki or w.prosby or w.pytania:
-            return Odpowiedz(w.tekst, szkice=w.szkice, pliki=w.pliki, prosby=w.prosby, pytania=w.pytania)
-        return w.tekst
+            return Odpowiedz(t, szkice=w.szkice, pliki=w.pliki, prosby=w.prosby, pytania=w.pytania)
+        return t
 
     return wykonaj
 

@@ -379,9 +379,9 @@ def test_narzedzie_bez_karty_dziala_od_razu(narzedzie):
 
 def test_wycofanie_prosby_gdy_zadanie_zrobione_inna_droga():
     p = _praca()
-    narzedzia._popros_o_mozliwosc(p, {"co": "dostęp do skrzynki", "jak": "Podłącz skrzynkę"})
+    narzedzia._popros_o_mozliwosc(p, {"co": "dostęp do folderu z umowami", "jak": "Udostępnij mi folder"})
     id_ = p.prosby[0]
-    assert uwaga.prosba(id_).opis == "Podłącz skrzynkę"
+    assert uwaga.prosba(id_).opis == "Udostępnij mi folder"
     assert "wycofana" in narzedzia._popros_o_mozliwosc(p, {"wycofaj": True})
     assert p.prosby == [] and uwaga.prosba(id_) is None
 

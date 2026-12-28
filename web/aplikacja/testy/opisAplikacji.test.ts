@@ -35,6 +35,9 @@ test('niedokończona, wygasła, działająca i jeszcze niesprawdzona', () => {
   assert.deepEqual(o({ polaczona: true }), ['podlaczone', 'sprawdz']);
   assert.deepEqual(o({ polaczona: true, test: { ok: true, tekst: '', kiedy: null } }), ['dziala', null]);
   assert.deepEqual(o({}, 'loguje'), ['dokoncz', 'zaloguj']);
+  // Wyłączona przez człowieka: nic do naprawy, nawet gdy ostatnie sprawdzenie było złe. Wygasłe logowanie jest ważniejsze.
+  assert.deepEqual(o({ polaczona: true, wylaczona: true, test: { ok: false, tekst: '', kiedy: null } }), ['wylaczone', null]);
+  assert.deepEqual(o({ polaczona: true, wylaczona: true, wygaslo: true }), ['nie', 'zaloguj']);
 });
 
 test('po otwarciu ekranu sprawdzamy tylko te, których stan jest stary albo zły', () => {
@@ -44,6 +47,7 @@ test('po otwarciu ekranu sprawdzamy tylko te, których stan jest stary albo zły
   assert.equal(doSprawdzenia(a('2026-12-21T09:00:00Z'), teraz), true);
   assert.equal(doSprawdzenia(a('2026-12-21T11:59:00Z', false), teraz), true);
   assert.equal(doSprawdzenia({ ...a(null), polaczona: false }, teraz), false);
+  assert.equal(doSprawdzenia({ ...a(null), wylaczona: true }, teraz), false);
 });
 
 /** Lista usług z serwera: id i sposób logowania. */

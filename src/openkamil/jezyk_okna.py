@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import json
 import re
+from contextvars import ContextVar
 from functools import cache, lru_cache
 
 from openkamil.jezyk import pisze_po_angielsku
@@ -50,9 +51,14 @@ POLA_PODPISOW = frozenset(
     }
 )
 
-# Karta do zgody (SzkicApi) i prośba o pomoc (ProsbaApi) w oknie: ich nagłówek składa program, tak jak w komunikatorach.
-# Pole „tytul” gdzie indziej to nazwa zlecenia, pliku albo wydarzenia, czyli słowa człowieka, więc poznajemy po całości.
-KARTY_OKNA = (frozenset({"tytul", "co", "podglad", "wybory"}), frozenset({"tytul", "opis", "polecenie", "barwa"}))
+# Prośba o pomoc (ProsbaApi) w oknie: jej nagłówek składa program, tak jak w komunikatorach. Pole „tytul” gdzie indziej to
+# nazwa zlecenia, pliku albo wydarzenia, czyli słowa człowieka, więc poznajemy po całości.
+PROSBA_OKNA = frozenset({"tytul", "opis", "polecenie", "barwa"})
+# Karta do zgody (SzkicApi) przychodzi już cała w jednym języku (`szkice.w_jezyku`), więc nic w niej nie zmieniamy.
+KARTA_OKNA = frozenset({"tytul", "co", "podglad", "wybory", "jezyk"})
+
+# Język okna, z którego przyszło żądanie: True po angielsku, False po polsku, None, gdy okno go nie podało.
+OKNO_PO_ANGIELSKU: ContextVar[bool | None] = ContextVar("okno_po_angielsku", default=None)
 
 _DZIEN = {"pon": "Mon", "wt": "Tue", "śr": "Wed", "czw": "Thu", "pt": "Fri", "sob": "Sat", "niedz": "Sun"}
 _DNI = {
@@ -66,6 +72,11 @@ _DNI = {
 }
 _GODZ = r"(?P<g>\d{1,2}:\d{2})"
 _LISTA_DNI = "|".join(_DNI)
+# Kilka godzin w jednym zadaniu: „… o 9:00, 12:00 i 16:00” albo „… co 2 godziny od 8:00 do 16:00”.
+_KILKA_GODZIN = re.compile(
+    r"(?P<dni>.+?) (?:o (?P<lista>\d{1,2}:\d{2}(?:, \d{1,2}:\d{2})* i \d{1,2}:\d{2})"
+    r"|(?P<co>co (?:godzinę|\d+ (?:godziny|godzin|minut))) od (?P<od>\d{1,2}:\d{2}) do (?P<do>\d{1,2}:\d{2}))"
+)
 _DATA = r"(?P<d{0}>\d\d)\.(?P<m{0}>0[1-9]|1[0-2])"
 
 
@@ -97,8 +108,16 @@ def _dzien(dzien: str, miesiac: str) -> str:
 
 def pora(t: str) -> str | None:
     """Pora tak, jak pisze ją `Pora.opis()`, po angielsku; None, gdy to nie jest pora."""
-    from openkamil.rutyny.pora_en import _ty
+    from openkamil.rutyny.pora_en import _ty, z_godzina
 
+    if m := _KILKA_GODZIN.fullmatch(t):
+        if (dni := pora(f"{m['dni']} o 0:00")) is None:
+            return None
+        if m["lista"]:
+            o = "at " + m["lista"].replace(" i ", " and ")
+        else:
+            o = f"{pora(m['co'])} from {m['od']} to {m['do']}"
+        return z_godzina(dni.removesuffix(" at 0:00"), o)
     if m := re.fullmatch(rf"(codziennie|w dni robocze) o {_GODZ}", t):
         return f"{'every day' if m[1] == 'codziennie' else 'on weekdays'} at {m['g']}"
     if (m := re.fullmatch(r"co dwa tygodnie (we? .+)", t)) and (dni := pora(m[1])):
@@ -278,7 +297,7 @@ _MENU = {
     "Ustawień": "Settings",
     "Zaplanowane": "Scheduled",
     "Zaplanowanych": "Scheduled",
-    "Konto": "Profile",
+    "Konto": "Account",
     "Konta AI": "AI accounts",
     "Użycie": "Usage",
     "Bezpieczeństwo": "Security",
@@ -435,14 +454,6 @@ def jak_osoba(tekst: str, *slowa: str | None, podpis: bool = False) -> str:
 
 
 # --- odpowiedź JSON ---------------------------------------------------------------------------------------------------
-def _karta_okna(k: dict) -> dict:
-    """Nagłówek karty i podpisy jej przycisków po angielsku; temat maila i nazwa pliku w nagłówku zostają dosłowne."""
-    nowe = {p: tytul_po_angielsku(k[p]) for p in ("tytul", "co", "odmowa") if isinstance(k.get(p), str)}
-    if k.get("wybory"):
-        nowe["wybory"] = [{**w, "nazwa": po_angielsku(w["nazwa"], karta=True)} for w in k["wybory"]]
-    return {**k, **nowe}
-
-
 def przetlumacz(dane, pole: str = ""):
     """Ta sama odpowiedź z angielskimi zdaniami w polach z tekstem do pokazania."""
     if isinstance(dane, str):
@@ -452,9 +463,11 @@ def przetlumacz(dane, pole: str = ""):
     if isinstance(dane, list):
         return [przetlumacz(x, pole) for x in dane]
     if isinstance(dane, dict):
+        if KARTA_OKNA <= dane.keys():
+            return dane
         podpisy = pole == "typy"  # słownik „rodzaj -> nazwa do pokazania”
         nowe = {k: przetlumacz(v, pole if podpisy else k) for k, v in dane.items()}
-        return _karta_okna(nowe) if any(pola <= dane.keys() for pola in KARTY_OKNA) else nowe
+        return {**nowe, "tytul": tytul_po_angielsku(dane["tytul"])} if PROSBA_OKNA <= dane.keys() else nowe
     return dane
 
 
@@ -466,7 +479,17 @@ class JezykOkna:
         self.app = app
 
     async def __call__(self, scope, receive, send):
-        if scope["type"] != "http" or dict(scope["headers"]).get(b"accept-language", b"").strip().lower() != b"en":
+        if scope["type"] != "http":
+            return await self.app(scope, receive, send)
+        jezyk = dict(scope["headers"]).get(b"accept-language", b"").strip().lower()
+        znak = OKNO_PO_ANGIELSKU.set({b"en": True, b"pl": False}.get(jezyk))
+        try:
+            await self._odpowiedz(scope, receive, send, en=jezyk == b"en")
+        finally:
+            OKNO_PO_ANGIELSKU.reset(znak)
+
+    async def _odpowiedz(self, scope, receive, send, *, en: bool):
+        if not en:
             return await self.app(scope, receive, send)
         start: dict | None = None
         zebrane = bytearray()

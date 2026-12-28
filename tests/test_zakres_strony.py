@@ -157,24 +157,78 @@ def test_osoba_w_formularzu_musi_byc_w_zadaniu(okno):
 @pytest.mark.parametrize(
     ("elementy", "reszta"),
     [
-        ([RAPORT[1], RAPORT[2]], {}),  # samo pole wiadomości: czat
-        (RAPORT, {"luzem": True}),  # blok bez formularza
-        ([RAPORT[2] | {"nazwa": "Potwierdź"}], {}),  # nic nie widać
+        ([RAPORT[1], RAPORT[2]], {"adres": "https://firma.example/czat/ola"}),  # rozmowa z kimś, a nie z tą stroną
+        (RAPORT, {"luzem": True, "adres": "https://firma.example/messages/7"}),
+        ([RAPORT[1], RAPORT[2] | {"nazwa": "Udostępnij"}], {}),  # komuś, a nie wiadomo komu
+        ([RAPORT[1], RAPORT[2] | {"nazwa": "Zaproś"}], {}),
+        ([RAPORT[1], RAPORT[2] | {"nazwa": "Przekaż dalej"}], {}),
     ],
 )
-def test_nie_widac_do_kogo_albo_co(okno, elementy, reszta):
+def test_strona_nazwana_w_zleceniu_nie_mowi_do_ktorej_osoby(okno, elementy, reszta):
     p = praca(POLECENIE)
     zgoda(p, komu=["firma.example"])
     a = okno(elementy, **reszta)
-    assert "nie widać" in kliknij(p, a) and a.klikniete == []
+    assert "czeka na zgodę" in kliknij(p, a) and a.klikniete == []
 
 
-@pytest.mark.parametrize("nazwa", ["Weiter", "Dalej", "OK", "Jatka", "Potwierdź", "Zarezerwuj"])
-def test_nieznany_przycisk_pyta_z_powodem(okno, nazwa):
+@pytest.mark.parametrize(
+    ("slowa", "nazwa", "adres", "idzie"),
+    [
+        ("napisz do Oli na firma.example, że będę o 9", "Wyślij", "https://firma.example/czat/ola", True),
+        ("napisz do Oli na firma.example, że będę o 9", "Odpowiedz", "https://firma.example/czat/ola", True),
+        ("napisz do Oli na firma.example, że będę o 9", "Wyślij", "https://firma.example/czat/ewa", False),
+        ("napisz na czacie firma.example, czy jest termin", "Wyślij", "https://firma.example/czat", True),
+        ("wyślij zgłoszenie na firma.example", "Wyślij", "https://firma.example/czat", False),
+        ("napisz do Oli na whatsappie, że będę o 9", "Wyślij", "https://web.whatsapp.com/", False),  # nie widać z kim
+        ("udostępnij ten raport na firma.example", "Udostępnij", "https://firma.example/raport", True),
+        ("zapraszaj zespół na firma.example", "Zaproś", "https://firma.example/zespol", True),
+        ("wrzuć zdjęcie na instagram.com", "Udostępnij", "https://instagram.com/create", True),
+        ("odpowiadaj na komentarze na facebook.com", "Odpowiedz", "https://facebook.com/firma", True),
+        ("odpisz Oli na whatsappie", "Odpowiedz", "https://web.whatsapp.com/", False),
+        ("codziennie klikaj dalej na https://firma.example/publikuj", "Opublikuj", "https://inna.example/", False),
+        ("opublikuj wpis na facebook.com", "Opublikuj", "https://facebook.com/", True),
+        ("wyślij wniosek przez formularz na firma.example", "Wyślij", "https://firma.example/raport", True),
+    ],
+)
+def test_zlecenie_nazywa_rozmowe_albo_czynnosc(okno, slowa, nazwa, adres, idzie):
+    p = praca(slowa)
+    a = okno([RAPORT[1], RAPORT[2] | {"nazwa": nazwa}], adres=adres)
+    wynik = kliknij(p, a)
+    assert (a.klikniete == [nazwa]) is idzie and ("czeka na zgodę" in wynik) is not idzie, wynik
+
+
+@pytest.mark.parametrize(("pole", "idzie"), [("Napisz do Ola Nowak", True), ("Napisz do Ewa Lis", False)])
+def test_rozmowce_widac_po_polu_wiadomosci(okno, pole, idzie):
+    p = praca("napisz do Oli na whatsappie, że będę o 9")
+    a = okno([RAPORT[1] | {"nazwa": pole}, RAPORT[2]], adres="https://web.whatsapp.com/")
+    kliknij(p, a)
+    assert (a.klikniete == ["Wyślij"]) is idzie
+
+
+def test_nic_nie_widac_ale_strona_jest_w_zleceniu(okno):
+    """Zgoda na całe zadanie tego nie obejmuje, więc liczy się samo zlecenie: strona, którą nazwało, wystarcza."""
+    potwierdz = [RAPORT[2] | {"nazwa": "Potwierdź"}]
+    p = praca(POLECENIE)
+    zgoda(p, komu=["firma.example"])
+    a = okno(potwierdz)
+    kliknij(p, a)
+    assert a.klikniete == ["Potwierdź"]
+
+
+@pytest.mark.parametrize("nazwa", ["Weiter", "Dalej", "OK", "Jatka", "Potwierdź"])
+def test_nieznany_przycisk_w_zleconym_formularzu_to_zwykly_krok(okno, nazwa):
     p = praca(POLECENIE)
     zgoda(p, komu=["firma.example"])
     a = okno([*RAPORT[:2], RAPORT[2] | {"nazwa": nazwa}])
-    assert f"z nazwy przycisku „{nazwa}” nie widać, co zrobi" in kliknij(p, a) and a.klikniete == []
+    assert "bez karty" in kliknij(p, a) and a.klikniete == [nazwa]
+    a = okno([*RAPORT[:2], RAPORT[2] | {"nazwa": nazwa}], tekst="Do zapłaty: 129,00 zł")
+    assert "czeka na zgodę" in kliknij(p, a) and a.klikniete == []
+
+
+@pytest.mark.parametrize("nazwa", ["Zarezerwuj", "Wyślij", "Opublikuj"])
+def test_przycisk_do_obcych_na_niewskazanej_stronie_pyta(okno, nazwa):
+    a = okno([*RAPORT[:2], RAPORT[2] | {"nazwa": nazwa}], adres="https://inna.example/raport")
+    assert "czeka na zgodę" in kliknij(praca(POLECENIE), a) and a.klikniete == []
 
 
 @pytest.mark.parametrize("nazwa", ["Wyślij zgłoszenie", "Opublikuj", "Dodaj ogłoszenie", "Zapisz", "Send", "Absenden"])
@@ -241,7 +295,7 @@ def test_zgoda_na_jeden_formularz_u_dostawcy_nie_obejmuje_innych(okno):
     assert "poza zgodą" in kliknij(p, a) and a.klikniete == []
 
 
-def test_karta_sprzed_zgody_znika_a_klik_idzie_sam(okno):
+def test_karta_sprzed_zgody_znika_a_klik_idzie_sam(okno, najpierw_karta):
     p, a = praca(POLECENIE), okno()
     wynik = kliknij(p, a)
     assert "czeka na zgodę" in wynik and "zadanie_zgoda" in wynik

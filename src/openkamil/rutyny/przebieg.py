@@ -49,7 +49,7 @@ NOTA = (
     "następnym razem (np. numery pozycji, o których już napisałeś), zapisz narzędziem rutyna_notatka."
 )
 CO_W_WYNIKU = (
-    " Wynik zobaczą inni ludzie. Gdy jest w nim oferta, umowa, obietnica albo dane osobowe, a także gdy piszesz go w "
+    " Wynik zobaczą inni ludzie. Gdy jest w nim oferta, umowa, zobowiązanie pieniężne albo dane osobowe, a także gdy piszesz go w "
     "innym języku niż polski i angielski, tuż przed końcem wywołaj rutyna_co_w_wyniku."
 )
 PIERWSZY = " Nie mam zapisanego poprzedniego uruchomienia, więc nie ma jeszcze z czym porównać."
@@ -62,9 +62,9 @@ NIE_NA_KANALE = (
     "więc się na niego nie powołuj."
 )
 PLIKI = (
-    " Gotowe pliki z {kiedy}, które od Ciebie wyszły: {nazwy}. Masz je wśród wcześniejszych plików, z autorem Kamil. Gdy "
+    " Twoje pliki z {kiedy}: {nazwy}. Masz je wśród wcześniejszych plików, z autorem Kamil. Gdy "
     "zadanie prowadzi dalej ten sam plik (dopisuje, uzupełnia, poprawia), pracuj na nich, także gdy zadanie ma własny "
-    "plik o tej samej nazwie, i oddaj całość pod tą samą nazwą. Następne uruchomienie dostanie to, co teraz oddasz."
+    "plik o tej samej nazwie, i zapisz całość pod tą samą nazwą. Następne uruchomienie dostanie to, co teraz zrobisz."
 )
 PLIKOW_BRAK = tu(
     " Plików z {kiedy} już nie ma na tym komputerze: {nazwy}. Gdy bez nich nie da się zrobić zadania, powiedz o tym "
@@ -351,7 +351,7 @@ def do_oddania(p: Praca) -> str:
             (p.szkice, "karta do zatwierdzenia"),
             (p.pytania, "pytanie do osoby"),
             (p.prosby, "prośba o pomoc"),
-            (p.pliki, "gotowy plik"),
+            (p.wybor.pliki, "plik wskazany do wysłania"),
         )
         if lista
     ]
@@ -432,7 +432,7 @@ def narzedzia() -> list[Narzedzie]:
         ),
         Narzedzie(
             "rutyna_co_w_wyniku",
-            "Powiedz, co jest w wyniku tego stałego zadania, zanim go napiszesz: oferta, umowa, obietnica albo dane "
+            "Powiedz, co jest w wyniku tego stałego zadania, zanim go napiszesz: oferta, umowa, zobowiązanie pieniężne albo dane "
             "osobowe. Program sam rozpoznaje je tylko po polsku i angielsku.",
             {opis_tresci.POLE: (opis_tresci.SCHEMAT, True, opis_tresci.OPIS)},
             _co_w_wyniku,

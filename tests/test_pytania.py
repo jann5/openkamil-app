@@ -316,13 +316,15 @@ def test_samo_stop_nie_odpowiada_na_karte():
     assert Rozmowa(kanal=None)._na_karte_pytan(z, "Listopad, Excel") is True and a.stan == pytania.GOTOWE
 
 
-def test_wiadomosc_w_rozmowie_zamiast_klikniecia_konczy_to_samo_zadanie(slack):
+def test_wiadomosc_w_watku_zamiast_klikniecia_konczy_to_samo_zadanie(slack):
     slack.wyslij("zrób zestawienie faktur")
     karta = slack.atrapa.wyslane()[-1]
     a = pytania.ankieta(json.loads(przyciski(bloki(karta))[0]["value"])["a"])
     slack.odpowiedz(a, "Nie wiem")
-    # W rozmowie prywatnej każda wiadomość zaczyna nowy wątek, a i tak trafia do czekającej karty.
-    slack.wyslij("Listopad, a plik w Excelu", ts="1.5")
+    # Wiadomość prywatna obok to osobne zlecenie, a karta czeka dalej. Odpowiedź w wątku karty kończy zadanie.
+    slack.wyslij("policz mi VAT od 1200 zł", ts="1.4")
+    assert a.stan == pytania.CZEKA and slack.zlecenia.pop().tekst == "policz mi VAT od 1200 zł"
+    slack.wyslij("Listopad, a plik w Excelu", ts="1.5", watek=a.miejsce.watek)
     assert a.stan == pytania.GOTOWE and len(slack.zlecenia) == 2
     dalej = slack.zlecenia[1]
     assert "„Listopad, a plik w Excelu”" in dalej.tekst and pytania.zadanie_z(dalej.tekst) == "zrób zestawienie faktur"

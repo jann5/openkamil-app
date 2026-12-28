@@ -24,6 +24,12 @@ test('gdy Kamil widzi rozmowy zespołu, „Co mnie ominęło?” stoi zaraz za p
   assert.deepEqual(id(zadaniaNaStart(true, [app('Todoist', 'todoist')], true)), ['przeglad', 'ominelo', 'zadania', 'odpowiedzi']);
 });
 
+test('na Macu osoby jest przygotowanie do spotkania, zaraz za rozmowami zespołu, a bez Kalendarza go nie ma', () => {
+  assert.deepEqual(id(zadaniaNaStart(true, [app('Todoist', 'todoist')], true, true)), ['przeglad', 'ominelo', 'spotkanie', 'zadania']);
+  assert.deepEqual(id(zadaniaNaStart(false, [], false, true)), ['spotkanie', 'przypomnienie', 'porownanie', 'przepisy']);
+  assert.ok(!zadaniaNaStart(true, [], true).some((z) => z.id === 'spotkanie'));
+});
+
 test('aplikacja z wygasłym logowaniem albo spoza listy niczego nie obiecuje', () => {
   const z = zadaniaNaStart(false, [app('Asana', 'asana', { wygaslo: true }), app('Close', 'close', { polaczona: false }), app('Nasza', null)]);
   assert.deepEqual(id(z), ['przypomnienie', 'porownanie', 'przepisy', 'wolne']);

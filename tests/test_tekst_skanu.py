@@ -383,6 +383,7 @@ def test_zakresy_stron():
 
 
 @pytest.mark.skipif(sys.platform != "darwin", reason="rozpoznawanie tekstu macOS")
+@pytest.mark.naprawde_na_macu
 def test_prawdziwy_system_czyta_skan(tmp_path, monkeypatch):
     monkeypatch.setattr(ts, "mozna", PRAWDZIWE_MOZNA)
     linie = [" ".join(SLOWA), "Numer konta 61 1090 1014 0000 0712 1981 2874", "Do zapłaty 1 234,56 zł do 15.12.2026"]

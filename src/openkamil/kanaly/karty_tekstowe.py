@@ -26,9 +26,23 @@ from typing import Protocol
 from openkamil import pytania, szkice, zgoda
 from openkamil import uwaga as prosby
 from openkamil.kanaly import slowa_kart
-from openkamil.kanaly.slowa_kart import Slowa, _po_polsku, do_osoby, odpowiedz_na_karcie, opis, w_jezyku
+from openkamil.kanaly.slowa_kart import (
+    Slowa,
+    _po_polsku,
+    do_osoby,
+    koniec_pytan,
+    licznik_pytan,
+    odpowiedz_na_karcie,
+    odpowiedzi_na_karcie,
+    opis,
+    po_angielsku_tu,
+    pola_formularza,
+    pytanie_na_karcie,
+    w_jezyku,
+    zdecyduj_sam,
+)
 from openkamil.kanaly.slowa_kart import tytul as tytul_karty
-from openkamil.rozmowa.model import AKCJA_DOKONCZ, AKCJA_NAPRAW, Miejsce, Przycisk
+from openkamil.rozmowa.model import AKCJA_DOKONCZ, AKCJA_NAPRAW, AKCJA_PROJEKT, Miejsce, Przycisk
 from openkamil.rozmowa.postep import SLOWA_STANU, Stan, Widok
 from openkamil.szkice import BLAD, CZEKA, WYGASL, ZATWIERDZONY, Rozstrzygniecie, WidokSzkicu
 
@@ -67,6 +81,8 @@ def guzik_odpowiedzi(p: Przycisk) -> Guzik | None:
     if p.akcja == AKCJA_NAPRAW:  # Telegram mieści 64 bajty: przy dłuższym celu sam rodzaj, okno pokaże resztę
         dane = f"{NAPRAW}{p.wartosc}"
         return Guzik(p.etykieta, dane if len(dane.encode()) <= 64 else dane.rsplit(":", 1)[0], styl=TAK)
+    if p.akcja == AKCJA_PROJEKT and len(dane := f"{PROJEKT}{p.wartosc}") <= 64:
+        return Guzik(p.etykieta, dane, styl=TAK)
     return Guzik(p.etykieta, adres=p.adres) if p.adres else None
 
 
@@ -200,15 +216,17 @@ def karta_pytan(a: pytania.Ankieta, wlasne: str = "odpowiedz na tę wiadomość"
     """Jedno pytanie naraz: odpowiedzi do kliknięcia, „Nie wiem”, „Zdecyduj sam”; własne słowa jako odpowiedź na kartę.
     `wlasne`: jak w tym komunikatorze odpowiada się własnymi słowami. Bieżące pytanie jest zawsze całe; w granicach
     `limit` skracają się wcześniejsze odpowiedzi."""
-    razem, p, j = len(a.pytania), a.biezace, w_jezyku(a)
-    naglowek = f"💬 {j('Pytanie {} z {}', a.nr + 1, razem)}" if razem > 1 else f"💬 {j('Pytanie')}"
+    p, j = a.biezace, w_jezyku(a)
+    if a.formularz and p is not None:
+        return _karta_formularza(a, wlasne, limit)
+    naglowek = f"💬 {licznik_pytan(a)}"
     dol = [] if p is None else [f"**{_linia(p.tekst)}**", f"{j('Albo odpowiedz własnymi słowami')}: {j(wlasne)}."]
     if p is None:
-        naglowek = f"✅ **{j('Dzięki, mam odpowiedzi.')}** {j('Kamil dokańcza zadanie.')}"
-    pary = list(zip(a.pytania, a.odpowiedzi, strict=False))
+        naglowek = "✅ **{}** {}".format(*koniec_pytan(a))
+    pary = odpowiedzi_na_karcie(a)
     na_pare = (limit - dlugosc("\n".join([naglowek, *dol]))) // max(len(pary), 1) - 10  # 10: znaki wokół pary
     linie = [
-        f"✔ {_przytnij(_linia(q.tekst), min(200, na_pare // 2))}: **{_przytnij(_linia(odpowiedz_na_karcie(a, o)), min(300, na_pare // 2))}**"
+        f"✔ {_przytnij(_linia(q), min(200, na_pare // 2))}: **{_przytnij(_linia(o), min(300, na_pare // 2))}**"
         for q, o in pary
     ]
     linie = [naglowek, *linie, *dol]
@@ -220,9 +238,29 @@ def karta_pytan(a: pytania.Ankieta, wlasne: str = "odpowiedz na tę wiadomość"
     return Karta("\n".join(linie), rzedy)
 
 
+def _karta_formularza(a: pytania.Ankieta, wlasne: str, limit: int) -> Karta:
+    """Komunikator bez okien: lista pól, a wszystkie dane osoba pisze w jednej wiadomości, własnymi słowami."""
+    j = w_jezyku(a)
+    gora = [f"💬 {licznik_pytan(a)}", f"**{_linia(a.tytul)}**"]
+    dol = [f"{j('Podaj te dane w jednej wiadomości, w dowolnej kolejności')}: {j(wlasne)}."]
+    na_pole = (limit - dlugosc("\n".join([*gora, *dol])) - 100) // len(a.pytania) - 10
+
+    def pole(p: pytania.Pytanie, etykieta: str, propozycja: str) -> str:
+        if p.rodzaj == "plik":
+            etykieta = f"{etykieta} ({j('dołącz plik do wiadomości')})"
+        elif p.opcje and p.rodzaj != "tak_nie":
+            etykieta = f"{etykieta} ({' / '.join(p.opcje)})"
+        wpisane = f": **{_przytnij(_linia(propozycja), min(200, na_pole // 2))}**" if propozycja else ""
+        return f"• {_przytnij(_linia(etykieta), min(300, na_pole // 2))}{wpisane}"
+
+    pola = [pole(p, *para) for p, para in zip(a.pytania, pola_formularza(a), strict=True)]
+    guzik = Guzik(zdecyduj_sam(a), f"q:{a.id}:0:{ZDECYDUJ_SAM}")
+    return Karta("\n".join([*gora, *pola, *dol]), ((guzik,),))
+
+
 def tekst_pytan(a: pytania.Ankieta) -> str:
-    p, j = a.biezace, w_jezyku(a)
-    return j("Odpowiedzi zebrane. Kamil dokańcza zadanie.") if p is None else f"{j('Kamil pyta:')} {p.tekst}"
+    j = w_jezyku(a)
+    return " ".join(koniec_pytan(a)) if a.biezace is None else f"{j('Kamil pyta:')} {pytanie_na_karcie(a)}"
 
 
 # --- „Kamil pracuje…” ---------------------------------------------------------------------------------------------------
@@ -276,7 +314,9 @@ def wygrany(r: Rozstrzygniecie) -> bool:
     return r.ok or (r.stan == BLAD and r.szkic is not None and not r.tekst.startswith("Nic nie zrobiłem"))
 
 
+ZDECYDUJ_SAM = 0  # jedyny guzik pod formularzem
 NAPRAW = "f:"  # „Napraw”; dalej cel z naprawy.py, który ma w sobie „:” i „/”
+PROJEKT = "u:"  # „Otwórz na komputerze: …”; dalej id projektu
 _DANE = re.compile(r"^([zopqgasdnw]):([\w-]{1,40})(?::(\d{1,3})(?::(\d{1,3}))?)?$")
 
 
@@ -297,6 +337,10 @@ def klik(
 
         r = naprawy.napraw(dane.removeprefix(NAPRAW), kto, prywatnie=prywatnie)
         return Klik(_do_klikajacego(r.tekst, kto, rozmowa, None), zdejmij=r.dziala)
+    if (dane or "").startswith(PROJEKT):
+        from openkamil.projekty import dla_innych
+
+        return Klik(dla_innych.klik(dane.removeprefix(PROJEKT), kto, _klika_po_angielsku(kto, rozmowa)))
     k = _klik(dane, kto, nazwa, wykonuje, limit)
     if not k.komunikat:
         return k
@@ -311,6 +355,11 @@ def _karta_przycisku(dane: str) -> object | None:
     if rodzaj and rodzaj in "ga":
         return prosby.prosba(id_)
     return pytania.ankieta(id_) if rodzaj == "q" else None
+
+
+def _klika_po_angielsku(kto: str, rozmowa: str) -> bool:
+    kanal, zespol, osoba = (*kto.split(":", 2), "", "")[:3]
+    return po_angielsku_tu(Miejsce(kanal, zespol, rozmowa, ""), osoba)
 
 
 def _do_klikajacego(tekst: str, kto: str, rozmowa: str, karta: object | None) -> str:
@@ -343,6 +392,11 @@ def _klik(
         a = pytania.ankieta(id_)
         if a is None or m.group(4) is None:
             return Klik(pytania.NIE_MA)
+        if a.formularz:
+            from openkamil import formularz
+
+            r = formularz.zdecyduj_sam(id_, kto)
+            return Klik(None if r.ok else r.tekst)
         nr, i = int(m.group(3)), int(m.group(4))
         if nr != a.nr or i >= len(opcje(a)):
             return Klik("To pytanie ma już odpowiedź.")

@@ -9,6 +9,7 @@ export const polaczenia = {
     nie: 'Nie działa',
     /** Podłączone, ale nie sprawdzaliśmy teraz: nie udajemy, że działa. */
     podlaczone: 'Podłączone',
+    wylaczone: 'Wyłączone',
   },
   /** Co się dzieje i co zrobić, jednym zdaniem. */
   poczta: {

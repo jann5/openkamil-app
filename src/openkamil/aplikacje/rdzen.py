@@ -26,7 +26,7 @@ from urllib.parse import urlsplit, urlunsplit
 from cryptography.exceptions import InvalidTag
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 
-from openkamil import czego_brakuje, naprawy
+from openkamil import czego_brakuje, dostepy, naprawy
 from openkamil.aplikacje import katalog, rest
 from openkamil.aplikacje.katalog import BRAK, KLUCZ, OAUTH, OAUTH_KLIENT
 from openkamil.bazy.polaczenia import _klucz
@@ -125,7 +125,12 @@ def rekordy() -> dict[str, dict]:
 
 
 def gotowa(r: dict) -> bool:
-    """Czy aplikacja działa: serwer publiczny, zapisany klucz albo ważne logowanie."""
+    """Czy Kamil może teraz korzystać z aplikacji: połączona i niewyłączona przez człowieka (wylaczanie.py)."""
+    return polaczona(r) and not r.get("wylaczona")
+
+
+def polaczona(r: dict) -> bool:
+    """Czy połączenie działa: serwer publiczny, zapisany klucz albo ważne logowanie."""
     if r.get("wygaslo"):
         return False
     if r.get("logowanie") == BRAK:
@@ -143,7 +148,8 @@ def widok(r: dict) -> dict:
         "adres": r.get("adres", ""),
         "rodzaj": r.get("rodzaj") or MCP,
         "logowanie": r.get("logowanie", BRAK),
-        "polaczona": gotowa(r),
+        "polaczona": polaczona(r),
+        "wylaczona": bool(r.get("wylaczona")),
         "wygaslo": bool(r.get("wygaslo")),
         "zespol": bool(r.get("zespol")),
         "dodano": r.get("dodano"),
@@ -516,6 +522,7 @@ def wpisz_klucz(id_: str, klucz: str, *, dla_innej_osoby: bool = False) -> tuple
         klucz=_szyfruj(id_, "klucz", naglowki),
         naglowek=naglowek,
         wygaslo=None,
+        wylaczona=None,
         polaczono=teraz,
         narzedzia=d.narzedzia or [],
         narzedzia_od=time.time(),
@@ -525,8 +532,10 @@ def wpisz_klucz(id_: str, klucz: str, *, dla_innej_osoby: bool = False) -> tuple
     return widok(r), d
 
 
-def ustaw(id_: str, *, zespol: bool | None = None, nazwa: str | None = None) -> dict:
+def ustaw(id_: str, *, zespol: bool | None = None, nazwa: str | None = None, wlaczona: bool | None = None) -> dict:
     pola: dict = {}
+    if wlaczona is not None:
+        pola["wylaczona"] = None if wlaczona else True
     if zespol is not None:
         pola["zespol"] = bool(zespol)
     if nazwa is not None and nazwa.strip():
@@ -635,7 +644,8 @@ def dokoncz_logowanie(stan: str, kod: str | None, wydawca: str | None = None, bl
     _zapisz_tokeny(lg.aplikacja, t, None)
     if r.get("logowanie") == OAUTH_KLIENT:  # metoda ustalona przy logowaniu: ta sama przy odświeżaniu
         _zmien(lg.aplikacja, klient=_szyfruj(lg.aplikacja, "klient", {**lg.klient, "wlasny": 1}))
-    _zmien(lg.aplikacja, serwer=asdict(lg.serwer), wygaslo=False, polaczono=_teraz())
+    _zmien(lg.aplikacja, serwer=asdict(lg.serwer), wygaslo=False, wylaczona=None, polaczono=_teraz())
+    dostepy.dziala(f"aplikacja:{lg.aplikacja}", nazwa)
     _sesje.pop(lg.aplikacja, None)
     try:
         testuj(lg.aplikacja)  # od razu lista narzędzi (błąd pokaże się przy aplikacji, logowanie i tak się udało)
@@ -767,6 +777,7 @@ def testuj(id_: str) -> Diagnoza:
     pola: dict = {"test": {"ok": d.stan == "ok", "tekst": d.tekst, "kiedy": _teraz(), "krok": krok}}
     if d.narzedzia is not None:
         pola |= {"narzedzia": d.narzedzia, "narzedzia_od": time.time(), "wygaslo": False}
+        dostepy.dziala(f"aplikacja:{id_}", str(r.get("nazwa") or ""))
     _zmien(id_, **pola)
     return d
 

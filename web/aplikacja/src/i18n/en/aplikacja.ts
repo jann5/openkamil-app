@@ -5,7 +5,7 @@ import { count, kilkaNazw } from '../pl/odmiana.ts';
 export const aplikacja: Slownik['aplikacja'] = {
   status: { 'w-toku': 'Working', czeka: 'Waiting for you', gotowe: 'Done' },
   czekaNaDecyzje: 'Waiting for a decision',
-  sr: { pracuje: 'Working: ', mnie: 'Waiting for you: ', decyzja: 'Waiting for a decision: ', gotowe: 'Done: ' },
+  sr: { pracuje: 'Working: ', mnie: 'Waiting for you: ', decyzja: 'Waiting for a decision: ', gotowe: 'Done: ', zatrzymane: 'Stopped: ' },
   dostep: {
     ja: { nazwa: 'Only me', opis: 'Nobody else will see it.' },
     wybrane: { nazwa: 'Specific people', opis: 'Only the people listed below.' },
@@ -29,7 +29,7 @@ export const aplikacja: Slownik['aplikacja'] = {
   szkicZTelegramaDzis: 'Draft from Telegram, today',
   szkicZDiscordaDzis: 'Draft from Discord, today',
   dzis: 'today',
-  sekcje: { zlecenia: 'Tasks', zaplanowane: 'Scheduled', pliki: 'Files', komunikator: 'Messengers', ustawienia: 'Settings', wiedza: 'Knowledge' },
+  sekcje: { zlecenia: 'Tasks', zaplanowane: 'Scheduled', panele: 'Dashboards', pliki: 'Files', komunikator: 'Messengers', ustawienia: 'Settings', wiedza: 'Knowledge' },
   projektPrzykladu: 'Invoices and costs',
   kontoPrzykladu: { nazwa: 'Work', login: 'work account' },
   twojeKonto: 'Your account',
@@ -70,6 +70,8 @@ export const aplikacja: Slownik['aplikacja'] = {
     przerwane: (tytul: string) => `Kamil didn’t finish: ${tytul}`,
   },
   usunietoZlecenie: 'Task deleted.',
+  /** „Usuń moje dane” zrobione na innym urządzeniu. */
+  usunietoGdzieIndziej: 'Your data was deleted, so earlier conversations are gone from here too.',
   usunietoZleceniePliki: 'Task deleted. Its files are still on the Files screen.',
   polaczonoDysk: 'Reconnected to Google Drive.',
   polaczonoKonto: (ai: string) => `${ai} account connected. Kamil now works on it.`,
@@ -101,6 +103,21 @@ export const aplikacja: Slownik['aplikacja'] = {
     niePolaczono: 'Not connected',
     nieDociera: 'Messages don’t reach this computer',
     limit: (ai: string, opis: string) => `${ai} limit: ${opis}`,
+  },
+  pasek: {
+    wszystkie: 'All places',
+    otwarte: (miejsce: string) => `Open: ${miejsce}`,
+    ukryj: 'Hide from sidebar',
+    wyzej: 'Move up',
+    nizej: 'Move down',
+    domyslny: 'Restore default sidebar',
+    ukryto: (miejsce: string) => `Icon hidden: ${miejsce}. You’ll find it under “…”.`,
+    przywrocono: 'The sidebar is back to its default layout.',
+    naPasku: (miejsce: string) => `On the sidebar: ${miejsce}`,
+    pokaz: 'Show on sidebar',
+    zdejmij: 'Hide from sidebar',
+    brakMiejsca: 'Doesn’t fit in this window',
+    dodajHaslo: 'Add a password',
   },
   udostepnij: 'Share',
   udostepnijZlecenie: 'Share task',
@@ -306,6 +323,16 @@ export const aplikacja: Slownik['aplikacja'] = {
     otworz: 'Open',
     polaczPoczte: 'Sign in to your email and Kamil will go through it for you',
   },
+  /** Długie programy, które Kamil zostawił działające (ekran główny). */
+  programyWTle: {
+    naglowek: 'Running in the background',
+    od: (skad: string, kiedy: string) => `${skad}, since ${kiedy}`,
+    wKolejce: (skad: string) => `${skad}, waiting for a free slot`,
+    wAplikacji: 'App',
+    zatrzymaj: 'Stop',
+    zatrzymajTo: (opis: string) => `Stop program: ${opis}`,
+    nieUdaloSie: 'Couldn’t stop the program. Try again.',
+  },
   /** Zlecenia z komunikatorów przerwane restartem albo limitem konta AI (ekran główny). */
   przerwaneZlecenia: {
     naglowek: 'Interrupted tasks',
@@ -326,6 +353,10 @@ export const aplikacja: Slownik['aplikacja'] = {
     /** Co dostaje Kamil po „Dokończ” (w wątku widać samo słowo). Ten sam sens co nota w kolejce zleceń z komunikatorów. */
     dokonczPolecenie:
       'Finish the previous task from this conversation. The work was interrupted or ended with an error. Start by checking what has already been done: files, entries, messages and drafts waiting for approval. Don’t repeat any of it. Do only the rest, and at the end say what was already done and what you did just now.',
+    /** Pod pracą, którą człowiek sam zatrzymał. */
+    wznow: 'Resume',
+    wznowPolecenie:
+      'Go back to the previous task from this conversation and finish it. The work was stopped with the button. Start by checking what has already been done: files, entries, messages and drafts waiting for approval. Don’t repeat any of it. Do only the rest, and at the end say what was already done and what you did just now.',
     archiwum: 'This task is archived. It doesn’t show in the list.',
     przywroc: 'Restore',
     pliki: 'Files',

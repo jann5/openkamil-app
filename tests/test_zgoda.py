@@ -59,7 +59,7 @@ class Slack:
         id_ = nowy_szkic(linia=f"linia {len(self.zlecenia)}")
         return Odpowiedz("Przygotowałem szkic, czeka na Twoją zgodę.", szkice=(id_,))
 
-    def wyslij(self, tekst: str, ts: str = WATEK) -> None:
+    def wyslij(self, tekst: str, ts: str = WATEK, watek: str = "") -> None:
         e = {
             "type": "message",
             "channel": "D1",
@@ -68,6 +68,7 @@ class Slack:
             "text": tekst,
             "ts": ts,
             "team": ZESPOL,
+            **({"thread_ts": watek} if watek else {}),
         }
         body = {"type": "event_callback", "team_id": ZESPOL, "event_id": f"Ev{ts}", "event": e}
         r = self.app.dispatch(BoltRequest(body=json.dumps(body), headers={"content-type": ["application/json"]}))

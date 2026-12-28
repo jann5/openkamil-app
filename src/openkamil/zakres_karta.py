@@ -18,10 +18,19 @@ from dataclasses import replace
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any
 
-from openkamil import dane_osob, karta_zbiorcza, szkice, zakres_ciag, zakres_miejsca, zakres_raport, zgody
+from openkamil import (
+    dane_osob,
+    karta_zbiorcza,
+    szkice,
+    zakres_ciag,
+    zakres_miejsca,
+    zakres_raport,
+    zakres_strona,
+    zgody,
+)
 from openkamil.db import sesja
 from openkamil.db.modele import Meta, ZgodaStala
-from openkamil.jezyk_okna import dwa, polacz, pora, tytul_po_angielsku, wersja, z_przekladem
+from openkamil.jezyk_okna import dwa, polacz, pora, tytul_po_angielsku, z_przekladem
 from openkamil.pamiec import BladPamieci
 from openkamil.zdania_serwera import tu
 
@@ -81,7 +90,7 @@ def _znacznik(p: Praca, n: Narzedzie, a: dict) -> dict:
         return {}
     if zakres_miejsca.zawsze_pyta(n.nazwa, a) or zakres._nie_widac_do_kogo(n, a, d):
         return {}
-    if n.cel_zadania is not None and n.cel_zadania(a).niejasne:
+    if n.cel_zadania is not None and not zakres_strona.da_sie(n.cel_zadania(a)):
         return {}
     komu = zakres.obcy(p, a, d)
     if any(o.startswith((zakres._GRUPA, zakres._ZRODLO)) for o in komu):
@@ -100,7 +109,7 @@ def _znacznik(p: Praca, n: Narzedzie, a: dict) -> dict:
             "kto": zakres.osoba(p),
             "nazwa": zakres.nazwa(n, a),
             "robi": n.w_zakresie,
-            "rodzaj": (rodzaj := d.rodzaj if d is not None else ""),
+            "rodzaj": (rodzaj := d.rodzaj if zakres.wlasny_opis(d) is not None else ""),
             "komu": sorted(komu),
             **({"skrzynka": s} if (s := _skrzynka(n, a)) else {}),
             **({"wzory": sorted(w)} if (w := _ze_strony(n, a, rodzaj, bool(komu))) else {}),
@@ -142,7 +151,7 @@ def poza(n: Narzedzie, z: Zakres, a: dict, d: zgody.Dzialanie | None, komu: tupl
 
     if zakres_miejsca.zawsze_pyta(n.nazwa, a):
         return "usuwanie i płatności zawsze pytają"
-    rodzaj = d.rodzaj if d is not None else ""
+    rodzaj = d.rodzaj if zakres.wlasny_opis(d) is not None else ""
     wzory = _ze_strony(n, a, rodzaj, bool(komu)) or zakres_miejsca.wzory(
         zakres.nazwa(n, a), rodzaj, a, bool(komu), _skrzynka(n, a)
     )
@@ -288,7 +297,7 @@ def odswiez(sz: szkice.WidokSzkicu) -> szkice.WidokSzkicu:
 
 # --- po kliknięciu ----------------------------------------------------------------------------------------------------
 def po_kliknieciu(sz: szkice.WidokSzkicu) -> str:
-    """Zdanie do wyniku karty. Zgoda zapisuje się także wtedy, gdy samo działanie dziś się nie udało: człowiek zgodził
+    """Zdanie do wyniku karty, w obu językach. Zgoda zapisuje się także wtedy, gdy samo działanie dziś się nie udało: człowiek zgodził
     się na zadanie, nie na jeden udany raz. Pusty tekst: ten przycisk niczego na stałe nie zmienia."""
     if sz.argumenty.get(szkice.WYBOR) != CALE:
         return ""
@@ -306,11 +315,11 @@ def po_kliknieciu(sz: szkice.WidokSzkicu) -> str:
         )
     else:
         t = dwa("Nie udało mi się zapisać zgody na całe zadanie, więc następnym razem znów zapytam.")
-    return str(wersja(t, sz.en))
+    return t
 
 
 def _zapisz(sz: szkice.WidokSzkicu) -> bool:
-    from openkamil import rutyny, zakres
+    from openkamil import rutyny, zakres, zgoda_zadania
     from openkamil.rutyny import zrodla_wysylki
 
     if not (poz := _pozycje(sz)):
@@ -353,6 +362,7 @@ def _zapisz(sz: szkice.WidokSzkicu) -> bool:
         s.flush()
         s.add(Meta(klucz=f"{zakres.META}{w.id}", wartosc=_ustawienia(nazwy, opis.en if sz.en else "")))
         s.add(Meta(klucz=f"{META_MIEJSCA}{w.id}", wartosc="".join(sorted(miejsca))))
+        zgoda_zadania.zapamietaj_tresc(s, int(rutyna))
     return True
 
 

@@ -9,6 +9,7 @@ export const szukaj: Slownik['szukaj'] = {
   slowaStron: {
     zlecenia: 'conversations chats threads history jobs',
     zaplanowane: 'scheduled tasks routines recurring reminders schedule automations automatic daily weekly',
+    panele: 'dashboard numbers charts chart sales report statistics data metrics',
     pliki: 'documents attachments results library spreadsheets pdf',
     wiedza: 'memory agreements skills company sources',
   },

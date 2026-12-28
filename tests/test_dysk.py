@@ -113,6 +113,7 @@ def test_pomylona_nazwa_pola(mac):
     assert "plik (wymagane), importuj" in wynik
 
 
+@pytest.mark.usefixtures("najpierw_karta")
 @pytest.mark.parametrize("op", ["przenies", "kopiuj", "folder", "zapisz"])
 def test_karta(mac, op):
     root, p, _ = mac
@@ -141,6 +142,7 @@ def test_karta(mac, op):
         assert cel.read_text() == ("gotowy" if op == "zapisz" else "koszt;kwota\nTaxi;45")
 
 
+@pytest.mark.usefixtures("najpierw_karta")
 @pytest.mark.parametrize("wariant", ["zmiana", "kolizja", "cofniecie", "link"])
 def test_ponowna_weryfikacja(mac, wariant):
     root, p, cfg = mac
@@ -186,6 +188,7 @@ def test_nie_zastapi_istniejacego_celu(mac):
     assert a.read_text() == "A" and b.read_text() == "B"
 
 
+@pytest.mark.usefixtures("najpierw_karta")
 def test_dom(mac):
     root, p, cfg = mac
     dom = root.parent / "Dom"
@@ -292,6 +295,7 @@ def kosz(mac, tmp_path, monkeypatch):
     return k
 
 
+@pytest.mark.usefixtures("najpierw_karta")
 def test_usuniecie_idzie_do_kosza_z_karta_i_da_sie_przywrocic(mac, kosz):
     root, p, _ = mac
     f = root / "Rok" / "Faktura.csv"
@@ -319,6 +323,7 @@ def test_usuniecie_folderu_i_zmiana_przed_klikiem_i_cos_poza_zakresem(mac, kosz)
         assert blad and wynik
 
 
+@pytest.mark.usefixtures("najpierw_karta")
 def test_usuniecie_pliku_zmienionego_po_podgladzie_nie_rusza_go(mac, kosz):
     root, p, _ = mac
     f = root / "Rok" / "Faktura.csv"
@@ -328,6 +333,7 @@ def test_usuniecie_pliku_zmienionego_po_podgladzie_nie_rusza_go(mac, kosz):
     assert f.read_text() == "nowa wersja" and not list(kosz.iterdir())
 
 
+@pytest.mark.usefixtures("najpierw_karta")
 def test_nadpisanie_odkłada_stary_plik_do_kosza(mac, kosz):
     root, p, _ = mac
     zrodlo, cel = root / "nowy.csv", root / "Rok" / "Faktura.csv"
@@ -345,6 +351,7 @@ def test_nadpisanie_odkłada_stary_plik_do_kosza(mac, kosz):
     assert (kosz / "Faktura.csv").read_text() == "koszt;kwota\nTaxi;45"
 
 
+@pytest.mark.usefixtures("najpierw_karta")
 def test_nadpisanie_bez_istniejacego_celu_i_gdy_cel_zmienil_sie(mac, kosz):
     root, p, _ = mac
     zrodlo, cel = root / "nowy.csv", root / "Rok" / "Faktura.csv"
@@ -357,6 +364,7 @@ def test_nadpisanie_bez_istniejacego_celu_i_gdy_cel_zmienil_sie(mac, kosz):
     assert cel.read_text() == "ktoś zmienił w międzyczasie" and not list(kosz.iterdir())
 
 
+@pytest.mark.usefixtures("najpierw_karta")
 def test_brak_dostepu_do_kosza_mowi_co_kliknac(mac, kosz, monkeypatch):
     root, p, _ = mac
     f = root / "Rok" / "Faktura.csv"

@@ -833,7 +833,10 @@ class EmailKanal:
         stan = uwaga.ZROBIONE if m.group("gotowe") else uwaga.ANULOWANE
         r = uwaga.rozstrzygnij(czekaja[-1].id, stan, f"{KANAL}:{k.adres.lower()}:{w.nadawca}")
         if not r.ok:
-            return None
+            if r.prosba is None or r.prosba.stan != uwaga.CZEKA or r.prosba.miejsce is None:
+                return None
+            self._odpisz_krotko(r.prosba.miejsce, r.tekst)  # dalej nie widać podłączenia: prośba czeka
+            return "prosba"
         if stan == uwaga.ANULOWANE and r.prosba is not None and r.prosba.miejsce is not None:
             self._odpisz_krotko(r.prosba.miejsce, ANULOWANE[self._po_angielsku(r.prosba.miejsce.watek)])
         return "prosba"

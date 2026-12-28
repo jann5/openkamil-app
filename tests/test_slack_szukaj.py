@@ -6,6 +6,7 @@ import pytest
 from slack_sdk.errors import SlackApiError
 
 from openkamil import narzedzia
+from openkamil.__main__ import migruj
 from openkamil.kanaly import slack, slack_szukaj, slack_wpis
 from openkamil.pamiec import WLASCICIEL, Gdzie
 from openkamil.rozmowa.model import Miejsce
@@ -173,7 +174,13 @@ def test_inny_kanal_tylko_gdy_osoba_na_nim_jest_a_cudze_rozmowy_prywatne_nigdy()
 
 def praca(miejsce=None):
     miejsce = miejsce or Miejsce("slack", "T1", "D1", "5.5")
-    return narzedzia.Praca(Gdzie(WLASCICIEL, "slack:T1"), kto=f"slack:T1:{OSOBA}", miejsce=miejsce)
+    migruj()  # w rozmowie prywatnej Kamil sprawdza też jej zapis w bazie
+    return narzedzia.Praca(
+        Gdzie(WLASCICIEL, "slack:T1", prywatna=miejsce.rozmowa.startswith("D")),
+        kto=f"slack:T1:{OSOBA}",
+        miejsce=miejsce,
+        slowa=("Sprawdź to w Slacku.",),
+    )
 
 
 def test_narzedzie_pobiera_tylko_pokazane_pliki_do_plikow_zlecenia(rozmowa, monkeypatch):
@@ -200,10 +207,14 @@ def test_narzedzie_pobiera_tylko_pokazane_pliki_do_plikow_zlecenia(rozmowa, monk
     assert not rozmowa.inne
 
 
-def test_narzedzie_tylko_w_zleceniach_ze_slacka():
+def test_narzedzie_tylko_w_zleceniach_ze_slacka(monkeypatch):
+    def klient(*_):
+        raise AssertionError("zlecenie z Teams nie czyta Slacka")
+
+    monkeypatch.setattr(slack_wpis, "klient", klient)
     assert "rozmowa_szukaj" in narzedzia.bezposrednie()
     tekst, blad = narzedzia.wywolaj(praca(Miejsce("teams", "T1", "D1", "5.5")), "rozmowa_szukaj", {})
-    assert blad or "nie jest ze Slacka" in tekst
+    assert not blad and "Teams" in tekst, tekst
 
 
 def test_pusty_plik_czytaj_w_slacku_wskazuje_szukanie():
@@ -286,7 +297,7 @@ def test_link_w_granicach_dostepu_i_co_dalej_po_ludzku(kanaly):
     kanaly.bledy = {"conversations_members": "missing_scope"}
     zakres = slack_szukaj.czytaj_link(kanaly, biezaca="D1", osoba=OSOBA, adres=adres("C0SPRZED1", ts(10)))
     assert "uprawnienia" in zakres.tekst and "channels:read" in zakres.tekst and "Zezwól" in zakres.tekst
-    assert slack_szukaj.BEZ_PRZEGLADARKI in zakres.tekst
+    assert slack_szukaj.STRONA in zakres.tekst
     kanaly.bledy = {"conversations_replies": "thread_not_found"}
     nie_ma = slack_szukaj.czytaj_link(kanaly, biezaca="C0SPRZED1", osoba=OSOBA, adres=adres("C0SPRZED1", ts(10)))
     assert "Nie ma już tej wiadomości" in nie_ma.tekst
@@ -310,7 +321,7 @@ def test_rada_o_ponownym_dodaniu_tylko_gdy_moze_pomoc(needed, provided, dodaj):
     dane = {"error": "missing_scope", "needed": needed, "provided": provided}
     t = slack_szukaj._co_dalej(SlackApiError("x", dane), slack_szukaj.Kim(), "listy osób")
     assert ("Zezwól" in t) is dodaj and ("prywatnie albo na kanale" in t) is not dodaj
-    assert "wkleił tutaj" in t and slack_szukaj.BEZ_PRZEGLADARKI in t
+    assert "wkleił tutaj" in t and slack_szukaj.STRONA in t
 
 
 def test_pytanie_o_wiadomosc_nie_do_kamila_znajduje_ja_po_slowach(kanaly):
@@ -353,8 +364,9 @@ def test_przegladarka_na_linku_slacka_czyta_przez_api_a_nie_otwiera_strony(kanal
     monkeypatch.setattr(np_, "okno", okno)
     link_ = adres("C0SPRZED1", kanaly.rozmowy["C0SPRZED1"][1]["ts"])
     tekst = np_._otworz(praca(), {"adres": link_})
-    assert "Klient Nowak przesuwa termin" in tekst and "nie otwieram go w przeglądarce" in tekst
-    with pytest.raises(AssertionError):  # zlecenie spoza Slacka i zwykłe strony idą do przeglądarki jak dotąd
-        np_._otworz(praca(Miejsce("teams", "T1", "D1", "5.5")), {"adres": link_})
-    with pytest.raises(AssertionError):
-        np_._otworz(praca(), {"adres": "https://example.com/"})
+    assert "Klient Nowak przesuwa termin" in tekst
+    tajne = np_._otworz(praca(), {"adres": adres("C0TAJNY01", ts(5))})
+    assert "nie ma na tym kanale" in tajne and "premie" not in tajne  # granicy dostępu przeglądarka nie obejdzie
+    for a in ("https://example.com/", "https://slack.com/help"):  # zwykłe strony jak dotąd
+        with pytest.raises(AssertionError):
+            np_._otworz(praca(), {"adres": a})

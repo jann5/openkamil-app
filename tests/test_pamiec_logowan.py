@@ -224,6 +224,7 @@ def test_karta_klikniecia_pokazuje_login_tylko_wlascicielowi(konta, en):
         karta = wersja(szkice.szkic(p.szkice[-1]).podglad, en)
         assert ("Browser: “Firma B”" if en else "Przeglądarka: „Firma B”") in karta
         assert ("jan@prywatny.example" in karta) is widac
+        szkice.odrzuc(p.szkice[-1], p.kto)  # atrapa ma jedną kartę, a krok czekający na zgodę trzyma ją dla siebie
 
 
 def test_tytul_karty_poczty_zna_tylko_wlasciciel():

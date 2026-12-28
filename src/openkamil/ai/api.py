@@ -21,7 +21,7 @@ import time
 from collections import deque
 from collections.abc import Callable
 from contextlib import contextmanager
-from dataclasses import asdict
+from dataclasses import asdict, replace
 from datetime import UTC, datetime
 from functools import partial
 from typing import Annotated, Literal
@@ -218,6 +218,18 @@ class ProgramLokalny(BaseModel):
     powod: str | None = Field(description="dlaczego nie można na nim teraz pracować i co zrobić")
 
 
+class ProgramWSieci(BaseModel):
+    """Ollama albo LM Studio na innym komputerze w sieci właściciela (tylko jego własny serwer)."""
+
+    serwer: str
+    nazwa: str
+    adres: str
+
+
+class AdresModelu(BaseModel):
+    adres: str = Field(min_length=1, max_length=300)
+
+
 class KontoKomputera(BaseModel):
     dostawca: str
     nazwa: str
@@ -338,6 +350,9 @@ class SzkicApi(BaseModel):
     wybory: list[PrzyciskSzkicu] = Field([], description="przyciski zamiast „Zatwierdź”; ostatni jest najwęższy")
     odmowa: str = Field("", description="napis zamiast „Odrzuć” na karcie z wyborem")
     wycofana: bool = Field(False, description="odrzucona bez kliknięcia: karta została wycofana")
+    jezyk: Literal["pl", "en"] = Field(
+        "pl", description="język całej karty: okna, a gdy karty w nim nie ma, jej własny"
+    )
     brak: str | None = Field(None, description="czekająca karta: czego teraz brakuje, żeby to wyszło, i co kliknąć")
 
 
@@ -357,6 +372,7 @@ class PlikNaDysku(BaseModel):
         None,
         description="ekran „Pliki”: kiedy plik zniknie sam (sekundy unix); None, gdy nie zniknie albo nie sprawdzano",
     )
+    folder: str = Field("", description="ekran „Pliki”: folder, do którego go odłożono; pusty, gdy do żadnego")
 
 
 class ZapamietaneApi(BaseModel):
@@ -434,6 +450,9 @@ class PostepZlecenia(BaseModel):
     zadania: list[int] = Field(
         default_factory=list, description="jak w WynikZlecenia; „Zatrzymaj” działa już w trakcie"
     )
+    formularze: list[str] = Field(
+        default_factory=list, description="formularze tej pracy, które już czekają na człowieka (formularze_api.py)"
+    )
 
 
 class WynikZatrzymania(BaseModel):
@@ -467,11 +486,17 @@ class WynikZlecenia(BaseModel):
         description="co Kamil zapamiętał w tym zleceniu: pod odpowiedzią „Cofnij”, „Tylko dla mnie”",
     )
     prosby: list[ProsbaApi] = Field(default_factory=list, description="kafelki „Przejmij przeglądarkę” pod odpowiedzią")
+    formularze: list[str] = Field(
+        default_factory=list, description="formularze pod odpowiedzią, które czekają na człowieka (formularze_api.py)"
+    )
     zadania: list[int] = Field(
         default_factory=list, description="zgody na całe zadanie z tego zlecenia: „Zmień” i „Zatrzymaj” pod odpowiedzią"
     )
     przebieg: Przebieg | None = Field(None, description="co Kamil robił: kroki, czas, model (zwijane pod odpowiedzią)")
     zatrzymane: bool = Field(False, description="zlecenie zatrzymano przyciskiem „Zatrzymaj” w oknie aplikacji")
+    wraca: bool = Field(
+        False, description="praca stanęła i ruszy sama: wynik przyjdzie do rozmowy, okno dalej pokazuje „pracuje”"
+    )
 
 
 class ZadanieApi(BaseModel):
@@ -496,12 +521,13 @@ class WynikZadania(BaseModel):
 
 def _pamiec_api(ids) -> list[ZapamietaneApi]:
     from openkamil import pamiec
+    from openkamil.ludzki_tekst import ludzki
 
     if not ids:
         return []
     g = pamiec.Gdzie(prywatna=True)
     return [
-        ZapamietaneApi(id=f.id, tekst=f.tekst, zakres="osoba" if f.zakres == "osoba" else "zespol")
+        ZapamietaneApi(id=f.id, tekst=ludzki(g.osoba, f.tekst), zakres="osoba" if f.zakres == "osoba" else "zespol")
         for f in pamiec.fakty_o_numerach(g, ids)
     ]
 
@@ -544,22 +570,28 @@ def _brak_karty(sz) -> str | None:
 
 def _szkic_api(sz) -> SzkicApi:
     from openkamil import szkice, zastapione, zgoda
+    from openkamil.jezyk_okna import OKNO_PO_ANGIELSKU
+    from openkamil.kanaly import slowa_kart
 
-    o = zgoda.opis(sz)
+    zapisana, sz = sz, szkice.w_jezyku(sz, OKNO_PO_ANGIELSKU.get())
+    j, o = slowa_kart.w_jezyku(sz), slowa_kart.opis(sz)
+    if sz is not zapisana:  # seria trzyma „komu” i „gdzie” przy pozycjach, w języku, w którym powstała
+        o = replace(o, komu=zapisana.druga.get("komu") or o.komu, gdzie=zapisana.druga.get("dokad") or o.gdzie)
     stan = szkice.CZEKA if zastapione.powstaje(sz) else sz.stan  # może jeszcze wrócić, więc karta zostaje, jak jest
     return SzkicApi(
         id=sz.id,
-        tytul=sz.tytul,
+        jezyk="en" if sz.en else "pl",
+        tytul=o.co,
         co=o.co,
         komu=o.komu,
         gdzie=o.gdzie,
         podglad=sz.podglad,
         plik=sz.plik,
         stan=stan,
-        stan_opis=zgoda.stan_karty(sz) if stan == sz.stan else zgoda.stan_po_ludzku(stan),
+        stan_opis=j(zgoda.stan_karty(sz) if stan == sz.stan else zgoda.stan_po_ludzku(stan)),
         skad=sz.kanal if sz.kanal in ("slack", "teams", "telegram", "discord") else "aplikacja",
         utworzono=sz.utworzono.isoformat(),
-        wynik=sz.wynik,
+        wynik=slowa_kart.wynik(sz) if sz.wynik else sz.wynik,
         wybory=[PrzyciskSzkicu(klucz=k, nazwa=n) for k, n in sz.wybory],
         odmowa=sz.odmowa,
         wycofana=bool(sz.wycofana) and not sz.odmowa_slowem,
@@ -580,7 +612,9 @@ class _PracaOkna:
         from openkamil.sterowanie import Sterowanie
 
         self.zid, self.od = zid, datetime.now(UTC)
+        self.odpowiedz: int | None = None  # wiadomość „Kamil pracuje…”, w której miejsce wejdzie wynik
         self.sterowanie = sterowanie if sterowanie is not None else Sterowanie()
+        self.sterowanie.napisano = self.od.timestamp()
         self.kroki: list[str] = []
         self.czynnosci: deque[Czynnosc] = deque(maxlen=30)
         self.sterowanie.przy_czynnosci.append(self.czynnosc)
@@ -590,10 +624,20 @@ class _PracaOkna:
         t = str(tekst).strip()[:500]
         if t and (not self.kroki or self.kroki[-1] != t):
             self.kroki.append(t)
+            self._na_zywo()
 
     def czynnosc(self, c: Czynnosc) -> None:
         if not self.czynnosci or self.czynnosci[-1] != c:
             self.czynnosci.append(c)
+            self._na_zywo()
+
+    def _na_zywo(self) -> None:
+        """To samo, o co okno i telefon pytają co kilka sekund, a telefon z otwartą rozmową dostaje od razu."""
+        from openkamil.zmiany_rozmow import Pisze, zmiany
+
+        if self.zid and _PRACE_OKNA.get(self.zid) is self:
+            teraz = self.czynnosci[-1].zapis() if self.czynnosci else None
+            zmiany.pisze(Pisze(self.zid, self.odpowiedz, self.kroki[-1] if self.kroki else "", teraz))
 
     @property
     def teraz(self) -> CzynnoscApi | None:
@@ -621,6 +665,18 @@ class _PracaOkna:
 _PRACE_OKNA: dict[str, _PracaOkna] = {}
 
 
+# Rozmowa z okna -> ostatnia odpowiedź, jej pliki i czynności. Z tym porównujemy następny krok (krok_a_wynik.py).
+_ODDANE_W_OKNIE: dict[str, tuple[str, tuple, tuple[str, ...]]] = {}
+MAX_ODDANYCH = 50
+
+
+def _zapamietaj_oddane(zid: str, tekst: str, pliki: tuple, czynnosci: tuple[str, ...]) -> None:
+    _ODDANE_W_OKNIE.pop(zid, None)
+    _ODDANE_W_OKNIE[zid] = (tekst, pliki, czynnosci)
+    for stara in list(_ODDANE_W_OKNIE)[:-MAX_ODDANYCH]:
+        _ODDANE_W_OKNIE.pop(stara, None)
+
+
 @contextmanager
 def praca_w_rozmowie(zid: str | None, sterowanie=None):
     """Praca w tej rozmowie: póki trwa, okno i telefon widzą jej kroki, mogą ją zatrzymać i coś dopisać."""
@@ -643,18 +699,28 @@ def koniec_pracy(zid: str | None, praca: _PracaOkna) -> None:
     praca.sterowanie.zamknij()
     if zid and _PRACE_OKNA.get(zid) is praca:
         del _PRACE_OKNA[zid]
+        from openkamil.zmiany_rozmow import zmiany
+
+        zmiany.koniec_pisania(zid)
+
+
+def praca_okna(zid: str) -> _PracaOkna | None:
+    """Praca, która w tej rozmowie właśnie trwa."""
+    return _PRACE_OKNA.get(zid)
 
 
 def rozmowy_w_toku() -> list[str]:
-    """Rozmowy, w których Kamil teraz pracuje (zlecone w oknie albo na telefonie)."""
-    return sorted(_PRACE_OKNA)
+    """Rozmowy, w których Kamil teraz pracuje albo do których wróci sam (zlecone w oknie albo na telefonie)."""
+    from openkamil.zlecenia_okna import rozmowy_w_kolejce
+
+    return sorted({*_PRACE_OKNA, *rozmowy_w_kolejce()})
 
 
 @router.post("/zlecenie", response_model=WynikZlecenia)
 async def zlecenie(z: NoweZlecenie, u: Usluga):
     """Zlecenie z okna aplikacji OpenKamil: Kamil robi je na połączonym koncie AI i oddaje wynik. Bez modelu
     Kamil pracuje na domyślnym modelu konta (nie na najmocniejszym z planu)."""
-    from openkamil import pliki_zlecen
+    from openkamil import formularze_okna, pliki_zlecen, zlecenia_okna
     from openkamil.rozmowa.spoznienie import po_przerwie
     from openkamil.telefon import wczytaj_wybor
     from openkamil.usuniete_wiadomosci import bez_usunietych, skasowane
@@ -668,7 +734,34 @@ async def zlecenie(z: NoweZlecenie, u: Usluga):
     historia = dlugie.historia((w.kto, w.tekst) for w in z.historia)
     nota = po_przerwie(z.od) if z.od else ""
     katalog = ustawienia().katalog_danych / "praca"
-    with praca_w_rozmowie(z.zlecenie) as praca:
+    skad = tu("okno aplikacji OpenKamil")
+    slowa = (
+        polecenia.slowa_czlowieka(z.tekst),
+        *[polecenia.slowa_czlowieka(w.tekst) for w in reversed(z.historia) if w.kto != "kamil"][:20],
+    )
+    polecenie, wznowienie = z.tekst, None
+    if slowa[0] and (f := await run_in_threadpool(formularze_okna.odpowiedz_zdaniem, z.zlecenie, z.tekst)):
+        polecenie, slowa, wznowienie = formularze_okna.po_zdaniu(f, z.tekst, slowa)
+    zalaczniki = pliki_zlecen.wejscie(z.zlecenie, z.tekst, bool(z.historia))
+    wybor = z.model_dump(include={"dostawca", "konto", "model", "wysilek"})
+    with (
+        praca_w_rozmowie(z.zlecenie) as praca,
+        zlecenia_okna.kopia(
+            z.zlecenie,
+            z.odpowiedz,
+            praca.sterowanie,
+            tekst=polecenie,
+            historia=historia,
+            slowa=slowa,
+            zalaczniki=zalaczniki,
+            skad=skad,
+            wybor=wybor,
+            nota=nota,
+            uwagi=z.uwagi,
+            wznowienie=wznowienie,
+        ) as kopia,
+    ):
+        praca.odpowiedz = z.odpowiedz
         w = await run_in_threadpool(
             partial(
                 wykonaj_tekst,
@@ -676,24 +769,28 @@ async def zlecenie(z: NoweZlecenie, u: Usluga):
                 konto_ai=z.konto,
                 model=z.model,
                 wysilek=z.wysilek,
-                skad=tu("okno aplikacji OpenKamil"),
-                slowa=(
-                    polecenia.slowa_czlowieka(z.tekst),
-                    *[polecenia.slowa_czlowieka(w.tekst) for w in reversed(z.historia) if w.kto != "kamil"][:20],
-                ),
-                zalaczniki=pliki_zlecen.wejscie(z.zlecenie, z.tekst, bool(z.historia)),
+                skad=skad,
+                slowa=slowa,
+                zalaczniki=zalaczniki,
                 aplikacja=z.zlecenie or "",
                 postep=praca.postep,
                 sterowanie=praca.sterowanie,
+                zlecenie=kopia.ciag,
+                w_kolejce=lambda nr: praca.postep(tu(zlecenia_okna.CZEKA_NA_KONTO_AI, nr)),
+                wznowienie=wznowienie,
             ),
-            f"{z.tekst}\n\n{nota}" if nota else z.tekst,
+            f"{polecenie}\n\n{nota}" if nota else polecenie,
             historia,
             None,
             u,
             katalog,
         )
+        if await run_in_threadpool(kopia.przejmij, w, praca.sterowanie):
+            return WynikZlecenia(tekst=tu(zlecenia_okna.WROCE), dostawca=w.dostawca, ok=True, wraca=True)
         praca.sterowanie.zamknij()  # późny dopisek dostaje „nie”, a okno wysyła go jako nowe zlecenie
         wynik = wynik_pracy(w, u, praca, z.tekst, z.model_dump(include={"konto", "model", "wysilek"}))
+        if z.zlecenie:
+            _zapamietaj_oddane(z.zlecenie, w.tekst, tuple(w.pliki), praca.sterowanie.zrobione())
         if z.zlecenie and z.odpowiedz is not None:
             # Jeszcze w trakcie pracy: rozmowa nigdy nie jest „w toku” bez wyniku i bez pracy.
             await run_in_threadpool(zapisz_wynik, z.zlecenie, z.odpowiedz, wynik, z.tekst, z.uwagi)
@@ -716,10 +813,13 @@ def czeka_na_konto(w) -> float | None:
 
 def wynik_pracy(w, u: LogowanieAi, praca: _PracaOkna, zadanie: str, wybor: dict) -> WynikZlecenia:
     """Wynik pracy Kamila w kształcie dla aplikacji (ten sam w oknie i na telefonie)."""
-    from openkamil import pliki_zlecen
+    from openkamil import formularze_okna, historia_pracy, pliki_zlecen
+    from openkamil.projekty import pokaz
 
     # Ten sam wybór co w wykonawcy: bez modelu domyślny, potem sprawdzenie z katalogiem.
     konto, model, wysilek = wybor.get("konto"), wybor.get("model"), wybor.get("wysilek")
+    if not w.ok:
+        historia_pracy.powod(praca.sterowanie.slad, w.przerwanie.dlaczego() if w.przerwanie else w.tekst)
     if w.dostawca and not model:
         model, zal = u.zalecane(w.dostawca, konto)
         wysilek = wysilek or zal
@@ -739,7 +839,7 @@ def wynik_pracy(w, u: LogowanieAi, praca: _PracaOkna, zadanie: str, wybor: dict)
     return WynikZlecenia(
         przebieg=przebieg,
         zatrzymane=praca.sterowanie.czy_zatrzymane,
-        tekst=w.tekst,
+        tekst=pokaz.z_linkami(w.tekst, w.projekty),
         dostawca=w.dostawca,
         ok=w.ok,
         polacz_ponownie=w.polacz_ponownie,
@@ -750,6 +850,7 @@ def wynik_pracy(w, u: LogowanieAi, praca: _PracaOkna, zadanie: str, wybor: dict)
         pliki=[PlikNaDysku(**o) for p in w.pliki if (o := pliki_zlecen.opis(p))],
         pamiec=_pamiec_api(w.pamiec),
         prosby=_prosby_api(w.prosby, zadanie),
+        formularze=formularze_okna.pod_wynikiem(getattr(w, "pytania", ()), praca.sterowanie),
         zadania=praca.zadania,
     )
 
@@ -765,8 +866,14 @@ class DopisekPrzyjety(BaseModel):
 @router.post("/zlecenia/{zid}/dopisek", response_model=DopisekPrzyjety)
 async def dopisek(zid: Annotated[str, Path(max_length=64, pattern=r"^[A-Za-z0-9_-]+$")], d: Dopisek):
     """Wiadomość w wątku aplikacji, w którym Kamil pracuje: trafia do zlecenia w toku przy najbliższym kroku."""
+    from openkamil import formularze_okna, zlecenia_okna
+
+    if await run_in_threadpool(formularze_okna.do_trwajacej, zid, d.tekst):
+        return DopisekPrzyjety(ok=True)
     p = _PRACE_OKNA.get(zid)
-    return DopisekPrzyjety(ok=p is not None and p.sterowanie.dopisz(d.tekst))
+    if p is not None:
+        return DopisekPrzyjety(ok=p.sterowanie.dopisz(d.tekst))
+    return DopisekPrzyjety(ok=await run_in_threadpool(zlecenia_okna.dopisz, zid, d.tekst))
 
 
 class OCoDalej(BaseModel):
@@ -775,6 +882,7 @@ class OCoDalej(BaseModel):
     pliki: list[Annotated[str, Field(max_length=300)]] = Field(default_factory=list, max_length=50)
     dostawca: Dostawca | None = None
     konto: str | None = Field(default=None, max_length=40, pattern=r"^[a-z0-9_-]+$")
+    zlecenie: str | None = Field(default=None, max_length=64, description="rozmowa: jej ostatnie pliki i czynności")
 
 
 class CoDalej(BaseModel):
@@ -787,12 +895,18 @@ class CoDalej(BaseModel):
 def co_dalej(o: OCoDalej, u: Usluga):
     """Następne kroki pod gotową odpowiedzią. Człowiek klika, poprawia i sam wysyła."""
     from openkamil import co_dalej as cd
+    from openkamil import krok_a_wynik
     from openkamil.wykonawca import zapytaj_obok
 
     def model(system: str, tresc: str) -> str:
         return zapytaj_obok(u, o.dostawca, o.konto, system, tresc, cd.LIMIT_S)
 
-    return CoDalej(propozycje=cd.podpowiedz(model, o.prosba, o.odpowiedz, o.pliki))
+    tekst, pliki, czynnosci = _ODDANE_W_OKNIE.get(o.zlecenie or "", ("", (), ()))
+    if tekst.strip() == o.odpowiedz.strip():
+        oddane = krok_a_wynik.z_pracy(pliki, czynnosci)
+    else:  # po restarcie albo gdy w rozmowie jest już nowsza odpowiedź: same nazwy z okna
+        oddane = krok_a_wynik.Oddane(tuple((n, "") for n in o.pliki))
+    return CoDalej(propozycje=cd.podpowiedz(model, o.prosba, o.odpowiedz, oddane))
 
 
 class PlikZlecenia(BaseModel):
@@ -1235,10 +1349,15 @@ ZidOkna = Annotated[str, Path(max_length=64, pattern=r"^[A-Za-z0-9_-]+$")]
 @router.get("/zlecenie/{zid}/postep", response_model=PostepZlecenia)
 def postep_zlecenia(zid: ZidOkna):
     """Co Kamil robi teraz w zleceniu z okna aplikacji (kroki z narzędzia postep). Po końcu pracy: pracuje=False."""
-    p = _PRACE_OKNA.get(zid)
+    from openkamil import formularze_okna, zlecenia_okna
+
+    p, czekaja = _PRACE_OKNA.get(zid), formularze_okna.w_toku(zid)
     if p is None:
-        return PostepZlecenia(pracuje=False, kroki=[], sekundy=0)
-    return PostepZlecenia(pracuje=True, kroki=p.kroki[-30:], sekundy=p.sekundy, teraz=p.teraz, zadania=p.zadania)
+        # Zlecenie, które czeka w kolejce: okno pokazuje prawdziwy powód zamiast „przerwane”.
+        powod = zlecenia_okna.powod(zid)
+        return PostepZlecenia(pracuje=powod is not None, kroki=[powod] if powod else [], sekundy=0, formularze=czekaja)
+    stan = {"kroki": p.kroki[-30:], "sekundy": p.sekundy, "teraz": p.teraz, "zadania": p.zadania}
+    return PostepZlecenia(pracuje=True, **stan, formularze=czekaja)
 
 
 # --- zadania, które Kamil robi sam ------------------------------------------------------------------------------------
@@ -1264,7 +1383,11 @@ def zatrzymaj_zlecenie_okna(zid: ZidOkna):
     """„Zatrzymaj” w oknie aplikacji: praca kończy się w kilka sekund, a Kamil oddaje to, co zdążył zrobić."""
     import threading
 
+    from openkamil import zlecenia_okna
+
     p = _PRACE_OKNA.get(zid)
+    if p is None and zlecenia_okna.zatrzymaj(zid):
+        return WynikZatrzymania(ok=True, tekst=tu(zlecenia_okna.ZATRZYMANE))
     if p is None or p.sterowanie.czy_zatrzymane:
         return WynikZatrzymania(ok=p is not None, tekst=ZA_POZNO if p is None else ZATRZYMUJE_OKNO)
     # Kończenie programu AI trwa do 2 s na proces: w tle, żeby przycisk odpowiedział od razu.
@@ -1410,6 +1533,29 @@ async def zachowaj_pliki(d: DoZachowania):
         return WynikZachowania(bledy=await run_in_threadpool(pliki_zachowane.zachowaj, d.klucze, d.tak))
     except pliki_zlecen.BladPliku as e:
         raise HTTPException(e.status, e.komunikat) from None
+
+
+class DoFolderow(BaseModel):
+    zmiany: dict[Annotated[str, Field(min_length=1, max_length=400)], Annotated[str, Field(max_length=200)]] = Field(
+        min_length=1, max_length=2000, description="klucz pliku i folder; pusty folder wyjmuje plik z folderu"
+    )
+
+
+class WynikFolderow(BaseModel):
+    wczesniej: dict[str, str] = Field(description="gdzie były przeniesione pliki; te same zmiany cofają ten ruch")
+    bledy: list[str] = Field(default_factory=list, description="zdania dla człowieka o plikach, których już nie ma")
+
+
+@router.post("/pliki/foldery", response_model=WynikFolderow, dependencies=[Depends(_tylko_okno_aplikacji)])
+async def pliki_do_folderow(d: DoFolderow):
+    """„Przenieś do folderu”, zmiana nazwy folderu i „Cofnij” na ekranie „Pliki”."""
+    from openkamil import pliki_foldery, pliki_zlecen
+
+    try:
+        wczesniej, bledy = await run_in_threadpool(pliki_foldery.przenies, d.zmiany)
+    except pliki_zlecen.BladPliku as e:
+        raise HTTPException(e.status, e.komunikat) from None
+    return WynikFolderow(wczesniej=wczesniej, bledy=bledy)
 
 
 @router.get("/pliki/usuniete", response_model=list[UsunietyPlik], dependencies=[Depends(_tylko_okno_aplikacji)])
@@ -1846,6 +1992,24 @@ def lokalne(u: Usluga):
     return _wywolaj(u.lokalne)
 
 
+@router.get("/lokalne/adres", response_model=list[ProgramWSieci], dependencies=[Depends(bez_posrednika)])
+def adresy_modeli(u: Usluga):
+    """Własny serwer: programy z modelami w sieci właściciela, które Kamil już zna. Gdzie indziej 403."""
+    return _wywolaj(u.adresy_modeli)
+
+
+@router.post("/lokalne/adres", response_model=KontoAi, dependencies=[Depends(bez_posrednika)])
+def dodaj_adres_modelu(b: AdresModelu, u: Usluga):
+    """Własny serwer: Kamil pracuje na modelu z komputera pod tym adresem (Ollama albo LM Studio)."""
+    return _wywolaj(u.dodaj_adres, b.adres)
+
+
+@router.delete("/lokalne/adres/{serwer}", response_model=KontoAi, dependencies=[Depends(bez_posrednika)])
+def usun_adres_modelu(serwer: Annotated[str, Path(max_length=20)], u: Usluga):
+    """Własny serwer: Kamil zapomina o tym programie. Model zostaje na swoim komputerze."""
+    return _wywolaj(u.usun_adres, serwer)
+
+
 @router.post("/lokalne/{serwer}", response_model=KontoAi, dependencies=[Depends(bez_posrednika)])
 def dodaj_lokalny(serwer: Annotated[str, Path(max_length=20)], u: Usluga):
     """Kamil może pracować na modelu z tego komputera. Nic się nie pobiera poza programem Codex, gdy go brakuje."""
@@ -2039,6 +2203,33 @@ def szkice_czekajace():
     return [_szkic_api(sz) for sz in szkice.czekajace(WLASCICIEL)]
 
 
+class PropozycjeApi(BaseModel):
+    czekaja: list[SzkicApi] = Field(description="karty, na które człowiek jeszcze nie odpowiedział")
+    pominiete: list[SzkicApi] = Field(description="odrzucone i wygasłe, które nadal da się ustawić")
+
+
+@router.get("/propozycje", response_model=PropozycjeApi, dependencies=[Depends(_tylko_u_siebie)])
+def propozycje_kamila():
+    """„Propozycje Kamila” w „Zaplanowanych”: stałe zadania i przypomnienia, które zaproponował sam."""
+    from openkamil import propozycje
+
+    czekaja, pominiete = propozycje.lista()
+    return PropozycjeApi(czekaja=[_szkic_api(x) for x in czekaja], pominiete=[_szkic_api(x) for x in pominiete])
+
+
+@router.post("/propozycje/{id_}/pokaz", response_model=SzkicApi, dependencies=[Depends(_zgoda_z_tego_komputera)])
+def propozycja_znowu(id_: int):
+    """„Pokaż jeszcze raz”: nowa karta z tą samą treścią. Nic nie ustawia, zgoda jest na karcie."""
+    from openkamil import propozycje
+    from openkamil.jezyk_okna import OKNO_PO_ANGIELSKU, wersja, z_bledu
+    from openkamil.pamiec import BladPamieci
+
+    try:
+        return _szkic_api(propozycje.pokaz_znowu(id_))
+    except BladPamieci as e:
+        raise HTTPException(409, wersja(z_bledu(e), OKNO_PO_ANGIELSKU.get())) from None
+
+
 @router.get("/szkice/{id_}", response_model=SzkicApi, dependencies=[Depends(_tylko_u_siebie)])
 def szkic_jeden(id_: int):
     """Stan jednego szkicu (np. karta w czacie aplikacji, gdy szkic rozstrzygnięto w Slacku)."""
@@ -2104,6 +2295,8 @@ async def szkic_popraw(id_: int, p: Poprawka, u: Usluga):
 
 
 def _popraw_w_slacku(sz, polecenie: str, uwaga: str) -> None:
+    from openkamil import po_zgodzie
+    from openkamil.kanaly import slack_rozmowa
     from openkamil.kanaly.slack import SlackKanal
     from openkamil.kanaly.slack_centrala import centrala
     from openkamil.kanaly.slack_lokalny import menedzer
@@ -2119,7 +2312,8 @@ def _popraw_w_slacku(sz, polecenie: str, uwaga: str) -> None:
     # Zlecającym jest ta sama osoba, która zleciła szkic (slack:T:U), żeby wynik i bramka zespołu działały jak zawsze.
     osoba = sz.kto.rsplit(":", 1)[1] if sz.kto.startswith("slack:") else (c.wlasciciel() or "")
     m = Miejsce("slack", zespol or "", sz.rozmowa, sz.watek)
-    Rozmowa(SlackKanal(klient), wykonawca).popraw(m, osoba, polecenie, uwaga, prywatna=sz.rozmowa.startswith("D"))
+    czyja = po_zgodzie.do_poprawki(sz, slack_rozmowa.prywatna(sz.rozmowa))
+    Rozmowa(SlackKanal(klient), wykonawca).popraw(m, osoba, polecenie, uwaga, **czyja)
 
 
 # --- Udostępnione zespołowi (Kamil–Kamil) -----------------------------------------------------------------------------
@@ -2269,7 +2463,7 @@ class ZgodaApi(BaseModel):
     rodzaj: str
     opis: str
     odbiorcy: list[str]
-    zrodlo: Literal["slowa", "przycisk", "rutyna"]
+    zrodlo: Literal["slowa", "przycisk", "rutyna", "pamiec"]  # „pamiec”: prośba „zawsze pytaj” z dawnego wpisu
     cytat: str | None
     rutyna: str | None
     utworzono: str
@@ -2347,14 +2541,24 @@ def _czyje_zgody() -> frozenset[str] | None:
     return zgody.klucze_wlasciciela() if ustawienia().serwer_osoby else None
 
 
+def _prosby(czyje: frozenset[str] | None) -> list:
+    from openkamil import zasada_pytania
+    from openkamil.pamiec import WLASCICIEL
+
+    return zasada_pytania.lista(None) if czyje is None else zasada_pytania.jej(WLASCICIEL)
+
+
 @router.get("/zgody", response_model=StanZgod, dependencies=[Depends(_tylko_u_siebie)])
 def zgody_stan(cofniete: bool = False):
     """„Na co Kamil ma zgodę”: zgody stałe (`_czyje_zgody`) i podsumowanie tygodnia."""
-    from openkamil import zgody
+    from openkamil import zgoda_lista, zgody
 
     osoba, czyje = _osoby_zgod(), _czyje_zgody()
+    lista = zgody.lista(czyje, z_cofnietymi=cofniete)
+    if not cofniete:  # „zawsze pytaj mnie przed…” to nie zgoda, ale tu się ją widzi i cofa
+        lista = sorted([*lista, *_prosby(czyje)], key=lambda z: -z.id)
     return StanZgod(
-        zgody=[_zgoda_api(z, osoba) for z in zgody.lista(czyje, z_cofnietymi=cofniete)],
+        zgody=[_zgoda_api(z, osoba) for z in [*reversed(zgoda_lista.na_ekran(czyje)), *lista]],
         podsumowanie=zgody.podsumowanie(czyje),
     )
 
@@ -2374,11 +2578,20 @@ def _czekaja(cofniete: list, en: bool) -> list[CzekajacaWysylka]:
 def zgody_cofnij(id_: int, accept_language: Annotated[str, Header(alias="Accept-Language")] = ""):
     """Przycisk „Cofnij”: od tej chwili to działanie znowu idzie przez kartę. Klika właściciel konta. W odpowiedzi także
     to, co zaplanowano wcześniej i co dalej wyjdzie samo."""
-    from openkamil import zgody
+    from openkamil import zgoda_lista, zgody
+    from openkamil.jezyk_okna import wersja
     from openkamil.pamiec import WLASCICIEL
 
+    en = accept_language.strip().lower() == "en"
+    if id_ < 0:  # decyzja o pytaniu (zgoda_lista.na_ekran)
+        if (zdjeta := zgoda_lista.cofnij(-id_, _czyje_zgody())) is None:
+            raise HTTPException(404, "Nie ma takiej zgody.")
+        czekaja = [
+            CzekajacaWysylka(id=c.id, co=wersja(c.co, en), kiedy=c.o.isoformat()) for c in zgoda_lista.czekaja(-id_)
+        ]
+        return CofnietaZgoda(**_zgoda_api(zdjeta, _osoby_zgod()).model_dump(), czekaja=czekaja)
     z, czyje = zgody.zgoda(id_), _czyje_zgody()
-    if z is None or (czyje is not None and z.kto not in czyje):
+    if z is None or (czyje is not None and z.kto not in czyje and id_ not in {x.id for x in _prosby(czyje)}):
         raise HTTPException(404, "Nie ma takiej zgody.")
     zgody.cofnij(id_, WLASCICIEL, wlasciciel=True)  # drugi klik: zgoda już cofnięta, wynik ten sam
     z = zgody.zgoda(id_)
@@ -2507,7 +2720,7 @@ async def _nowe_konto(dane: NowaSkrzynka, nazwa: str = ""):
     s = odkryj.Serwery(imap_host, dane.imap_port, dane.tls, smtp_host, dane.smtp_port, dane.smtp_tls)
     if not (imap_host and smtp_host):
         s = await run_in_threadpool(odkryj.serwery, adres)
-    if ustawienia().serwer_osoby:
+    if ustawienia().nasz_hosting:  # tylko u nas stoi zapora, o której mówi to sprawdzenie
         await run_in_threadpool(odkryj.sprawdz_z_serwera, s)
     return konta.Konto(
         id=konta.nowe_id(adres),

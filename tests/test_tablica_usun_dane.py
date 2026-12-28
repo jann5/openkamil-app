@@ -14,6 +14,7 @@ from tests.test_rutyny import swiat  # noqa: F401
 from tests.test_tablica import ANIA, KANAL, b, idz, lista, praca, tresc, wolaj, wystaw, zmien  # noqa: F401
 from tests.test_zbieranie import biuro, blad  # noqa: F401
 
+pytestmark = pytest.mark.usefixtures("najpierw_karta")
 JA = Ja((WLASCICIEL, "slack:T1:U_SZEF"), (("slack", "T1", "U_SZEF"),))
 
 

@@ -2,6 +2,7 @@
 
 import json
 from dataclasses import replace
+from types import SimpleNamespace
 
 import pytest
 from slack_sdk import WebClient
@@ -98,7 +99,7 @@ def test_karty_pytania_i_pliki_tez_pod_nazwa(atrapa, tmp_path, monkeypatch):
     monkeypatch.setattr("openkamil.kanaly.slack.slowa_kart.tytul", lambda _p: "logowanie")
     monkeypatch.setattr("openkamil.kanaly.slack.bloki_prosby", lambda _p: [])
     k.karta(gdzie, nr)
-    k.karta_pytan(gdzie, object())
+    k.karta_pytan(gdzie, SimpleNamespace(formularz=False))
     k.karta_prosby(gdzie, object())
     assert [w["username"] for w in atrapa.wyslane()] == ["Księgowość (Kamil)"] * 3
     plik = tmp_path / "vat.csv"
