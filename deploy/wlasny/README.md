@@ -89,6 +89,8 @@ Ustawienia składa `src/openkamil/serwer_wspolny/kontener.py`:
 
 - zwykły użytkownik (10001), żadnych uprawnień administratora (`cap-drop ALL`, `no-new-privileges`), system plików obrazu tylko
   do odczytu, `/tmp` bez uruchamiania programów, limit pamięci i liczby procesów;
+- folder domowy (`HOME`) to `/dane/dom` na wolumenie, ustawiony w obrazie. Tam trafiają pliki pobrane w przeglądarce i
+  ustawienia Chromium. Do kopii idą z niego pliki, a ukryte foldery (pamięć podręczna, raporty awarii) nie;
 - z komputera widzi tylko swój wolumen i swój klucz (do odczytu). Bez gniazda Dockera, bez urządzeń, bez otwartych portów;
 - `obraz/seccomp.json` to domyślna lista Dockera i sześć wywołań: `chroot`, `clone`, `mount`, `pivot_root`, `umount2`, `unshare`.
   Bez nich nie da się założyć piaskownicy. Bez uprawnień administratora działają tylko we własnej przestrzeni użytkownika;

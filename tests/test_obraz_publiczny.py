@@ -49,6 +49,12 @@ def test_dockerfile_bierze_z_repozytorium_tylko_te_pliki():
     assert _kopiowane(SERWER) == ["--from=node /usr/local/bin/node", "--from=node /usr/local/lib/node_modules/npm"]
 
 
+def test_programy_w_obrazie_maja_folder_domowy_na_wolumenie():
+    """System plików obrazu jest tylko do odczytu, a Chromium bez zapisu w HOME nie rusza i pobrany plik nie ma gdzie trafić."""
+    assert re.findall(r"^ENV HOME=(\S+)$", SERWER.read_text(), re.M) == ["/dane/dom"]
+    assert '"HOME' not in (REPO / "src/openkamil/serwer_wspolny/kontener.py").read_text()  # i nikt tego nie nadpisuje
+
+
 def test_obraz_powstaje_tylko_z_tych_folderow():
     bake = (REPO / "deploy/wlasny/bake.hcl").read_text()
     assert re.findall(r"^\s*context\s*=\s*(.+)$", bake, re.M) == ['"."', '"deploy/wlasny/obraz"']

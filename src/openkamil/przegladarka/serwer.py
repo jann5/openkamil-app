@@ -24,6 +24,7 @@ import secrets
 import signal
 import socket
 import subprocess
+import tempfile
 import threading
 import time
 from contextlib import suppress
@@ -196,22 +197,32 @@ class OknoSerwera(Przegladarka):
         self._pilnuj()
 
     def _czemu_nie(self) -> str:
-        """Ostatnie słowa Chromium przy krótkiej próbie: bez nich opiekun nie wie, czego brakuje."""
+        """Ostatnie słowa Chromium przy krótkiej próbie: bez nich opiekun nie wie, czego brakuje. Próba jest na pustym
+        profilu, tak jak prawdziwy start; bez profilu Chromium pada wcześniej i na czym innym."""
         try:
-            r = subprocess.run(  # noqa: S603 - ta sama przeglądarka i stałe argumenty
-                [str(self.binarka), "--headless=new", "--disable-gpu", "--dump-dom", PUSTA],
-                capture_output=True,
-                text=True,
-                errors="replace",
-                timeout=15,
-                check=False,
-            )
+            with tempfile.TemporaryDirectory(prefix="chromium-", ignore_cleanup_errors=True) as profil:
+                r = subprocess.run(  # noqa: S603 - ta sama przeglądarka i stałe argumenty
+                    [
+                        str(self.binarka),
+                        f"--user-data-dir={profil}",
+                        "--headless=new",
+                        "--disable-gpu",
+                        "--dump-dom",
+                        PUSTA,
+                    ],
+                    capture_output=True,
+                    text=True,
+                    errors="replace",
+                    timeout=15,
+                    check=False,
+                )
         except (OSError, subprocess.TimeoutExpired) as e:
             return type(e).__name__
         if r.returncode == 0:
             return "sama przeglądarka działa, ale nie rusza na zapisanym profilu"
         linie = [x for x in r.stderr.splitlines() if x.strip() and "dbus" not in x]
-        return (linie[-1] if linie else f"kod {r.returncode}")[:300]
+        # Kilka, bo ostatnia bywa pusta w treści („Try --help”), a powód stoi nad nią.
+        return (" | ".join(linie[-3:]) or f"kod {r.returncode}")[-300:]
 
     def _zdejmij_stary_zamek(self) -> None:
         """Zamek profilu po poprzednim kontenerze (albo zawieszonym Chromium) nie pozwala wystartować. Profil jest tylko

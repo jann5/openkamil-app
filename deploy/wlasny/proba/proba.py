@@ -74,7 +74,7 @@ def pisz(tekst: str) -> None:
 def dobrze(co: str, warunek: object = True) -> None:
     pisz(f"{'dobrze' if warunek else 'ŹLE   '}  {co}")
     if not warunek:
-        raise SystemExit(1)
+        raise SystemExit(f"ŹLE: {co}")
 
 
 def w_kamilu(kod: str) -> str:
@@ -441,12 +441,15 @@ class Proba:
         dobrze("stare wydanie z dobrym podpisem: odmowa", "starszy" in t)
         self.wydaj("proba4")
         (self.rejestr / "podmien").touch()
-        t = self.na_maszynie("openkamil aktualizuj", 1)
-        (self.rejestr / "podmien").unlink()
+        try:
+            t = self.na_maszynie("openkamil aktualizuj", 1)
+        finally:
+            (self.rejestr / "podmien").unlink()
         dobrze("obraz podmieniony w rejestrze: odmowa", "nie ma naszego podpisu" in t)
         dobrze("po wszystkich próbach działa ten sam Kamil", self.stan()["id"] == przed and self.telefon.ping())
 
     def druga_instalacja(self) -> None:
+        self.wydaj("proba4")  # także wtedy, gdy poprzedni krok padł i zostawił podrobione wydanie
         self.na_maszynie(BEZ_OKNA)
         self.telefon.ping()
         dobrze(

@@ -21,6 +21,7 @@ import sys
 import tarfile
 import tempfile
 import time
+from collections.abc import Callable
 from pathlib import Path
 
 import proba
@@ -32,9 +33,10 @@ SRODOWISKO = ("env", "-i", "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/b
 PROFIL = "openkamil-kontener"
 SLADY = ("/var/lib/openkamil", "/usr/local/bin/openkamil", f"/etc/apparmor.d/{PROFIL}")
 
-# To, po co są seccomp.json i profil AppArmor: prawdziwy program, dokument i strona, każde w swojej piaskownicy.
+# To, po co są seccomp.json i profil AppArmor: prawdziwy program, dokument, strona i plik pobrany ze strony, każde w swojej
+# piaskownicy. Każda część osobno mówi, na czym padła, żeby jedna próba pokazała wszystkie kłopoty.
 PIASKOWNICE = r"""
-import tempfile, threading
+import shutil, tempfile, threading, time
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 import docx
@@ -45,23 +47,21 @@ from openkamil.przegladarka.okno import znajdz
 
 ZDANIE = "Zażółć gęślą jaźń, ŁÓDŹ"
 k = Path(tempfile.mkdtemp(dir="/dane"))
-w = komputer.uruchom("import os; print(6 * 7, os.path.exists('/dane/openkamil.db'))", k)
-print("program:", w.kod_wyjscia, w.wyjscie.strip())
-
-d = docx.Document()
-d.add_paragraph(ZDANIE)
-d.save(k / "umowa.docx")
-(k / "tmp").mkdir()
-pdf = na_pdf.zamien([k / "umowa.docx"], k / "tmp").pliki[k / "umowa.docx"]
-print("dokument:", ZDANIE in " ".join(PdfReader(pdf).pages[0].extract_text().split()))
+karta = None
 
 
 class Strona(BaseHTTPRequestHandler):
     def do_GET(self):
+        plik = self.path == "/faktura"
         self.send_response(200)
-        self.send_header("content-type", "text/html; charset=utf-8")
+        self.send_header("content-type", "application/pdf" if plik else "text/html; charset=utf-8")
+        if plik:
+            self.send_header("content-disposition", 'attachment; filename="faktura.pdf"')
         self.end_headers()
-        self.wfile.write(b"<p id=p></p><script>p.innerText = 'strona ' + 6 * 7</script>")
+        self.wfile.write(
+            b"tresc faktury" if plik else
+            b"<p id=p></p><a id=a href=/faktura></a><script>p.innerText = 'strona ' + 6 * 7</script>"
+        )
 
     def log_message(self, *a):
         pass
@@ -70,15 +70,67 @@ class Strona(BaseHTTPRequestHandler):
 s = HTTPServer(("127.0.0.1", 0), Strona)
 threading.Thread(target=s.serve_forever, daemon=True).start()
 o = serwer.OknoSerwera(znajdz(), k / "profil")
-karta = o.karta()
-o.nawiguj(karta, f"http://127.0.0.1:{s.server_address[1]}/")
-r = o.polecenie_karty(karta, "Runtime.evaluate", {"expression": "document.body.innerText", "returnByValue": True})
-print("przegladarka:", r["result"]["value"].strip())
-print("piaskownica przegladarki:", "--no-sandbox" not in o.argv())
-o.zamknij()
-import shutil
-shutil.rmtree(k, ignore_errors=True)
+
+
+def js(co):
+    r = o.polecenie_karty(karta, "Runtime.evaluate", {"expression": co, "returnByValue": True, "userGesture": True})
+    return r["result"].get("value")
+
+
+def program():
+    w = komputer.uruchom("import os; print(6 * 7, os.path.exists('/dane/openkamil.db'))", k)
+    return f"{w.kod_wyjscia} {w.wyjscie.strip()}"
+
+
+def dokument():
+    d = docx.Document()
+    d.add_paragraph(ZDANIE)
+    d.save(k / "umowa.docx")
+    (k / "tmp").mkdir()
+    pdf = na_pdf.zamien([k / "umowa.docx"], k / "tmp").pliki[k / "umowa.docx"]
+    return ZDANIE in " ".join(PdfReader(pdf).pages[0].extract_text().split())
+
+
+def przegladarka():
+    global karta
+    karta = o.karta()
+    o.nawiguj(karta, f"http://127.0.0.1:{s.server_address[1]}/")
+    return f"{js('p.innerText')}, w piaskownicy: {'--no-sandbox' not in o.argv()}"
+
+
+def pobranie():
+    if karta is None:
+        return "nie ma strony, z której można pobrać"
+    js("a.click()")
+    do = time.monotonic() + 20
+    while time.monotonic() < do:
+        for n in o.uwagi(karta).get("pobrania", []):
+            if n["stan"] != "zapisano":
+                return f"{n['stan']}: {n.get('powod')}"
+            plik = Path(n["plik"])
+            tresc = plik.read_text()
+            plik.unlink()
+            return f"{tresc} w {plik.parent}"
+        time.sleep(0.3)
+    return "nie ma notatki o pliku"
+
+
+try:
+    for czesc in (program, dokument, przegladarka, pobranie):
+        try:
+            print(f"{czesc.__name__}:", czesc(), flush=True)
+        except Exception as e:
+            print(f"{czesc.__name__}: {type(e).__name__}:", " ".join(str(e).split())[-600:], flush=True)
+finally:
+    o.zamknij()
+    shutil.rmtree(k, ignore_errors=True)
 """
+RUSZA = {
+    "program: 0 42 False",
+    "dokument: True",
+    "przegladarka: strona 42, w piaskownicy: True",
+    "pobranie: tresc faktury w /dane/dom/Downloads/Kamil",
+}
 
 # Root w kontenerze (Kamil nim nie jest) i to, co Docker zasłaniał, zanim daliśmy systempaths=unconfined. Tylko otwiera.
 ZAMKNIETE = """
@@ -217,8 +269,11 @@ class ProbaUbuntu(Proba):
         t = w_kamilu(PIASKOWNICE)
         for w in t.splitlines():
             pisz(f"  {w}")
-        chce = {"program: 0 42 False", "dokument: True", "przegladarka: strona 42", "piaskownica przegladarki: True"}
-        dobrze(f"{kiedy}: program, dokument i strona ruszają w piaskownicach", chce <= set(t.splitlines()))
+        zle = [w for w in t.splitlines() if w not in RUSZA]
+        dobrze(
+            f"{kiedy}: program, dokument, strona i pobranie pliku działają {'; '.join(zle)}",
+            set(t.splitlines()) >= RUSZA,
+        )
 
     def drugi_telefon(self) -> None:
         t = self.na_maszynie("openkamil polacz")
@@ -253,7 +308,6 @@ class ProbaUbuntu(Proba):
             "to ten sam kontener po nowym starcie",
             self.stan()["od"] != przed["od"] and self.stan()["id"] == przed["id"],
         )
-        self.piaskownice("po starcie")
 
     def nic_nie_zostalo(self) -> None:
         zostalo = [p for p in SLADY if os.path.lexists(p)]
@@ -269,22 +323,65 @@ class ProbaUbuntu(Proba):
         dobrze("Docker został i działa")
 
     def scenariusz(self) -> None:
-        self.przygotuj()
-        self.przerwana_i_dokonczona()
-        self.zamkniecie()
-        self.piaskownice("po instalacji")
-        self.drugi_telefon()
-        self.codzienne()
-        self.restart_uslug()
-        self.aktualizacje()
-        self.piaskownice("po aktualizacji")
-        self.ataki()
-        self.druga_instalacja()
-        self.usun_wszystko()
-        self.nic_nie_zostalo()
-        # Człowiek bez okna aplikacji, na maszynie, na której Docker już jest.
-        self.na_maszynie(BEZ_OKNA)
-        self.drugi_telefon_bez_okna()
+        """Bez instalacji nie ma czego próbować. Każdy następny krok jest osobny: po awarii stawiamy Kamila na nogi i idziemy
+        dalej, a na końcu jest lista wszystkich awarii. Jedna wystarczy, żeby próba nie przeszła."""
+        self.awarie: list[str] = []
+        if self.krok("instalacja", self.przygotuj, self.przerwana_i_dokonczona):
+            kroki = [
+                ("zamknięcie kontenera", self.zamkniecie),
+                ("piaskownice po instalacji", lambda: self.piaskownice("po instalacji")),
+                ("drugi telefon", self.drugi_telefon),
+                ("codzienne", self.codzienne),
+                ("restart", self.restart_uslug),
+                ("piaskownice po starcie", lambda: self.piaskownice("po starcie")),
+                ("aktualizacje", self.aktualizacje),
+                ("piaskownice po aktualizacji", lambda: self.piaskownice("po aktualizacji")),
+                ("ataki", self.ataki),
+            ]
+            while kroki:
+                nazwa, co = kroki.pop(0)
+                if not self.krok(nazwa, co) and not self.krok(f"powrót po awarii ({nazwa})", self.postaw):
+                    break
+            if kroki:
+                pisz(f"nie sprawdzone, bo Kamil nie wstał: {', '.join(n for n, _ in kroki)}")
+            self.krok("druga instalacja i kopia", self.druga_instalacja)
+            if self.krok("odinstalowanie", self.usun_wszystko, self.nic_nie_zostalo):
+                # Człowiek bez okna aplikacji, na maszynie, na której Docker już jest.
+                self.krok("od zera bez okna", lambda: self.na_maszynie(BEZ_OKNA), self.drugi_telefon_bez_okna)
+        if self.awarie:
+            pisz(f"awarie: {len(self.awarie)}")
+            for a in self.awarie:
+                pisz(f"  {a}")
+            raise SystemExit(1)
+
+    def krok(self, nazwa: str, *co: Callable[[], object]) -> bool:
+        try:
+            for c in co:
+                c()
+        except (Exception, SystemExit) as e:
+            self.awarie.append(f"{nazwa}: {e}")
+            pisz(f"AWARIA  {self.awarie[-1]}")
+            self.dziennik()
+            return False
+        return True
+
+    def postaw(self) -> None:
+        """Po awarii: system, rejestr i Kamil w stanie, od którego może zacząć następny krok."""
+        (self.rejestr / "podmien").unlink(missing_ok=True)
+        if os.path.exists(SLADY[2]):
+            subprocess.run(["apparmor_parser", "-r", SLADY[2]], check=True)
+        subprocess.run(["systemctl", "start", "docker"], check=True)
+        try:
+            self.telefon.ping(20)
+            return
+        except SystemExit:
+            pisz("Kamil nie odpowiada, uruchamiam go od nowa")
+        if os.path.exists(SLADY[1]):
+            self.na_maszynie("openkamil start", None)
+        else:
+            self.wydaj("proba4")
+            self.na_maszynie(BEZ_OKNA, None)
+        self.telefon.ping()
 
     def drugi_telefon_bez_okna(self) -> None:
         link = re.search(r"https://openkamil\.com/start/#para=\S+", self.na_maszynie("openkamil polacz"))
@@ -299,7 +396,11 @@ class ProbaUbuntu(Proba):
             ["journalctl", "-u", "docker", "-n", "40", "--no-pager"],
         ):
             print("$", *a, flush=True)
-            r = subprocess.run(a, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors="replace")
+            try:
+                r = subprocess.run(a, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors="replace")
+            except OSError as e:  # np. Docker jeszcze się nie zainstalował
+                print(e, flush=True)
+                continue
             print(re.sub(r"#para=\S+", "#para=…", r.stdout), flush=True)
 
 
@@ -315,8 +416,6 @@ def main() -> int:
         p.scenariusz()
         dobra = True
     finally:
-        if not dobra:
-            p.dziennik()
         for x in p.procesy:
             x.terminate()
         pisz("wszystko działa" if dobra else "próba nie przeszła")

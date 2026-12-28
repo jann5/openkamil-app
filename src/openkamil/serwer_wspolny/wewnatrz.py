@@ -4,7 +4,7 @@
 POWODY) na wyjściu błędów. Program na maszynie dostaje wyłącznie wynik: parę kluczy zaszyfrowaną dla przeglądarki, kopię jako
 strumień, „działa” albo „nie działa”.
 
-W kopii nie ma logowania do AI, sesji przeglądarki, połączonych urządzeń ani pobranych programów: po odtworzeniu człowiek
+W kopii nie ma logowania do AI, sesji przeglądarki, połączonych urządzeń, pobranych programów ani ich ustawień: po odtworzeniu człowiek
 loguje się i łączy telefon od nowa, a urządzenie odłączone po zrobieniu kopii nie wraca ani na chwilę. Reszta wraca gotowa
 do pracy: z prawem do uruchamiania, pustymi folderami i dowiązaniami, które nie wychodzą poza katalog danych."""
 
@@ -40,6 +40,9 @@ POMIJANE = re.compile(
     r"konta|konta-pokaz|telefon\.json|programy|kopie-danych|mowa|niedokonczone|ekran|przegladarka-profil.*|"
     r"przegladarki.*\.json|slack_odebrane|\.kopia-robocza|\.proba-kopii|\.paczka-robocza|lost\+found"
 )
+# Folder domowy programów (HOME z obrazu serwera). Do kopii idą pliki człowieka, np. pobrane w przeglądarce. Ukryte rzeczy
+# to pamięć podręczna i raporty awarii, a w raporcie awarii Chromium bywa treść otwartej strony.
+DOM = "dom"
 W_CALOSCI = 16 * 1024 * 1024  # mniejszy plik czytamy naraz, więc nie zmieni się w połowie
 ZAPAS = 500 * 1024 * 1024
 # Długie czynności i ich foldery robocze. Idą po jednej; ta, której nikt już nie słucha, ma zniknąć razem z folderem.
@@ -173,6 +176,9 @@ def _wpisy(katalog: Path) -> Iterator[Path]:
         if Path(gora) == katalog:
             foldery[:] = [f for f in foldery if not POMIJANE.fullmatch(f)]
             pliki = [f for f in pliki if not POMIJANE.fullmatch(f)]
+        elif Path(gora) == katalog / DOM:
+            foldery[:] = [f for f in foldery if not f.startswith(".")]
+            pliki = [f for f in pliki if not f.startswith(".")]
         foldery.sort()
         yield from (Path(gora) / n for n in foldery)
         yield from (Path(gora) / n for n in sorted(pliki) if not n.endswith(("-wal", "-shm", "-journal")))

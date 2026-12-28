@@ -25,4 +25,7 @@ COPY --from=node /usr/local/lib/node_modules/npm /opt/node/lib/node_modules/npm
 RUN ln -s /opt/node/bin/node /usr/local/bin/node \
     && ln -s /opt/node/lib/node_modules/npm/bin/npm-cli.js /usr/local/bin/npm \
     && ln -s /opt/node/lib/node_modules/npm/bin/npx-cli.js /usr/local/bin/npx
+# Folder domowy na wolumenie: dom z obrazu (/app) jest tylko do odczytu, a Chromium bez zapisu w nim nie rusza i pliki
+# pobrane kliknięciem nie mają gdzie trafić. Tu, a nie w poleceniu startu, żeby było tak samo w Compose i w `docker exec`.
+ENV HOME=/dane/dom
 USER kamil
