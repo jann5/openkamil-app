@@ -2,12 +2,15 @@
 
 import subprocess
 import sys
+import threading
+import urllib.error
 from pathlib import Path
 
 import pytest
 
 pytest.importorskip("pty")
 sys.path.append(str(Path(__file__).resolve().parents[1] / "deploy/wlasny/proba"))
+import proba as wspolna  # noqa: E402
 import proba_ubuntu  # noqa: E402
 
 KROKI = (
@@ -81,3 +84,35 @@ def test_skrypt_do_kontenera_jest_poprawny_i_mowi_o_kazdej_czesci():
     czesci = {w.split(":")[0] for w in proba_ubuntu.RUSZA}
     assert czesci == {"program", "dokument", "przegladarka", "pobranie"}
     assert all(f"def {c}()" in proba_ubuntu.PIASKOWNICE for c in czesci)
+
+
+def test_czeka_na_kontrole_zdrowia_i_mowi_ile(monkeypatch, capsys):
+    stany = iter(["starting", "starting", "healthy"])
+    monkeypatch.setattr(wspolna, "docker", lambda *a: next(stany))
+    monkeypatch.setattr(wspolna.time, "sleep", lambda s: None)
+    object.__new__(proba_ubuntu.ProbaUbuntu).gotowy()
+    assert "czekałem 0 s" in capsys.readouterr().out and not list(stany)
+
+
+@pytest.mark.parametrize("stan", ["starting", "unhealthy"])
+def test_po_czasie_brak_zdrowia_dalej_jest_awaria(monkeypatch, stan):
+    monkeypatch.setattr(wspolna, "docker", lambda *a: stan)
+    monkeypatch.setattr(wspolna.time, "sleep", lambda s: None)
+    with pytest.raises(SystemExit, match=stan):
+        object.__new__(proba_ubuntu.ProbaUbuntu).gotowy(0.05)
+
+
+def test_okno_milczy_gdy_przekaznik_zgasl(monkeypatch):
+    okno, razy = object.__new__(wspolna.Okno), []
+    okno.id, okno.stany, okno.koniec = "x", [], threading.Event()
+    monkeypatch.setattr(okno.koniec, "wait", lambda s: len(razy) == 2)
+
+    def http(*_):
+        razy.append(1)
+        raise urllib.error.URLError(ConnectionRefusedError())
+
+    monkeypatch.setattr(wspolna, "http", http)
+    okno._patrz()
+    assert len(razy) == 2 and not okno.stany
+    with pytest.raises(SystemExit, match="nie doczekało się"):  # brak stanu dalej jest awarią
+        okno.czekaj("polaczony", czas=0)

@@ -19,7 +19,7 @@ from openkamil.serwer_wspolny.kontener import BladDockera, Kontener
 from openkamil.serwer_wspolny.obraz import ZlyObraz
 
 from . import wydanie
-from .instalator import ZNANE, Instalator, Zmiana, klopot
+from .instalator import ZNANE, Instalator, Zmiana, klopot, sprawdz_czy_docker_dziala, stan_po_starcie
 from .maszyna import Klopot, Maszyna, dane
 from .skrzynka import Skrzynka, ZlyKod
 from .terminal import m, mow, ustaw_jezyk
@@ -33,6 +33,7 @@ PO_ANGIELSKU = {
     "uninstall": "odinstaluj",
 }
 CZAS_KOPII_S = 4 * 3600
+CZEKAM_NA_SIEC_S = 15  # tyle po starcie Kamil dostaje na połączenie z openkamil.com
 
 
 class Przerwano(BaseException):
@@ -204,10 +205,15 @@ def _polacz(maszyna: Maszyna) -> int:
 
 def _status(maszyna: Maszyna) -> int:
     k = maszyna.kontener()
-    stan, wersja = k.stan(), _wersja(maszyna)
+    sprawdz_czy_docker_dziala(k)
+    wstawal = k.stan() == "wstaje"
+    stan, wersja = stan_po_starcie(k), _wersja(maszyna)
     pl, en = {
         "dziala": ("działa", "running"),
-        "wstaje": ("uruchamia się", "starting"),
+        "wstaje": (
+            "dalej się uruchamia. Sprawdź za minutę: sudo openkamil status",
+            "still starting. Check again in a minute: sudo openkamil status",
+        ),
         "stoi": ("zatrzymany (sudo openkamil start)", "stopped (sudo openkamil start)"),
         "brak": ("nie ma go (sudo openkamil start)", "missing (sudo openkamil start)"),
         "zly_klucz": ("nie wstaje: klucz nie pasuje do danych", "not starting: the key does not match the data"),
@@ -222,7 +228,9 @@ def _status(maszyna: Maszyna) -> int:
     polaczony = False
     if stan == "dziala":
         with contextlib.suppress(BladDockera, ValueError, KeyError):
-            siec = k.w_srodku("lacznosc")
+            do = time.monotonic() + (CZEKAM_NA_SIEC_S if wstawal else 0)
+            while (siec := k.w_srodku("lacznosc"))["urzadzen"] and not siec["polaczony"] and time.monotonic() < do:
+                time.sleep(1)
             polaczony = siec["polaczony"]
             if siec["urzadzen"]:
                 mow(

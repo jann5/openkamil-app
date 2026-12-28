@@ -264,6 +264,7 @@ class ProbaUbuntu(Proba):
         )
 
     def piaskownice(self, kiedy: str) -> None:
+        self.gotowy()
         t = self.na_maszynie("openkamil status")
         dobrze(f"{kiedy}: status nie zgłasza kłopotu z programami", "Programy i strony" not in t)
         t = w_kamilu(PIASKOWNICE)
@@ -291,6 +292,12 @@ class ProbaUbuntu(Proba):
         subprocess.run(["systemctl", "restart", "docker"], check=True)
         self.telefon.ping()
         dobrze("restart Dockera: Kamil wstał sam", self.stan()["od"] != przed["od"])
+        # Bez czekania na kontrolę zdrowia: człowiek wpisuje polecenie zaraz po starcie i ma dostać prawdziwą odpowiedź.
+        t = self.na_maszynie("openkamil aktualizuj")
+        dobrze(
+            "aktualizacja zaraz po starcie: jest najnowsza wersja, Kamil nieruszony",
+            "najnowszą wersję" in t and self.stan()["id"] == przed["id"],
+        )
 
         przed = self.stan()
         uslugi = ["docker.socket", "docker.service", "containerd.service"]
@@ -308,6 +315,9 @@ class ProbaUbuntu(Proba):
             "to ten sam kontener po nowym starcie",
             self.stan()["od"] != przed["od"] and self.stan()["id"] == przed["id"],
         )
+        t = self.na_maszynie("openkamil status")
+        dobrze("status zaraz po starcie: działa i jest połączony", "działa" in t and "jest połączenie" in t)
+        self.gotowy()
 
     def nic_nie_zostalo(self) -> None:
         zostalo = [p for p in SLADY if os.path.lexists(p)]
@@ -373,7 +383,7 @@ class ProbaUbuntu(Proba):
         subprocess.run(["systemctl", "start", "docker"], check=True)
         try:
             self.telefon.ping(20)
-            return
+            return self.gotowy()
         except SystemExit:
             pisz("Kamil nie odpowiada, uruchamiam go od nowa")
         if os.path.exists(SLADY[1]):
@@ -382,6 +392,7 @@ class ProbaUbuntu(Proba):
             self.wydaj("proba4")
             self.na_maszynie(BEZ_OKNA, None)
         self.telefon.ping()
+        self.gotowy()
 
     def drugi_telefon_bez_okna(self) -> None:
         link = re.search(r"https://openkamil\.com/start/#para=\S+", self.na_maszynie("openkamil polacz"))

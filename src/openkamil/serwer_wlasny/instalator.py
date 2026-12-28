@@ -7,11 +7,12 @@ from __future__ import annotations
 import json
 import shutil
 import subprocess
+import time
 from pathlib import Path
 
 from openkamil.serwer_wspolny.aktualizacja import Aktualizacja, NieWstala
 from openkamil.serwer_wspolny.centrala import BladSieci, Centrala
-from openkamil.serwer_wspolny.kontener import BladDockera
+from openkamil.serwer_wspolny.kontener import BladDockera, Kontener
 from openkamil.serwer_wspolny.obraz import Obraz, ZlyObraz
 
 from . import wydanie
@@ -22,6 +23,7 @@ from .terminal import mow
 DYSK_NA_BAJT = 4  # pobrane warstwy, rozpakowany obraz i miejsce na poprzednią wersję
 STABILNA_PIERWSZA_S = 10
 WSTAJE_S = 600  # domowy serwer na wolnym dysku potrzebuje więcej niż nasza maszyna
+CZEKAM_NA_START_S = 60  # tyle polecenie czeka na Kamila, który właśnie wstaje
 
 
 class Zmiana(Aktualizacja):
@@ -94,6 +96,36 @@ def klopot(e: Exception) -> Klopot:
 
 
 ZNANE = (BladSieci, BladDockera, ZlyObraz, NieWstala)
+
+
+def sprawdz_czy_docker_dziala(k: Kontener) -> None:
+    """Przy wyłączonym Dockerze kontenera nie widać, a to nie znaczy, że go nie ma."""
+    try:
+        k.docker("version", "--format", "{{.Server.Version}}")
+    except BladDockera:
+        raise Klopot(
+            "docker_nie_dziala",
+            "Docker na tym serwerze nie działa, więc Kamil też nie. Włączysz go: sudo systemctl start docker",
+            "Docker is not running on this server, so neither is Kamil. To start it: sudo systemctl start docker",
+        ) from None
+
+
+def stan_po_starcie(k: Kontener) -> str:
+    """Stan Kamila, a gdy właśnie wstaje, to chwilę później. Docker sprawdza zdrowie co kilkanaście sekund, więc długo mówi
+    „wstaje” o Kamilu, który już pracuje. Dlatego pytamy też samego Kamila. Po czasie zostaje `wstaje`."""
+    if (stan := k.stan()) != "wstaje":
+        return stan
+    mow("Kamil się uruchamia, chwilę czekam.", "Kamil is starting, waiting a moment.")
+    do = time.monotonic() + CZEKAM_NA_START_S
+    while stan == "wstaje" and time.monotonic() < do:
+        try:
+            if k.w_srodku("zdrowie", czas=30)["dziala"] is True:
+                return "dziala"
+        except (BladDockera, ValueError, KeyError):
+            pass  # jeszcze nie odpowiada
+        time.sleep(2)
+        stan = k.stan()
+    return stan
 
 
 class Instalator:
@@ -186,6 +218,7 @@ class Instalator:
 
     def aktualizuj(self) -> str | None:
         """Nowe narzędzia ma wgrać wołający (zwraca ich plik), bo to one wiedzą, jak wgrać nowy obraz. None: gotowe."""
+        sprawdz_czy_docker_dziala(self.m.kontener())
         try:
             w = wydanie.najnowsze(self.c, dane("podpisujacy"), self.m.stan["numer"], self.m.robocze)
             if w.narzedzia != skrot(self.m.narzedzia):
@@ -193,7 +226,7 @@ class Instalator:
                 wydanie.pobierz_narzedzia(self.c, w, nowe)
                 self.m.zainstaluj_polecenie(nowe.read_bytes())
                 return str(self.m.narzedzia)
-            if w.obraz == self.m.stan.get("obraz") and self.m.kontener().stan() == "dziala":
+            if w.obraz == self.m.stan.get("obraz") and stan_po_starcie(self.m.kontener()) == "dziala":
                 mow(f"Masz najnowszą wersję ({w.wersja}).", f"You have the newest version ({w.wersja}).")
                 return None
             self.wgraj(w)

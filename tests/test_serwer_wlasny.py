@@ -18,6 +18,7 @@ import subprocess
 import sys
 import tempfile
 import threading
+import time
 import zipfile
 from pathlib import Path
 
@@ -442,6 +443,64 @@ def test_status_mowi_prawde(t, capfd):
     assert t.openkamil("status") == 1
     wyszlo = capfd.readouterr().out
     assert "brak połączenia" in wyszlo and "nowsza wersja 2" in wyszlo
+
+
+WSTAJE = {"Health": {"Status": "starting"}}
+
+
+def test_zaraz_po_starcie_status_i_aktualizacja_pytaja_samego_kamila(t, capfd):
+    """Docker mówi jeszcze „starting”, a Kamil już odpowiada: człowiek dostaje prawdę, a nie „uruchamia się”."""
+    assert t.instaluj() == 0
+    t.docker_ustaw(stan=WSTAJE)
+    ile = t.polecenia_dockera().count("--detach")
+    capfd.readouterr()
+    assert t.openkamil("status") == 0
+    wyszlo = capfd.readouterr().out
+    assert "chwilę czekam" in wyszlo and "Kamil 1: działa" in wyszlo and "jest połączenie" in wyszlo
+    assert t.openkamil("aktualizuj") == 0 and "Masz najnowszą wersję" in capfd.readouterr().out
+    assert t.polecenia_dockera().count("--detach") == ile  # działającego Kamila nie stawia od nowa
+
+
+def test_status_czeka_az_kamil_wstanie_i_sie_polaczy(t, capfd, monkeypatch):
+    assert t.instaluj() == 0
+    t.docker_ustaw(stan=WSTAJE, chore=[OBRAZ["1"]], lacznosc={"polaczony": False, "urzadzen": 1})
+    spal = []
+
+    def spij(s):
+        spal.append(s)
+        if len(spal) == 2:
+            t.docker_ustaw(chore=[])
+        if len(spal) == 4:
+            t.docker_ustaw(lacznosc={"polaczony": True, "urzadzen": 1})
+
+    monkeypatch.setattr(time, "sleep", spij)
+    assert t.openkamil("status") == 0 and len(spal) == 4
+    assert "jest połączenie" in capfd.readouterr().out
+
+
+def test_kamil_ktory_nie_wstaje_nie_udaje_ze_dziala(t, capfd, monkeypatch):
+    assert t.instaluj() == 0
+    t.docker_ustaw(stan=WSTAJE, chore=[OBRAZ["1"]])
+    monkeypatch.setattr(instalator, "CZEKAM_NA_START_S", 0.5)
+    monkeypatch.setattr(time, "sleep", lambda s, spij=time.sleep: spij(0.1))
+    capfd.readouterr()
+    assert t.openkamil("status") == 1
+    wyszlo = capfd.readouterr().out
+    assert "dalej się uruchamia" in wyszlo and "działa" not in wyszlo
+    # Padł w czasie czekania: mówi o tym od razu.
+    monkeypatch.setattr(instalator, "CZEKAM_NA_START_S", 60)
+    monkeypatch.setattr(time, "sleep", lambda s: t.docker_ustaw(stan={"Running": True, "Restarting": True}))
+    assert t.openkamil("status") == 1 and "nie może się uruchomić" in capfd.readouterr().out
+
+
+@pytest.mark.parametrize("co", ["status", "aktualizuj"])
+def test_wylaczony_docker_to_nie_brak_kamila(t, capfd, co):
+    assert t.instaluj() == 0
+    capfd.readouterr()
+    (t.b / "bin/docker").write_text("#!/bin/sh\necho 'Cannot connect to the Docker daemon' >&2\nexit 1\n")
+    assert t.openkamil(co) == 1
+    wyszlo = "".join(capfd.readouterr())
+    assert "sudo systemctl start docker" in wyszlo and "nie ma go" not in wyszlo
 
 
 def test_status_mowi_czego_kamil_nie_zrobi_bez_profilu_apparmor(t, capfd, monkeypatch):

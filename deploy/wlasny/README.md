@@ -68,6 +68,7 @@ obraz warstwa po warstwie i porównuje kod z repozytorium co do bajtu).
 
 Same się nie dzieją. `openkamil status` mówi, że jest nowsza wersja, a `sudo openkamil aktualizuj` ją wgrywa. Przed zmianą
 powstaje migawka bazy. Gdy nowa wersja nie wstanie, wraca poprzednia razem z danymi sprzed zmiany.
+Zaraz po starcie komputera oba polecenia same czekają na Kamila, najwyżej minutę.
 W drodze przez Compose jest `docker compose pull && docker compose up -d` i nie ma samodzielnego powrotu.
 
 ## Konta AI i własny model

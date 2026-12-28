@@ -106,7 +106,10 @@ class Okno:
 
     def _patrz(self) -> None:
         while not self.koniec.wait(1):
-            status, t = http("GET", f"/przekaznik/skrzynka/{self.id}")
+            try:
+                status, t = http("GET", f"/przekaznik/skrzynka/{self.id}")
+            except OSError:  # przekaźnik zgasł, zwykle na końcu próby; o brakującym stanie powie czekaj()
+                continue
             if status != 200 or not t["dane"]:
                 continue
             b = base64.urlsafe_b64decode(t["dane"] + "=" * (-len(t["dane"]) % 4))
@@ -332,6 +335,15 @@ class Proba:
             "restart": d["HostConfig"]["RestartPolicy"]["Name"],
             "id": d["Id"],
         }
+
+    def gotowy(self, czas: float = 90) -> None:
+        """Czeka, aż Docker uzna Kamila za zdrowego. Telefon rozmawia z nim wcześniej, bo Docker pyta co kilkanaście sekund."""
+        od = time.monotonic()
+        while (s := docker("inspect", "--format", "{{.State.Health.Status}}", "openkamil")) != "healthy":
+            if time.monotonic() - od > czas:
+                dobrze(f"kontrola zdrowia kontenera przeszła w {czas:.0f} s, a jest „{s}”", False)
+            time.sleep(1)
+        dobrze(f"kontrola zdrowia kontenera przeszła, czekałem {time.monotonic() - od:.0f} s")
 
     def szukaj_kodu(self, kod: str, stop: threading.Event, slady: list[str]) -> None:
         """Co chwilę: czy kod widać na liście procesów albo w czyimś środowisku. Wzór idzie wejściem, nie w poleceniu."""
