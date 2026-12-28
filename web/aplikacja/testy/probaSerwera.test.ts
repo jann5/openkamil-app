@@ -21,17 +21,43 @@ test('odliczanie i wygaśnięcie idą według zegara skrzynki, nie naszego', () 
   assert.equal(zegar(p, T0), '15:00');
   assert.equal(zegar(p, T0 + 28_000), '14:32');
   assert.equal(etap(p, T0 + 15 * MIN - 1), 'czekam');
-  assert.equal(etap(p, T0 + 15 * MIN), 'wygaslo');
+  assert.equal(etap(p, T0 + 15 * MIN), 'sprawdzam');
   assert.equal(zegar(p, T0 + 20 * MIN), '0:00');
-  // Chwilę po czasie pytamy jeszcze raz: ktoś mógł wkleić polecenie w ostatniej sekundzie.
-  assert.equal(pytacDalej(p, T0 + 15 * MIN + 1000), true);
-  assert.equal(pytacDalej(p, T0 + 16 * MIN), false);
+  // Odpowiedź sprzed terminu nie wystarcza: ktoś mógł wkleić polecenie w ostatniej sekundzie.
+  const przed = przyjmij(p, skrzynka(T0 + 15 * MIN - 1), null, T0 + 15 * MIN - 1);
+  assert.equal(pytacDalej(przed, T0 + 15 * MIN), true);
+  const po = przyjmij(przed, skrzynka(T0 + 15 * MIN), null, T0 + 15 * MIN);
+  assert.equal(etap(po, T0 + 15 * MIN), 'wygaslo');
+  assert.equal(pytacDalej(po, T0 + 15 * MIN), false);
+  assert.equal(wToku(probaZPamieci(JSON.stringify(po)), T0 + 60 * MIN), false);
 });
 
 test('polecenie ruszone na czas nie wygasa w połowie instalacji', () => {
   const p = przyjmij(start(), skrzynka(T0 + 14 * MIN, true), wpis({ stan: 'instaluje', krok: 'docker', procent: null }), T0 + 14 * MIN);
   assert.equal(etap(p, T0 + 40 * MIN), 'instaluje');
   assert.equal(pytacDalej(p, T0 + 40 * MIN), true);
+});
+
+test('wolne łącze: po 50 minutach i po 5 godzinach okno dalej pokazuje instalację, także otwarte na nowo', () => {
+  const p = przyjmij(start(), skrzynka(T0 + 14 * MIN, true), wpis({ stan: 'instaluje', krok: 'pobieram', procent: 1 }), T0 + 14 * MIN);
+  for (const po of [50 * MIN, 300 * MIN]) {
+    const wrocil = probaZPamieci(JSON.stringify(p));
+    assert.ok(wToku(wrocil, T0 + po) && pytacDalej(wrocil, T0 + po));
+    assert.equal(etap(wrocil, T0 + po), 'instaluje');
+    // Link liczy swój czas od końca instalacji, a nie od skopiowania polecenia.
+    const koniec = przyjmij(wrocil, skrzynka(T0 + po, true), wpis({ nr: 9, stan: 'polaczony', nazwa: '', adres: ADRES, wazneDo: (T0 + po + PRZESUNIECIE + 10 * MIN) / 1000, wersja: '1' }), T0 + po);
+    assert.deepEqual(doOtwarcia(koniec, T0 + po + 9 * MIN), { adres: ADRES, para: PARA });
+  }
+});
+
+test('okno spało, gdy polecenie ruszyło: po powrocie pyta skrzynkę i pokazuje instalację, a nie „wygasło”', () => {
+  const zapis = probaZPamieci(JSON.stringify(start()));
+  const t = T0 + 50 * MIN;
+  assert.ok(wToku(zapis, t) && pytacDalej(zapis, t));
+  assert.equal(etap(zapis, t), 'sprawdzam');
+  assert.equal(etap(przyjmij(zapis, skrzynka(t, true), wpis({ nr: 100, stan: 'instaluje', krok: 'pobieram', procent: 70 }), t), t), 'instaluje');
+  // Zajęta, ale wpisu nie da się odczytać: to dalej instalacja.
+  assert.equal(etap(przyjmij(zapis, skrzynka(t, true), null, t), t), 'instaluje');
 });
 
 test('stary albo powtórzony wpis nie cofa okna', () => {

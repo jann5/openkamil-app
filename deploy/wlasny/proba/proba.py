@@ -130,13 +130,16 @@ class Okno:
             for s in self.stany:
                 if s["stan"] == stan and krok in (None, s.get("krok")):
                     return s
+                if s["stan"] == "blad":  # po błędzie nic już nie przyjdzie
+                    raise SystemExit(f"okno czekało na stan {stan}, a przyszedł błąd {s['powod']}")
             time.sleep(0.3)
-        raise SystemExit(f"okno nie doczekało się stanu {stan}")
+        raise SystemExit(f"okno nie doczekało się stanu {stan} przez {czas:.0f} s")
 
     def polecenie(self) -> str:
         return f"{{ echo OPENKAMIL_KOD={self.kod} OPENKAMIL_JEZYK=pl; {POBIERZ} || echo exit 1; }} | bash\n"
 
 
+INSTALACJA_DOCKERA_S = 15 * 60  # paczki Ubuntu bywają wolne: 74 MB szło raz 5 minut
 POBIERZ = f"curl -fsSL {ADRES}/serwer.sh"
 BEZ_OKNA = f"{{ echo OPENKAMIL_JEZYK=pl; {POBIERZ}; }} | bash\n"
 
@@ -374,8 +377,10 @@ class Proba:
     def przerwana_i_dokonczona(self) -> None:
         okno = Okno()
         w = threading.Thread(target=self.na_maszynie, args=(okno.polecenie(), None))
+        od = time.monotonic()
         w.start()
-        okno.czekaj("instaluje", "pobieram", 300)
+        okno.czekaj("instaluje", "pobieram", INSTALACJA_DOCKERA_S)
+        dobrze(f"przygotowanie serwera razem z Dockerem trwało {time.monotonic() - od:.0f} s")
         time.sleep(4)
         self.na_maszynie("pkill -INT -f '^python3 -I .*openkamil.pyz instaluj'")
         w.join()

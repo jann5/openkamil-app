@@ -74,6 +74,11 @@ export const wlasnySerwer: Slownik['wlasnySerwer'] = {
       inny: 'Could not reach openkamil.com. Try again in a moment.',
       inaczej: 'You can also paste this command on the server. The terminal will then show the progress and the link to Kamil.',
     },
+    sprawdzam: {
+      tytul: 'Checking on the installation',
+      intro: 'This takes a moment.',
+      bezLacznosci: 'This window cannot reach openkamil.com right now. I keep trying. If the installation has already started, it carries on without it.',
+    },
     wygaslo: {
       tytul: 'This command has expired',
       intro: 'Nobody ran it in time. Nothing has changed on the server.',

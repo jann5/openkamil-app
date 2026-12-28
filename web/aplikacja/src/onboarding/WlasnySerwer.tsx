@@ -353,6 +353,15 @@ function Linux({ proba, onWroc, onDocker, onPlatny }: { proba: ZywaProba; onWroc
       </Rama>
     );
 
+  if (e === 'sprawdzam')
+    return (
+      <Rama {...wspolne} tytul={L.sprawdzam.tytul} intro={L.sprawdzam.intro}>
+        <p role="status" className="ok-sr-czekam">
+          <Spinner /> <span className={proba.bezSieci ? undefined : 'ok-sr'}>{proba.bezSieci ? L.sprawdzam.bezLacznosci : L.sprawdzam.tytul}</span>
+        </p>
+      </Rama>
+    );
+
   if (e === 'czekam') {
     const C = L.czekam;
     const tekst = polecenie(p.kod, jezyk);

@@ -16,6 +16,8 @@ export type Proba = {
   wpis: Wpis | null;
   /** Kiedy (nasz zegar) przyszedł ostatni nowy wpis. */
   kiedy: number;
+  /** Skrzynka powiedziała już po terminie, że nikt nie uruchomił polecenia. Od tej chwili nikt go nie uruchomi. */
+  nieuzyta?: true;
   /** Skrzynki już nie ma, a serwer nie zdążył się odezwać do końca. */
   zgubiona?: true;
 };
@@ -34,28 +36,30 @@ export const nowaProba = (kod: string, id: string, s: { teraz: number; kodDo: nu
 export function przyjmij(p: Proba, s: Skrzynka, wpis: Wpis | null, teraz: number): Proba {
   const nowy = wpis !== null && wpis.nr > (p.wpis?.nr ?? 0);
   const zajeta = p.zajeta || s.zajeta || nowy;
-  return { ...p, roznica: s.teraz - teraz, kodDo: s.kodDo || p.kodDo, zajeta, wpis: nowy ? wpis : p.wpis, kiedy: nowy || zajeta !== p.zajeta ? teraz : p.kiedy };
+  const kodDo = s.kodDo || p.kodDo;
+  const nieuzyta = !zajeta && s.teraz >= kodDo;
+  return { ...p, roznica: s.teraz - teraz, kodDo, zajeta, ...(nieuzyta && { nieuzyta }), wpis: nowy ? wpis : p.wpis, kiedy: nowy || zajeta !== p.zajeta ? teraz : p.kiedy };
 }
 
-export type Etap = 'czekam' | 'wygaslo' | 'instaluje' | 'uruchamia' | 'polaczony' | 'blad' | 'zgubiona';
+export type Etap = 'czekam' | 'sprawdzam' | 'wygaslo' | 'instaluje' | 'uruchamia' | 'polaczony' | 'blad' | 'zgubiona';
 
 const zostaloMs = (p: Proba, teraz: number) => p.kodDo - (teraz + p.roznica);
 
-/** Co pokazać. „Połączony” jest tylko z wpisu serwera, nigdy z domysłu. */
+/** Co pokazać. „Połączony” jest tylko z wpisu serwera, nigdy z domysłu. „Wygasło” też nie z samego zegara: okno mogło spać,
+ * gdy ktoś uruchomił polecenie, więc najpierw pyta skrzynkę. */
 export function etap(p: Proba, teraz: number): Etap {
   if (p.wpis?.stan === 'polaczony' || p.wpis?.stan === 'blad') return p.wpis.stan;
   if (p.zgubiona) return p.zajeta ? 'zgubiona' : 'wygaslo';
   if (p.wpis) return p.wpis.stan;
   if (p.zajeta) return 'instaluje';
-  return zostaloMs(p, teraz) <= 0 ? 'wygaslo' : 'czekam';
+  if (p.nieuzyta) return 'wygaslo';
+  return zostaloMs(p, teraz) <= 0 ? 'sprawdzam' : 'czekam';
 }
 
-/** Ile jeszcze zapas na polecenie wklejone w ostatniej chwili, zanim przestaniemy pytać o wygasły kod. */
-const PO_CZASIE_MS = 5_000;
 /** Czy jest jeszcze o co pytać skrzynkę. */
 export function pytacDalej(p: Proba, teraz: number): boolean {
   const e = etap(p, teraz);
-  return e === 'czekam' || e === 'instaluje' || e === 'uruchamia' || (e === 'wygaslo' && !p.zgubiona && zostaloMs(p, teraz) > -PO_CZASIE_MS);
+  return e === 'czekam' || e === 'sprawdzam' || e === 'instaluje' || e === 'uruchamia';
 }
 /** Czy ta próba nadal trwa albo czeka na człowieka: wtedy okno otwiera się od razu na niej. */
 export const wToku = (p: Proba | null, teraz: number): p is Proba => p !== null && etap(p, teraz) !== 'wygaslo';

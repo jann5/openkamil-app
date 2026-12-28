@@ -117,6 +117,35 @@ test('atak: wygasły kod nie zaczyna instalacji, a zaczęta trwa dalej i ma 24 g
   assert.deepEqual(obiekt().tabele(), [], 'po budziku nie zostaje nic');
 });
 
+test('wolne łącze: instalacja ruszona w 14. minucie trwa 5 godzin, a okno cały czas ją widzi i dostaje „połączony”', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: 1_000_000_000 });
+  // Rytm i limit wpisów z instalatora, żeby zmiana po jednej stronie nie przeszła bokiem.
+  const py = readFileSync(new URL('../../src/openkamil/serwer_wlasny/skrzynka.py', import.meta.url), 'utf8');
+  const pary = (wzor) => py.match(wzor).slice(1).map(Number);
+  const [czesto, rzadko] = pary(/^CO_ILE_S, PO_CZASIE_CO_ILE_S = (\d+), (\d+)/m);
+  const [czestych, najwyzej] = pary(/^CZESTE_WPISY, NAJWYZEJ_WPISOW = (\d+), (\d+)/m);
+
+  const { pytaj } = centrala();
+  const { kod_do } = await pytaj('POST');
+  zaMinut(t, 14);
+  const start = Date.now();
+  let nr = 1;
+  let nastepny = start;
+  for (; Date.now() < start + 5 * 3600_000; t.mock.timers.tick(5_000)) {
+    if (nr < najwyzej && Date.now() >= nastepny) {
+      assert.equal((await pytaj('POST', '/stan', wpis(nr))).status, 200, `wpis ${nr}`);
+      nr += 1;
+      nastepny = Date.now() + (nr <= czestych ? czesto : rzadko) * 1000;
+    }
+    const g = await pytaj('GET');
+    assert.deepEqual([g.status, g.zajeta, g.nr], [200, true, nr - 1]);
+  }
+  assert.ok(Date.now() > kod_do + 4 * 3600_000 && nr === najwyzej);
+  assert.equal((await pytaj('POST', '/stan', wpis(nr))).status, 200, 'ostatnie słowo instalatora ma zapas w limicie');
+  assert.equal((await pytaj('GET')).nr, nr);
+  assert.deepEqual([(await pytaj('POST', '/stan', wpis(nr + 1, B))).powod], ['zuzyty'], 'kod dalej jest jednorazowy');
+});
+
 test('limity: nowe skrzynki na adres, odczyty, wpisy, rozmiar i zły wpis', async () => {
   const { pytaj, obiekty } = centrala();
   await pytaj('POST');

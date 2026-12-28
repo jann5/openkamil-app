@@ -116,3 +116,52 @@ def test_okno_milczy_gdy_przekaznik_zgasl(monkeypatch):
     assert len(razy) == 2 and not okno.stany
     with pytest.raises(SystemExit, match="nie doczekało się"):  # brak stanu dalej jest awarią
         okno.czekaj("polaczony", czas=0)
+
+
+class Zegar:
+    """Czas idzie tylko wtedy, gdy ktoś śpi."""
+
+    def __init__(self):
+        self.t = 0.0
+
+    def monotonic(self):
+        return self.t
+
+    def sleep(self, s):
+        self.t += s
+
+
+@pytest.mark.parametrize("trwa", [299, 14 * 60])
+def test_wolny_serwer_paczek_nie_konczy_proby_a_czas_jest_w_dzienniku(monkeypatch, capsys, trwa):
+    zegar, p = Zegar(), object.__new__(wspolna.Proba)
+    monkeypatch.setattr(wspolna, "time", zegar)
+
+    class Okno(wspolna.Okno):
+        def __init__(self):
+            self.kod = "k"
+
+        @property
+        def stany(self):
+            return [{"stan": "instaluje", "krok": "docker" if zegar.t < trwa else "pobieram"}]
+
+    class Dalej(Exception):
+        pass
+
+    def na_maszynie(polecenie, *_):
+        if polecenie.startswith("pkill"):
+            raise Dalej
+
+    monkeypatch.setattr(wspolna, "Okno", Okno)
+    monkeypatch.setattr(p, "na_maszynie", na_maszynie, raising=False)
+    with pytest.raises(Dalej):
+        p.przerwana_i_dokonczona()
+    assert f"z Dockerem trwało {trwa} s" in capsys.readouterr().out
+
+
+def test_blad_instalatora_konczy_czekanie_od_razu(monkeypatch):
+    zegar, okno = Zegar(), object.__new__(wspolna.Okno)
+    monkeypatch.setattr(wspolna, "time", zegar)
+    okno.stany = [{"stan": "instaluje", "krok": "docker"}, {"stan": "blad", "powod": "brak_dockera"}]
+    with pytest.raises(SystemExit, match="brak_dockera"):
+        okno.czekaj("instaluje", "pobieram", 900)
+    assert zegar.t == 0 and okno.czekaj("blad")["powod"] == "brak_dockera"

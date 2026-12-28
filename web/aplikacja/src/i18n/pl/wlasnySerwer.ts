@@ -75,6 +75,12 @@ export const wlasnySerwer = {
       inny: 'Nie udało się połączyć z openkamil.com. Spróbuj za chwilę.',
       inaczej: 'Możesz też wkleić na serwerze to polecenie. Postęp i link do Kamila pokaże wtedy sam terminal.',
     },
+    /** Czas na uruchomienie minął, gdy okno spało: pytamy, czy ktoś zdążył. */
+    sprawdzam: {
+      tytul: 'Sprawdzam, co z instalacją',
+      intro: 'To potrwa chwilę.',
+      bezLacznosci: 'To okno nie ma teraz połączenia z openkamil.com. Próbuję dalej. Jeśli instalacja już ruszyła, trwa bez niego.',
+    },
     wygaslo: {
       tytul: 'To polecenie wygasło',
       intro: 'Nikt go nie uruchomił na czas. Na serwerze nic się nie zmieniło.',
