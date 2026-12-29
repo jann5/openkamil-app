@@ -72,7 +72,7 @@ export default function StronaKonta({ toast }: { toast: (t: string) => void }) {
     void odswiez().then(mail ? wczytaj : odswiezZmiane);
   };
   const usun = async () => {
-    const w = await zrodlo.usunKonto();
+    const w = await zrodlo.usunKonto(mail ?? zalozone?.mail);
     if (w.usuniete) toast(U.usunieto);
   };
   const tuKonto = zrodlo.okno ? undefined : kontoTutaj()?.urzadzenie;

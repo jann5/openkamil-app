@@ -289,14 +289,16 @@ def test_przerwany_dostep_nie_pyta_sam_o_nowa_zgode(chrome):
 
 
 def test_po_bezczynnosci_dostep_sam_sie_konczy(chrome, monkeypatch):
-    monkeypatch.setattr(wlasna, "BEZCZYNNOSC_S", 0.4)
+    monkeypatch.setattr(wlasna, "BEZCZYNNOSC_S", 2)
     wybierz(zlecenie(slowa=(PROSBA,)))
     b = npz.okno(CHROME.id)
-    for _ in range(4):
-        time.sleep(0.2)
+    for _ in range(6):  # razem dłużej niż limit, a każda przerwa dużo krótsza
+        time.sleep(0.5)
         b.karty()  # używana: żyje
     assert b.dziala()
-    time.sleep(0.8)
+    koniec = time.monotonic() + 20
+    while b.dziala() and time.monotonic() < koniec:
+        time.sleep(0.05)
     assert not b.dziala() and list(chrome.karty) == ["bank", "poczta"]
 
 

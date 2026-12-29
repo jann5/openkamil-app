@@ -41,7 +41,7 @@ export const aplikacja: Slownik['aplikacja'] = {
     ty: (uwaga: string) => `Change: ${uwaga}`,
     pracuje: 'Changing the draft',
     tytul: (tytul: string) => `Change: ${tytul}`,
-    wSlacku: 'I’m making the change in the same Slack conversation. The new draft will show up there and in “Waiting for your approval”.',
+    wSlacku: 'I’m making the change in the same Slack conversation. The new draft will show up there.',
     blad: (blad: string) => `I didn’t change the draft: ${blad}`,
   },
   czytam: 'Reading the task',

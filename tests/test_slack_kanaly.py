@@ -6,6 +6,7 @@ from datetime import UTC, datetime, timedelta
 import pytest
 
 from openkamil import instrukcja_kanalu, narzedzia, pamiec, pamiec_wyciaganie, szkice, tablica
+from openkamil.ai import api
 from openkamil.db import sesja
 from openkamil.db.modele import Meta
 from openkamil.kanaly import slack_dostep, slack_kanal, slack_nadawca, slack_wpis, slack_zarzadzaj
@@ -94,6 +95,28 @@ def test_bez_uprawnienia_kanal_nie_powstaje_i_nic_nie_udaje(slack):
     slack.zakresy = {"channels:manage"}
     brak = nie(praca("załóż prywatny kanał kadry"), KANAL, zaloz="kadry", prywatny=True, temat="Umowy")
     assert "nie powstał" in brak and "groups:write" in brak and "/invite @kamil" in brak and len(slack.kanaly) == 3
+
+
+def test_okno_wie_czego_brakuje_i_po_zgodzie_od_razu_przestaje_prosic(slack, monkeypatch):
+    monkeypatch.setattr(api, "_klient_slacka", lambda: slack)
+    slack.zakresy = {"pins:read"}
+    assert api.slack_uprawnienia() == {"brakuje": ["channels:join", "channels:manage", "groups:write", "pins:write"]}
+    # „Allow” w Slacku: ten sam token, nowe uprawnienia, bez czekania na pamięć podręczną
+    slack.zakresy = set(WSZYSTKIE)
+    assert api.slack_uprawnienia() == {"brakuje": []}
+
+
+def test_okno_nie_prosi_o_klikanie_gdy_nie_wiadomo_albo_nic_by_nie_dalo(slack, monkeypatch):
+    slack.zakresy = set()
+    with monkeypatch.context() as m:
+        m.setattr(slack_zarzadzaj, "prosi_o", lambda _z: False)
+        assert slack_zarzadzaj.brakuje(slack) == []  # ta wersja o to nie prosi
+    monkeypatch.setattr(slack, "auth_test", dict)
+    assert slack_zarzadzaj.brakuje(slack) == []  # Slack nie podał uprawnień
+    monkeypatch.setattr(slack, "auth_test", lambda: 1 / 0)
+    assert slack_zarzadzaj.brakuje(slack) == []  # Slack nie odpowiada
+    monkeypatch.setattr(api, "_klient_slacka", lambda: None)
+    assert api.slack_uprawnienia() == {"brakuje": []}  # bez Slacka
 
 
 def test_ta_wersja_prosi_o_wszystko_z_czego_korzysta():
@@ -234,8 +257,8 @@ def test_nazwa_kanalu_taka_jaka_zapisze_slack(podana, nazwa):
     assert slack_zarzadzaj.czysta_nazwa(podana) == nazwa
 
 
-def test_obraz_mowi_czego_slack_nie_pozwala(slack, monkeypatch):
-    monkeypatch.setattr(slack_nadawca, "_kim", lambda _c: slack_nadawca._Kim("U_KAMIL", "", frozenset({"pins:write"})))
+def test_obraz_mowi_czego_slack_nie_pozwala(slack):
+    slack.zakresy = {"pins:read", "pins:write"}
     obraz = pokaz(praca("co możesz tu zmienić?"))
     assert (
         "Bez uprawnienia" in obraz

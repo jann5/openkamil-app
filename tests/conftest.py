@@ -90,7 +90,7 @@ def nikt_nie_uzywal_kart():
 @pytest.fixture(autouse=True)
 def bez_budzika_pytan(request, monkeypatch):
     """Karta z pytaniami po 10 minutach ciszy rusza sama: w długim biegu testów ruszyłaby w cudzym teście."""
-    if not any(plik in request.node.nodeid for plik in ("test_pytania_cisza", "test_formularz")):
+    if not any(plik in request.node.nodeid for plik in ("test_pytania_cisza", "test_pytania_w_toku", "test_formularz")):
         monkeypatch.setattr("openkamil.pytania._nastaw", lambda *_: None)
 
 

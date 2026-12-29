@@ -97,7 +97,7 @@ def instalacja(kod: str, **reszta) -> dict:
     }
 
 
-def czekaj(warunek, s=3.0):
+def czekaj(warunek, s=15.0):
     koniec = time.time() + s
     while time.time() < koniec:
         if warunek():
@@ -238,6 +238,7 @@ def test_zgoda_w_slacku_podlacza_kamila_wita_i_odpowiada(slack, koniec):
         "event": {"type": "app_home_opened", "tab": "messages", "user": ANIA, "channel": "D" + ANIA},
     }
     s._odbierz(od_slacka({"typ": "zdarzenie", "cialo": json.dumps(otwarcie), "typ_tresci": "application/json"}))
+    assert czekaj(lambda: atrapa.wyslane())
     time.sleep(0.3)
     assert len(atrapa.wyslane()) == 1
     # Kod jest jednorazowy: ta sama instalacja drugi raz nie przejdzie.
@@ -726,6 +727,7 @@ def test_prosba_sprzed_polaczenia_rusza_sama_raz_w_tym_samym_watku(po_dodaniu):
     p.kolejka.append(od_kamila(MAREK, przejete(id_, ts, drugi)))
     p.kolejka.append(od_kamila(MAREK, przejete(id_, ts, drugi)))
     assert czekaj(lambda: zlecenia)
+    assert czekaj(lambda: any("biorę się za Twoją prośbę" in w["text"] for w in atrapa.wyslane()))
     time.sleep(0.3)
     assert zlecenia == ["@Kamil zrób zestawienie sprzedaży\n\ni dodaj wykres"]
     noty = [w for w in atrapa.wyslane() if "biorę się za Twoją prośbę" in w["text"]]

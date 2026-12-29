@@ -304,6 +304,8 @@ export type SzkicApi = {
   wynik: string | null;
   /** Czego brakuje, żeby ta karta zadziałała (np. skrzynki), i co kliknąć. Tylko na karcie, która czeka. */
   brak?: string | null;
+  /** Czekająca karta stoi już w podłączonym komunikatorze. Brak: starszy komputer za telefonem. */
+  w_komunikatorze?: boolean;
   /** Przyciski zamiast „Zatwierdź” (np. „Tak, zawsze”, „Tylko teraz”). Ostatni jest najwęższy. */
   wybory?: { klucz: string; nazwa: string }[];
   /** Napis zamiast „Odrzuć” na karcie z wyborem. */
@@ -1009,7 +1011,7 @@ export const apiAi = {
   wyslijFormularz: (id: string, o: { wartosci?: Record<string, string>; decyduj?: boolean; zlecenie?: string }) => zapytanie<WynikFormularza>('POST', `/formularze/${encodeURIComponent(id)}`, o),
   wypelniamFormularz: (id: string) => zapytanie<{ ok: boolean }>('POST', `/formularze/${encodeURIComponent(id)}/wypelniam`),
   osobyDoFormularza: () => zapytanie<string[]>('GET', '/formularze/osoby'),
-  /** „Czeka na Twoją zgodę”: szkice z aplikacji i ze Slacka. Zatwierdź wykonuje dokładnie raz, Popraw = odrzuć z uwagą i nowe zadanie. */
+  /** Szkice, które czekają na decyzję, z aplikacji i z komunikatorów. Zatwierdź wykonuje dokładnie raz, Popraw = odrzuć z uwagą i nowe zadanie. */
   szkice: () => zapytanie<SzkicApi[]>('GET', '/szkice'),
   szkic: (id: number) => zapytanie<SzkicApi>('GET', `/szkice/${id}`),
   zatwierdzSzkic: (id: number, wybor?: string) => zapytanie<RozstrzygniecieSzkicu>('POST', `/szkice/${id}/zatwierdz${q({ wybor })}`),
@@ -1036,6 +1038,8 @@ export const apiAi = {
   wybrane: () => zapytanie<{ wybor: WyborPracy | null }>('GET', '/wybor').then((r) => r.wybor),
   wybor: (w: WyborPracy) => zapytanie<WyborPracy>('PUT', '/wybor', w),
   slack: () => zapytanie<StanSlacka>('GET', '/slack'),
+  /** Czego Slack nie dał Kamilowi do prowadzenia kanałów (starsze dodanie do Slacka). Puste: ma wszystko. */
+  uprawnieniaSlacka: () => zapytanie<{ brakuje: string[] }>('GET', '/slack/uprawnienia'),
   odlaczSlacka: () => zapytanie<StanSlacka>('DELETE', '/slack'),
   /** Adres „Dodaj do Slacka” w centrali: jedna zgoda w Slacku i Kamil sam się podłącza (token przychodzi na ten komputer). */
   dodajSlack: (osoba?: { zespol: string }) => zapytanie<{ adres: string }>('POST', '/slack/dodaj', osoba ? { tryb: 'osoba', zespol: osoba.zespol } : undefined),
@@ -1076,7 +1080,8 @@ export const apiAi = {
     // Podpisuje je program na tym komputerze, także gdy okno pokazuje Kamila z innego.
     zmienMail: (nowy: string, jezyk: string) => tutaj<{ wazny_s: number }>('POST', '/urzadzenia/konto/mail', { nowy, jezyk }),
     potwierdzMail: (kod: string, jezyk: string) => tutaj<PoZmianieMaila>('POST', '/urzadzenia/konto/mail/kod', { kod, jezyk }),
-    usunKonto: (jezyk: string) => tutaj<PoUsunieciuKonta>('POST', '/urzadzenia/konto/usun', { jezyk }),
+    /** `mail`: konto, które człowiek widział. Ten komputer może znać ich kilka. */
+    usunKonto: (jezyk: string, mail = '') => tutaj<PoUsunieciuKonta>('POST', '/urzadzenia/konto/usun', { jezyk, mail }),
     odwolajZmiane: () => tutaj<void>('POST', '/urzadzenia/konto/odwolaj'),
     rozstrzygnij: (p: DoUsuniecia, usun: boolean, jezyk: string) => tutaj<PoUsunieciuKonta>('POST', '/urzadzenia/konto/decyzja', { konto: p.konto, od: p.od, usun, jezyk }),
   },

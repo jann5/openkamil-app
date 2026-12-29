@@ -18,9 +18,10 @@ const O = T.komunikatory.oddaj;
 const INNA = 'INNA';
 const WYLACZONA = 'WYLACZONA';
 
-/** Dwie drogi, którymi człowiek oddaje Kamilowi wiadomość w Slacku: menu wiadomości i emotka (src/openkamil/oddaj.py). */
+/** Nowe uprawnienia w Slacku (gdy ich brak) i dwie drogi, którymi człowiek oddaje Kamilowi wiadomość w Slacku: menu wiadomości i emotka (src/openkamil/oddaj.py). */
 export function OddajKamilowi({ reczny, czekam, onOdswiez }: Props) {
   const [dane, setDane] = useState<EmotkaOddania | null>(null);
+  const [brakuje, setBrakuje] = useState<string[]>([]);
   const [menu, setMenu] = useState<boolean | null>(null);
   const [inna, setInna] = useState<string | null>(null);
   const [zapis, setZapis] = useState(false);
@@ -39,6 +40,15 @@ export function OddajKamilowi({ reczny, czekam, onOdswiez }: Props) {
     // Gdy tego nie wiemy, zostają same emotki: podpowiedź o menu, którego może nie być, tylko myli.
     apiAi.nowosci().then((l) => setMenu(l.some((n) => n.id === 'menu' && n.wlaczona))).catch(() => undefined);
   }, [wczytaj]);
+  useEffect(() => {
+    if (czekam) return; // po „Allow” pytamy Slacka jeszcze raz i wiersz sam znika
+    let aktualne = true;
+    // Gdy tego nie wiemy, wiersza nie ma: nie prosimy o klikanie, które może nic nie dać.
+    apiAi.uprawnieniaSlacka().then((u) => aktualne && setBrakuje(u.brakuje)).catch(() => undefined);
+    return () => {
+      aktualne = false;
+    };
+  }, [czekam]);
 
   const zapisz = async (emotka: string | null) => {
     setZapis(true);
@@ -67,16 +77,21 @@ export function OddajKamilowi({ reczny, czekam, onOdswiez }: Props) {
     else void zapisz(v === WYLACZONA ? null : v);
   };
 
-  return (
+  const odswiez = !reczny && (
+    <button type="button" className="ka-pill is-ghost is-sm" disabled={czekam} onClick={onOdswiez}>
+      {czekam ? O.czekam : O.odswiez}
+    </button>
+  );
+
+  return (<>
+    {brakuje.length > 0 && (
+      <UstGrupa>
+        <UstWiersz nazwa={O.wiecej} opis={reczny ? O.wiecejReczny(brakuje.join(', ')) : O.wiecejOpis}>{odswiez}</UstWiersz>
+      </UstGrupa>
+    )}
     <UstGrupa tytul={O.tytul}>
       {menu !== null && <UstWiersz nazwa={O.menu} opis={menu ? O.menuOpis : O.menuWylaczone} />}
-      {menu && <UstWiersz nazwa={O.brakMenu} opis={reczny ? O.brakMenuReczny : O.brakMenuOpis}>
-        {!reczny && (
-          <button type="button" className="ka-pill is-ghost is-sm" disabled={czekam} onClick={onOdswiez}>
-            {czekam ? O.czekam : O.odswiez}
-          </button>
-        )}
-      </UstWiersz>}
+      {menu && <UstWiersz nazwa={O.brakMenu} opis={reczny ? O.brakMenuReczny : O.brakMenuOpis}>{odswiez}</UstWiersz>}
       {dane && (
         <UstWiersz nazwa={O.nazwa} opis={e ? O.opis : O.opisWylaczona}>
           <Wybor wartosc={inna !== null ? INNA : (e ?? WYLACZONA)} opcje={opcje} onZmien={zmien} etykieta={O.nazwa} />
@@ -92,5 +107,5 @@ export function OddajKamilowi({ reczny, czekam, onOdswiez }: Props) {
       )}
       {blad && (dane ? <p role="alert" className="kk-blad">{blad}</p> : <BladWczytania blad={blad} onPonow={wczytaj} />)}
     </UstGrupa>
-  );
+  </>);
 }

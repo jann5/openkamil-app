@@ -63,6 +63,7 @@ if TYPE_CHECKING:
 
 log = logging.getLogger(__name__)
 _POWITANIA = Lock()
+ZGASZONE_KARTY = "Zatrzymane: nie wrócę już do tego zadania."
 
 Wykonawca = Callable[[Zlecenie], str | Odpowiedz]
 Uruchom = Callable[[Callable[[], None]], object]
@@ -471,7 +472,7 @@ class Rozmowa:
         """Wiadomość osoby w wątku, w którym jej zlecenie czeka albo trwa: „stop” zatrzymuje je, a reszta trafia do
         niego jako dopisek (bez drugiego zlecenia obok). W rozmowie prywatnej samo „stop” zatrzymuje ostatnie
         zlecenie tej osoby, bo tam każda wiadomość zaczyna nowy wątek. Bez kolejki (testy, narzędzia): jak dawniej."""
-        from openkamil import kolejka
+        from openkamil import kolejka, pytania
 
         k = kolejka.aktywna() if self._przez_kolejke else None
         if k is None or not z.autor or not (tekst or z.pliki):
@@ -481,7 +482,7 @@ class Rozmowa:
         if id_ is None and stop and z.prywatna:
             id_, gdzie_indziej = k.w_watku(replace(miejsce, watek=""), z.autor, w_tle=True), True
         if id_ is None:
-            return False
+            return stop and self._zgas_karty(z)
         if z.nagrania and not stop:
             return False  # dopisek przeniósłby sam tekst, a nagranie by przepadło: osobne zlecenie go wysłucha
         if stop:
@@ -489,6 +490,9 @@ class Rozmowa:
             # W wątku zlecenia odpowiedzią jest sam koniec pracy („Zatrzymałem…”); gdzie indziej krótka informacja.
             if not r.ok or gdzie_indziej:
                 self._odpisz_krotko(miejsce, r.tekst)
+            return True
+        # Karta z pytaniami czeka na tę pracę: słowa w jej wątku to odpowiedź, a praca dostaje je razem z kliknięciami.
+        if not z.pliki and any(not a.formularz for a in pytania.karty_pracy(id_)) and self._na_karte_pytan(z, tekst):
             return True
         dopisek: str = tekst
         uwagi: list[str] = []
@@ -503,6 +507,17 @@ class Rozmowa:
         if odp is None:
             return False  # zlecenie właśnie się skończyło: to nowe zlecenie
         self._potwierdz(miejsce, odp, *(k.jak_zlecajacy(id_, u, tekst) for u in uwagi))
+        return True
+
+    def _zgas_karty(self, z: Zdarzenie) -> bool:
+        """„Stop” w wątku karty, gdy praca już się skończyła: Kamil nie dokańcza jej po ciszy."""
+        from openkamil import pytania
+        from openkamil.kanaly.slowa_kart import po_angielsku_tu
+
+        if not pytania.zatrzymaj_w_miejscu(z.miejsce, f"{z.kanal}:{z.zespol}:{z.autor}"):
+            return False
+        en = po_angielsku_tu(z.miejsce, z.autor, z.tekst)
+        self._odpisz_krotko(z.miejsce, str(wersja(dwa(ZGASZONE_KARTY), en)))
         return True
 
     def _poprawka_w_toku(self, z: Zdarzenie, stare: str | None) -> None:
@@ -638,6 +653,7 @@ class Rozmowa:
         informacja: str | None = None,
         ciag: str | None = None,
         sam: bool = False,
+        przy_dodaniu: Callable[[int], None] | None = None,
     ) -> None:
         """Nowe zadanie w tym samym wątku bez nowej wiadomości osoby (Popraw na karcie zgody, Gotowe na prośbie,
         komplet odpowiedzi na karcie pytań, dane od Kamila innej osoby). `zalaczniki`: pliki, które Kamil dostaje
@@ -699,20 +715,22 @@ class Rozmowa:
                 ciag=ciag,
                 sam=sam,
             )
-        self._zlec(zl, nr or miejsce.watek or "")
+        przy = {"przy_dodaniu": przy_dodaniu} if przy_dodaniu else {}
+        self._zlec(zl, nr or miejsce.watek or "", **przy)
 
     def przez_kolejke(self) -> bool:
         from openkamil import kolejka
 
         return self._przez_kolejke and kolejka.aktywna() is not None
 
-    def _zlec(self, zl: Zlecenie, wiadomosc: str) -> None:
+    def _zlec(self, zl: Zlecenie, wiadomosc: str, przy_dodaniu: Callable[[int], None] | None = None) -> None:
         """Do trwałej kolejki (kilka naraz, wznowienie po restarcie), a bez niej od razu w wątku."""
         from openkamil import kolejka
 
         k = kolejka.aktywna() if self._przez_kolejke else None
         if k is not None:
-            k.dodaj(self, zl, wiadomosc)
+            przy = {"przy_dodaniu": przy_dodaniu} if przy_dodaniu else {}
+            k.dodaj(self, zl, wiadomosc, **przy)
         else:
             self.uruchom(lambda: self._wykonaj(zl, wiadomosc))
 
@@ -1321,7 +1339,8 @@ class Rozmowa:
         return a
 
     def _formularz_od_razu(self, zl: Zlecenie, id_: str) -> bool:
-        """Formularz w wątku jeszcze w trakcie pracy: człowiek wypełnia, a Kamil robi to, co od danych nie zależy."""
+        """Formularz albo karta z pytaniami w wątku jeszcze w trakcie pracy: człowiek odpowiada, a Kamil robi to, co od
+        odpowiedzi nie zależy."""
         from openkamil import karty_po_restarcie
 
         if getattr(self.kanal, "karta_pytan", None) is None:
@@ -1329,7 +1348,7 @@ class Rozmowa:
         try:
             a = self._karta_pytan(zl, id_)
         except Exception:
-            log.exception("formularz %s nie wyszedł w trakcie pracy, pójdzie z odpowiedzią", id_)
+            log.exception("karta %s nie wyszła w trakcie pracy, pójdzie z odpowiedzią", id_)
             return False
         if a is None:
             return False

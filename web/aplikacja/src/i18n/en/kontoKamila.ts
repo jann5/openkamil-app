@@ -123,6 +123,7 @@ export const kontoKamila: Slownik['kontoKamila'] = {
     albo: 'Or here',
     przelaczam: (komputer) => `Connecting this window to Kamil on ${komputer}…`,
     wracam: 'Starting Kamil on this computer…',
+    pelnaPamiec: 'This window doesn’t have enough room to set the current chats aside, so nothing here has changed and nothing is lost. Go back, delete a few old chats and try again.',
   },
   telefon: {
     tytul: 'Add phone',

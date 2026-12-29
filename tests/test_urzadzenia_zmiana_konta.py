@@ -126,9 +126,9 @@ def test_dlugi_brak_sieci_po_usunieciu_konczy_sie_przy_nastepnym_sprawdzeniu(sw,
     z_cyfr(sw)
     prawdziwe = sw.k._usun_na_koncie
 
-    def raz(jezyk):
+    def raz(*a):
         try:
-            return prawdziwe(jezyk)
+            return prawdziwe(*a)
         finally:
             konto.siec = True
 
@@ -166,7 +166,7 @@ def test_wylogowany_komputer_nie_udaje_ze_usunal_konto(sw, konto):  # noqa: F811
 def test_wylogowany_pierwszy_komputer_dalej_usuwa_konto_i_zmienia_mail(sw, konto):  # noqa: F811
     """Kto ma cudzą skrzynkę, klika „Wyloguj wszędzie”. Konto przyjmuje podpis tego komputera bez logowania."""
     _, d = z_cyfr(sw)
-    sw.k.sejf.ustaw(zalozyl=True)
+    sw.k.sejf.ustaw(zalozyl=True, zalozone_tu=["urz_mac"])
     assert sw.k.stan()["zalozone"] is None  # zalogowany: wszystko jest w zwykłych wierszach konta
     konto.wylogowany = True
     sw.k.sprawdz_konto()
@@ -198,7 +198,7 @@ def wlasne_wyloguj(sw, konto):  # noqa: F811
 @pytest.mark.parametrize("jak", [odlacza_obcy, odlacza_obcy_od_okna, wlasne_wyloguj])
 def test_odlaczony_pierwszy_komputer_usuwa_konto_bez_logowania_ale_maila_nie_zmienia(sw, konto, jak):  # noqa: F811
     z_cyfr(sw)
-    sw.k.sejf.ustaw(zalozyl=True)
+    sw.k.sejf.ustaw(zalozyl=True, zalozone_tu=["urz_mac"])
     jak(sw, konto)
     sw.uruchom()  # pamięta to po starcie programu
     assert (sw.k.stan()["konto"], sw.k.stan()["zalozone"]) == (None, {"mail": "ja@example.com", "zmieni_mail": False})
@@ -206,12 +206,12 @@ def test_odlaczony_pierwszy_komputer_usuwa_konto_bez_logowania_ale_maila_nie_zmi
         sw.k.zmien_mail("nowy@example.com")
     assert e.value.status == 401 and konto.ile("mail") == 0
     assert sw.k.usun_konto() == {"usuniete": True, "czeka": None}
-    assert sw.k.stan()["zalozone"] is None and not sw.t.wpisy() and sw.k.sejf.dane["zszedl"] is None
+    assert sw.k.stan()["zalozone"] is None and not sw.t.wpisy() and not sw.k.sejf.dane["zszedl"]
 
 
 def test_wlasne_wyloguj_nie_wraca_na_konto_a_przerwane_usuniecie_da_sie_dokonczyc(sw, konto):  # noqa: F811
     z_cyfr(sw)
-    sw.k.sejf.ustaw(zalozyl=True)
+    sw.k.sejf.ustaw(zalozyl=True, zalozone_tu=["urz_mac"])
     konto.siec = True  # konto nie dowiedziało się o wylogowaniu, więc sesja na nim jeszcze żyje
     sw.k.wyloguj_z_konta()
     konto.siec, ile = False, len(konto.wyslane)
@@ -219,9 +219,9 @@ def test_wlasne_wyloguj_nie_wraca_na_konto_a_przerwane_usuniecie_da_sie_dokonczy
     assert len(konto.wyslane) == ile and sw.k.stan()["konto"] is None and sw.k.kto_na_koncie() is None
     konto.zgubione, prawdziwe = 1, sw.k._usun_na_koncie
 
-    def raz(jezyk):
+    def raz(*a):
         try:
-            return prawdziwe(jezyk)
+            return prawdziwe(*a)
         finally:
             konto.siec = True
 
@@ -236,7 +236,7 @@ def test_wlasne_wyloguj_nie_wraca_na_konto_a_przerwane_usuniecie_da_sie_dokonczy
 def test_po_wlasnym_wyloguj_klucz_sesji_zostaje_tylko_na_pierwszym_komputerze(sw, konto):  # noqa: F811
     sw.k.sejf.ustaw(zalozyl=False)
     sw.k.wyloguj_z_konta()
-    assert sw.k.sejf.dane["zszedl"] is None and sw.k.stan()["zalozone"] is None
+    assert not sw.k.sejf.dane["zszedl"] and sw.k.stan()["zalozone"] is None
     with pytest.raises(BladKonta) as e:
         sw.k.usun_konto()
     assert e.value.kod == "zaloguj" and konto.ile("zgoda") == 0

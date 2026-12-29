@@ -87,6 +87,13 @@ def test_kanal_ktory_jest_zapisuje_zgode_takze_bez_krzyzyka(slack, komu):
     assert not blad and len(zgody) == 1 and "Slacku:" not in wynik
 
 
+@pytest.mark.parametrize(
+    "slowa", ["ok", "ok, po angielsku", "tak, z #social", "tak, na #social", "ok to na #ekipa-place"]
+)
+def test_samo_ok_albo_inne_miejsce_nie_zapisuje_zgody_na_kanal(slack, slowa):
+    assert zgoda(slowa, "#social")[2] == []
+
+
 def test_slack_nie_odpowiada_zgoda_powstaje_a_osoba_wie_ze_niesprawdzone(slack):
     slack.bledy["conversations.list"] = "internal_error"
     wynik, blad, zgody = zgoda(CO_PONIEDZIALEK, "#ekipa")

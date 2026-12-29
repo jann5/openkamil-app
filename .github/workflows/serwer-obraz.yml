@@ -48,6 +48,7 @@ jobs:
             (.path | split("@")[0]) == ".github/workflows/serwer-proba.yml"
             and .conclusion == "success"
             and .head_repository.full_name == $r
+            and (.head_branch == "main" or .head_branch == "serwer-proba")
             and (.event == "push" or .event == "workflow_dispatch")' przebieg.json
 
       - name: Wysłanie

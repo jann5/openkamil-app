@@ -62,6 +62,7 @@ WLASCICIELA = [
     ("DELETE", "/claude/logowanie"),
     ("POST", "/claude/kod"),
     ("GET", "/slack"),
+    ("GET", "/slack/uprawnienia"),
     ("POST", "/slack/dodaj"),
     ("POST", "/teams/dodaj"),
     ("GET", "/telegram"),

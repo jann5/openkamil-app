@@ -253,7 +253,9 @@ export async function zyje(env, req, teraz, jezykOkna) {
     if (decyzja === 'usun') await powiadom(env, k.email, jezyk, mailUsuniete);
   }
   const prosby = await wszystkie(env, "SELECT k.id AS konto, k.email AS mail, z.od FROM zmiany z JOIN konta k ON k.id = z.konto_id WHERE k.klucz = ?1 AND z.co = 'usun' AND z.wyslana = 1 ORDER BY z.od", d.klucz);
-  return json(200, { zna: zna > 0, prosby });
+  // Numery, pod którymi ten komputer jest na swoich kontach. Bez nich nie odróżni własnego konta od cudzego, na które się zalogował.
+  const urzadzenia = await wszystkie(env, 'SELECT u.id FROM urzadzenia u JOIN konta k ON k.id = u.konto_id AND k.komputer = u.znak_skrot WHERE k.klucz = ?1 ORDER BY u.od', d.klucz);
+  return json(200, { zna: zna > 0, prosby, urzadzenia: urzadzenia.map(u => u.id) });
 }
 
 const esc = t => t.replace(/[&<>"]/g, z => `&#${z.charCodeAt(0)};`);

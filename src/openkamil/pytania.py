@@ -52,6 +52,14 @@ NAGLOWEK = "Człowiek odpowiedział na Twoje pytania z karty:"
 NAGLOWEK_FORMULARZA = "Dane z Twojego formularza:"
 _NAGLOWKI = (NAGLOWEK, NAGLOWEK_FORMULARZA)
 ZLECENIE = "\nZlecenie: "
+# Gdy karta wisi, człowiek ma z ostatniej wiadomości wiedzieć, co dostał i na co Kamil czeka; po odpowiedzi nie dostaje
+# drugi raz tego samego.
+KONIEC_GDY_CZEKASZ = "co jest gotowe i na co czekasz, wprost i słowami tego zadania"
+JUZ_UZYTE = "Z odpowiedzi oznaczonych „•” już skorzystałeś: tego, co po nich wysłane, nie powtarzaj."
+TYLKO_ZMIANY = (
+    "W wiadomości końcowej podaj tylko to, co się zmieniło albo doszło od Twojej poprzedniej: tego, co w niej już jest, "
+    "nie przepisuj, chyba że odpowiedź zmienia całość."
+)
 W_WIADOMOSCI = "(odpowiedź w wiadomości w wątku)"
 CISZA = "(bez odpowiedzi, Kamil wybiera sam)"
 CISZA_S = 10 * 60  # tyle praca czeka na odpowiedź; potem idzie dalej z wyborem, który łatwo cofnąć
@@ -65,7 +73,8 @@ ODMOWA = "(hasło nie zapisane)"
 KLUCZ_ZAPISANY = "klucz zapisany i sprawdzony"
 BEZ_KLUCZA = "(klucz nie zapisany)"
 ZAPISANO, NIE_ZAPISANO = (ZAPISANE, KLUCZ_ZAPISANY), (ODMOWA, BEZ_KLUCZA)
-BEZ_WYBORU = (*STALE, CISZA, CZEKAM, PUSTE, W_WIADOMOSCI, *NIE_ZAPISANO)
+ZATRZYMANO = "(zadanie zatrzymane)"
+BEZ_WYBORU = (*STALE, CISZA, CZEKAM, PUSTE, W_WIADOMOSCI, ZATRZYMANO, *NIE_ZAPISANO)
 NAPISAL = (
     "Zamiast kliknąć, człowiek napisał w wątku (to jego własne słowa). Potraktuj je jako odpowiedź na pytania, "
     "których dotyczą, a resztę jako dopisek do zlecenia:"
@@ -127,6 +136,11 @@ class Ankieta:
     odswiez: Callable[[Ankieta], None] | None = None  # karta pokazuje następne pytanie albo komplet odpowiedzi
     zapis: Callable[[], None] | None = None  # stan karty przy zleceniu, żeby przetrwała restart (karty_po_restarcie.py)
     budzik: threading.Timer | None = None  # po CISZA_S bez odpowiedzi praca idzie dalej
+    w_toku: bool = False  # praca, która pytała, jeszcze robi resztę: cisza liczy się dopiero od jej końca
+    cierpliwie_do: float = 0.0  # osoba otworzyła formularz: przed tą chwilą cisza niczego nie posuwa
+    przekazane: int = 0  # ile odpowiedzi trwająca praca już dostała
+    zuzyte: int = 0  # na tylu pierwszych odpowiedziach coś już wyszło bez karty: drugi raz nie są zgodą
+    dostawa: threading.Lock = field(default_factory=threading.Lock, repr=False, compare=False)  # po kolei do pracy
 
     @property
     def nr(self) -> int:
@@ -221,10 +235,12 @@ def zapisz(
     en: bool = False,
     tytul: str = "",
     zlecenie: int | None = None,
+    w_toku: bool = False,
 ) -> Ankieta:
     with _blokada:
         _sprzataj()
         a = Ankieta(secrets.token_hex(4), pytania, kto, osoba, time.time(), en=en, tytul=tytul, zlecenie=zlecenie)
+        a.w_toku = w_toku
         _ankiety[a.id] = a
         return a
 
@@ -247,12 +263,85 @@ def czekajace(ids: list[str] | tuple[str, ...]) -> list[Ankieta]:
         return [a for i in dict.fromkeys(ids) if (a := _ankiety.get(i)) is not None and a.stan == CZEKA]
 
 
-def formularze_pracy(zlecenie: int | None) -> list[Ankieta]:
-    """Formularze tej pracy, które czekają na człowieka (także pokazane przed ponownym uruchomieniem)."""
+def karty_pracy(zlecenie: int | None) -> list[Ankieta]:
+    """Karty z pytaniami i formularze tej pracy, które czekają na człowieka (także sprzed ponownego uruchomienia)."""
     if zlecenie is None:
         return []
     with _blokada:
-        return [a for a in _ankiety.values() if a.stan == CZEKA and a.formularz and a.zlecenie == zlecenie]
+        return [a for a in _ankiety.values() if a.stan == CZEKA and a.zlecenie == zlecenie]
+
+
+def formularze_pracy(zlecenie: int | None) -> list[Ankieta]:
+    return [a for a in karty_pracy(zlecenie) if a.formularz]
+
+
+def dolacz(zlecenie: int | None, nowe: tuple[Pytanie, ...]) -> tuple[Ankieta, int, list[tuple[str, str]]] | None:
+    """Kolejne pytania tej pracy trafiają na kartę, która już czeka: (karta, ile doszło, pytania, na które jest już
+    odpowiedź). None: żadna karta z pytaniami nie czeka. Odpowiedzi i przyciski przy wcześniejszych pytaniach zostają."""
+    with _blokada:
+        a = next((x for x in _ankiety.values() if x.stan == CZEKA and not x.formularz and x.zlecenie == zlecenie), None)
+        if zlecenie is None or a is None:
+            return None
+        znane = {p.tekst.casefold(): i for i, p in enumerate(a.pytania)}
+        swieze = tuple({p.tekst.casefold(): p for p in nowe if p.tekst.casefold() not in znane}.values())
+        juz = [(p.tekst, a.odpowiedzi[i]) for p in nowe if (i := znane.get(p.tekst.casefold(), a.nr)) < a.nr]
+        if len(a.pytania) + len(swieze) > MAX_PYTAN:
+            wolne = MAX_PYTAN - len(a.pytania)
+            raise BladPytan(
+                f"na karcie, która czeka, jest już {len(a.pytania)} z {MAX_PYTAN} pytań, więc "
+                + (f"dołożysz najwyżej {wolne}: zostaw najważniejsze" if wolne else "więcej się nie zmieści")
+                + ". Resztę załóż rozsądnie sam i napisz to w wyniku, a tego, czego nie da się cofnąć, nie rób"
+            )
+        a.pytania += swieze
+        return a, len(swieze), juz
+
+
+def koniec_pracy(zlecenie: int | None, *, zatrzymana: bool = False) -> None:
+    """Praca, która pytała, się skończyła: od teraz liczy się cisza. Zatrzymanej karty gasną i niczego nie wznawiają."""
+    with _blokada:
+        karty = [
+            a
+            for a in _ankiety.values()
+            if zlecenie is not None and a.zlecenie == zlecenie and a.stan == CZEKA and (a.w_toku or zatrzymana)
+        ]
+        for a in karty:
+            _po_pracy(a, zatrzymana)
+    for a in karty:
+        _po_zmianie_pracy(a, zatrzymana)
+
+
+def zatrzymaj_w_miejscu(miejsce: Miejsce, kto: str) -> int:
+    """„Stop” w wątku karty, gdy praca już się skończyła: Kamil nie wraca do niej po ciszy. Ile kart zgasło."""
+    with _blokada:
+        karty = [
+            a
+            for a in _ankiety.values()
+            if a.stan == CZEKA
+            and a.miejsce is not None
+            and kto in (a.kto, a.osoba)
+            and _rozmowa(a.miejsce) == _rozmowa(miejsce)
+            and _w_tym_miejscu(a, miejsce)
+        ]
+        for a in karty:
+            _po_pracy(a, zatrzymana=True)
+    for a in karty:
+        _po_zmianie_pracy(a, zatrzymana=True)
+    return len(karty)
+
+
+def _po_pracy(a: Ankieta, zatrzymana: bool) -> None:
+    """Pod blokadą."""
+    a.w_toku = False
+    if zatrzymana:
+        a.odpowiedzi.extend([ZATRZYMANO] * (len(a.pytania) - a.nr))
+        a.stan = GOTOWE
+    _nastaw(a, max(CISZA_S, a.cierpliwie_do - time.time()))
+
+
+def _po_zmianie_pracy(a: Ankieta, zatrzymana: bool) -> None:
+    if zatrzymana:
+        zwolnij(a)
+    _po_odpowiedzi(a, koniec=False)
 
 
 def odpowiedziany(miejsce: Miejsce | None, zlecenie: int | None) -> bool:
@@ -284,13 +373,15 @@ def czekajace_na(kto: str) -> list[Ankieta]:
 def odcisk() -> tuple:
     """Zmienia się z każdym pytaniem i odpowiedzią (biurko.puls)."""
     with _blokada:
-        return tuple((a.id, a.nr, a.wiadomosc) for a in _ankiety.values() if a.stan == CZEKA)
+        return tuple((a.id, a.nr, len(a.pytania), a.w_toku, a.wiadomosc) for a in _ankiety.values() if a.stan == CZEKA)
 
 
 def zapamietaj_sesje(id_: str, w: Wznowienie) -> None:
     with _blokada:
         if (a := _ankiety.get(id_)) is not None:
             a.wznowienie = w
+    if a is not None and a.zapis is not None:
+        a.zapis()
 
 
 def przypisz(
@@ -318,7 +409,7 @@ def _nastaw(a: Ankieta, za: float | None = None) -> None:
     if a.budzik is not None:
         a.budzik.cancel()
         a.budzik = None
-    if a.stan == CZEKA and not a.czeka_bez_konca:
+    if a.stan == CZEKA and not a.czeka_bez_konca and not a.w_toku:
         a.budzik = threading.Timer(CISZA_S if za is None else za, bez_odpowiedzi, (a.id, a.nr))
         a.budzik.daemon = True
         a.budzik.start()
@@ -328,6 +419,7 @@ def wypelnia(id_: str) -> None:
     """Osoba właśnie wypełnia formularz, więc cisza liczy się dłużej."""
     with _blokada:
         if (a := _ankiety.get(id_)) is not None and a.stan == CZEKA:
+            a.cierpliwie_do = time.time() + WYPELNIA_S
             _nastaw(a, WYPELNIA_S)
 
 
@@ -336,8 +428,8 @@ def bez_odpowiedzi(id_: str, nr: int) -> bool:
     `polecenie_wznowienia`, a pilnuje `zgody.ocen`: cisza nie dokłada żadnych słów osoby)."""
     with _blokada:
         a = _ankiety.get(id_)
-        if a is None or a.stan != CZEKA or a.nr != nr or a.wznow is None:
-            return False
+        if a is None or a.stan != CZEKA or a.nr != nr or a.wznow is None or a.w_toku:
+            return False  # `w_toku`: praca trwa, więc cisza liczy się dopiero od jej końca
         a.odpowiedzi.extend(p.po_ciszy() for p in a.pytania[nr:])
         a.stan, a.budzik = GOTOWE, None
     try:
@@ -382,8 +474,48 @@ def odpowiedz(id_: str, nr: int, tresc: str, kto: str) -> Wynik:
         if koniec:
             a.stan = GOTOWE
         _nastaw(a)
+    if a.w_toku and not koniec:
+        _doslij(a)
     _po_odpowiedzi(a, koniec)
     return Wynik(True, "Dzięki.", a)
+
+
+def _doslij(a: Ankieta) -> None:
+    """Praca, która pytała, jeszcze trwa: każda odpowiedź trafia do niej od razu, nie dopiero z kompletem."""
+    from openkamil import formularze_w_toku  # tu, bo tamten moduł korzysta z tego
+
+    try:
+        formularze_w_toku.dopisz(a)
+    except Exception:
+        log.exception("odpowiedź do trwającej pracy %s", a.id)
+
+
+def zuzyj(numery: dict[str, int], zlecenie: int | None) -> None:
+    """Praca wysłała coś bez karty. Odpowiedzi, które od tych kart dostała (`numery`: ile z której) albo które miała w
+    zleceniu (`zlecenie`), już swoje zrobiły: po wznowieniu, w dalszym ciągu i po restarcie nie są drugą zgodą."""
+    zmienione = []
+    with _blokada:
+        for a in _ankiety.values():
+            ile = numery.get(a.id, 0)
+            if zlecenie is not None and a.zlecenie == zlecenie and a.stan == CZEKA:
+                ile = max(ile, a.przekazane)
+            if ile > a.zuzyte:
+                a.zuzyte = ile
+                zmienione.append(a)
+    for a in zmienione:
+        if a.zapis is not None:
+            a.zapis()
+
+
+def przenies(z: int, na: int) -> list[Ankieta]:
+    """Praca `z` skończyła się, a jej dalszy ciąg to zlecenie `na`: karty, które czekają, idą z nim. Odpowiedzi trafiają
+    do niego, „stop” je gasi, a cisza liczy się dopiero od jego końca. Oddaje przeniesione karty."""
+    with _blokada:
+        karty = [a for a in _ankiety.values() if a.stan == CZEKA and a.zlecenie == z]
+        for a in karty:
+            a.zlecenie, a.w_toku = na, True
+            _nastaw(a)
+    return karty
 
 
 def wyslij(id_: str, odpowiedzi: list[str], kto: str, pliki: Path | None = None) -> Wynik:
@@ -507,12 +639,23 @@ def polecenie_wznowienia(a: Ankieta, w_toku: bool = False) -> str:
     """Odpowiedzi dla Kamila: każde pytanie z odpowiedzią i co znaczą „Nie wiem” i „Zdecyduj sam”. `w_toku`: praca
     jeszcze trwa i zna swoje zlecenie."""
     linie = [NAGLOWEK_FORMULARZA if a.formularz else NAGLOWEK]
-    for p, o in zip(a.pytania, a.odpowiedzi, strict=False):
-        linie.append(f"- {p.tekst} → {o if a.formularz else _jak_klikniecie(a, p, o)}")
+    od = a.przekazane if w_toku else 0  # trwająca praca wcześniejsze odpowiedzi już ma
+    for i, (p, o) in list(enumerate(zip(a.pytania, a.odpowiedzi, strict=False)))[od:]:
+        if a.formularz:
+            linie.append(f"- {p.tekst} → {o}")
+        else:  # „•”: pokazana Kamilowi, ale nie czytana jako zgoda (`_pary`, `z_karty`)
+            linie.append(f"{'•' if i < a.zuzyte else '-'} {p.tekst} → {_jak_klikniecie(a, p, o)}")
+    if not a.formularz and any(w.startswith("• ") for w in linie):
+        linie.append(JUZ_UZYTE)
     if a.napisal:
         linie.append(f"{NAPISAL}\n„{a.napisal}”")
     if a.formularz:
         linie += _o_formularzu(a)
+    elif w_toku and a.stan == CZEKA:
+        linie.append(
+            "Na resztę pytań z karty człowiek jeszcze nie odpowiedział: odpowiedzi przyjdą same. "
+            f"„{NIE_WIEM}” znaczy, że tego nie wie, a „{ZDECYDUJ}”, że wybierasz sam."
+        )
     else:
         linie.append(
             f"„{NIE_WIEM}” znaczy, że człowiek tego nie wie: przyjmij rozsądne założenie i napisz je jednym zdaniem. "
@@ -537,9 +680,28 @@ def polecenie_wznowienia(a: Ankieta, w_toku: bool = False) -> str:
             f"„{CZEKAM}”: od tej danej zależy coś na zewnątrz albo czego nie da się cofnąć, więc nie zgaduj. Zrób całą "
             "resztę zlecenia, a na końcu poproś jednym formularzem tylko o te brakujące dane."
         )
+    if not w_toku:
+        linie.append(TYLKO_ZMIANY)
     if a.zadanie and not w_toku:
         return "\n".join(linie) + ZLECENIE + a.zadanie[:3000]
     return "\n".join(linie)
+
+
+def z_zuzytymi(polecenie: str) -> str:
+    """Odpowiedzi z karty, na których coś już wyszło, z „•” jak po wznowieniu: w dalszym ciągu pracy nie są zgodą.
+    To, co osoba napisała pod odpowiedziami, zostaje bez zmian."""
+    if not polecenie.startswith(NAGLOWEK):
+        return polecenie
+    karta, znak, napisane = polecenie.partition(f"\n{NAPISAL}\n")
+    wiersze = karta.split("\n")
+    odpowiedzi = [i for i, w in enumerate(wiersze) if w.startswith("- ") and " → " in w]
+    if not odpowiedzi:
+        return polecenie
+    for i in odpowiedzi:
+        wiersze[i] = f"•{wiersze[i][1:]}"
+    if JUZ_UZYTE not in wiersze:
+        wiersze.insert(odpowiedzi[-1] + 1, JUZ_UZYTE)
+    return "\n".join(wiersze) + znak + napisane
 
 
 def _o_formularzu(a: Ankieta) -> list[str]:
@@ -592,10 +754,12 @@ def _o_formularzu(a: Ankieta) -> list[str]:
     return linie
 
 
-def slowa_czlowieka(a: Ankieta, zadanie: str) -> str:
+def slowa_czlowieka(a: Ankieta, zadanie: str, od: int = 0) -> str:
     """Co po odpowiedziach napisał sam człowiek: wpisane odpowiedzi, wiadomość zamiast kliknięcia i słowa zlecenia.
     Pytania i propozycje ułożył Kamil, więc kliknięta propozycja prowadzi pracę dalej, ale nie jest zgodą. Pole
-    formularza to dana (ktoś wpisze w nim „tak” albo „wyślij do Ani” jako treść), więc też nią nie jest."""
+    formularza to dana (ktoś wpisze w nim „tak” albo „wyślij do Ani” jako treść), więc też nią nie jest.
+
+    `od`: tyle pierwszych odpowiedzi trwająca praca już ma. Wpisane, na których coś już wyszło, też się nie liczą."""
     from openkamil.rozmowa import przytoczone  # tu, bo rozmowa sama korzysta z pytań
 
     if a.formularz:
@@ -603,7 +767,7 @@ def slowa_czlowieka(a: Ankieta, zadanie: str) -> str:
 
     wpisane = [
         o
-        for p, o in zip(a.pytania, a.odpowiedzi, strict=False)
+        for p, o in list(zip(a.pytania, a.odpowiedzi, strict=False))[max(od, a.zuzyte) :]
         if o not in (*p.opcje, p.propozycja) and o not in BEZ_WYBORU
     ]
     return "\n".join(przytoczone.slowa((*wpisane, a.napisal, zadanie)))
@@ -675,10 +839,11 @@ def z_karty(polecenie: str) -> tuple[tuple[str, str, str], ...]:
         return ()
     karta, _, napisane = polecenie.split(ZLECENIE, 1)[0].partition(f"\n{NAPISAL}\n„")
     napisane = napisane.rpartition("”\n")[0]
-    wiersze = [w[2:].rpartition(" → ") for w in karta.split("\n") if w.startswith("- ")]
+    wiersze = [w for w in karta.split("\n") if w.startswith(("- ", "• "))]
+    wolne = [w[2:].rpartition(" → ") for w in wiersze if w.startswith("- ")]  # „•”: już wykorzystane (`zuzyj`)
     if napisane and len(wiersze) != 1:
-        return tuple((p, o, "") for p, _, o in wiersze if o not in BEZ_WYBORU)
-    return tuple((p, o, napisane) for p, _, o in wiersze if o not in (*STALE, CISZA, CZEKAM, PUSTE))
+        return tuple((p, o, "") for p, _, o in wolne if o not in BEZ_WYBORU)
+    return tuple((p, o, napisane) for p, _, o in wolne if o not in (*STALE, CISZA, CZEKAM, PUSTE))
 
 
 def slowa_z_wyborem(slowa: tuple[str, ...], polecenie: str) -> tuple[str, ...]:

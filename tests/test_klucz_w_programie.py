@@ -515,6 +515,33 @@ def test_odrzucony_klucz_mowi_co_dalej(sklep, praca, monkeypatch):  # noqa: F811
         assert "nie przyjęła klucza" in prog.u.opis() and "właściciel" in prog.u.opis()
 
 
+def test_wynik_jest_gotowy_razem_z_odpowiedzia(sklep, praca, monkeypatch):  # noqa: F811
+    """Program kończy się zaraz po odpowiedzi, a Kamil od razu czyta opis. Pośrednik stoi tu po oddaniu ostatniego
+    bajtu, aż opis zostanie odczytany, więc wynik nie zależy od szybkości komputera."""
+    dodaj(sklep)
+    odczytany, wyslij = threading.Event(), kp.Uslugi._wyslij
+
+    def stoi_po_odpowiedzi(self, *a):
+        try:
+            return wyslij(self, *a)
+        finally:
+            odczytany.wait(30)
+
+    monkeypatch.setattr(kp.Uslugi, "_wyslij", stoi_po_odpowiedzi)
+    with Program(praca) as prog:
+        try:
+            assert prog("/produkty")[0] == 200
+            assert prog.u.opis() == "Usługa Sklep: zapytań 1."
+            monkeypatch.setattr(rdzen, "_dostep", lambda id_, **k: {"X-Api-Key": "-".join(("stary", "klucz", "123"))})
+            assert prog("/produkty")[0] == 401
+            opis = prog.u.opis()
+        finally:
+            odczytany.set()
+    assert (
+        opis.startswith("Usługa Sklep: zapytań 2. Nie przeszło: usługa nie przyjęła klucza; ") and "właściciel" in opis
+    )
+
+
 # --- połączenie z usługą ----------------------------------------------------------------------------------------------
 def _certyfikat(katalog):
     from cryptography import x509

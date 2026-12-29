@@ -207,8 +207,8 @@ def jak_zaloguje() -> str:
         )
     return (
         "człowiek loguje się sam na tej stronie, a jest ona już otwarta na ekranie tego komputera, w osobnym oknie "
-        "internetowym Kamila. Zostaw ją otwartą i zakończ odpowiedź jednym zdaniem: niech się tam zaloguje i odpisze, że "
-        "gotowe. Wtedy zrób przegladarka_odczyt i dokończ zadanie"
+        "internetowym Kamila. Zostaw ją otwartą, dokończ to, co od tego nie zależy, i zakończ odpowiedź jednym zdaniem: "
+        "niech się tam zaloguje i odpisze, że gotowe. Wtedy zrób przegladarka_odczyt i dokończ zadanie"
     )
 
 
@@ -404,8 +404,8 @@ def wyczysc_przegladarki() -> int:
 
 NA_EKRANIE = (
     "okno internetowe Kamila to tu zwykłe okno przeglądarki na ekranie tego komputera, więc człowiek pomoże w nim sam. "
-    "Napisz mu jednym zdaniem, co ma tam zrobić (np. zalogować się na tej stronie), i zakończ odpowiedź; gdy odpisze, "
-    "sprawdź kartę przez przegladarka_odczyt."
+    "Dokończ to, co od tego nie zależy, potem napisz mu jednym zdaniem, co ma tam zrobić (np. zalogować się na tej "
+    "stronie), i zakończ odpowiedź; gdy odpisze, sprawdź kartę przez przegladarka_odczyt."
 )
 BEZ_ZGADYWANIA = (
     "Człowiekowi napisz wtedy dokładnie ten błąd i co już sprawdziłeś, bez zgadywania przyczyny i bez rad o aktualizacji "
@@ -2103,7 +2103,8 @@ def _po_czekaniu(p: Praca, b: OknoAplikacji | OknoSerwera, id_: str, stan: str) 
     if stan == uwaga.CZEKA:
         return (
             f"Człowiek jeszcze nie skończył (prośba {id_}, ważna 10 minut od ostatniej prośby). Możesz poczekać dalej: "
-            f"przegladarka_czekaj_na_czlowieka z id={id_}. Albo zakończ odpowiedź jednym zdaniem, o co prosisz: pod "
+            f"przegladarka_czekaj_na_czlowieka z id={id_}. Albo dokończ to, co od tego nie zależy, i zakończ odpowiedź "
+            "jednym zdaniem, o co prosisz: pod "
             + przyciski(
                 "nią będzie karta „Wymaga uwagi” z przyciskiem „Przejmij przeglądarkę” (człowiek widzi tę kartę na żywo "
                 "i sam się loguje) oraz Gotowe i Anuluj; po „Gotowe” dostaniesz to zadanie z powrotem.",
@@ -2283,7 +2284,8 @@ def _pokaz_czlowiekowi(p: Praca, a: dict) -> str:
                 f"{kto}, więc okna nie wyciągam na ekran: trzeba się zalogować albo pomóc ({co_robi}) na {gdzie}. "
                 f"Prośba {r['id']} czeka w pasku okna Kamila."
             )
-        return f"{osobna}{wstep} Zakończ odpowiedź jednym zdaniem, czego potrzebujesz; pod nią " + przyciski(
+        dalej = "Zrób teraz to, co da się bez tego, a potem zakończ odpowiedź jednym zdaniem, czego potrzebujesz"
+        return f"{osobna}{wstep} {dalej}; pod nią " + przyciski(
             "będzie karta „Wymaga uwagi” z przyciskiem „Przejmij przeglądarkę” (człowiek widzi tę kartę na żywo i "
             "sam się loguje) oraz Gotowe i Anuluj. Po „Gotowe” dostaniesz to zadanie z powrotem. Na tej karcie do "
             "tego czasu nie klikasz. Nie pisz człowiekowi, żeby szukał okna Kamila: wystarczy ten przycisk.",
@@ -3757,7 +3759,8 @@ def narzedzia() -> list[Narzedzie]:
             },
             _pokaz_czlowiekowi,
             "Hasła nie przyjmuj na czacie: czat czyta model AI, a Hasła Kamila trzyma zaszyfrowane tylko ten komputer. "
-            "Gdy prośba dalej czeka, zakończ odpowiedź jednym zdaniem, o co prosisz (karta pod nią ma przyciski). Nie "
+            "Gdy prośba dalej czeka, dokończ to, co od niej nie zależy, i zakończ odpowiedź jednym zdaniem, o co "
+            "prosisz (karta pod nią ma przyciski). Nie "
             "każ człowiekowi szukać okna przeglądarki: przycisk „Przejmij przeglądarkę” pokaże mu tę kartę.",
             wlaczone=czlowiek_przejmie,
         ),

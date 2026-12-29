@@ -184,6 +184,13 @@ def test_tak_liczy_sie_tylko_w_dalszym_ciagu_zadania_i_nigdy_przy_platnosci(zesp
     assert tak_na_pytanie.zgoda(ciag(id_, *TAK_PL), replace(dzialanie(PREMIE), rodzaj=rodzaj)) is None
 
 
+def test_tak_na_pytanie_z_trescia_obejmuje_tylko_te_tresc(zespol):  # noqa: F811
+    pytanie = f"{TAK_PL[0].rstrip('?')}: „{PREMIE}”?"
+    p = ciag(zadanie(zgoda=False), pytanie, TAK_PL[1])
+    assert tak_na_pytanie.zgoda(p, dzialanie(PREMIE)) == TAK_PL[1]
+    assert tak_na_pytanie.zgoda(p, dzialanie("Zupełnie inny wpis.")) is None
+
+
 def test_wyjatek_z_innej_rozmowy_nie_lamie_zgody_na_zadanie(zespol):  # noqa: F811
     """Przyczyna T111: „ceny najpierw mi pokaż” z innej zgody zatrzymywało każdą kwotę, także premie z tego zadania."""
     inna = "pisz na <#C0SOCIAL01> bez pytania, ale ceny najpierw mi pokaż"

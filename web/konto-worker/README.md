@@ -30,7 +30,7 @@ Adresy pod `https://openkamil.com/konto/`. Każde żądanie ma nagłówek `x-ope
 | `POST mail/kod` | `kod` | `mail`, a bez komputera na koncie `czeka` (data) |
 | `POST zmiana/odwolaj` | | `ok`. Odwołuje zaczętą albo czekającą zmianę |
 | `POST zyje/numer` | `klucz` | `numer`. Bez sesji, dla komputera, który mógł założyć konto |
-| `POST zyje` | `klucz`, `numer`, `podpis`, a przy decyzji `decyzja: usun` albo `zostaw`, `konto`, `od`, `jezyk` | `zna` (ten klucz założył jakieś konto), `prosby[]` (`konto, mail, od`): prośby o usunięcie, które czekają |
+| `POST zyje` | `klucz`, `numer`, `podpis`, a przy decyzji `decyzja: usun` albo `zostaw`, `konto`, `od`, `jezyk` | `zna` (ten klucz założył jakieś konto), `prosby[]` (`konto, mail, od`): prośby o usunięcie, które czekają, `urzadzenia[]`: numery tego komputera na kontach, które założył |
 | `GET odwolaj?z=…`, `POST odwolaj?z=…` | | strona z maila, bez naszego nagłówka. Odwołuje dopiero przycisk, bo linki otwierają też skanery poczty |
 
 - `rodzaj`: `komputer`, `serwer`, `telefon`, `przegladarka`. `kamil: true` znaczy, że na tym komputerze pracuje Kamil.
@@ -84,5 +84,5 @@ Adresy pod `https://openkamil.com/konto/`. Każde żądanie ma nagłówek `x-ope
 2. `contact@openkamil.com` odbiera pocztę, bo podają go te maile.
 3. Baza w UE: `npx wrangler d1 create openkamil-konto --jurisdiction=eu`, numer do `wrangler.json`, potem migracje.
 4. `npx wrangler secret put SEKRET` (co najmniej 32 znaki). Zmiana sekretu unieważnia tylko kody w drodze.
-5. Trasa `/konto/*` na openkamil.com przez service binding.
+5. Adres `/konto/*` obsługuje Worker strony i przekazuje prośby tutaj przez service binding `KONTO` do `openkamil-konto`. Binding dopisz dopiero, gdy Worker konta już istnieje, bo inaczej wdrożenie strony się nie uda.
 6. Próba: `KONTO` na `test` i `TEST_ADRESY`, na końcu `wlaczone`. Przed szerokim włączeniem sprawdzenie, że o kod prosi człowiek (Turnstile), bo limit wszystkich maili może wyczerpać ktoś z wieloma sieciami. Na `/start/` trzeba wtedy dopisać `https://challenges.cloudflare.com` do `frame-src` w `web/aplikacja/index.html`.

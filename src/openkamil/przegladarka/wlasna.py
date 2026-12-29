@@ -158,8 +158,8 @@ class WlasnaPrzegladarka(Przegladarka):
         if isinstance(powod, TimeoutError):
             return (
                 f"{self.program.aplikacja} pyta człowieka o zgodę okienkiem na ekranie komputera, a on jeszcze nie "
-                "kliknął. Napisz mu jednym zdaniem, żeby kliknął w nim „Zezwalaj” i dał znać, i zakończ odpowiedź; potem "
-                "wybierz tę przeglądarkę jeszcze raz. Gdy jest daleko od komputera, zaproponuj swoją przeglądarkę"
+                "kliknął. Dokończ to, co od tego nie zależy, potem napisz mu jednym zdaniem, żeby kliknął w nim „Zezwalaj” "
+                "i dał znać, i zakończ odpowiedź; potem wybierz tę przeglądarkę jeszcze raz. Gdy jest daleko od komputera, zaproponuj swoją przeglądarkę"
             )
         if isinstance(powod, ConnectionRefusedError):  # plik został po zamkniętej przeglądarce
             return self._wylaczona()

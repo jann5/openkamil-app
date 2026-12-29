@@ -55,16 +55,34 @@ class Zmiana(str):
     pokazana: float | None  # kiedy pierwszy raz weszła w wynik narzędzia (time.monotonic)
     wstrzymane: set[str]  # działania, które już przez nią stanęły (to samo drugi raz przechodzi)
     obudzila: bool  # przerwała już czekanie na pomocników (`obudz`)
+    karta: bool  # odpowiedzi z karty pytań: kliknięcia znaczą to samo co w pracy wznowionej po karcie
+    ankieta: str  # numer karty albo formularza, z którego przyszła („”: zwykła wiadomość)
+    ile: int  # ile odpowiedzi z tej karty praca ma razem z nią
+    zuzyta: bool  # jej „tak” albo wpisane słowa już coś wysłały: drugi raz się nie liczą
 
-    def __new__(cls, tekst: str, slowa: str | None = None, cofa: str = "", dostarczona: bool = False):
+    def __new__(
+        cls,
+        tekst: str,
+        slowa: str | None = None,
+        cofa: str = "",
+        dostarczona: bool = False,
+        karta: bool = False,
+        ankieta: str = "",
+        ile: int = 0,
+        zuzyta: bool = False,
+    ):
         z = super().__new__(cls, tekst)
         z.slowa = str(tekst) if slowa is None else slowa
         z.cofa, z.dostarczona, z.kiedy = cofa, dostarczona, datetime.now(UTC)
-        z.pokazana, z.wstrzymane, z.obudzila = None, set(), False
+        z.pokazana, z.wstrzymane, z.obudzila, z.karta = None, set(), False, karta
+        z.ankieta, z.ile, z.zuzyta = ankieta, ile, zuzyta
         return z
 
     def zapis(self) -> dict:
-        return {"tekst": str(self), "slowa": self.slowa, "cofa": self.cofa, "dostarczona": self.dostarczona}
+        karta = {"karta": True} if self.karta else {}
+        if self.ankieta:
+            karta |= {"ankieta": self.ankieta, "ile": self.ile, **({"zuzyta": True} if self.zuzyta else {})}
+        return {"tekst": str(self), "slowa": self.slowa, "cofa": self.cofa, "dostarczona": self.dostarczona, **karta}
 
 
 def _bez_wzmianki(t: str) -> str:
@@ -134,10 +152,15 @@ def tresc_po_zmianach(tekst: str, zmiany: list[str], czysc: Callable[[str], str]
 
 def zadanie_z_reszty(zmiany: list[str]) -> str:
     """Treść osobnego zadania ze zmian, których nie udało się dać w tej samej sesji. Idą tu tylko słowa, które nadal
-    obowiązują: cofniętej wiadomości nie cytujemy, żeby nie liczyła się jako polecenie ani zgoda."""
+    obowiązują: cofniętej wiadomości nie cytujemy, żeby nie liczyła się jako polecenie ani zgoda. Zużyte „tak” z karty
+    też nie wraca jako zgoda."""
+    from openkamil import pytania  # tu, bo pytania nie muszą wczytywać się z każdym sterowaniem
+
     czesci = [
         f"{getattr(z, 'slowa', z)}\n(Poprawiłem albo usunąłem wcześniejszą wiadomość w tym wątku.)".strip()
         if getattr(z, "cofa", "")
+        else pytania.z_zuzytymi(str(z))
+        if getattr(z, "zuzyta", False)
         else str(z)
         for z in zmiany
         if not getattr(z, "cofa", "") or getattr(z, "slowa", "")  # samo usunięcie: nie ma czego robić od nowa
@@ -205,6 +228,7 @@ class Sterowanie:
         self.napisano: float | None = (
             None  # kiedy osoba napisała tę wiadomość (sekundy unix); None: to dalszy ciąg pracy
         )
+        self.poprzednia: str | None = None  # co Kamil napisał tuż przed tą wiadomością
         self.odlozone = False  # konto AI miało wyczerpany limit, zanim praca ruszyła: kolejka odkłada zlecenie
         self.odloz_do: float | None = None  # kiedy limit się odnowi (sekundy unix), jeśli wiadomo
         self.przerwanie: Przerwanie | None = None  # dlaczego praca stanęła i co jest zrobione (openkamil.przerwanie)
@@ -328,7 +352,16 @@ class Sterowanie:
         """Zmiany z poprzedniej próby (restart, „Dokończ”, limit konta). Te, które model już dostał, nie są nowe: wracana
         sesja je ma, a świeżej podajemy je jako wcześniejsze (`dawne`). Reszta czeka jak każda nowa."""
         stare = [
-            Zmiana(z["tekst"], z.get("slowa"), z.get("cofa") or "", bool(z.get("dostarczona")))
+            Zmiana(
+                z["tekst"],
+                z.get("slowa"),
+                z.get("cofa") or "",
+                bool(z.get("dostarczona")),
+                bool(z.get("karta")),
+                z.get("ankieta") or "",
+                int(z.get("ile") or 0),
+                bool(z.get("zuzyta")),
+            )
             for z in zapisane
             if z.get("tekst")
         ]
@@ -650,9 +683,7 @@ def _tresc_dopiskow(dopiski: list[str]) -> str:
     """Dane z formularza układa OpenKamil i kończy je tym, jak ich użyć, więc nie wolno ich uciąć w połowie."""
     from openkamil import pytania  # tu, bo pytania nie muszą wczytywać się z każdym sterowaniem
 
-    return "\n".join(
-        d[:MAX_FORMULARZ] if d.startswith(pytania.NAGLOWEK_FORMULARZA) else f"„{d[:2000]}”" for d in dopiski
-    )
+    return "\n".join(d[:MAX_FORMULARZ] if d.startswith(pytania._NAGLOWKI) else f"„{d[:2000]}”" for d in dopiski)
 
 
 def nota_dawnych(dopiski: list[str]) -> str:

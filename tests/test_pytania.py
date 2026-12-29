@@ -116,7 +116,7 @@ def test_pytania_zadaj_raz_na_zlecenie(praca):
     zle, blad = narzedzia.wywolaj(p, "pytania_zadaj", {"pytania": [{"pytanie": "A?", "opcje": ["tylko jedna"]}]})
     assert blad is True and "2–4 różne" in zle and p.pytania == []  # model poprawia wywołanie
     tekst, blad = narzedzia.wywolaj(p, "pytania_zadaj", {"pytania": DWA})
-    assert not blad and "zakończ pracę jednym krótkim zdaniem" in tekst
+    assert not blad and "Najpierw zrób wszystko, co od odpowiedzi nie zależy" in tekst
     assert len(p.pytania) == 1 and pytania.ankieta(p.pytania[0]).kto == KTO_ANIA
     assert narzedzia.wywolaj(p, "pytania_zadaj", {"pytania": DWA})[1] is True  # jedna karta na zlecenie
 

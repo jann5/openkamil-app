@@ -273,7 +273,7 @@ def test_kopie_zywej_pracy_i_programu_w_tle_zostaja_w_spokoju(monkeypatch):
     pierwsze.zamknij()
     zywe, w_tle = Zlecenie(OLA), Zlecenie(OLA)
     zywe.powloka("echo moje > zywe.txt")
-    w_tle.w_tle("echo tlo > tlo.txt; sleep 4; cp tlo.txt do_watku/koniec.txt")
+    w_tle.w_tle("echo tlo > tlo.txt; sleep 12; cp tlo.txt do_watku/koniec.txt")
     threading.Event().wait(1)
     przerwane = Zlecenie()
     przerwane.powloka("echo v2 > raport.txt")

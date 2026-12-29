@@ -6,6 +6,14 @@ Historia wydań aplikacji OpenKamil, prostym językiem. Najnowsze wydanie jest n
 - **Wersja testowa** trafia najpierw do testów (przycisk „Aktualizuj” w aplikacji testowej). **Wersja publiczna** trafia do wszystkich.
 - Te same nowości aplikacja pokazuje po aktualizacji w oknie „Co nowego” (plik `desktop/nowosci.json`).
 
+## 28 grudnia 2026 · wydanie 1798393887 · Mac, wersja publiczna
+
+**Nowe**
+- Przygotowanie do spotkań: włącz je w Zaplanowanych, a Kamil przed spotkaniem z Kalendarza na Macu zbierze najważniejsze informacje.
+
+**Ulepszone**
+- Włączanie aplikacji jest dopracowane: ikona zawsze siada na swoim miejscu, a ciemny wygląd jest ciemny od pierwszej chwili.
+
 ## 27 grudnia 2026 · wydanie 1798381537 · Mac, wersja publiczna
 
 **Ulepszone**

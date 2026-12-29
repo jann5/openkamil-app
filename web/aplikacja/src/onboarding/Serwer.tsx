@@ -103,6 +103,7 @@ export function Serwer({
   }, []);
 
   const doWejscia = () => setWidok({ co: 'wejscie', powod: 'zwykle' });
+  const doKupna = oferta && oferta.sprzedaz !== 'wylaczona' ? () => setWidok({ co: 'plan' }) : null;
   const polacz = (id: string) => setWidok({ co: 'parowanie', id });
   const poWejsciu = (lista: DaneSerwera[]) => {
     const cel = wezCel();
@@ -140,7 +141,7 @@ export function Serwer({
     case 'wchodze':
       return <Wchodze kod={widok.kod} onOk={poWejsciu} onZly={() => setWidok({ co: 'wejscie', powod: 'wygasl' })} />;
     case 'wejscie':
-      return <Wejscie powod={widok.powod} onWroc={widok.powod !== 'zwykle' && widok.powod !== 'wygasl' ? () => setWidok({ co: 'moj' }) : onWroc} onPlan={oferta && oferta.sprzedaz !== 'wylaczona' ? () => setWidok({ co: 'plan' }) : null} />;
+      return <Wejscie powod={widok.powod} onWroc={widok.powod !== 'zwykle' && widok.powod !== 'wygasl' ? () => setWidok({ co: 'moj' }) : onWroc} onPlan={doKupna} />;
     case 'parowanie':
       return (
         <Parowanie
@@ -157,7 +158,7 @@ export function Serwer({
         <TwojSerwer
           tytul={S.panel.tytul}
           onWejscie={doWejscia}
-          onPlan={() => setWidok({ co: 'plan' })}
+          onPlan={doKupna}
           onZamowienie={zamowienie() ? () => setWidok({ co: 'zamowienie' }) : null}
           onPolacz={polacz}
           onAi={onAi}

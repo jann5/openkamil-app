@@ -219,6 +219,11 @@ export function useOferta(swieza = false): Oferta | null {
   }, [swieza]);
   return o;
 }
+/** Czy da się teraz kupić serwer. Dopóki nie wiadomo, nie zapraszamy do kupna. */
+export function useSprzedaz(): boolean {
+  const o = useOferta();
+  return o !== null && o.sprzedaz !== 'wylaczona';
+}
 
 /* ---------- zakup i logowanie ---------- */
 

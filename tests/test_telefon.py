@@ -421,7 +421,7 @@ def test_postep_kolejka_slowa_i_zatrzymaj_z_telefonu(kamil):
     dostal = {}
 
     def wykonaj(tekst, historia, wybor, praca):
-        dostal["slowa"] = praca.slowa
+        dostal.update(slowa=praca.slowa, poprzednia=praca.sterowanie.poprzednia)
         praca.w_kolejce(1)
         praca.zaczynam()
         praca.postep("Czytam pocztę")
@@ -439,7 +439,7 @@ def test_postep_kolejka_slowa_i_zatrzymaj_z_telefonu(kamil):
 
     t.wykonaj = wykonaj
     pokoj, urz, klucz = para(t.paruj()["adres"])
-    historia = [{"kto": "ty", "tekst": "pierwsze"}, {"kto": "kamil", "tekst": "ok"}, {"kto": "ty", "tekst": "drugie"}]
+    historia = [{"kto": "ty", "tekst": "pierwsze"}, {"kto": "ty", "tekst": "drugie"}, {"kto": "kamil", "tekst": "ok?"}]
     od_telefonu(
         t,
         pokoj,
@@ -466,7 +466,7 @@ def test_postep_kolejka_slowa_i_zatrzymaj_z_telefonu(kamil):
     wynik = odp[-1]
     assert wynik["typ"] == "wynik" and wynik["tekst"] == "Zatrzymane" and wynik["szkice"] == [{"id": 3}]
     assert "pliki" not in wynik  # puste listy nie idą do telefonu
-    assert dostal["slowa"] == ("wyślij", "drugie", "pierwsze")
+    assert dostal == {"slowa": ("wyślij", "drugie", "pierwsze"), "poprzednia": "ok?"}
     assert t._sterowanie == {}
 
 
@@ -1091,6 +1091,7 @@ def test_kazde_zadanie_z_listy_ma_swoj_adres_na_serwerze():
         "{urz}": "a" * 16,
         "{usluga}": "gmail",
         "{kalendarz}": "a" * 12,
+        "{serwer}": "ollama",
     }
     # Te same nazwy parametrów, ale id w innym kształcie.
     osobne = {"/bazy/7": "/bazy/b" + "a" * 12, "/wiedza/uslugi/7": "/wiedza/uslugi/notion"}

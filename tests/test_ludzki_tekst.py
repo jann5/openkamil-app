@@ -42,7 +42,7 @@ def slack(monkeypatch):
     s = Slack()
     for nazwa in ("_nazwy", "_osoby", "_listy"):
         monkeypatch.setattr(slack_wpis, nazwa, {})
-    monkeypatch.setattr(slack_wpis, "_bez_nazw", set())
+    monkeypatch.setattr(slack_wpis, "_bez_nazw", {})
     monkeypatch.setattr(ludzki_tekst, "_nieznane", {})
     monkeypatch.setattr(slack_wpis, "klient", lambda _zespol: s)
     return s

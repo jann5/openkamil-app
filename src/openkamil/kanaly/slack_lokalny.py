@@ -16,6 +16,7 @@ from pydantic import SecretStr
 
 from openkamil import klucz_serwera
 from openkamil.config import Ustawienia
+from openkamil.kanaly import slack_uprawnienia
 from openkamil.podlaczenie import Polaczenie, link_nowej_aplikacji, sprawdz_tokeny
 from openkamil.rozmowa.obsluga import Wykonawca, wykonawca_tymczasowy
 
@@ -61,6 +62,7 @@ class SlackNaKomputerze:
         bot = utworz_bota(u, self.wykonawca)
         handler = SocketModeHandler(bot, token_aplikacji)
         handler.connect()  # w tle; połączenie samo wraca po zerwaniu
+        slack_uprawnienia.nowe_polaczenie((self._info or {}).get("zespol") or "", bot.client)
         stary, self._handler = self._handler, handler
         if stary is not None:
             try:

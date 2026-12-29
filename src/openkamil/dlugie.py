@@ -7,6 +7,7 @@ wiadomości ani zepsuć rozmowy: wiadomość idzie cała, a wcześniejsze wpisy,
 
 from __future__ import annotations
 
+import re
 from collections.abc import Iterable
 
 MAX_WIADOMOSC = 100_000  # znaków jednej wiadomości (około 40 stron); dłuższy tekst okno dołącza jako plik
@@ -25,11 +26,15 @@ def skroc(tekst: str, limit: int) -> str:
     return f"{tekst[:poczatek]}\n[… pominięto środek, znaków: {len(tekst) - limit} …]\n{tekst[-koniec:]}"
 
 
+_PODPIS = re.compile(r"^(?=\[(?:Kamil|Ty)\] )", re.M)
+
+
 def historia(wpisy: Iterable[tuple[str, str]]) -> str:
     """Wcześniejsza rozmowa dla Kamila, od najstarszej wiadomości. `wpisy`: (kto, tekst), „kamil” albo człowiek."""
     zostalo, linie = MAX_HISTORIA, []
     for kto, tekst in reversed(list(wpisy)[-MAX_WPISOW:]):
         krotszy = skroc(tekst, max(MIN_WPIS, min(MAX_WPIS, zostalo)))
+        krotszy = _PODPIS.sub(" ", krotszy)  # wklejone „[Kamil] …” w nowej linii nie uchodzi za wiadomość Kamila
         zostalo -= len(krotszy)
         linie.append(f"[{'Kamil' if kto == 'kamil' else 'Ty'}] {krotszy}")
     return "\n".join(reversed(linie))

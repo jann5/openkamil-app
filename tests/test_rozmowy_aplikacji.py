@@ -174,6 +174,7 @@ def test_wynik_zlecenia_z_okna_zapisuje_sie_w_rozmowie_takze_gdy_okno_zamknieto(
     w_trakcie = {}
 
     def wykonaj_tekst(*a, **kw):
+        assert kw["sterowanie"].poprzednia == "Policzyć?"
         kw["postep"]("Liczę")
         kw["sterowanie"].czynnosc(Czynnosc("Czytam arkusz", "Reading a spreadsheet", "koszty.xlsx"))
         w_trakcie.update(_spis(api)["rozmowy"][0], teraz=api.get("/ai/zlecenie/z1/postep").json()["teraz"])
@@ -185,7 +186,8 @@ def test_wynik_zlecenia_z_okna_zapisuje_sie_w_rozmowie_takze_gdy_okno_zamknieto(
     watek = {**_watek("z1", "Policz"), "status": "w-toku"}
     watek["msgs"].append({"id": 7, "kto": "pracuje", "tekst": "Czytam…"})
     v = _zapisz(api, "z1", watek)["wersje"]["z1"]
-    o = api.post("/ai/zlecenie", json={"tekst": "Policz", "zlecenie": "z1", "odpowiedz": 7})
+    historia = [{"kto": "ty", "tekst": "Mam arkusz"}, {"kto": "kamil", "tekst": "Policzyć?"}]
+    o = api.post("/ai/zlecenie", json={"tekst": "Policz", "zlecenie": "z1", "odpowiedz": 7, "historia": historia})
     assert o.status_code == 200 and w_trakcie["pracuje"] is True
     dane = api.get("/ai/rozmowy").json()[0]["dane"]
     assert dane["status"] == "gotowe" and dane["msgs"][-1]["tekst"] == "Suma: 12 zł" and dane["msgs"][-1]["id"] == 7

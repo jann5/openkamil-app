@@ -800,7 +800,16 @@ def test_pytanie_na_karcie_zawsze_cale():
     from types import SimpleNamespace as N
 
     q = [N(tekst=f"{i} " + "p" * 280 + "?", opcje=("a", "b")) for i in range(4)]
-    a = N(id="x", nr=3, pytania=q, odpowiedzi=["o" * 1000] * 3, biezace=q[3], formularz=False, prywatne=False)
+    a = N(
+        id="x",
+        nr=3,
+        pytania=q,
+        odpowiedzi=["o" * 1000] * 3,
+        biezace=q[3],
+        formularz=False,
+        prywatne=False,
+        w_toku=False,
+    )
     for limit in (MAX_TEKST, 900):
         tekst = kt.karta_pytan(a, limit=limit).tekst
         assert q[3].tekst in tekst and "własnymi słowami" in tekst and kt.dlugosc(tekst) <= limit

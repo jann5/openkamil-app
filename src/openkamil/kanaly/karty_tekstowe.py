@@ -487,6 +487,11 @@ def zarejestruj(nazwa: str, kanal: ZmienKarte | None) -> None:
         _kanaly[nazwa] = kanal
 
 
+def podlaczony(nazwa: str) -> bool:
+    """Telegram albo Discord działa: jego karty da się teraz kliknąć i poprawić."""
+    return nazwa in _kanaly
+
+
 def odswiez_karte(id_: int, kto: str | None, uwaga: str | None = None) -> None:
     """Szkic z Telegrama albo Discorda rozstrzygnięty gdzie indziej (w aplikacji, zgodą w słowach): karta pokazuje
     wynik i traci przyciski."""

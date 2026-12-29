@@ -38,7 +38,7 @@ from openkamil import klucz_serwera, przeczytane
 from openkamil.config import Ustawienia
 from openkamil.czuwanie import Czuwanie, czekaj, przerwa_po
 from openkamil.jezyk_okna import dwa
-from openkamil.kanaly import slack_odebrane
+from openkamil.kanaly import slack_odebrane, slack_uprawnienia
 from openkamil.rozmowa import spoznienie
 from openkamil.rozmowa.obsluga import Rozmowa, Wykonawca, wykonawca_tymczasowy
 from openkamil.zespol import PROSBY_WAZNE_S
@@ -495,6 +495,7 @@ class SlackPrzezCentrale:
             self._przerwane = None
             self._zapisz()
             self._app = app
+        slack_uprawnienia.nowe_polaczenie(zespol, app.client)
         slack_odebrane.zapomnij()  # nowa zgoda, może inny Slack i inne kanały
         przeczytane.zapomnij_slacka()
         self._kamile(instalacja)

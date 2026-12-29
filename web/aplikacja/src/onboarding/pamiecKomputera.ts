@@ -2,6 +2,8 @@
  * Pamięć rozmów na telefonie. Mieści się w niej niewiele, ale nigdy nie wypada z niej to, czego komputer jeszcze nie ma:
  * tu może być jedyny egzemplarz. Bez Reacta i bez połączenia: testy w testy/.
  */
+import { bladCzlowieka } from './bledyApi.ts';
+
 type Magazyn = Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>;
 type Zapis = { watki: { id: string }[]; pamiec: { wersje?: Record<string, [string, unknown]>; usuwane?: Record<string, number>; epoka?: string } | null };
 
@@ -111,6 +113,15 @@ export function wymienZapisy(m: Magazyn, stare: { klucze: readonly string[]; czy
     throw e;
   }
   wyjmij(m, nowe.klucze, nowe.czyje);
+}
+
+/** Zmiana, która albo się mieści, albo niczego nie rusza. Przy pełnej pamięci mówi człowiekowi, co zrobić, zamiast błędu przeglądarki. */
+export function zMiejscem<W>(zmiana: () => W, zdanie: string): W {
+  try {
+    return zmiana();
+  } catch {
+    throw bladCzlowieka(zdanie);
+  }
 }
 
 /** Czy odłożenie się uda: te same zapisy pod dłuższymi kluczami i `zapas` na resztę. Rzuca błąd, zanim cokolwiek się zmieni. */

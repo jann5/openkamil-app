@@ -392,8 +392,28 @@ class Komputer:
 
     # --- konto ------------------------------------------------------------------------------------
     def _do_usuniecia(self) -> dict | None:
-        """Konto tego komputera, a po „Wyloguj” to, z którego zszedł: usunąć je może dalej, jeśli sam je założył."""
-        return self.sejf.dane["konto"] or self.sejf.dane.get("zszedl")
+        """Konto tego komputera, a po zejściu z niego to ostatnie, które sam założył: usunąć je może dalej."""
+        k = self.sejf.dane["konto"]
+        if k and (self._na_koncie() or self.zalozone.tutaj(k) is not False):
+            return k
+        return next((s for s in reversed(self._slady()) if self.zalozone.tutaj(s)), k)
+
+    def _slady(self) -> list[dict]:
+        """Konta, z których ten komputer zszedł, a które sam założył albo mógł założyć. Ostatnie na końcu."""
+        slady = self.sejf.dane.get("zszedl")
+        return slady if isinstance(slady, list) else []
+
+    def _wpis(self, id_: object = None, mail: object = None) -> dict | None:
+        """Konto albo ślad po nim: po numerze, który ten komputer ma na tym koncie, albo po mailu."""
+        wpisy = [*([self.sejf.dane["konto"]] if self.sejf.dane["konto"] else []), *reversed(self._slady())]
+        return next((w for w in wpisy if (w["id"] == id_ if id_ else w["mail"] == mail)), None)
+
+    def _slady_z(self, konto: dict | None) -> list[dict]:
+        """Ślady razem z kontem, z którego ten komputer właśnie schodzi. Po cudzym nic nie zostaje."""
+        slady = self._slady()
+        if not konto or self.sejf.dane.get("zalozyl") is False or self.zalozone.tutaj(konto) is False:
+            return slady
+        return [*(s for s in slady if s["id"] != konto["id"]), {x: konto[x] for x in ("sesja", "id", "mail")}]
 
     def _konto(
         self, metoda: str, sciezka: str, cialo: dict | None = None, jezyk: str = "pl", k: dict | None = None
@@ -459,7 +479,7 @@ class Komputer:
             self._widzi(s)
             if self._zmiana.acquire(blocking=False):  # konto dalej jest, więc przerwane usunięcie do niego nie doszło
                 try:
-                    self._oznacz_usuwane(False)
+                    self._oznacz_usuwane(False, (self.sejf.dane["konto"] or {}).get("id", ""))
                 finally:
                     self._zmiana.release()
         with self._lock:
@@ -540,7 +560,7 @@ class Komputer:
                         self.telefony.ustaw(u, konto_id=None)
             self.sejf.ustaw(
                 konto=nowe,
-                zszedl=None,
+                zszedl=[s for s in self._slady_z(self.sejf.dane["konto"]) if s["id"] != nowe["id"]],
                 mail=nowe["mail"],
                 numer_na_koncie=nowe["id"],
                 **({"obsluzone": {}} if inne else {}),
@@ -587,50 +607,68 @@ class Komputer:
         self._konto("POST", "zmiana/odwolaj", {})
         self._czeka = None
 
-    def usun_konto(self, jezyk: str = "pl") -> dict:
-        """Człowiek potwierdził w oknie. Rozmowy i pliki zostają, a urządzenia wpuszczone przez konto tracą dostęp."""
-        przed = self._do_usuniecia()
+    def usun_konto(self, jezyk: str = "pl", mail: str = "") -> dict:
+        """Człowiek potwierdził w oknie. Rozmowy i pliki zostają, a urządzenia wpuszczone przez konto tracą dostęp.
+        `mail`: konto, które widział w pytaniu. Ten komputer może znać ich kilka, więc usuwa to jedno albo żadne."""
+        k = self._do_usuniecia()
+        if not k:
+            raise BladKonta(401, "zaloguj")
+        if mail and k["mail"] != mail:
+            raise BladKonta(409, "inne_konto")
+        ktore = k["id"]
         with self._zmiana:
-            k = self._do_usuniecia()
-            if przed and not k:
+            k = self._wpis(ktore)
+            if not k:
                 return {"usuniete": True, "czeka": None}  # drugie kliknięcie w tej samej chwili
-            zaczete = bool(k and k.get("usuwane"))  # poprzednia odpowiedź zginęła
+            zaczete = bool(k.get("usuwane"))  # poprzednia odpowiedź zginęła
             try:
-                d = self._usun_na_koncie(jezyk)
+                d = self._usun_na_koncie(jezyk, k)
             except BladKonta as e:
                 if e.status and not (zaczete and e.kod == "zaloguj"):
                     raise
                 try:  # odpowiedź mogła zginąć już po usunięciu: wtedy konto nas nie zna
-                    d = self._usun_na_koncie(jezyk)
+                    d = self._usun_na_koncie(jezyk, k)
                 except BladKonta as e2:
-                    k = self._do_usuniecia()
+                    k = self._wpis(ktore)
                     if e2.kod != "zaloguj" or (k and not k.get("usuwane")):
                         raise
                     d = {"usuniete": True}
             if d.get("usuniete"):
-                self._po_usunieciu()
+                self._po_usunieciu(ktore)
             else:
-                self._oznacz_usuwane(False)
+                self._oznacz_usuwane(False, ktore)
         return {"usuniete": bool(d.get("usuniete")), "czeka": d.get("czeka")}
 
-    def _usun_na_koncie(self, jezyk: str) -> dict:
-        k = self._do_usuniecia()
-        zgoda = self._zgoda("usun", (k or {}).get("mail", ""), k)
-        self._oznacz_usuwane(True)
+    def _usun_na_koncie(self, jezyk: str, k: dict) -> dict:
+        zgoda = self._zgoda("usun", k["mail"], k)
+        self._oznacz_usuwane(True, k["id"])
         try:
             return self._konto("POST", "usun-konto", {"jezyk": jezyk, **zgoda}, jezyk, k)
         except BladKonta as e:
             if e.status:
-                self._oznacz_usuwane(False)
+                self._oznacz_usuwane(False, k["id"])
             raise
 
-    def _oznacz_usuwane(self, usuwane: bool) -> None:
+    def _oznacz_usuwane(self, usuwane: bool, id_: str) -> None:
         with self._lock:
-            if (k := self._do_usuniecia()) and bool(k.get("usuwane")) != usuwane:
-                self.sejf.ustaw(**{"konto" if self.sejf.dane["konto"] else "zszedl": {**k, "usuwane": usuwane}})
+            if not (w := self._wpis(id_)) or bool(w.get("usuwane")) == usuwane:
+                return
+            nowy = {**w, "usuwane": usuwane}
+            if w is self.sejf.dane["konto"]:
+                self.sejf.ustaw(konto=nowy)
+            else:
+                self.sejf.ustaw(zszedl=[nowy if s is w else s for s in self._slady()])
 
-    def _po_usunieciu(self) -> None:
+    def _po_usunieciu(self, id_: str | None = None) -> None:
+        """`id_`: które konto zniknęło. Urządzenia i mail należą do ostatniego, na którym był ten komputer."""
         with self._lock:
+            ostatnie = self.sejf.dane.get("numer_na_koncie") or (self.sejf.dane["konto"] or {}).get("id")
+            slady = [s for s in self._slady() if s["id"] != (id_ or ostatnie)]
+            if id_ and ostatnie and id_ != ostatnie:
+                if w := self._wpis(id_):
+                    self.zalozone.zapomnij(w["mail"])
+                self.sejf.ustaw(zszedl=slady)
+                return
             self.zalozone.zapomnij(self.sejf.dane.get("mail"))
             for wstrzymane in (False, True):
                 for u, w in self.telefony.wpisy(wstrzymane=wstrzymane).items():
@@ -638,7 +676,7 @@ class Komputer:
                         self.odlacz(u)
                     else:  # połączone kodem QR z tym komputerem, a nie przez konto
                         self.telefony.ustaw(u, konto_id=None)
-            self.sejf.ustaw(konto=None, zszedl=None, mail=None, numer_na_koncie=None, obsluzone={})
+            self.sejf.ustaw(konto=None, zszedl=slady, mail=None, numer_na_koncie=None, obsluzone={})
             self._czeka = None
         self._nowy_adres_prosb()
 
@@ -717,8 +755,7 @@ class Komputer:
             log.info("urządzenia: konto nie potwierdziło wylogowania (%s)", e.kod)
         with self._lock:
             if k := self.sejf.dane["konto"]:
-                slad = None if self.sejf.dane.get("zalozyl") is False else {x: k[x] for x in ("sesja", "id", "mail")}
-                self.sejf.ustaw(konto=None, zszedl=slad)
+                self.sejf.ustaw(konto=None, zszedl=self._slady_z(k))
             self._czeka = None
         self._nowy_adres_prosb()
 

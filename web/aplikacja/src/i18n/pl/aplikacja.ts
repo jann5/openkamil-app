@@ -42,7 +42,7 @@ export const aplikacja = {
     ty: (uwaga: string) => `Popraw: ${uwaga}`,
     pracuje: 'Poprawiam szkic',
     tytul: (tytul: string) => `Poprawka: ${tytul}`,
-    wSlacku: 'Poprawiam w tej samej rozmowie w Slacku. Nowy szkic pojawi się tam i na liście „Czeka na Twoją zgodę”.',
+    wSlacku: 'Poprawiam w tej samej rozmowie w Slacku. Nowy szkic pojawi się tam.',
     blad: (blad: string) => `Nie poprawiłem szkicu: ${blad}`,
   },
   czytam: 'Czytam zlecenie',

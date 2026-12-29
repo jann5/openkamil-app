@@ -29,7 +29,7 @@ import {
   type Proba,
 } from './probaSerwera';
 import Rama from './Rama';
-import { paraWlasnego, zapiszPareWlasnego } from './serweryApi';
+import { paraWlasnego, useSprzedaz, zapiszPareWlasnego } from './serweryApi';
 import { BladSkrzynki, KROKI, idSkrzynki, nowyKod, odczytaj, otworzSkrzynke, zajrzyj, zamknijSkrzynke } from './skrzynka';
 import { adresNapisz } from './TwojSerwer';
 import { para, pilot, pilotAktywny, przyjmijParowanie } from './telefon';
@@ -271,18 +271,21 @@ const Wiecej = ({ tytul, lista, dodatek }: { tytul: string; lista: readonly stri
   </details>
 );
 
-/** Uczciwie o tym, kto za co odpowiada, i droga do serwera, który prowadzimy my. */
-function Stopka({ onPlatny }: { onPlatny: () => void }) {
+/** Uczciwie o tym, kto za co odpowiada, i droga do serwera, który prowadzimy my, gdy da się go kupić. */
+export function Stopka({ onPlatny }: { onPlatny: () => void }) {
   const W = T.wlasnySerwer.wspolne;
+  const sprzedaz = useSprzedaz();
   return (
     <div className="ok-wl-stopka">
       <p>{W.odpowiedzialnosc}</p>
-      <p>
-        {W.platny}{' '}
-        <button type="button" className="ok-link" onClick={onPlatny}>
-          {W.platnyLink}
-        </button>
-      </p>
+      {sprzedaz && (
+        <p>
+          {W.platny}{' '}
+          <button type="button" className="ok-link" onClick={onPlatny}>
+            {W.platnyLink}
+          </button>
+        </p>
+      )}
     </div>
   );
 }

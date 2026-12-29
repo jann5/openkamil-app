@@ -2756,8 +2756,7 @@ def narzedzia() -> list[Narzedzie]:
             "rutyna_zaproponuj",
             "Zaproponuj stałe zadanie (rutynę), o które osoba sama nie poprosiła: z pracy w tle, z uruchomienia innego "
             "stałego zadania albo gdy OpenKamil widzi, że osoba prosi o to samo w stałym rytmie. Zapisuje "
-            "kartę „Założyć stałe zadanie…?”; zadanie powstaje dopiero po kliknięciu właściciela (w aplikacji w "
-            "„Czeka na Twoją zgodę”).",
+            "kartę „Założyć stałe zadanie…?”; zadanie powstaje dopiero po kliknięciu właściciela na karcie.",
             {
                 "tresc": ("string", True, "co zrobić przy każdym uruchomieniu, pełnym zdaniem i bez pory"),
                 "kiedy": ("string", True, "kiedy, po ludzku: „codziennie o 9”, „w dni robocze o 8:30”, „jutro o 10”"),

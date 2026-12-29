@@ -8,7 +8,7 @@ import { T } from '../i18n';
 import { wOknie } from '../onboarding/apiAi';
 import { trescBledu } from '../onboarding/bledyApi';
 import { innyKomputer } from '../onboarding/gdzie';
-import { otworzOkno, wrocTutaj } from '../onboarding/okno';
+import { otworzOkno, wrocTutaj, type EkranOkna } from '../onboarding/okno';
 import { Spinner } from '../onboarding/PolaczKonto';
 import Rama from '../onboarding/Rama';
 import { para, pilot } from '../onboarding/telefon';
@@ -17,16 +17,17 @@ import { OknoPytania } from './KontoUstawienia';
 import WejscieMailem from './WejscieMailem';
 
 /** Ekran zamiast aplikacji: wybór albo powrót. null: aplikacja jak zwykle. */
-export function ekranOkna(): 'zmien' | 'tutaj' | 'bezPary' | null {
+export function ekranOkna(): EkranOkna | 'bezPary' | null {
   if (!wOknie()) return null;
   const co = new URLSearchParams(location.search).get('gdzie');
-  if (co === 'zmien' || co === 'tutaj') return co;
+  if (co === 'zmien' || co === 'tutaj' || co === 'pelna') return co;
   return innyKomputer && !para() ? 'bezPary' : null;
 }
 
-export default function KamilWOknie({ co }: { co: 'zmien' | 'tutaj' | 'bezPary' }) {
-  if (co === 'tutaj') return <Powrot />;
+export default function KamilWOknie({ co }: { co: EkranOkna | 'bezPary' }) {
   const O = T.kontoKamila.okno;
+  if (co === 'tutaj') return <Powrot />;
+  if (co === 'pelna') return <Przelaczam napis="" blad={O.pelnaPamiec} onJeszczeRaz={() => otworzOkno(null)} onWstecz={() => otworzOkno('zostan')} />;
   return (
     <WejscieMailem
       okno={{

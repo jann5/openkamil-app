@@ -373,9 +373,9 @@ def pokaz(p: Praca, a: dict) -> str:
         linie.append(f"Przypięte: {e}.")
     i = instrukcja_kanalu.odczytaj(p.miejsce.zespol, adres)
     linie.append(f"Instrukcja dla Kamila ({i.podpis()}): {i.tekst}" if i else "Instrukcja dla Kamila: brak.")
-    if zakresy := slack_nadawca._kim(client).zakresy:
+    if slack_nadawca._kim(client).zakresy:
         potrzebne = {k.co: k.zakres[prywatny(dane)] for k in (sz.DODAJ, sz.USUN, sz.NAZWA, sz.TEMAT, sz.PRZYPNIJ)}
-        if brak := [co for co, z in potrzebne.items() if z not in zakresy]:
+        if brak := [co for co, z in potrzebne.items() if not slack_nadawca.ma(client, z)]:
             linie.append(
                 f"Bez uprawnienia w tym Slacku, więc zrobi to człowiek: {', '.join(brak)}. Dokładny krok poda {KANAL}."
             )

@@ -147,13 +147,21 @@ def zaloz(
 
 
 def _zapisz_slowa(s, id_: int, slowa: str) -> None:
-    s.merge(Meta(klucz=f"rutyna_slowa:{id_}", wartosc=slowa.strip()[:MAX_SLOW]))
+    wartosc = slowa.strip()[:MAX_SLOW]
+    if (m := s.get(Meta, f"rutyna_slowa:{id_}")) is None or m.wartosc != wartosc:  # te same słowa padły dawniej
+        s.merge(Meta(klucz=f"rutyna_slowa:{id_}", wartosc=wartosc, zmieniono=datetime.now(UTC)))
 
 
 def slowa(s, id_: int) -> str:
     """Własne słowa człowieka o tym stałym zadaniu. Puste, gdy ich nie znamy (zadanie sprzed tej wersji)."""
     m = s.get(Meta, f"rutyna_slowa:{id_}")
     return m.wartosc if m is not None else ""
+
+
+def slowa_z(s, id_: int) -> datetime | None:
+    """Kiedy te słowa zapisano, czyli kiedy naprawdę padły, a nie kiedy ruszył przebieg."""
+    m = s.get(Meta, f"rutyna_slowa:{id_}")
+    return m.zmieniono if m is not None else None
 
 
 _BEZ_SLOW = "rutyna_bez_slow:{}"

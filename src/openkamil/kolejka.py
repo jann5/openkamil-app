@@ -778,10 +778,18 @@ class KolejkaZlecen:
             self._lock.notify_all()
 
     def dodaj(
-        self, rozmowa: Rozmowa, zl: Zlecenie, wiadomosc: str, zrodlo: str = "rozmowa", *, wstrzymane_na: float = 0
+        self,
+        rozmowa: Rozmowa,
+        zl: Zlecenie,
+        wiadomosc: str,
+        zrodlo: str = "rozmowa",
+        *,
+        wstrzymane_na: float = 0,
+        przy_dodaniu: Callable[[int], None] | None = None,
     ) -> int:
         """`wstrzymane_na`: zlecenie jest już zapisane, ale rusza dopiero po `pusc_wstrzymane` (albo po tylu sekundach,
-        gdy program padł po drodze). Tyle czasu ma ocena, czy to nie poprawka do pracy w toku (poprawka.py)."""
+        gdy program padł po drodze). Tyle czasu ma ocena, czy to nie poprawka do pracy w toku (poprawka.py).
+        `przy_dodaniu`: dostaje numer zlecenia, zanim ktokolwiek zacznie je robić."""
         m = zl.miejsce
         with sesja() as s:
             po_przerwanym = zl.ciag is None and (ciag := _ciag_przerwanego(s, m, zl.zlecajacy)) is not None
@@ -806,6 +814,11 @@ class KolejkaZlecen:
             s.add(w)
             s.flush()
             id_ = w.id
+        if przy_dodaniu is not None:
+            try:
+                przy_dodaniu(id_)
+            except Exception:
+                log.exception("przy dodaniu zlecenia %s", id_)
         with self._lock:
             self._zywe[id_] = rozmowa
             self._lock.notify_all()
@@ -1246,6 +1259,8 @@ class KolejkaZlecen:
                 else:
                     _rutyna_bez_wyniku(s, w.rutyna_id, ZATRZYMANE)
         po_tle.zatrzymaj(programy)
+        if stan != PRACUJE:  # praca w toku zgasi swoje karty, gdy stanie (`_prowadz`)
+            pytania.koniec_pracy(id_, zatrzymana=True)
         if zl_w_tle is not None:
             with self._lock:
                 rozmowa = self._kanaly.get(kanal)
@@ -1944,7 +1959,24 @@ class KolejkaZlecen:
                 # nie mógł (brak sesji, wyczerpane tury dopisków): wtedy osobne zadanie w tym samym wątku.
                 slowa = slowa_z_reszty(reszta)  # wiadomości samej osoby, więc jej „wyślij” działa bez karty
                 nota = None if st.nieoddane else po_ludzku(RESZTA_DOPISKU, zl)  # bez łącza nota i tak nie wyjdzie
-                rozmowa.wznow(zl.miejsce, zl.zlecajacy, nota, dalsze, zl.prywatna, slowa=slowa, od_innej=zl.od_innej)
+                # odpowiedzi z karty albo formularza same nie mówią, o co chodziło
+                if any(str(z).startswith(pytania._NAGLOWKI) for z in reszta):
+                    if any(getattr(z, "ankieta", "") for z in reszta):  # poprzednią wiadomość człowiek już ma
+                        dalsze = f"{dalsze}\n{pytania.TYLKO_ZMIANY}"
+                    dalsze = f"{dalsze}{pytania.ZLECENIE}{pytania.zadanie_z(zl.tekst)[:3000]}"
+                # słowa z karty stoją razem ze zleceniem, jak po wznowieniu: samo „tak” nie jest nową wiadomością
+                if any(getattr(z, "ankieta", "") and getattr(z, "slowa", "") for z in reszta):
+                    slowa = "\n\n".join(x for x in (slowa, zl.wlasne) if x)
+                rozmowa.wznow(
+                    zl.miejsce,
+                    zl.zlecajacy,
+                    nota,
+                    dalsze,
+                    zl.prywatna,
+                    slowa=slowa,
+                    od_innej=zl.od_innej,
+                    przy_dodaniu=lambda nr: karty_po_restarcie.przenies(zl, id_, nr),
+                )
             if st.nieoddane is not None and stan != CZEKA:
                 skad = None if st.pochodzenie is None else sorted(st.pochodzenie)
                 co = None if st.opisane is None else sorted(st.opisane)
@@ -1974,6 +2006,11 @@ class KolejkaZlecen:
                 )
                 if stan == ZATRZYMANE:
                     _rutyna_bez_wyniku(s, rutyna_id, ZATRZYMANE)
+            if stan != CZEKA:  # od końca pracy liczy się cisza na kartach, które pokazała w trakcie
+                try:
+                    pytania.koniec_pracy(id_, zatrzymana=stan == ZATRZYMANE)
+                except Exception:
+                    log.exception("karty po zleceniu %s", id_)
             if okno and stan != CZEKA:
                 self._zamknij_okno(id_, okno, zl, stan, czemu_stanelo)
             if rutyna_id is not None and stan not in (CZEKA, ZATRZYMANE, ODDAJE):

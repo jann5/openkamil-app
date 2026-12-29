@@ -42,7 +42,8 @@ export default function TwojSerwer({
   tytul: string;
   /** Sesja się skończyła albo zły adres: prosimy o link z maila. */
   onWejscie: () => void;
-  onPlan: () => void;
+  /** null = sprzedaż wyłączona albo jeszcze nie wiadomo: nie zapraszamy do kupna. */
+  onPlan: (() => void) | null;
   /** Zapisane w tej przeglądarce zamówienie, które jeszcze czeka na płatność. */
   onZamowienie: (() => void) | null;
   onPolacz: (id: string) => void;
@@ -184,9 +185,11 @@ export default function TwojSerwer({
       <Rama ekran="serwer/moj" tytul={tytul} intro={lista ? P.pusto : cisza ?? P.wczytuje} auto>
         {lista ? (
           <div className="ok-actions">
-            <button type="button" className="ok-later" onClick={onPlan}>
-              {P.glowny.kup}
-            </button>
+            {onPlan && (
+              <button type="button" className="ok-later" onClick={onPlan}>
+                {P.glowny.kup}
+              </button>
+            )}
             <button type="button" className="ok-save" onClick={() => void wyjdz().catch(() => {}).then(onWejscie)}>
               {P.innyAdres}
             </button>
@@ -311,7 +314,8 @@ export default function TwojSerwer({
       case 'napisz':
         return napisz;
       case 'kup':
-        return s.stan === 'czeka_na_platnosc' && onZamowienie ? guzik(T.serwer.zamowienie.zaplac, onZamowienie) : guzik(poUmowie(s) ? P.glowny.kupNowy : P.glowny.kup, onPlan);
+        if (s.stan === 'czeka_na_platnosc' && onZamowienie) return guzik(T.serwer.zamowienie.zaplac, onZamowienie);
+        return onPlan && guzik(poUmowie(s) ? P.glowny.kupNowy : P.glowny.kup, onPlan);
       default:
         return null;
     }

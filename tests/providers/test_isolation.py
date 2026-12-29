@@ -170,15 +170,24 @@ class Accounts(unittest.TestCase):
                 policy.check(p, "kamil_hosted", "U_B", "U_A", dedicated_container=True)
 
 
+def _czekaj_na_start(ruszyly: threading.Semaphore, ile: int = 1) -> None:
+    """Na zajętym komputerze program startuje dłużej niż sekundę: czekamy na niego, a nie na zegar."""
+    for _ in range(ile):
+        assert ruszyly.acquire(timeout=30), "program nie wystartował"
+    time.sleep(0.5)
+
+
 class Runtime(unittest.TestCase):
     def test_stop_within_two_seconds(self):
         store = new_store()
         acct = store.account("claude", "ania", owner="U_ANIA")
         ad = fake_adapter("claude", store)
         got = []
-        t = threading.Thread(target=lambda: got.extend(ad.run(acct, RunRequest(prompt="SLEEP", cwd=str(acct.home)))))
+        ruszyly = threading.Semaphore(0)
+        req = RunRequest(prompt="SLEEP", cwd=str(acct.home), przy_starcie=lambda _p: ruszyly.release())
+        t = threading.Thread(target=lambda: got.extend(ad.run(acct, req)))
         t.start()
-        time.sleep(1.0)
+        _czekaj_na_start(ruszyly)
         t0 = time.time()
         self.assertTrue(ad.stop(acct))
         t.join(5)
@@ -191,13 +200,12 @@ class Runtime(unittest.TestCase):
         acct = store.account("claude", "ania", owner="U_ANIA")
         ad = fake_adapter("claude", store)
         self.assertEqual(ad.miejsca(), 2)
-        watki = [
-            threading.Thread(target=lambda: list(ad.run(acct, RunRequest(prompt="SLEEP", cwd=str(acct.home)))))
-            for _ in range(2)
-        ]
+        ruszyly = threading.Semaphore(0)
+        req = RunRequest(prompt="SLEEP", cwd=str(acct.home), przy_starcie=lambda _p: ruszyly.release())
+        watki = [threading.Thread(target=lambda: list(ad.run(acct, req))) for _ in range(2)]
         for t in watki:
             t.start()
-        time.sleep(0.8)
+        _czekaj_na_start(ruszyly, 2)
         with self.assertRaises(Busy):
             list(ad.run(acct, RunRequest(prompt="x", cwd=str(acct.home))))
         self.assertTrue(ad.stop(acct))
@@ -210,9 +218,11 @@ class Runtime(unittest.TestCase):
         acct = store.account("claude", "ania", owner="U_ANIA")
         ad = fake_adapter("claude", store)
         ad.ustaw_rownolegle(1)
-        t = threading.Thread(target=lambda: list(ad.run(acct, RunRequest(prompt="SLEEP", cwd=str(acct.home)))))
+        ruszyly = threading.Semaphore(0)
+        req = RunRequest(prompt="SLEEP", cwd=str(acct.home), przy_starcie=lambda _p: ruszyly.release())
+        t = threading.Thread(target=lambda: list(ad.run(acct, req)))
         t.start()
-        time.sleep(0.8)
+        _czekaj_na_start(ruszyly)
         with self.assertRaises(Busy):
             list(ad.run(acct, RunRequest(prompt="x", cwd=str(acct.home))))
         ad.stop(acct)

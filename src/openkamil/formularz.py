@@ -324,12 +324,13 @@ JUZ_CZEKA = (
 WIDAC = (
     "Człowiek już widzi formularz, a Ty pracuj dalej: zrób teraz wszystko, co od tych danych nie zależy. Nie czekaj i "
     "nie sprawdzaj, dane dostaniesz same, gdy tylko przyjdą. Gdy bez nich nie ma już nic do zrobienia, zakończ jednym "
-    "krótkim zdaniem (bez powtarzania pól i bez „powyżej” czy „poniżej”); po odpowiedzi dokończysz całość."
+    f"krótkim zdaniem: {pytania.KONIEC_GDY_CZEKASZ} (bez powtarzania pól i bez „powyżej” czy „poniżej”); po "
+    "odpowiedzi dokończysz całość."
 )
 POD_ODPOWIEDZIA = (
-    "Formularz pojawi się pod Twoją odpowiedzią. Teraz zakończ pracę jednym krótkim zdaniem (bez powtarzania pól i bez „powyżej” "
-    "czy „poniżej”). "
-    "Wypełnione dane dostaniesz w tej samej rozmowie i wtedy dokończysz zlecenie."
+    "Formularz pojawi się pod Twoją odpowiedzią. Teraz zakończ pracę jednym krótkim zdaniem: "
+    f"{pytania.KONIEC_GDY_CZEKASZ} (bez powtarzania pól i bez „powyżej” czy „poniżej”). Wypełnione dane dostaniesz w "
+    "tej samej rozmowie i wtedy dokończysz zlecenie."
 )
 
 
@@ -368,10 +369,12 @@ def _zadaj(p: Praca, a: dict) -> str:
         raise BladPamieci("podaj tytuł: czego dotyczą dane, np. „Dane do umowy”")
     if p.pytania:
         narzedzia.karta_konczy_prace(p)  # karta z pytaniami już czeka
-    f = pytania.zapisz(pola, p.zlecajacy, p.gdzie.osoba, p.en, tytul, zlecenie)
+    # Pokazany w trakcie pracy: cisza liczy się dopiero od jej końca.
+    f = pytania.zapisz(pola, p.zlecajacy, p.gdzie.osoba, p.en, tytul, zlecenie, w_toku=zlecenie is not None)
     if widac := _pokazany(p, f.id):
         p.formularze.append(f.id)
     else:
+        f.w_toku = False
         try:
             narzedzia.karta_konczy_prace(p)
         except BladPamieci:
@@ -384,7 +387,7 @@ def _zadaj(p: Praca, a: dict) -> str:
         + (
             ""
             if f.czeka_bez_konca
-            else " Gdy nikt go nie wypełni w 10 minut, dostaniesz o tym znać i pracujesz dalej z własnym wyborem."
+            else " Gdy nikt go nie wypełni w 10 minut od końca Twojej pracy, dokończysz z własnym wyborem."
         )
         + (f" Tych danych nie zgadujesz nigdy: {', '.join(f'„{x}”' for x in czekam)}." if czekam else "")
     )
@@ -400,7 +403,8 @@ def przy_plikach(p: Praca) -> str:
     właśnie na nią odpowiedziała i resztę świadomie zostawiła pustą."""
     from openkamil import narzedzia
 
-    if p.formularze or p.pytania or pytania.odpowiedziany(p.miejsce, getattr(p.bramka, "id", None)):
+    zlecenie = getattr(p.bramka, "id", None)
+    if p.formularze or p.pytania or pytania.karty_pracy(zlecenie) or pytania.odpowiedziany(p.miejsce, zlecenie):
         return ""
     if not any(n.nazwa == "formularz_zadaj" and n.dostepne(p) for n in narzedzia.NARZEDZIA):
         return ""

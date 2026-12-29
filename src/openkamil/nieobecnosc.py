@@ -689,7 +689,8 @@ def _podglad(p: Praca, a: dict[str, Any]) -> szkice.Podglad:
         raise BladPamieci(f"To {len(pozycje)} spraw, a w jednej wiadomości mieści się {MAX_SPRAW}. Połącz podobne.")
     o = _odbiorca(p, str(a.get("komu") or ""))
     znane = {s.klucz: s for s in (*_z_pamieci(p), *_z_list(p))}
-    prosi = zgoda_w_slowach(p, str(a.get("prywatne_slowa") or ""))
+    # Całość i tak idzie kartą, na której widać prywatne sprawy, więc „tak” na pytanie o nie wystarcza.
+    prosi = zgoda_w_slowach(p, str(a.get("prywatne_slowa") or ""), zapytana=lambda: True)
     prywatne, spoza, punkty = [], [], []
     for i, x in enumerate(pozycje, 1):
         klucz, opis, link = str(x.get("klucz") or "").strip("[] "), o_kliencie._skrot(str(x["opis"]), 600), ""

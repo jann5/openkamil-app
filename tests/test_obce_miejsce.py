@@ -360,10 +360,18 @@ def _przez_posrednika(ile: int, wolno, odpowiedz: bytes = b"") -> tuple[int, lis
         k = socket.create_connection(("127.0.0.1", ps.port))
         k.settimeout(3)
         k.sendall(f"CONNECT 127.0.0.1:{port} HTTP/1.1\r\n\r\n".encode())
-        assert b"200" in k.recv(200)
+        # Po bajcie do pustej linii: większy odczyt zjadłby też początek pobieranych danych.
+        naglowek = b""
+        while not naglowek.endswith(b"\r\n\r\n"):
+            bajt = k.recv(1)
+            assert bajt, naglowek
+            naglowek += bajt
+        assert b" 200 " in naglowek
         zostalo = len(odpowiedz)
         while zostalo:
-            zostalo -= len(k.recv(65536))
+            dane = k.recv(65536)
+            assert dane, zostalo  # zamknięte połączenie nie może kręcić pętli bez końca
+            zostalo -= len(dane)
         try:
             for _ in range(ile // 1000):
                 k.sendall(b"x" * 1000)

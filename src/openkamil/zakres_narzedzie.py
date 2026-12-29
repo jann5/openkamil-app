@@ -15,6 +15,7 @@ from openkamil import (
     kanal_zadania,
     karta_zbiorcza,
     podyktowany_tekst,
+    samo_tak,
     szkice,
     wlasne_slowa,
     zakres,
@@ -211,7 +212,12 @@ def _wykonaj(p: Praca, a: dict) -> str:
         return t
     from openkamil.narzedzia import zgoda_w_slowach
 
-    cytat = zgoda_w_slowach(p, str(a.get("cytat") or ""))
+    # „Działaj sam na #marketing” samo mówi, na co zgoda. „Tak” i „tak, po angielsku” nie.
+    slowa, tam = str(a.get("cytat") or ""), [x.get("nazwa") for x in a.get("gdzie") or () if isinstance(x, dict)]
+    tam += [*(a.get("komu") or ()), *filter(None, (a.get("grupa"),))]
+    cytat = zgoda_w_slowach(p, slowa, zapytana=lambda: samo_tak.dzialaj_sam(slowa, tam, p))
+    if cytat is not None and samo_tak.tylko_ta_rzecz(p, cytat):
+        cytat = None
     ze_slow = zgoda_czas.slowa(p, cytat) if cytat is not None else None
     if cytat is None:
         from openkamil import zgoda_z_klikniecia

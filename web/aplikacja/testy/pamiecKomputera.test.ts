@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { corazMniej, niewyslane, schowaj, sprawdzMiejsce, wyjmij, wymienZapisy, zmienKomputer } from '../src/onboarding/pamiecKomputera.ts';
+import { pl } from '../src/i18n/pl/index.ts';
+import { trescBledu } from '../src/onboarding/bledyApi.ts';
+import { corazMniej, niewyslane, schowaj, sprawdzMiejsce, wyjmij, wymienZapisy, zMiejscem, zmienKomputer } from '../src/onboarding/pamiecKomputera.ts';
 
 const K = 'ok-telefon-zlecenia';
 class Pamiec {
@@ -97,6 +99,19 @@ test('zmiana komputera, której nie da się dokończyć, zostawia okno przy pier
   assert.deepEqual(p.stan(), przed, 'próba po sobie sprząta');
   wymien(() => undefined);
   assert.deepEqual(p.stan(), { 'ok-na-boku:tutaj:ok-kolejka': 'laptop', 'ok-kolejka': 'mini' });
+});
+
+test('pełna pamięć okna: człowiek dostaje zdanie, co zrobić, a nie błąd przeglądarki', () => {
+  const p = new Pelna();
+  p.setItem('ok-kolejka', 'laptop');
+  const przed = p.stan();
+  p.zapelnij();
+  const zdanie = pl.kontoKamila.okno.pelnaPamiec;
+  for (const zmiana of [() => sprawdzMiejsce(p, KLUCZE, 'tutaj'), () => wymienZapisy(p, { klucze: KLUCZE, czyje: 'tutaj' }, () => undefined, { klucze: KLUCZE, czyje: 'mini' })]) {
+    assert.throws(() => zMiejscem(zmiana, zdanie), (e) => trescBledu(e, 'ogólny') === zdanie);
+    assert.deepEqual(p.stan(), przed);
+  }
+  assert.equal(zMiejscem(() => 'gotowe', zdanie), 'gotowe');
 });
 
 test('stary zapis znika dopiero, gdy nowy leży na miejscu', () => {

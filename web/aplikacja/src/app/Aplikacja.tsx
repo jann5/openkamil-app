@@ -178,7 +178,7 @@ import { WIADOMOSC_PO_GOTOWE } from './przejecieLogika';
 import { ZadanieSamo } from './ZadanieSamo';
 import { bezZabieraniaFokusu, dyktowanieDostepne, naDyktowaniePoza, PasekDyktowania, useDyktowanie, UwagaDyktowania, type WynikPoza } from './Dyktowanie';
 import { dolacz as dolaczTekst, wstawTekst } from './dyktowanieLogika';
-import { CzekaNaZgode, KartaSzkicu, ZgodaKontekst, odswiezSzkice, useCzekajaceSzkice, useOdswiezanieSzkicow, zapiszSzkice, type Poprawka } from './Zgoda';
+import { CzekaNaDecyzje, KartaSzkicu, ZgodaKontekst, odswiezSzkice, useCzekajaceSzkice, useKartyWAplikacji, useOdswiezanieSzkicow, zapiszSzkice, type Poprawka } from './Zgoda';
 import { adresPolaczenia } from '../onboarding/serwery';
 import { paraSerwera } from '../onboarding/serweryApi';
 import { KLUCZ_ZLECEN_TELEFONU, pilot, pilotAktywny, przejmieszStad, serwerWlasciciela, tekstPostepu, TEKST_ETAPU, type EtapZlecenia, type PostepZlecenia, type StanPilota, type WyborNaKomputerze } from '../onboarding/telefon';
@@ -1356,7 +1356,7 @@ export default function Aplikacja({ s, set, start }: { s: Setup; set: UstawSetup
   }, [widoczna]);
   const nowe = useSyncExternalStore(obserwujNowe, () => noweWyniki());
   const jestNowy = nowe.size > 0 && zlecenia.some((z) => !z.archiwum && z.id !== widoczna && nowe.has(z.id));
-  const karty = useCzekajaceSzkice();
+  const karty = useKartyWAplikacji();
   useLiczbaNaIkonie(ileNaCiebie(zlecenia, czekaNaMnie, nowe, karty, (z) => z.msgs.flatMap((m) => (m.kto === 'kamil' && m.szkice) || [])));
   const otworzZPowiadomienia = (id: string) => stanOkna.current.zlecenia.some((z) => z.id === id) && otworz(id);
 
@@ -4506,7 +4506,7 @@ function Pulpit({
   const [wszystkie, setWszystkie] = useState(false);
   const { prefs, bezKonta, polaczono, idzUstawienia } = useKamil();
   const zKarta = useCzekajaceSzkice();
-  // Zlecenie, którego szkic ma już kartę „Zatwierdź” wyżej, nie pojawia się drugi raz na liście pod nią.
+  // Zlecenie, którego szkic czeka na decyzję, jest już w linijce wyżej, więc nie pojawia się drugi raz na liście pod nią.
   const czeka = zlecenia.filter((z) => czekaNaMnie(z) && !z.msgs.some((m) => m.kto === 'kamil' && m.szkice?.some((id) => zKarta.includes(id))));
   const wToku = zlecenia.filter((z) => z.status === 'w-toku' && !z.archiwum && z.osoby.includes('ty'));
   const { poczta, aplikacje, kalendarz } = usePodlaczone(s);
@@ -4554,7 +4554,7 @@ function Pulpit({
           }}
         />
 
-        <CzekaNaZgode />
+        <CzekaNaDecyzje rozmowy={zlecenia} onOpen={onOpen} />
         <ProgramyWTle />
         <PrzerwaneZlecenia />
 

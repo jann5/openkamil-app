@@ -414,7 +414,7 @@ def test_zadanie_w_tle_wraca_z_plikiem():
         koniec.set()
 
     z = komputer.uruchom_w_tle(
-        "sleep 1; echo gotowe > $DO_WATKU/raport.txt; echo koniec", k, po_koncu, opis="raport", siec=False
+        "sleep 3; echo gotowe > $DO_WATKU/raport.txt; echo koniec", k, po_koncu, opis="raport", siec=False
     )
     assert [x.id for x in komputer.w_tle(k)] == [z.id]
     assert koniec.wait(30)

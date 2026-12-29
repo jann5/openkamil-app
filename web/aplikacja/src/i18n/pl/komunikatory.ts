@@ -88,6 +88,9 @@ export const komunikatory = {
     nieZapisano: 'Nie udało się zapisać. Spróbuj jeszcze raz.',
   },
   oddaj: {
+    wiecej: 'Kamil może więcej w Slacku',
+    wiecejOpis: 'Zakłada kanały, dodaje osoby, przypina wiadomości i sam wchodzi na publiczne kanały. Kliknij „Odśwież w Slacku”, a na stronie Slacka zielony przycisk „Allow”. Rozmowy i ustawienia zostają.',
+    wiecejReczny: (uprawnienia: string) => `Zakłada kanały, dodaje osoby, przypina wiadomości i sam wchodzi na publiczne kanały. W ustawieniach swojej aplikacji w Slacku dodaj uprawnienia: ${uprawnienia}. Potem zainstaluj ją ponownie.`,
     tytul: 'Oddaj Kamilowi cudzą wiadomość',
     menu: 'Menu wiadomości',
     menuOpis: 'Najedź na wiadomość w Slacku, kliknij trzy kropki i wybierz „Oddaj Kamilowi”. Wpiszesz, co ma zrobić.',
@@ -97,7 +100,7 @@ export const komunikatory = {
     brakMenuReczny: 'W ustawieniach swojej aplikacji w Slacku dodaj uprawnienie commands i skrót wiadomości „Oddaj Kamilowi” z kodem oddaj_kamilowi, a potem zainstaluj ją ponownie.',
     odswiez: 'Odśwież w Slacku',
     czekam: 'Czekam na „Zezwól”…',
-    odswiezono: 'Gotowe. Slack pokaże „Oddaj Kamilowi” w menu wiadomości.',
+    odswiezono: 'Gotowe. Kamil ma w Slacku nowe uprawnienia.',
     nazwa: 'Emotka',
     opis: 'Daj ją przy wiadomości na kanale, na którym jest Kamil. Weźmie tę wiadomość razem z wątkiem i plikami. Gdy zdejmiesz ją od razu, nie zacznie.',
     opisWylaczona: 'Wyłączona. Żeby oddać Kamilowi wiadomość, odpisz pod nią i oznacz go przez @Kamil.',

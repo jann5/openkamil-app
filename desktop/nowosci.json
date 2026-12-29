@@ -1,5 +1,23 @@
 [
   {
+    "id": "2026-12-28-slack-moze-wiecej",
+    "data": "2026-12-28",
+    "nowe": [
+      "W Slacku Kamil zakłada kanały, dodaje osoby, przypina wiadomości i sam wchodzi na publiczne kanały. Aby to włączyć, otwórz Ustawienia › Komunikatory › Slack, kliknij „Odśwież w Slacku”, a potem „Allow”."
+    ],
+    "ulepszone": [
+      "Gdy Kamil ma do Ciebie pytanie, pokazuje je od razu i w tym czasie robi resztę zadania."
+    ],
+    "en": {
+      "nowe": [
+        "In Slack, Kamil creates channels, adds people, pins messages and joins public channels himself. To turn this on, open Settings › Messengers › Slack, click “Refresh in Slack”, then “Allow”."
+      ],
+      "ulepszone": [
+        "When Kamil has a question for you, he shows it right away and gets on with the rest of the task in the meantime."
+      ]
+    }
+  },
+  {
     "id": "2026-12-27-spotkania",
     "data": "2026-12-27",
     "nowe": [

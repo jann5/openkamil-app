@@ -43,7 +43,7 @@ export const tekst = (jezyk, klucz) => TEKSTY[jezykZ(jezyk)][klucz];
 export const stop = (status, klucz, jezyk, reszta) => new Odmowa(status, klucz, tekst(jezyk, klucz), reszta);
 
 /** Wersja warunków konta (openkamil.com/pl/warunki-konta/). Po zmianie konto zapisze nową przy kolejnym logowaniu, nikogo nie wylogowując. */
-export const WARUNKI = '2026-12-27';
+export const WARUNKI = '2026-12-30';
 
 /** Treść zatwierdzona 26.12.2026. Kodu nie ma w temacie, bo temat widać na zablokowanym telefonie. */
 export const mailZKodem = {

@@ -1,5 +1,8 @@
 """Komputer, który założył konto: znak życia jego kluczem i decyzja o prośbie usunięcia z innego urządzenia."""
 
+import threading
+import time
+
 import pytest
 from cryptography.hazmat.primitives.asymmetric import ec
 from cryptography.hazmat.primitives.asymmetric.utils import encode_dss_signature
@@ -19,6 +22,7 @@ class Konta:
     def __init__(self, sw):  # noqa: F811
         self.sw, self.stare = sw, sw.konto.zapytaj
         self.konta = {"konto_1": "ja@example.com"}
+        self.numery = {"konto_1": "urz_mac"}  # numer tego komputera na kontach, które założył
         self.prosby: dict[str, int] = {}
         self.znaki, self.wyslane = 0, []
         self.siec = self.zgub = False
@@ -67,7 +71,11 @@ class Konta:
             if self.zgub:
                 self.zgub = False
                 raise BladKonta(0, "siec")
-        return {"zna": zna, "prosby": [{"konto": k, "mail": self.konta[k], "od": od} for k, od in self.prosby.items()]}
+        return {
+            "zna": zna,
+            "prosby": [{"konto": k, "mail": self.konta[k], "od": od} for k, od in self.prosby.items()],
+            "urzadzenia": [n for k, n in self.numery.items() if k in self.konta],
+        }
 
     def popros(self, konto="konto_1"):
         self.prosby[konto], self.po_prosbie = OD, False
@@ -121,7 +129,7 @@ def test_slad_po_wyloguj_znika_gdy_konto_zalozyl_kto_inny(sw, konta):  # noqa: F
     sw.k.wyloguj_z_konta()  # zanim konto powiedziało, kto je założył
     assert sw.k.sejf.dane["zszedl"] and sw.k.stan()["zalozone"] is None
     sw.k.zalozone.gdy_pora()
-    assert sw.k.sejf.dane["zszedl"] is None
+    assert not sw.k.sejf.dane["zszedl"]
 
 
 def test_komputer_bez_logowania_nie_daje_znaku_i_nie_robi_klucza(sw):  # noqa: F811
@@ -200,6 +208,93 @@ def test_inne_konto_zalozone_tutaj_nie_rusza_obecnego(sw, konta):  # noqa: F811
     sw.k.zalozone.gdy_pora()
     assert sw.k.zalozone.rozstrzygnij("konto_2", OD, True) is True
     assert list(konta.konta) == ["konto_1"] and sw.t.wpisy() and sw.k.stan()["konto"] == "ja@example.com"
+
+
+def na_cudze_konto(sw, konta):  # noqa: F811
+    """Ten komputer założył konto_1, wylogował się, a potem ktoś zalogował go na cudze konto."""
+    sw.k.zalozone.start = lambda: None  # znak życia dajemy ręcznie
+    sw.k.sejf.ustaw(numer_na_koncie="urz_mac")
+    sw.k.zalozone.gdy_pora()
+    sw.k.wyloguj_z_konta()
+    zwykle = sw.konto.zapytaj
+
+    def zapytaj(metoda, sciezka, cialo=None, *, sesja="", jezyk="pl"):
+        if sciezka == "wejscie":
+            return {"sesja": "cudza", "urzadzenie": "urz_u_kogos", "mail": "ktos@example.com"}
+        if sciezka == "zgoda":
+            konta.wyslane.append((sesja, cialo))
+            return {"numer": "ab" * 16}
+        if sciezka == "usun-konto":
+            konta.wyslane.append((sesja, cialo))
+            for k in [k for k in konta.konta if sesja == "s"]:
+                del konta.konta[k]
+            return {"usuniete": True}
+        return zwykle(metoda, sciezka, cialo, sesja=sesja, jezyk=jezyk)
+
+    sw.k.start = lambda: None  # bez wątku, który w tle pyta konto o stan
+    sw.konto.zapytaj = zapytaj
+    sw.k.zaloguj_na_konto("KOD")
+
+
+@pytest.mark.parametrize("znak_przed_wyjsciem", [False, True])
+def test_po_zejsciu_z_cudzego_konta_okno_dalej_usuwa_wlasne(sw, konta, znak_przed_wyjsciem):  # noqa: F811
+    z_cyfr(sw)
+    na_cudze_konto(sw, konta)
+    if znak_przed_wyjsciem:
+        sw.k.zalozone.gdy_pora()
+    assert sw.k.stan()["zalozone"] is None  # na cudzym koncie okno mówi o nim, a nie o starym
+    sw.k.wyloguj_z_konta()
+    sw.uruchom()
+    sw.k.zalozone.gdy_pora()
+    assert sw.k.stan()["zalozone"] == {"mail": "ja@example.com", "zmieni_mail": False}
+    with pytest.raises(BladKonta) as e:
+        sw.k.usun_konto(mail="ktos@example.com")  # człowiek widział w pytaniu inne konto
+    assert e.value.kod == "inne_konto" and konta.konta
+    konta.wyslane.clear()
+    assert sw.k.usun_konto(mail="ja@example.com")["usuniete"] and not konta.konta
+    assert [s for s, _ in konta.wyslane] == ["s", "s"]  # sesja cudzego konta nigdzie nie poszła
+    assert sw.k.stan()["zalozone"] is None and sw.t.wpisy()  # telefony ostatniego konta zostają
+    with pytest.raises(BladKonta):
+        sw.k.usun_konto()
+
+
+def test_odlaczony_od_cudzego_konta_tez_usuwa_wlasne(sw, konta):  # noqa: F811
+    na_cudze_konto(sw, konta)
+    sw.k.zalozone.gdy_pora()
+    sw.k._oznacz_wylogowany(True)
+    assert sw.k.stan()["zalozone"] == {"mail": "ja@example.com", "zmieni_mail": False}
+    assert sw.k.usun_konto()["usuniete"] and not konta.konta
+    assert sw.k.sejf.dane["konto"]["mail"] == "ktos@example.com" and sw.k.stan()["zalozone"] is None
+
+
+def test_drugie_klikniecie_nie_usuwa_nastepnego_konta(sw, konta):  # noqa: F811
+    sw.k.sejf.ustaw(
+        konto=None,
+        zalozyl=True,
+        zalozone_tu=["urz_1", "urz_2"],
+        zszedl=[
+            {"sesja": "a", "id": "urz_1", "mail": "a@example.com"},
+            {"sesja": "b", "id": "urz_2", "mail": "b@example.com"},
+        ],
+    )
+    usuwane = []
+
+    def usun(jezyk, k):
+        usuwane.append(k["id"])
+        return {"usuniete": True}
+
+    sw.k._usun_na_koncie = usun
+    zamek, wynik = sw.k._zmiana, []
+    zamek.acquire()
+    watki = [threading.Thread(target=lambda: wynik.append(sw.k.usun_konto())) for _ in range(2)]
+    for w in watki:
+        w.start()
+    time.sleep(0.1)  # oba czekają na zamek i oba dotyczą tego samego pytania
+    zamek.release()
+    for w in watki:
+        w.join(5)
+    assert usuwane == ["urz_2"] and len(wynik) == 2 and all(w["usuniete"] for w in wynik)
+    assert sw.k.stan()["zalozone"]["mail"] == "a@example.com"
 
 
 def test_decyzja_o_nieznanej_prosbie_nie_wychodzi_do_konta(sw, konta):  # noqa: F811

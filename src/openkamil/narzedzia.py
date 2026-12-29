@@ -34,6 +34,7 @@ from collections.abc import Callable, Collection, Iterable
 from concurrent.futures import Future
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
+from functools import partial
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 from urllib.parse import urlsplit
@@ -116,12 +117,14 @@ from openkamil import (
     porownanie,
     porownanie_dokumentow,
     powtorki,
+    pozniejsza_odmowa,
     propozycje,
     przeczytane,
     przelaczniki_pamieci,
     przepisy,
     pytania,
     rodzaje_plikow,
+    samo_tak,
     seria,
     slack_narzedzia,
     slad_pracy,
@@ -403,7 +406,10 @@ class Praca:
     rutyna: int | None = None
     # Dalszy ciąg stałego zadania po karcie z niego: treść jest ta sama, więc źródła też (rutyny/zrodla_wysylki.py).
     po_rutynie: int | None = None
+    poprzednia: str | None = field(default=None, init=False, repr=False)  # o co Kamil przedtem zapytał
+    tak_zuzyte: set[tuple] = field(default_factory=set, init=False, repr=False, compare=False)  # co już poszło na słowa
     tak_uzyte: bool = field(default=False, init=False)  # „tak” z karty z pytaniami już coś wysłało (tak_na_pytanie.py)
+    karty: list = field(default_factory=list, init=False)  # odpowiedzi z kart, które doszły w trakcie (Zmiana)
     cisza: str | None = field(default=None, init=False)  # koniec uruchomienia bez wiadomości: co sprawdzone
     notatka_rutyny: str | None = field(default=None, init=False)  # dla następnego uruchomienia (rutyny/przebieg.py)
     co_w_wyniku: frozenset[str] | None = field(default=None, init=False)  # opis wyniku (opis_tresci.py), od modelu
@@ -579,6 +585,7 @@ def otworz(
     p.zlecenie = zlecenie
     p.z_komputera = z_komputera
     p.napisano = napisano
+    p.poprzednia = getattr(bramka, "poprzednia", None)
     if not przeglad and z_komputera is None:  # numery zgód i kart w słowach z laptopa dotyczą kart na laptopie
         klik = next(iter(nastepny_krok.wybor(p)), None)  # „Pytaj mnie przed wysłaniem” kliknięte cofa jak wpisane
         dawne_prosby.przenies(p.zlecajacy)
@@ -722,7 +729,16 @@ def nowe_slowa(p: Praca, nowe: list[str]) -> str:
     Oddaje dopisek dla modelu o cofniętych zgodach (pusty, gdy nic się nie zmieniło)."""
     kliki = {id(n): t for n in nowe if (t := nastepny_krok.dolaczona(p, n))}
     p.klikniete = tuple(dict.fromkeys((*p.klikniete, *kliki.values())))
-    p.slowa = slowa_po_zmianach(p.slowa, nowe)
+    z_kart = [n for n in nowe if getattr(n, "ankieta", "")]
+    p.karty += z_kart
+    p.slowa = slowa_po_zmianach(p.slowa, [n for n in nowe if not getattr(n, "ankieta", "")])
+    # Odpowiedzi z karty w trakcie pracy wyglądają jak po wznowieniu, więc zgody czytają je tak samo: słowa z karty stoją
+    # razem ze zleceniem (samo wpisane „tak” nie jest osobną wiadomością), a kliknięcia w poleceniu.
+    for n in z_kart:
+        if n.slowa:
+            p.slowa = ("\n\n".join(x for x in (n.slowa, *p.slowa[:1]) if x), *p.slowa[1:])
+        if n.karta and not n.zuzyta and str(n) not in p.zadanie:
+            p.zadanie = f"{n}{pytania.ZLECENIE}{p.zadanie}"
     p.slowa_z = datetime.now(UTC)
     for n in nowe:
         for t in (kliki.get(id(n)), str(getattr(n, "slowa", n))):
@@ -732,6 +748,17 @@ def nowe_slowa(p: Praca, nowe: list[str]) -> str:
         return ""
     teksty = (kliki.get(id(n)) or str(getattr(n, "slowa", n)) for n in nowe)
     return "".join(_o_pytaniu(p, t) for t in teksty if t.strip())
+
+
+def _zuzyj_karty(p: Praca) -> None:
+    """Coś wyszło bez karty, na słowo tej osoby: odpowiedzi z kart, które praca ma, nie zrobią tego drugi raz."""
+    numery: dict[str, int] = {}
+    for z in p.karty:
+        numery[z.ankieta] = max(numery.get(z.ankieta, 0), z.ile)
+        z.zuzyta, z.slowa = True, ""  # także gdy ta zmiana wróci po restarcie albo pójdzie do dalszego ciągu
+    if p.karty and (zapisz := getattr(p.bramka, "zapisz", None)) is not None:
+        zapisz()
+    pytania.zuzyj(numery, getattr(p.bramka, "id", None))
 
 
 def zamknij(token: str) -> None:
@@ -1009,7 +1036,8 @@ TYLKO_KARTA = "_tylko_karta"
 OPIS_ZGODY = (
     "Tylko gdy człowiek w swojej wiadomości wprost kazał zrobić właśnie to: przepisz dokładnie jego słowa "
     "(np. „napisz na #ogólny, że kończymy o 13”, „usuń te gałęzie”, „masz zgodę, wyślij”). Wtedy działanie wykona się "
-    "od razu, bez karty. Przepisz je też wtedy, gdy człowiek zlecił całe zadanie, a to jest jego część."
+    "od razu, bez karty. Przepisz je też wtedy, gdy człowiek zlecił całe zadanie, a to jest jego część. Samo „tak” liczy "
+    "się tylko jako odpowiedź na pytanie o dokładnie tę treść i tego odbiorcę."
 )
 # Druga strona: człowiek chce najpierw zobaczyć. Rozumie to model (każdy język i każde sformułowanie), a kod pilnuje,
 # że wtedy zawsze jest karta: mimo zgody w słowach, zgody stałej i wysyłki do siebie. Model przepisuje jej słowa, a kod
@@ -1037,13 +1065,28 @@ def _slowa_norm(t: str) -> list[str]:
     return re.sub(r"[^\w\s]", " ", t).split()
 
 
-def zgoda_w_slowach(p: Praca, cytat: str, *, tylko_ostatnia: bool = False, czytanie: bool = False) -> str | None:
+def zgoda_w_slowach(
+    p: Praca,
+    cytat: str,
+    *,
+    tylko_ostatnia: bool = False,
+    czytanie: bool = False,
+    zapytana: Callable[[], bool] | None = None,
+    dz: zgody.Dzialanie | None = None,
+) -> str | None:
     """Słowa zgody, gdy osoba, która zleca, sama je napisała i jest w nich polecenie albo zgoda (`wlasne_slowa`),
     inaczej None. Przesłany mail, cytat i „streść tego maila” zgodą nie są.
     `tylko_ostatnia`: tylko wiadomość tego zlecenia (zgoda na szkice, które powstały wcześniej).
-    `czytanie`: człowiek decyduje o samym pokazaniu albo sprawdzeniu, więc „pokaż” i „sprawdź” wystarczą."""
+    `czytanie`: człowiek decyduje o samym pokazaniu albo sprawdzeniu, więc „pokaż” i „sprawdź” wystarczą.
+    `zapytana`: czy Kamil pytał tę osobę właśnie o to. Bez tego „tak” i „tak, wyślij” w odpowiedzi na jego
+    pytanie zgodą nie są (samo_tak.py). `dz`: co ma się stać."""
     wiadomosci = p.slowa[:1] if tylko_ostatnia else p.slowa
-    if not any(wlasne_slowa.zgoda(t, cytat, czytanie=czytanie) for t in wiadomosci):
+    pasuja = [t for t in wiadomosci if wlasne_slowa.zgoda(t, cytat, czytanie=czytanie)]
+    if not pasuja and dz is not None and not czytanie:  # tylko ta jedna, pokazana rzecz, nigdy zgoda na przyszłość
+        pasuja = samo_tak.wypowiedzi(p, cytat)
+    if not pasuja:
+        return None
+    if not czytanie and samo_tak.gole_albo_z_pytania(p, pasuja, cytat, dz) and not (zapytana and zapytana()):
         return None
     return " ".join(str(cytat).split())[:300]
 
@@ -1570,8 +1613,12 @@ def _wczytaj_procedure(p: Praca, a: dict) -> str:
     if f.stat().st_size > umiejetnosci.MAX_PACZKA:
         raise BladPamieci(f"paczka „{f.name}” jest większa niż {umiejetnosci.MAX_PACZKA // 1024**2} MB")
     pk = umiejetnosci.czytaj_paczke(f.name, f.read_bytes())
-    stara = next((x for x in pamiec.procedury(p.gdzie) if x.nazwa == pk.nazwa), None)
-    if stara is not None and not (zgoda_w_slowach(p, a.get("zastap") or "") or _wybrala(p, a.get("zastap") or "")):
+    procedury = pamiec.procedury(p.gdzie)
+    stara = next((x for x in procedury if x.nazwa == pk.nazwa), None)
+    pytana = partial(samo_tak.zapytana_o_zmiane, p, pk.nazwa, [x.nazwa for x in procedury])
+    if stara is not None and not (
+        zgoda_w_slowach(p, a.get("zastap") or "", zapytana=pytana) or _wybrala(p, a.get("zastap") or "")
+    ):
         raise BladPamieci(
             f"procedura „{pk.nazwa}” już jest (wersja {stara.wersja}, zakres: {stara.zakres}). Zapytaj osobę, czy ją "
             f"zastąpić{_roznica_plikow(stara.pliki, pk.pliki)}, i wtedy wywołaj to jeszcze raz, a w zastap podaj jej "
@@ -6212,7 +6259,8 @@ def karta_konczy_prace(p: Praca) -> None:
 
 
 def _pytania_zadaj(p: Praca, a: dict) -> str:
-    karta_konczy_prace(p)
+    if p.pytania:
+        karta_konczy_prace(p)  # karta, która kończy pracę, już czeka
     try:
         lista = pytania.sprawdz(a.get("pytania"))
     except pytania.BladPytan as e:
@@ -6228,21 +6276,76 @@ def _pytania_zadaj(p: Praca, a: dict) -> str:
             "pracujesz. O uruchomienie czegokolwiek nie pytaj, po prostu to zrób. Jeśli pytasz o coś, co zmieni wynik, "
             "zadaj to pytanie jeszcze raz zwykłymi słowami, o skutek"
         )
+    czekaja = wybor_plikow.nierozstrzygniete(p.pliki, p.wybor)
+    o_plikach = (
+        f" U Ciebie zostają: {wybor_plikow.nazwy(czekaja)}. Gdy człowiek ma któryś zobaczyć, zanim odpowie (warianty "
+        "do wyboru, szkic do oceny), wskaż go teraz przez plik_wyslij."
+        if czekaja
+        else ""
+    )
+    zlecenie = getattr(p.bramka, "id", None)
+    try:
+        dolaczone = pytania.dolacz(zlecenie, lista)
+    except pytania.BladPytan as e:
+        raise BladPamieci(str(e)) from e
+    if dolaczone is not None:
+        return _pytania_dolaczone(*dolaczone) + o_plikach
+    pokaz = getattr(p.bramka, "przy_formularzu", None)
+    if zlecenie is not None and pokaz is not None:
+        # Karta od razu na oczach człowieka, a praca idzie dalej; cisza liczy się dopiero od końca pracy.
+        ankieta = pytania.zapisz(lista, p.zlecajacy, p.gdzie.osoba, p.en, zlecenie=zlecenie, w_toku=True)
+        try:
+            pokazana = bool(pokaz(ankieta.id))
+        except Exception:  # noqa: BLE001 - nie da się jej pokazać teraz: pójdzie pod odpowiedzią
+            log.exception("karta pytań %s w trakcie pracy", ankieta.id)
+            pokazana = False
+        if pokazana:
+            return PYTANIA_W_TOKU + o_plikach
+        pytania.wycofaj(ankieta.id)
+    karta_konczy_prace(p)
     ankieta = pytania.zapisz(lista, p.zlecajacy, p.gdzie.osoba, p.en)
     p.pytania.append(ankieta.id)
-    czekaja = wybor_plikow.nierozstrzygniete(p.pliki, p.wybor)
     return (
         f"Karta z {len(lista)} pytaniami pojawi się w wątku pod Twoją odpowiedzią: człowiek odpowiada na nie po kolei "
-        "kliknięciem, „Nie wiem”, „Zdecyduj sam” albo własnymi słowami. Teraz zakończ pracę jednym krótkim zdaniem "
-        "(bez powtarzania pytań). Gdy nikt nie odpowie w 10 minut, dokończysz z własnym wyborem. Odpowiedzi dostaniesz "
-        "w tej samej rozmowie i wtedy dokończysz zlecenie."
-        + (
-            f" U Ciebie zostają: {wybor_plikow.nazwy(czekaja)}. Gdy człowiek ma któryś zobaczyć, zanim odpowie (warianty "
-            "do wyboru, szkic do oceny), wskaż go teraz przez plik_wyslij."
-            if czekaja
-            else ""
-        )
+        "kliknięciem, „Nie wiem”, „Zdecyduj sam” albo własnymi słowami. Najpierw zrób wszystko, co od odpowiedzi nie "
+        "zależy, a potem zakończ krótko, jednym zdaniem: "
+        f"{pytania.KONIEC_GDY_CZEKASZ} (samych pytań nie przepisuj). Gdy nikt nie odpowie w 10 minut, dokończysz "
+        "z własnym wyborem. Odpowiedzi dostaniesz w tej samej rozmowie i wtedy dokończysz zlecenie." + o_plikach
     )
+
+
+def _pytania_dolaczone(ankieta: pytania.Ankieta, ile: int, juz: list[tuple[str, str]]) -> str:
+    if ile:
+        if ankieta.odswiez is not None:
+            try:
+                ankieta.odswiez(ankieta)
+            except Exception:  # noqa: BLE001
+                log.exception("karta pytań %s", ankieta.id)
+        if ankieta.zapis is not None:
+            ankieta.zapis()
+    wynik = (
+        f"Dopisane do karty, która już czeka (razem pytań: {len(ankieta.pytania)}); człowiek nie dostaje drugiej."
+        if ile
+        else "Te pytania są już na karcie, więc nic nie dochodzi."
+    )
+    if juz:
+        wynik += " Na część jest już odpowiedź: " + "; ".join(f"„{q}” → {o}" for q, o in juz) + "."
+    return (
+        f"{wynik} Pracuj dalej nad tym, co od odpowiedzi nie zależy; odpowiedzi dostaniesz same. Gdy nie zostało nic "
+        f"więcej, zakończ krótko, jednym zdaniem: {pytania.KONIEC_GDY_CZEKASZ}."
+    )
+
+
+PYTANIA_W_TOKU = (
+    "Człowiek już widzi kartę z pytaniami w wątku, a Ty pracuj dalej: zrób teraz wszystko, co od odpowiedzi nie "
+    "zależy. Nie czekaj i nie sprawdzaj, odpowiedzi dostaniesz same, w trakcie tej pracy albo po niej. Tego, co od "
+    "nich zależy i czego nie da się łatwo cofnąć (wysłanie, płatność, usunięcie), nie rób na próbę. Gdy bez "
+    "odpowiedzi nie ma już nic do zrobienia, zakończ krótko, jednym zdaniem: "
+    + pytania.KONIEC_GDY_CZEKASZ
+    + " (samych pytań nie przepisuj). Gdy nikt nie odpowie w 10 minut od końca Twojej pracy, dokończysz z własnym "
+    "wyborem, ale to nie jest zgoda. Następne pytanie, jeśli się pojawi, dołożysz tym samym narzędziem na tę samą "
+    "kartę."
+)
 
 
 PYTANIA = {
@@ -6297,12 +6400,12 @@ NARZEDZIA += [
         "Zadaj człowiekowi 1–4 pytania na karcie w wątku, jedno po drugim, każde z 2–4 odpowiedziami do kliknięcia "
         "(„Nie wiem”, „Zdecyduj sam” i pole na własną odpowiedź OpenKamil dodaje sam). Tylko gdy bez decyzji "
         "człowieka nie zrobisz zlecenia dobrze; o drobiazgi nie pytaj. Nigdy nie pytaj, czy możesz coś uruchomić, "
-        "zainstalować albo robić w tle: zrób to. Bez odpowiedzi w 10 minut praca idzie dalej: "
-        "wybierasz wtedy sam to, co łatwo zmienić, a zgody nie zakładasz. Dane do wpisania zbiera formularz_zadaj.",
+        "zainstalować albo robić w tle: zrób to. Pytanie nie przerywa pracy: zadaj je, gdy tylko je masz, i rób dalej "
+        "to, co od odpowiedzi nie zależy. Gdy po Twojej pracy przez 10 minut nikt nie odpowie, dokończysz z własnym "
+        "wyborem tego, co łatwo zmienić, a zgody nie zakładasz. Dane do wpisania zbiera formularz_zadaj.",
         {"pytania": (PYTANIA, True, "pytania w kolejności zadawania")},
         _pytania_zadaj,
-        "Po wywołaniu zakończ jednym krótkim zdaniem i nie powtarzaj pytań w tekście. Odpowiedzi przyjdą w tej samej "
-        "rozmowie i wtedy dokończysz zlecenie.",
+        "Po wywołaniu pracuj dalej nad resztą i nie powtarzaj pytań w tekście. Odpowiedzi dostaniesz same.",
         kanal=KOMUNIKATORY,
     ),
     Narzedzie(
@@ -6438,7 +6541,8 @@ def _ktora_karta(p: Praca, tu: list, wybrane: list, numery: bool) -> str | None:
 
 
 def _szkice_zatwierdz(p: Praca, a: dict) -> str:
-    zgoda = zgoda_w_slowach(p, a.get(ZGODA) or "", tylko_ostatnia=True)
+    zgoda = zgoda_w_slowach(p, a.get(ZGODA) or "", tylko_ostatnia=True, zapytana=lambda: True)  # niżej: o które karty
+    samo = bool(zgoda) and samo_tak.gole_albo_z_pytania(p, p.slowa[:1], zgoda, None)
     if not zgoda and nastepny_krok.wybor(p):
         return czekajace_karty.pod_odpowiedz(p, a.get("szkice") or [])
     if not zgoda:
@@ -6458,6 +6562,13 @@ def _szkice_zatwierdz(p: Praca, a: dict) -> str:
     else:
         wybrane = [s for s in czekaja if _z_tej_rozmowy(p, s)]
         brak = []
+    if samo and (inne := [s for s in wybrane if not samo_tak.na_karte(p, s)]):
+        wybrane = [s for s in wybrane if s not in inne]
+        if not wybrane:
+            return (
+                "Nic nie zostało zatwierdzone: ta osoba odpowiedziała na inne pytanie, a nie na tę kartę. Karta czeka dalej "
+                "na kliknięcie, nie pytaj o nią drugi raz."
+            )
     if pytanie := _ktora_karta(p, [s for s in czekaja if _z_tej_rozmowy(p, s)], wybrane, bool(numery)):
         return pytanie
     if not wybrane:
@@ -6475,6 +6586,9 @@ def _szkice_zatwierdz(p: Praca, a: dict) -> str:
             na_karcie += 1
             linie.append(f"- szkic {s.id}: zakup albo płatność czeka na „Zatwierdź” na karcie, na której stoi kwota.")
             continue
+        if pozniejsza_odmowa.odmowa(p, d, zgoda, zapytana=lambda: True):
+            linie.append(f"- szkic {s.id}: czeka na karcie.{pozniejsza_odmowa.DLA_MODELU}")
+            continue
         tu = _po_nazwie("szkice_zatwierdz")
         klucz = f"{tu.nazwa}:{powtorki.odcisk(a)}"
         if stoi := _wstrzymaj(p, tu, klucz):  # między kolejnymi wysyłkami
@@ -6486,6 +6600,8 @@ def _szkice_zatwierdz(p: Praca, a: dict) -> str:
         )
         _po_zatwierdzeniu(s.id, r, p.zlecajacy)
         udane += r.ok
+        if r.ok:
+            _zuzyj_karty(p)
         linie.append(_z_kolejnoscia(p, f"- szkic {s.id}: {r.tekst_dla_modelu}", start, o_ktorej=True))
     if len(wybrane) > MAX_ZATWIERDZEN:
         linie.append(f"- {len(wybrane) - MAX_ZATWIERDZEN} kolejnych zostało: zatwierdź je następnym wywołaniem.")
@@ -6994,7 +7110,7 @@ def _wykonaj(p: Praca, n: Narzedzie, argumenty: Any) -> str:
         wynik = _pojda_tez(p, przed, wynik)
         return wynik if czyta else _z_kolejnoscia(p, wynik, start)
     dawne = [] if n.powtarzalne else powtorki.z_tego_zlecenia(p.zlecajacy, p.zlecenie, n.nazwa)
-    byl = powtorki.taki_sam(dawne, slad)
+    byl = powtorki.taki_sam(dawne, slad) or samo_tak.czekajaca(p, n.nazwa, slad)
     if byl is None and (pytanie := zastapione.zapytaj(p, surowe)):
         if p.uzyte and p.uzyte[-1] == n.nazwa:
             p.uzyte.pop()  # nic nie zrobiło
@@ -7072,7 +7188,14 @@ def _wykonaj(p: Praca, n: Narzedzie, argumenty: Any) -> str:
     # Seria na zgodzie na całe zadanie: każda rzecz osobno. Od razu idą te w zakresie, a na kartę tylko reszta.
     start = datetime.now(UTC)
     w_serii = None
-    if not najpierw and not mogla_wyjsc and stop is None and not o_porze:
+    tak = tak_na_pytanie.zgoda(p, d) if not najpierw and not tylko_karta and not wg_skutku else None
+    zapytana = partial(samo_tak.zapytana, p, d, czeka, cytat)
+    odmowil = None  # późniejsze słowa osoby wygrywają ze starszą zgodą, także zapisaną: decyduje kliknięcie na karcie
+    if not najpierw and not tylko_karta:
+        zapisane = partial(_zapisane_zgody, p, n, a, d, osoba)
+        nazwane = d and replace(d, tytul=d.tytul or wersja(podglad.tytul, False))
+        odmowil = pozniejsza_odmowa.odmowa(p, nazwane, cytat, tak, od=zapisane, zapytana=zapytana)
+    if not najpierw and not mogla_wyjsc and stop is None and not o_porze and not odmowil:
         w_serii = zakres_seria.zrob(p, n, a, podglad, lambda zaczete: _wstrzymaj(p, n, klucz, zaczete=zaczete))
     if w_serii is not None:
         w_serii.tekst = _z_kolejnoscia(p, w_serii.tekst, start)
@@ -7085,7 +7208,6 @@ def _wykonaj(p: Praca, n: Narzedzie, argumenty: Any) -> str:
         raise BladPamieci(f"{podglad.tytul}. {podglad.dla_modelu}".strip())
     elif isinstance(poz := a.get(karta_zbiorcza.KLUCZ), list) and (ile := poz[0].pop("zostalo", 0)):
         podglad = replace(podglad, dla_modelu=f"Na liście zostało jeszcze {ile} spoza tej karty. {podglad.dla_modelu}")
-    tak = tak_na_pytanie.zgoda(p, d) if not najpierw and not tylko_karta and not wg_skutku else None
     if tak and decyzje_bramka.nowszy_zakaz(p, osoba):  # „jeszcze nic nie wysyłaj” to nie odpowiedź „tak”
         tak = None
     cale = zakres.obejmujacy(p, n, a, d) if not najpierw else None  # zgoda na innego odbiorcę to nie zgoda na to
@@ -7095,11 +7217,14 @@ def _wykonaj(p: Praca, n: Narzedzie, argumenty: Any) -> str:
     if kazane := not najpierw and not pokaz and not tak and zasada_pytania.przed_karta(p, n, a, d, moja, podglad.tytul):
         pokaz = zgody.Zamiar(zgody.COFNIJ)
     czemu = osoba.powod if osoba and not pozwala else dwa(zasada_pytania.POWOD)
+    if odmowil and not kazane:
+        pokaz = zgody.Zamiar(zgody.COFNIJ)
+        czemu = pozniejsza_odmowa.powod(odmowil)
     krok = None  # zwykły krok bez ryzyka, o który osoba jednak kazała pytać
     if wg_skutku and not najpierw and not pokaz and not d.skutek.ryzyko and not pozwala:
         krok = zakres.zastrzezony_krok(p, n, a, d)
     wolno_slowami = not najpierw and not mogla_wyjsc and stop is None and not pokaz
-    zgoda = zgoda_w_slowach(p, cytat) if slowami and wolno_slowami else None
+    zgoda = zgoda_w_slowach(p, cytat, zapytana=zapytana, dz=d) if slowami and wolno_slowami else None
     if d is not None and d.nazwij and not d.zlecone:  # odbiorcę podała strona, a polecenie go nie nazwało
         zgoda = None
     if n.doslownie is not None and wolno_slowami and not a.get(TYLKO_KARTA) and not wg_skutku:
@@ -7127,7 +7252,7 @@ def _wykonaj(p: Praca, n: Narzedzie, argumenty: Any) -> str:
     if stop is not None and ocena is not None and ocena.zakres is not None:
         ocena = zakres.Ocena(poza=stop.decyzja.powod, odklada=ocena.zakres)
     elif pokaz and ocena is not None and ocena.zakres is not None:
-        ocena = zakres.Ocena(poza=czemu if kazane else zgody.powod_wyjatku(pokaz), odklada=ocena.zakres)
+        ocena = zakres.Ocena(poza=czemu if kazane or odmowil else zgody.powod_wyjatku(pokaz), odklada=ocena.zakres)
     znacznik = powtorki.znacznik(p.zlecenie, slad, p.aplikacja, zrodla_wysylki.zadanie(p))
     if ocena is not None:
         znacznik |= zakres_raport.znacznik(ocena.odklada, zakres.obcy(p, a, d), p.start, tekst=ocena.tekst)
@@ -7205,7 +7330,7 @@ def _wykonaj(p: Praca, n: Narzedzie, argumenty: Any) -> str:
         powod = czemu if osoba else dwa("prosisz, żeby pytać przed takimi rzeczami")
         decyzja = zgody.Decyzja(False, zgody.ZAWSZE_PYTA, powod)
     elif d is not None and pokaz:
-        decyzja = zgody.Decyzja(False, zgody.ZAWSZE_PYTA, czemu if kazane else zgody.powod_wyjatku(pokaz))
+        decyzja = zgody.Decyzja(False, zgody.ZAWSZE_PYTA, czemu if odmowil else zgody.powod_wyjatku(pokaz))
     elif d is not None:
         decyzja = _decyzja(p, d, sz.id, karta=not zgoda)
         moze = not decyzja.sam and w is not None and w.rutyna and not zgoda_start.pytac(p)
@@ -7229,6 +7354,8 @@ def _wykonaj(p: Praca, n: Narzedzie, argumenty: Any) -> str:
         )
         if r.ok:
             p.tak_uzyte = p.tak_uzyte or zgoda == tak
+            _zuzyj_karty(p)
+            samo_tak.zuzyj(p, d)
             if zamiast is not None:
                 karta_zbiorcza.zdejmij(p.szkice, zamiast, n.razem)
             _zdejmij_nieogladane(p, n, sz.id, slad)
@@ -7238,7 +7365,7 @@ def _wykonaj(p: Praca, n: Narzedzie, argumenty: Any) -> str:
             wynik = f"{r.tekst_dla_modelu} (bez karty: człowiek kazał to zrobić w swojej wiadomości)."
             return _z_kolejnoscia(p, wynik, start, o_ktorej=True)
         return f"Nie udało się, choć zgoda była w wiadomości: {r.tekst_dla_modelu}"
-    powod = wersja(czemu, sz.en) if kazane else _czemu_karta(p, n, a)
+    powod = wersja(czemu, sz.en) if kazane or odmowil else _czemu_karta(p, n, a)
     if decyzja is not None:
         if d is not None and decyzja.sam:
             return _bez_karty(p, n, klucz, d, decyzja, sz, zamiast, swiezy=czeka is None)
@@ -7256,6 +7383,10 @@ def _wykonaj(p: Praca, n: Narzedzie, argumenty: Any) -> str:
         if slowami and not zgoda and not najpierw and not pokaz and not (d is not None and d.nazwij)
         else ""
     )
+    if nie_ma and wolno_slowami and samo_tak.puste(p, cytat):
+        nie_ma = samo_tak.DLA_MODELU
+    if odmowil:
+        nie_ma = pozniejsza_odmowa.DLA_MODELU
     if nieznani:
         nie_ma = (
             f" Człowiek o to prosił, ale sam nie podał adresu {', '.join(nieznani[:5])} i jeszcze tam nie pisał, więc "
@@ -7269,7 +7400,7 @@ def _wykonaj(p: Praca, n: Narzedzie, argumenty: Any) -> str:
         nie_ma = " Człowiek o to prosił, ale to czeka na jedno kliknięcie."
     # Model nie podał słów człowieka, choć to narzędzie je przyjmuje: mówimy, czego brakło, zanim karta trafi do ludzi.
     # W stałym zadaniu nie: tam o wpisie decyduje źródło treści (rutyny/pochodzenie.py), nie słowa sprzed tygodni.
-    bez_podpowiedzi = tylko_karta or zawsze_pyta or wg_skutku or n.nazwa.startswith("dysk_")
+    bez_podpowiedzi = odmowil or tylko_karta or zawsze_pyta or wg_skutku or n.nazwa.startswith("dysk_")
     if not (cytat or najpierw or mogla_wyjsc or w_serii or bez_podpowiedzi):
         if zrodla_wysylki.zadanie(p) is None and p.slowa and wlasne_slowa.wlasne(p.slowa[0]):
             nie_ma += (
@@ -7309,8 +7440,9 @@ def _wykonaj(p: Praca, n: Narzedzie, argumenty: Any) -> str:
         + f"Szkic {sz.id} czeka na zgodę: „{tytul_po_angielsku(sz.tytul) if sz.en else sz.tytul}”. Numer jest dla "
         "narzędzi, człowiek go nie zna. Nic jeszcze nie zostało zrobione."
         f"{wycofane}{nie_ma} Pytam, bo: {powod}. "
-        f"Człowiek zobaczy pod Twoją odpowiedzią przyciski {_napisy(sz)}; napisz "
-        "krótko, co przygotowałeś i że czeka na zatwierdzenie."
+        f"Człowiek zobaczy pod Twoją odpowiedzią przyciski {_napisy(sz)}. Najpierw "
+        "dokończ wszystko, co od tej zgody nie zależy, a potem napisz krótko, co przygotowałeś i że czeka na "
+        "zatwierdzenie."
         + (
             " Po kliknięciu dostaniesz to zadanie z powrotem z wynikiem i dokończysz je, więc nie proś, żeby człowiek "
             "pisał jeszcze raz."
@@ -7333,6 +7465,20 @@ def _wykonaj(p: Praca, n: Narzedzie, argumenty: Any) -> str:
         )
         + (f"\n{podglad.dla_modelu}" if podglad.dla_modelu else "")
     )
+
+
+def _zapisane_zgody(
+    p: Praca, n: Narzedzie, a: dict, d: zgody.Dzialanie | None, osoba: Any
+) -> list[tuple[str | None, datetime | None]]:
+    """Zapisane zgody, które obejmują to działanie: (słowa osoby albo None po kliknięciu, kiedy zapisano)."""
+    wynik: list[tuple[str | None, datetime | None]] = []
+    if (cale := zakres.obejmujacy(p, n, a, d)) is not None:
+        wynik.append((None if cale.z_karty else cale.zgoda.cytat, cale.zgoda.utworzono))
+    if d is not None and (nr := zgody.ocen(d).zgoda) is not None and (z := zgody.zgoda(nr)) is not None:
+        wynik.append((None if z.zrodlo == "przycisk" else z.cytat, z.utworzono))
+    if osoba and osoba.sam and (wpis := osoba.wpis) is not None:
+        wynik.append((wpis.cytat, wpis.utworzono))
+    return wynik
 
 
 def _prosba_z_pamieci(

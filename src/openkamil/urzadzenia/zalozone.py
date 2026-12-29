@@ -39,14 +39,18 @@ class Zalozone:
         dane = self.k.sejf.dane
         return bool(dane.get("klucz_zgody")) and dane.get("zalozyl") is not False
 
+    def tutaj(self, konto: dict) -> bool | None:
+        """Czy to konto założył ten komputer. Konto poznajemy po numerze, który ma na nim ten komputer. None: jeszcze nie wiadomo."""
+        numery = self.k.sejf.dane.get("zalozone_tu")
+        return None if numery is None else konto["id"] in numery
+
     def wylogowane(self) -> dict | None:
         """Konto założone na tym komputerze, z którego go wylogowano. Usunąć je można tu dalej: wystarcza podpis, bo kod do
         logowania przychodzi na skrzynkę, do której mógł wejść ktoś obcy. Maila tak samo, ale nie po odłączeniu."""
-        dane = self.k.sejf.dane
-        k, zszedl = dane["konto"], dane.get("zszedl")
-        if dane.get("zalozyl") is not True or self.k._na_koncie() or not (k or zszedl):
+        w = None if self.k._na_koncie() else self.k._do_usuniecia()
+        if not w or not self.tutaj(w):
             return None
-        return {"mail": (k or zszedl)["mail"], "zmieni_mail": bool(k and not k.get("odlaczony"))}
+        return {"mail": w["mail"], "zmieni_mail": w is self.k.sejf.dane["konto"] and not w.get("odlaczony")}
 
     def start(self) -> None:
         with self.k._lock:
@@ -64,7 +68,7 @@ class Zalozone:
         with self.k._lock:
             self._logowanie += 1
             self._pora = None
-            self.k.sejf.ustaw(zalozyl=None)
+            self.k.sejf.ustaw(zalozyl=None, zalozone_tu=None)
         self.start()
 
     def _pilnuj(self) -> None:
@@ -114,11 +118,14 @@ class Zalozone:
             and isinstance(x.get("mail"), str)
             and type(x.get("od")) is int
         ]
+        tu = [x for x in d.get("urzadzenia") or [] if isinstance(x, str)] if zna else []
         with self.k._lock:
             if ktore == self._logowanie:  # w tym czasie ktoś mógł tu właśnie założyć konto
                 self.usuniecia, self._pora = prosby, self.k.zegar() + ZYJE_CO_S
-                if self.k.sejf.dane.get("zalozyl") is not zna:
-                    self.k.sejf.ustaw(zalozyl=zna, **({} if zna else {"zszedl": None}))
+                dane = self.k.sejf.dane
+                if dane.get("zalozyl") is not zna or dane.get("zalozone_tu") != tu:
+                    slady = [s for s in self.k._slady() if s["id"] in tu]  # po cudzych i usuniętych nic nie zostaje
+                    self.k.sejf.ustaw(zalozyl=zna, zalozone_tu=tu, zszedl=slady)
         return zna
 
     def zauwaz(self, zmiana: object, mail: object) -> bool:
@@ -146,24 +153,25 @@ class Zalozone:
             if prosba is None:
                 raise BladKonta(404, "nie_czeka")
             stad = k.sejf.dane.get("mail") == prosba["mail"]  # konto, na którym ten komputer jest albo był ostatnio
+            ktore = (k._wpis(mail=prosba["mail"]) or {}).get("id", "") if stad else ""
             if usun and stad:
-                k._oznacz_usuwane(True)  # gdyby odpowiedź zginęła, następne sprawdzenie konta dokończy to tutaj
+                k._oznacz_usuwane(True, ktore)  # gdyby odpowiedź zginęła, następne sprawdzenie konta dokończy to tutaj
             try:
                 self.daj_znak("usun" if usun else "zostaw", konto, str(od), jezyk)
             except BladKonta as e:
                 if e.status not in (0, 403):
-                    k._oznacz_usuwane(False)
+                    k._oznacz_usuwane(False, ktore)
                     raise
                 zna = self.daj_znak(jezyk=jezyk)  # decyzja mogła dojść, a zginęła tylko odpowiedź
                 if prosba in self.usuniecia:
-                    k._oznacz_usuwane(False)
+                    k._oznacz_usuwane(False, ktore)
                     raise
                 if usun and zna is not False:
                     # Ten komputer założył więcej kont, więc o tym jednym mówi już tylko jego sesja.
                     if not (stad and k._na_koncie()):
                         raise BladKonta(404, "nie_czeka") from None
                     if k._konto_zyje():
-                        k._oznacz_usuwane(False)
+                        k._oznacz_usuwane(False, ktore)
                         raise BladKonta(404, "nie_czeka") from None
             if usun and stad:
                 k._po_usunieciu()

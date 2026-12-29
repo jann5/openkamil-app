@@ -245,6 +245,7 @@ ZDANIA: dict[str, str] = {
     " Ta prośba już nie obowiązuje.": " This request no longer applies.",
     "prosisz, żeby o to pytać: „{}”": "you asked me to check with you about this: “{}”",
     "zespół prosi, żeby o to pytać: „{}”": "your team asked me to check about this: “{}”",
+    "później padło od Ciebie: „{}”": "you later wrote: “{}”",
     "prosisz, żeby pytać przed takimi rzeczami": "you asked me to check with you before things like this",
     "Przy okazji, raz po aktualizacji: w pamięci mam Twoje prośby, żeby najpierw Cię pytać.": "By the way, once after the update: my memory holds your requests to ask you first.",
     "\n• prośba nr {}: „{}”": "\n• request no. {}: “{}”",
@@ -1766,6 +1767,9 @@ KARTY: dict[str, str] = {
     "Pracuję dalej bez odpowiedzi.": "No answer came, so I’m carrying on.",
     "Jeśli ma być inaczej, napisz to w tym wątku.": "If you want it done differently, say so in this thread.",
     "bez odpowiedzi w {} minut Kamil wybierze sam": "without an answer in {} minutes, Kamil will decide",
+    "Kamil w tym czasie robi resztę": "meanwhile Kamil is doing the rest",
+    "Te pytania są już nieaktualne.": "These questions no longer apply.",
+    "Zatrzymane: nie wrócę już do tego zadania.": "Stopped: I won’t come back to this task.",
     # formularz (slack_formularz.py, teams_formularz.py, karty_tekstowe.py, slowa_kart.py)
     "Formularz": "Form",
     "Wypełnij": "Fill in",

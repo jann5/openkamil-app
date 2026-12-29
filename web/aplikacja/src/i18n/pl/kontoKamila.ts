@@ -124,6 +124,7 @@ export const kontoKamila = {
     albo: 'Albo tutaj',
     przelaczam: (komputer: string) => `Łączę to okno z Kamilem na komputerze ${komputer}…`,
     wracam: 'Uruchamiam Kamila na tym komputerze…',
+    pelnaPamiec: 'To okno ma za mało miejsca, żeby odłożyć obecne rozmowy, więc nic się tu nie zmieniło i nic nie zginęło. Wróć, usuń kilka starych rozmów i spróbuj jeszcze raz.',
   },
   telefon: {
     tytul: 'Dodaj telefon',

@@ -2494,18 +2494,6 @@ a.ka-pill {
   margin-top: 32px;
 }
 
-.ka-inbox-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  margin-bottom: 8px;
-}
-
-.ka-inbox-head h2 {
-  margin-bottom: 0;
-}
-
 .ka-inbox h2 {
   margin-bottom: 4px;
   /* Nagłówek w linii z kropkami „czeka” niżej. */
@@ -2577,6 +2565,24 @@ a.ka-pill {
 
 .ka-inbox-row:hover .ka-inbox-go {
   color: var(--k-text);
+}
+
+/* Jedna mała linijka „1 rzecz czeka na Twoją decyzję”. */
+.ka-decyzje {
+  margin-top: 16px;
+}
+
+.ka-decyzje .ka-inbox-row {
+  min-height: 44px;
+}
+
+.ka-decyzje .ka-inbox-st {
+  align-self: center;
+  margin-top: 0;
+}
+
+.ka-decyzje .ka-ask {
+  margin-top: 8px;
 }
 
 /* Przerwane zlecenie z komunikatora: treść i dwa przyciski (Dokończ, Ukryj). */

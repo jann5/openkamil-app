@@ -11,7 +11,7 @@ import { zdaniePodpowiedzi, type PodpowiedzSerweraApi } from '../onboarding/podp
 import Rama from '../onboarding/Rama';
 import { NadAplikacja } from '../onboarding/ramaKontekst';
 import { klientSerwera, Serwer } from '../onboarding/Serwer';
-import { paraSerwera, paraWlasnego, serwerZAplikacji, useOferta } from '../onboarding/serweryApi';
+import { paraSerwera, paraWlasnego, serwerZAplikacji, useOferta, useSprzedaz } from '../onboarding/serweryApi';
 import { SerwerWkrotce } from '../onboarding/SerwerWkrotce';
 import { pilotAktywny } from '../onboarding/telefon';
 import { WLASNY_SERWER } from '../onboarding/wlasnyWlaczony';
@@ -145,16 +145,22 @@ export function WejscieSerwera({ stale }: { /** To na dole panelu, nie w spisie 
   );
 }
 
-/** Pod godziną stałego zadania: kiedy to naprawdę zadziała. Na serwerze zbędne. */
+/** Pod godziną stałego zadania: kiedy to naprawdę zadziała, i link do serwera, gdy da się go kupić. Na serwerze zbędne. */
 export function ZdanieOPorze() {
   const otworz = useOtworzSerwer();
+  const sprzedaz = useSprzedaz();
   if (paraSerwera()) return null;
   return (
     <>
-      {pilotAktywny() ? T.serwer.podReka.pora.telefon : T.serwer.podReka.pora.komputer}{' '}
-      <button type="button" className="ks-link" onClick={otworz}>
-        {T.serwer.wejscia.calaDobe}
-      </button>
+      {pilotAktywny() ? T.serwer.podReka.pora.telefon : T.serwer.podReka.pora.komputer}
+      {sprzedaz && (
+        <>
+          {' '}
+          <button type="button" className="ks-link" onClick={otworz}>
+            {T.serwer.wejscia.calaDobe}
+          </button>
+        </>
+      )}
     </>
   );
 }

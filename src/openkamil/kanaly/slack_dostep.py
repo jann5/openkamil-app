@@ -24,7 +24,7 @@ _grupy: dict[int, tuple[float, list[dict]]] = {}  # klient -> (kiedy, grupy z os
 
 
 def ma(client: Any, zakres: str) -> bool:
-    return zakres in slack_nadawca._kim(client).zakresy
+    return slack_nadawca.ma(client, zakres)
 
 
 # --- wejście na kanał publiczny -----------------------------------------------------------------------------------
@@ -56,13 +56,21 @@ def po_wejsciu(client: Any) -> None:
 def po_mailu(client: Any, ludzie: list[dict], adres: str) -> dict:
     """Osoba z tym adresem w profilu. Tylko cały, ten sam adres: podobny to ktoś inny."""
     szukany = adres.casefold()
-    pasuja = [o for o in ludzie if str((o.get("profile") or {}).get("email") or "").casefold() == szukany]
+
+    def pasujace(osoby: list[dict]) -> list[dict]:
+        return [o for o in osoby if str((o.get("profile") or {}).get("email") or "").casefold() == szukany]
+
+    pasuja = pasujace(ludzie)
+    if not pasuja:
+        if not ma(client, MAILE):
+            raise BladPamieci(
+                f"Slack nie pokazuje Kamilowi adresów e-mail, więc nie wiem, kto to {adres}. Podaj „@Imię Nazwisko”"
+            )
+        if not any((o.get("profile") or {}).get("email") for o in ludzie):
+            slack_wpis._ludzie.pop(id(client), None)  # lista sprzed zgody na adresy
+        pasuja = pasujace(slack_wpis._lista_ludzi(client) or [])
     if len(pasuja) == 1:
         return pasuja[0]
-    if not pasuja and not ma(client, MAILE):
-        raise BladPamieci(
-            f"Slack nie pokazuje Kamilowi adresów e-mail, więc nie wiem, kto to {adres}. Podaj „@Imię Nazwisko”"
-        )
     raise BladPamieci(f"nie ma w tym Slacku osoby z adresem {adres}. Podaj „@Imię Nazwisko” albo sprawdź adres")
 
 

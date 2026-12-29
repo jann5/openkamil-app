@@ -42,7 +42,7 @@ export interface Zrodlo {
   wylogujWszedzie(): Promise<unknown>;
   zmienMail(nowy: string): Promise<unknown>;
   potwierdzMail(kod: string): Promise<PoZmianieMaila>;
-  usunKonto(): Promise<PoUsunieciuKonta>;
+  usunKonto(mail?: string): Promise<PoUsunieciuKonta>;
   odwolajZmiane(): Promise<unknown>;
 }
 
@@ -66,7 +66,7 @@ const okno: Zrodlo = {
   wylogujWszedzie: U.wylogujWszedzie,
   zmienMail: (nowy) => U.zmienMail(nowy, jezyk),
   potwierdzMail: (kod) => U.potwierdzMail(kod, jezyk),
-  usunKonto: () => U.usunKonto(jezyk),
+  usunKonto: (mail) => U.usunKonto(jezyk, mail),
   odwolajZmiane: U.odwolajZmiane,
 };
 

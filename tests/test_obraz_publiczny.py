@@ -204,6 +204,7 @@ def test_obraz_wysyla_tylko_czlowiek_po_udanej_probie():
     assert re.findall(r"(\S+): write", obraz) == ["packages"]
     assert "inputs.potwierdzenie == 'PUBLIKUJ'" in obraz
     assert '.conclusion == "success"' in obraz
+    assert 'and (.head_branch == "main" or .head_branch == "serwer-proba")' in obraz
     assert "build" not in obraz.replace("docker buildx imagetools", "")
 
 

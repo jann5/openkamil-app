@@ -237,6 +237,7 @@ def _usun(k: Kopia) -> None:
 def wykonaj(o: dict, zl: Zlecenie, sterowanie: Sterowanie) -> None:
     """Zlecenie z okna albo telefonu, które prowadzi już kolejka: ta sama praca co w oknie, wynik w tej samej
     rozmowie. Przerwę, która minie sama, oddaje kolejce przez `sterowanie.odloz`."""
+    from openkamil import samo_tak
     from openkamil.ai import api
     from openkamil.ai.logowanie import domyslna_usluga
     from openkamil.wykonawca import wykonaj_tekst
@@ -245,6 +246,7 @@ def wykonaj(o: dict, zl: Zlecenie, sterowanie: Sterowanie) -> None:
     u = domyslna_usluga()
     praca = api.zacznij_prace(zid, sterowanie)
     praca.odpowiedz = o.get("odpowiedz")
+    sterowanie.poprzednia = samo_tak.z_historii(o.get("historia") or "")
     sterowanie.przy_formularzu = lambda f: formularze_okna.pokaz(f, o, sterowanie.id, zl.wlasne)
     try:
         w = wykonaj_tekst(

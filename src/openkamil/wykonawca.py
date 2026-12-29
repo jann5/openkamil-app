@@ -75,6 +75,7 @@ from openkamil import (
     przepisy,
     przerwanie,
     pytania,
+    samo_tak,
     slad_pracy,
     specjalisci_praca,
     szkice,
@@ -1247,7 +1248,7 @@ def wykonaj_tekst(
             ciagi = zapowiedzi = 0
 
             def czeka_na_dane() -> bool:
-                """Człowiek ma przed sobą formularz tej pracy: „dokończę, gdy przyjdą dane” to nie porzucone zlecenie."""
+                """Człowiek ma przed sobą kartę albo formularz tej pracy: „czekam na odpowiedź” to nie porzucone zlecenie."""
                 return praca is not None and bool(_czekajace_karty(praca, sterowanie))
 
             def ciagnij() -> None:
@@ -1557,7 +1558,9 @@ def wykonaj_tekst(
             prosby=prosby,
             pamiec=zapamietane,
         )
-    if przerwany is not None and not ankiety:  # z pytaniami do osoby Kamil i tak czeka na jej odpowiedzi
+    # Karta pokazana w trakcie pracy nie znaczy, że reszta jest zrobiona: po przerwie (limit, czas) praca do niej wraca.
+    po_pracy = [i for i in ankiety if (a := pytania.ankieta(i)) is None or not a.w_toku]
+    if przerwany is not None and not po_pracy:  # z pytaniami na koniec pracy Kamil i tak czeka na odpowiedzi
         return _przerwana_praca(
             przerwany,
             odpowiedz,
@@ -2204,9 +2207,10 @@ PROG_LIMITU = 95  # procent okna, od którego uznajemy je za wyczerpane
 
 
 def _czekajace_karty(praca: narzedzia.Praca, sterowanie: object | None) -> tuple[str, ...]:
-    """Pytania i formularze tej pracy bez odpowiedzi, także te, które człowiek zobaczył przed ponownym uruchomieniem."""
+    """Pytania i formularze tej pracy bez odpowiedzi: pokazane w trakcie, także przed ponownym uruchomieniem, i te,
+    które wyjdą pod odpowiedzią."""
     moje = pytania.czekajace([*praca.pytania, *praca.formularze])
-    dawne = pytania.formularze_pracy(getattr(sterowanie, "id", None))
+    dawne = pytania.karty_pracy(getattr(sterowanie, "id", None))
     return tuple(dict.fromkeys(a.id for a in (*moje, *dawne)))
 
 
@@ -2403,6 +2407,10 @@ def wykonawca(
 
         if zl.sterowanie is not None:
             zl.sterowanie.napisano = zl.przyjeto
+            from openkamil import oddaj
+
+            wczesniej = oddaj.do_kamila(zl.miejsce, zl.zlecajacy, zl.historia[:-1])
+            zl.sterowanie.poprzednia = samo_tak.z_watku(wczesniej, zl.zlecajacy)
 
         def proba(wybor, nota: str = ""):
             return wykonaj_tekst(

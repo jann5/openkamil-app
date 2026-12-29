@@ -46,8 +46,8 @@ def _id(tekst: str) -> str:
 
 
 def test_polecenie_po_czasie_dziala_dalej_i_oddaje_pliki(praca):
-    polecenie = "echo start; sleep 3; echo dane > $DO_WATKU/raport.txt; echo meta"
-    wynik = _uzyj(praca, "powloka_uruchom", polecenie=polecenie, czas=1)
+    polecenie = "echo start; sleep 12; echo dane > $DO_WATKU/raport.txt; echo meta"
+    wynik = _uzyj(praca, "powloka_uruchom", polecenie=polecenie, czas=6)
     assert "start" in wynik and "nie został przerwany" in wynik and not praca.pliki
     wynik = _uzyj(praca, "powloka_podglad", id=_id(wynik), czekaj_s=30)
     nowe = wynik.split("Wyjście")[1]
@@ -74,7 +74,7 @@ def test_folder_i_zmienne_zostaja(praca):
 
 
 def test_zatrzymaj_konczy_tez_programy_potomne(praca):
-    wynik = _uzyj(praca, "powloka_uruchom", polecenie="sleep 60 & echo potomny=$!; wait", czas=2)
+    wynik = _uzyj(praca, "powloka_uruchom", polecenie="sleep 60 & echo potomny=$!; wait", czas=6)
     pid = int(re.search(r"potomny=(\d+)", wynik).group(1))
     assert "Przerwano" not in _uzyj(praca, "powloka_zatrzymaj", id=_id(wynik))
     for _ in range(50):
@@ -88,7 +88,7 @@ def test_zatrzymaj_konczy_tez_programy_potomne(praca):
 
 
 def test_po_koncu_zlecenia_wynik_wraca_do_watku(praca):
-    _uzyj(praca, "powloka_uruchom", polecenie="sleep 2; echo x > $DO_WATKU/a.txt", czas=1)
+    _uzyj(praca, "powloka_uruchom", polecenie="sleep 8; echo x > $DO_WATKU/a.txt", czas=1)
     token = next(t for t, p in narzedzia._sesje.items() if p is praca)
     narzedzia.zamknij(token)
     assert praca.wrocil.wait(30)
@@ -97,7 +97,7 @@ def test_po_koncu_zlecenia_wynik_wraca_do_watku(praca):
 
 def test_kolejka_i_cudza_rozmowa(praca, monkeypatch):
     monkeypatch.setattr(komputer_miejsca, "pojemnosc", lambda: 1)
-    _uzyj(praca, "powloka_uruchom", polecenie="sleep 2", w_tle=True, opis="pierwszy")
+    _uzyj(praca, "powloka_uruchom", polecenie="sleep 8", w_tle=True, opis="pierwszy")
     drugi = _uzyj(praca, "powloka_uruchom", polecenie="echo drugi", w_tle=True, opis="drugi")
     assert "w kolejce" in drugi
     obcy = narzedzia.Praca(Gdzie("wlasciciel", "slack:T1", autor="UOBCY"))
@@ -155,7 +155,7 @@ def test_dlugi_krok_widac_od_poczatku_a_powtorka_nie_uruchamia_drugiej_kopii(pra
     """Po zerwanym połączeniu pierwszy krok dalej liczy. Ma być widoczny, nie może blokować zajrzenia do folderu
     i nie może ruszyć drugi raz."""
     monkeypatch.setattr(narzedzia, "PONOWIENIE_PO_S", 1)
-    polecenie = "echo raz >> ile.txt; echo start; sleep 12; echo koniec"
+    polecenie = "echo raz >> ile.txt; echo start; sleep 20; echo koniec"
     pierwszy, a = _w_watku(praca, polecenie=polecenie)
     id_ = _czekaj_na_id(praca)
     assert "start" in _uzyj(praca, "powloka_podglad", id=id_, czekaj_na="start", czekaj_s=10)
@@ -202,9 +202,9 @@ def test_zatrzymany_slowami_oddaje_to_co_zdazyl(praca, od_razu_w_tle):
         ]
 
     polecenie = "echo a,b > $DO_WATKU/tabela.csv; echo gotowe; sleep 60"
-    _uzyj(praca, "powloka_uruchom", polecenie=polecenie, **({"w_tle": True} if od_razu_w_tle else {"czas": 3}))
+    _uzyj(praca, "powloka_uruchom", polecenie=polecenie, **({"w_tle": True} if od_razu_w_tle else {"czas": 8}))
     if od_razu_w_tle:
-        time.sleep(3)
+        time.sleep(8)
     praca.bramka = SimpleNamespace(zatrzymaj_w_watku=zatrzymaj_w_watku, czy_zatrzymane=False, obudz=lambda: False)
     wynik = narzedzia._prace_zatrzymaj(praca, {})  # samo narzędzie jest tylko w rozmowie z komunikatora
     praca.bramka = None

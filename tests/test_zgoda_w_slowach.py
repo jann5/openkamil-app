@@ -95,10 +95,13 @@ def test_bez_zgody_wprost_powstaje_szkic(mcp, slowa, cytat):
     assert linie() == [] and len(praca.szkice) == 1
 
 
-def test_samo_tak_jako_cala_wiadomosc_to_zgoda(mcp):
-    _, narzedzie, praca = mcp(slowa=("Tak!",))
+def test_samo_tak_jako_cala_wiadomosc_to_zgoda_na_karte(mcp):
+    _, narzedzie, praca = mcp(slowa=("Tak!",), zlecenie="z1")
+    tekst, blad = narzedzie("plik_dopisz", plik="proba.txt", linia="t", zgoda_czlowieka="tak")
+    assert not blad and "nie była pytana" in tekst and linie() == [] and len(praca.szkice) == 1  # o nic nie pytał
+    _, narzedzie, praca = mcp(slowa=("Tak!", "Tak!"), zlecenie="z2")
     _, blad = narzedzie("plik_dopisz", plik="proba.txt", linia="t", zgoda_czlowieka="tak")
-    assert not blad and linie() == ["t"] and praca.szkice == []
+    assert not blad and linie() == ["t"] and praca.szkice == []  # teraz karta z tą treścią czekała
 
 
 def test_schemat_ma_pole_zgody_tylko_przy_szkicach(mcp):

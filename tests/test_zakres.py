@@ -5,6 +5,7 @@ import json
 import re
 import smtplib
 from datetime import UTC, datetime, timedelta
+from types import SimpleNamespace
 
 import pytest
 
@@ -1122,7 +1123,8 @@ def test_seria_dzieli_sie_gdy_mija_czas(poczta, arkusz, monkeypatch):
     p = praca("wysyłaj codziennie oferty do osób z klienci.csv")
     zgoda_na_liste(p)
     zegar = iter(range(0, 10_000, 40))
-    monkeypatch.setattr(zakres_seria.time, "monotonic", lambda: next(zegar))
+    # Zegar tylko dla serii: wspólny `time.monotonic` czytają też wątki zostawione przez inne testy.
+    monkeypatch.setattr(zakres_seria, "time", SimpleNamespace(monotonic=lambda: next(zegar)))
     t = seria(p, arkusz, *osoby(5))
     assert len(poczta) == 2 and "Nie ruszone: 3." in t and zakres_seria.DALEJ in t
 
@@ -1155,8 +1157,12 @@ def test_dopisek_w_srodku_serii_zatrzymuje_reszte(poczta, arkusz, zadanie, monke
     t = seria(p, arkusz, *kto)
     assert poczta == osoby(1) and p.szkice == []
     assert "stop, reszty nie wysyłaj" in t and "Zrobione od razu, bez karty: 1" in t and "Nie ruszone: 2." in t
-    seria(p, arkusz, *kto)  # Kamil zna już te słowa i mimo to woła jeszcze raz: nic nie blokuje na stałe
-    assert poczta == osoby(2)
+    t = seria(p, arkusz, *kto)  # Kamil zna już te słowa i mimo to woła jeszcze raz: decyduje kliknięcie na karcie
+    assert poczta == osoby(1) and len(p.szkice) == 1 and "stop, reszty nie wysyłaj" in t
+    st.dopisz("dobra, wyślij resztę")
+    seria(p, arkusz, *kto)
+    seria(p, arkusz, *kto)
+    assert len(poczta) > 1  # ta sama osoba pozwoliła od nowa
 
 
 def test_zle_haslo_konczy_serie_a_limit_dostawcy_odklada_reszte(poczta, arkusz, monkeypatch):

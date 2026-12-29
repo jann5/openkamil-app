@@ -153,6 +153,10 @@ class WJezyku(BaseModel):
     jezyk: Jezyk = "pl"
 
 
+class KontoDoUsuniecia(WJezyku):
+    mail: str = Field("", max_length=320, description="konto, które człowiek widział w pytaniu")
+
+
 class PoUsunieciu(BaseModel):
     usuniete: bool
     czeka: str | None = Field(None, description="konto bez komputera: usunie się dopiero wtedy")
@@ -213,7 +217,7 @@ def _z_konta(f, *a):
         status = e.status if 400 <= e.status < 500 else 503
         raise HTTPException(
             status,
-            e.tekst or tu({"zaloguj": ZALOGUJ, "nie_czeka": NIE_CZEKA}.get(e.kod, BRAK_KONTA)),
+            e.tekst or tu({"zaloguj": ZALOGUJ, "nie_czeka": NIE_CZEKA, "inne_konto": NIE_CZEKA}.get(e.kod, BRAK_KONTA)),
             headers={"X-Krok": _krok(e.kod)},
         ) from None
 
@@ -322,9 +326,9 @@ def potwierdz_mail(m: KodZMaila, k: Moj) -> PoZmianie:
 
 
 @router.post("/konto/usun")
-def usun_konto(m: WJezyku, k: Moj) -> PoUsunieciu:
+def usun_konto(m: KontoDoUsuniecia, k: Moj) -> PoUsunieciu:
     """Konto znika, a rozmowy, pliki i Kamil na tym komputerze zostają."""
-    return PoUsunieciu(**_z_konta(k.usun_konto, m.jezyk))
+    return PoUsunieciu(**_z_konta(k.usun_konto, m.jezyk, m.mail))
 
 
 @router.post("/konto/odwolaj", status_code=204)

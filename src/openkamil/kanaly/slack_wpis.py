@@ -64,7 +64,8 @@ class Cel:
 # żeby karta zgody pokazała „#social” i „@Ania Nowak”, a nie identyfikatory.
 _nazwy: dict[str, str] = {}
 _osoby: dict[str, str] = {}
-_bez_nazw: set[int] = set()  # klienci bez uprawnienia do nazw kanałów: nie pytamy Slacka drugi raz
+# Klienci bez uprawnienia do nazw kanałów, z uprawnieniami z chwili odmowy: nie pytamy drugi raz, dopóki się nie zmienią.
+_bez_nazw: dict[int, frozenset[str]] = {}
 _listy: dict[int, tuple[float, list[dict]]] = {}  # klient -> (kiedy, kanały z conversations.list)
 _niepelne: set[int] = set()  # klienci, których lista nie ma wszystkiego: bez zamkniętych albo ucięta
 
@@ -190,15 +191,33 @@ def _kod(e: SlackApiError) -> str:
     return (e.response.get("error") if e.response is not None else None) or ""
 
 
+def _bez_prawa(client: WebClient) -> bool:
+    """Czy Slack odmówił już nazw kanałów i od tamtej pory nic się nie zmieniło w uprawnieniach Kamila."""
+    from openkamil.kanaly import slack_nadawca
+
+    if (wtedy := _bez_nazw.get(id(client))) is None:
+        return False
+    if slack_nadawca.swieze(client).zakresy == wtedy:
+        return True
+    _bez_nazw.pop(id(client), None)
+    return False
+
+
+def _zapisz_odmowe(client: WebClient) -> None:
+    from openkamil.kanaly import slack_nadawca
+
+    _bez_nazw[id(client)] = slack_nadawca.swieze(client).zakresy
+
+
 def _nazwa(client: WebClient, id_: str) -> None:
     """Nazwa kanału do karty. Bez uprawnienia channels:read Slack odmawia: wtedy zostaje identyfikator."""
-    if id_ in _nazwy or id(client) in _bez_nazw:
+    if id_ in _nazwy or _bez_prawa(client):
         return
     try:
         nazwa = ((client.conversations_info(channel=id_).get("channel") or {}).get("name") or "").strip()
     except SlackApiError as e:
         if _kod(e) == "missing_scope":
-            _bez_nazw.add(id(client))
+            _zapisz_odmowe(client)
         return
     except Exception:
         log.exception("nazwa kanału w Slacku")
@@ -211,8 +230,12 @@ def _kanaly(client: WebClient, swieze: bool = False) -> list[dict] | None:
     """Kanały, które Kamil widzi w tym Slacku (bez zarchiwizowanych), z is_member. None: Slack nie pozwala ich
     wypisać (brak uprawnienia channels:read po starej instalacji) albo nie odpowiada; wtedy nie zgadujemy.
     `swieze`: zapytaj Slacka, nawet gdy lista sprzed chwili jest pod ręką."""
-    if id(client) in _bez_nazw:
+    from openkamil.kanaly import slack_nadawca
+
+    if _bez_prawa(client):
         return None
+    if id(client) in _niepelne:
+        slack_nadawca.swieze(client)  # po nowej zgodzie lista bez zamkniętych kanałów znika
     teraz = time.monotonic()
     if not swieze and (z := _listy.get(id(client))) and teraz - z[0] < KANALY_WAZNE_S:
         return z[1]
@@ -227,12 +250,14 @@ def _kanaly(client: WebClient, swieze: bool = False) -> list[dict] | None:
                 if not kursor:
                     break
             (_niepelne.add if kursor or rodzaje == "public_channel" else _niepelne.discard)(id(client))
+            if id(client) in _niepelne:
+                slack_nadawca.swieze(client)  # z tymi uprawnieniami porównamy następne
             break
         except SlackApiError as e:
             if _kod(e) == "missing_scope" and rodzaje != "public_channel":
                 continue  # bez groups:read: same kanały publiczne
             if _kod(e) == "missing_scope":
-                _bez_nazw.add(id(client))
+                _zapisz_odmowe(client)
             else:
                 log.warning("lista kanałów w Slacku: %s", _kod(e))
             return None

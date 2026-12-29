@@ -89,6 +89,9 @@ export const komunikatory: Slownik['komunikatory'] = {
     nieZapisano: 'Couldn’t save. Try again.',
   },
   oddaj: {
+    wiecej: 'Kamil can do more in Slack',
+    wiecejOpis: 'He creates channels, adds people, pins messages and joins public channels himself. Click “Refresh in Slack”, then the green “Allow” button on the Slack page. Your conversations and settings stay.',
+    wiecejReczny: (uprawnienia) => `He creates channels, adds people, pins messages and joins public channels himself. In your own Slack app’s settings, add these permissions: ${uprawnienia}. Then reinstall the app.`,
     tytul: 'Hand someone else’s message to Kamil',
     menu: 'Message menu',
     menuOpis: 'Hover over a message in Slack, click the three dots and choose “Oddaj Kamilowi” (hand to Kamil). Then type what he should do.',
@@ -98,7 +101,7 @@ export const komunikatory: Slownik['komunikatory'] = {
     brakMenuReczny: 'In your own Slack app’s settings, add the commands permission and a message shortcut “Oddaj Kamilowi” with the callback ID oddaj_kamilowi, then reinstall the app.',
     odswiez: 'Refresh in Slack',
     czekam: 'Waiting for “Allow”…',
-    odswiezono: 'Done. Slack will show “Oddaj Kamilowi” in the message menu.',
+    odswiezono: 'Done. Kamil has his new permissions in Slack.',
     nazwa: 'Emoji',
     opis: 'Add it to a message in a channel Kamil is in. He’ll take that message with its thread and files. Remove it right away and he won’t start.',
     opisWylaczona: 'Off. To hand Kamil a message, reply under it and mention @Kamil.',

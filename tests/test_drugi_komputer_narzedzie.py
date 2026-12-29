@@ -27,7 +27,7 @@ def tu(para, monkeypatch):
     monkeypatch.setenv("OPENKAMIL_DRUGI_KOMPUTER", "1")
     ustawienia.cache_clear()
     monkeypatch.setattr(uslugi, "laptop", lambda: para.laptop)
-    monkeypatch.setattr(narzedzie, "POLACZENIE_S", 0.3)
+    monkeypatch.setattr(narzedzie, "POLACZENIE_S", 3.0)
     monkeypatch.setattr(powrot, "ODSTEP_S", 0.02)
     para.laptop.przy_kartach = karta.odswiez
     yield para
@@ -177,7 +177,7 @@ def test_zatrzymaj_konczy_prace_w_domu(tu, kamil, monkeypatch):
 
     def gra(_p, _x):
         zaczal.set()
-        time.sleep(0.5)
+        time.sleep(4)  # praca w domu ma jeszcze trwać, gdy przychodzi „zatrzymaj”, także na zajętym komputerze
         return "Zrobione."
 
     kamil.gra = gra

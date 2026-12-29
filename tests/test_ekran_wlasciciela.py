@@ -656,9 +656,9 @@ def test_polecenie_po_czasie_konczy_tez_programy_potomne(tmp_path, monkeypatch):
     monkeypatch.setattr(ne.Path, "home", lambda: tmp_path)
     od = time.monotonic()
     with pytest.raises(BladPamieci) as e:  # błąd, a nie wynik: karta nie powie „Zrobione”
-        ne._polecenie(None, {"polecenie": "sleep 30 & echo potomny=$!; wait", "sekundy": 1})
+        ne._polecenie(None, {"polecenie": "sleep 30 & echo potomny=$!; wait", "sekundy": 4})
     r = str(e.value)
-    assert "przerwane po 1 s" in r and time.monotonic() - od < 10
+    assert "przerwane po 4 s" in r and time.monotonic() - od < 10
     pid = int(re.search(r"potomny=(\d+)", r).group(1))
     for _ in range(50):
         try:

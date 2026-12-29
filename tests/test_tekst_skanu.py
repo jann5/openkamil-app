@@ -5,6 +5,7 @@ import io
 import re
 import sys
 from pathlib import Path
+from types import SimpleNamespace
 
 import pypdfium2 as pdfium
 import pytest
@@ -166,7 +167,9 @@ def test_dlugi_skan_idzie_po_kawalku_i_nic_nie_ginie(tmp_path, system, monkeypat
     ts._pamiec.clear()
     system.razy.clear()
     czas = iter(range(0, 100_000, 25))  # każda porcja „trwa” tyle, że w wywołaniu mieści się mało stron
-    monkeypatch.setattr(ts.time, "monotonic", lambda: float(next(czas)))
+    zegar = SimpleNamespace(monotonic=lambda: float(next(czas)))  # tylko w czytaniu skanu, nie w całym programie
+    for modul in (ts, tresc_pdf):
+        monkeypatch.setattr(modul, "time", zegar)
     kawalki, od = [], 0
     for _ in range(40):
         t = pl.czytaj(skan, od, ile=1500)

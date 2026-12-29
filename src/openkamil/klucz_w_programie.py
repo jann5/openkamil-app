@@ -431,9 +431,6 @@ class Uslugi:
             kod = self._wyslij(
                 p, klient, u, metoda.upper(), sciezka, wersja, linie, reszta, baza, klucz, tajne, zaczete, cel
             )
-            u.zapytania += 1
-            if kod == 401:
-                self._zapamietaj(u, f"usługa nie przyjęła klucza; {nowy_klucz(u.id)}")
         except Nie as e:
             kod = e.kod
             self._zapamietaj(u, e.powod)
@@ -510,6 +507,11 @@ class Uslugi:
         with r:
             if r.status < 200:
                 raise ValueError("nieznana odpowiedź")
+            # Przed oddaniem odpowiedzi: program może skończyć zaraz po niej, a Kamil od razu czyta `opis`.
+            with self._blokada:
+                u.zapytania += 1
+            if r.status == 401:
+                self._zapamietaj(u, f"usługa nie przyjęła klucza; {nowy_klucz(u.id)}")
             self._oddaj(p, klient, u, r, metoda, wersja, baza, adres, Zamazywacz(tajne), zaczete)
         return r.status
 

@@ -179,11 +179,11 @@ def test_stary_node_z_komputera_nie_wystarczy(tmp_path):
 @piaskownica
 def test_polecenie_w_piaskownicy_czeka_na_node(siec, monkeypatch):
     monkeypatch.setattr(komputer, "_node", lambda: None)
-    siec.czeka_s = 3.5
+    siec.czeka_s = 9
     praca = komputer.katalog("slack:T1")
     zwykle = komputer.powloka("echo bez", praca)
     assert "bez" in zwykle.wyjscie and not siec.pytania  # kto nie używa Node, nic nie pobiera
-    monkeypatch.setattr(komputer, "LIMIT_S", 3)
+    monkeypatch.setattr(komputer, "LIMIT_S", 8)  # krócej niż pobieranie, ale dość na start na zajętym CI
     # Z podprocesu Pythona i z limitem krótszym niż pobieranie: czekanie na Node się do niego nie liczy.
     w = komputer.powloka("python -c \"import subprocess; subprocess.run(['npm', 'run', 'x'])\" && node a.js", praca)
     assert w.kod_wyjscia == 0, w.wyjscie

@@ -20,7 +20,7 @@ import time
 import unicodedata
 from collections import OrderedDict
 from collections.abc import Callable, Iterable
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from difflib import SequenceMatcher
 from typing import Any
 
@@ -35,6 +35,7 @@ ZAKRES = "chat:write.customize"
 DOPISEK = " (Kamil)"
 WAZNE_S = 600
 WAZNE_BLAD_S = 60
+SWIEZE_S = 30  # „nie ma uprawnienia” sprzed dłuższej chwili sprawdzamy jeszcze raz: ktoś mógł je właśnie dać
 MAX_WIADOMOSCI = 2000
 # Slack nic nie wysłał, bo nie zna albo nie przyjmuje własnego nadawcy. Inne błędy nie są powodem do ponowienia.
 ODMOWY = frozenset(
@@ -64,7 +65,7 @@ class _Kim:
 
 
 _blokada = threading.Lock()
-_kim_: dict[tuple, tuple[float, _Kim]] = {}
+_kim_: dict[tuple, tuple[float, _Kim, float]] = {}  # (ważne do, kto, kiedy czytane)
 _odmowy: dict[tuple, float] = {}
 _wyslane: OrderedDict[tuple, str] = OrderedDict()  # wiadomość -> nazwa zdjęta z jej treści
 
@@ -93,26 +94,83 @@ def zakresy(r: Any) -> frozenset[str]:
 
 def _kim(client: Any) -> _Kim:
     """Kim jest Kamil w tym Slacku i na co mu pozwolono (nagłówek `x-oauth-scopes` przy auth.test)."""
-    k, teraz = _klucz(client), time.monotonic()
     with _blokada:
-        if (z := _kim_.get(k)) and z[0] > teraz:
+        if (z := _kim_.get(_klucz(client))) and z[0] > time.monotonic():
             return z[1]
+    return _czytaj(client)
+
+
+def _czytaj(client: Any) -> _Kim:
     try:
-        r = client.auth_test()
-        kim, wazne = _Kim(str(r.get("user_id") or ""), str(r.get("bot_id") or ""), zakresy(r)), WAZNE_S
+        return przyjmij(client, client.auth_test())
     except Exception as e:  # noqa: BLE001 (własny nadawca to wygląd; bez niego wiadomość i tak idzie)
         log.info("uprawnienia Kamila w Slacku: %s", type(e).__name__)
-        kim, wazne = _Kim(), WAZNE_BLAD_S
-    with _blokada:
-        _kim_[k] = (teraz + wazne, kim)
+    k, teraz = _klucz(client), time.monotonic()
+    with _blokada:  # chwilowy błąd nie zabiera uprawnień, o których już wiemy
+        kim = _kim_[k][1] if k in _kim_ else _Kim()
+        _kim_[k] = (teraz + WAZNE_BLAD_S, kim, teraz)
     return kim
 
 
-def ma_zakres(client: Any) -> bool:
+def przyjmij(client: Any, r: Any) -> _Kim:
+    """Zapisuje odpowiedź auth.test, także tę, o którą ktoś zapytał z innego powodu."""
+    return _zapisz_kim(client, _Kim(str(r.get("user_id") or ""), str(r.get("bot_id") or ""), zakresy(r)))
+
+
+def nowe_zakresy(client: Any, ma: frozenset[str]) -> None:
+    """Uprawnienia podane przez Slacka przy innej odpowiedzi. Kogo dotyczą, wiemy z auth.test, więc bez niego czekamy."""
     with _blokada:
-        if _odmowy.get(_klucz(client), 0) > time.monotonic():
-            return False
-    return ZAKRES in _kim(client).zakresy
+        z = _kim_.get(_klucz(client))
+    if ma and z is not None and z[1].osoba:
+        _zapisz_kim(client, replace(z[1], zakresy=ma))
+
+
+def _zapisz_kim(client: Any, kim: _Kim) -> _Kim:
+    k, teraz = _klucz(client), time.monotonic()
+    with _blokada:
+        dawne = _kim_[k][1].zakresy if k in _kim_ else None
+        if not kim.zakresy and dawne:
+            kim = replace(kim, zakresy=dawne)  # odpowiedź bez nagłówka nic nie mówi o uprawnieniach
+        _kim_[k] = (teraz + WAZNE_S, kim, teraz)
+        zmiana = dawne is not None and dawne != kim.zakresy
+        if zmiana:
+            _odmowy.pop(k, None)
+    if zmiana:
+        from openkamil.kanaly import slack_uprawnienia
+
+        log.info("uprawnienia Kamila w Slacku zmieniły się")
+        slack_uprawnienia.zapomnij_skutki()
+    return kim
+
+
+def swieze(client: Any) -> _Kim:
+    """Jak `_kim`, ale z odpowiedzi Slacka nie starszej niż SWIEZE_S. Do pytań, na które zapis odpowiada „nie ma”."""
+    with _blokada:
+        if (z := _kim_.get(_klucz(client))) and time.monotonic() - z[2] < SWIEZE_S:
+            return z[1]
+    return _czytaj(client)
+
+
+def ma(client: Any, zakres: str) -> bool:
+    """Czy Kamil ma to uprawnienie. „Tak” z zapisu, „nie” dopiero po sprawdzeniu w Slacku."""
+    return zakres in _kim(client).zakresy or zakres in swieze(client).zakresy
+
+
+def zapomnij() -> None:
+    with _blokada:
+        _kim_.clear()
+        _odmowy.clear()
+
+
+def _wstrzymany(client: Any) -> bool:
+    with _blokada:
+        return _odmowy.get(_klucz(client), 0) > time.monotonic()
+
+
+def ma_zakres(client: Any) -> bool:
+    if _wstrzymany(client):
+        swieze(client)  # nowe uprawnienia zdejmują zapisaną odmowę
+    return not _wstrzymany(client) and ma(client, ZAKRES)
 
 
 # --- podobieństwo do ludzi --------------------------------------------------------------------------------------------

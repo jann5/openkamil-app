@@ -388,7 +388,8 @@ main .ok-setup.is-konto > .kn-naglowek + .ok-routes {
   margin-top: 12px;
 }
 
-.ks-dlg .kn-skutek + .kn-kod {
+.ks-dlg .kn-skutek + .kn-kod,
+.ks-dlg .kn-skutek + .ks-label {
   margin-top: 20px;
 }
 
@@ -530,6 +531,11 @@ main .ok-setup.is-konto > .kn-naglowek + .ok-routes {
     display: flex;
     flex-direction: column-reverse;
     align-items: stretch;
+  }
+
+  /* „Twoje konto”: bez wyróżnionego przycisku zostaje zwykła kolejność, więc „Usuń konto” jest na dole. */
+  main .is-konto .ok-actions:not(:has(.ok-save)) {
+    flex-direction: column;
   }
 
   .is-konto .ok-actions > * {

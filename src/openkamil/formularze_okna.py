@@ -76,6 +76,8 @@ def bez_rozmowy(_id: str) -> bool:
 
 def po_pracy(praca: int | None, *, porzuc: bool = False) -> None:
     """Praca się skończyła, a jej numer może dostać inna. `porzuc`: człowiek ją zatrzymał albo skończyła się usterką."""
+    if not porzuc:
+        pytania.koniec_pracy(praca)  # od teraz liczy się cisza
     for a in pytania.formularze_pracy(praca):
         if porzuc:
             _usun(a)

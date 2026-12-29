@@ -12,6 +12,7 @@ Prośby z okna przeglądarki zostają tylko w pamięci: po restarcie nie ma już
 
 from __future__ import annotations
 
+import functools
 import json
 import logging
 import os
@@ -68,6 +69,8 @@ def _zapis(k: Karta, slowa: str) -> dict:
             "na_kanale": k.na_kanale,
             "pliki": str(k.pliki) if k.pliki is not None else None,
             "odpowiedzi": list(k.odpowiedzi),
+            **({"przekazane": k.przekazane} if k.przekazane else {}),
+            **({"zuzyte": k.zuzyte} if k.zuzyte else {}),
             "wznowienie": kolejka._sesja_ai(k.wznowienie),  # noqa: SLF001
         }
     return {**d, "co": k.strona, "jak": k.opis, "usluga": k.usluga, "bylo": list(k.bylo), "czego": k.czego}
@@ -105,6 +108,24 @@ def zapamietaj(zl: Zlecenie, k: Karta, od_razu: bool = True) -> None:
     k.zapis = lambda: _zmien(id_, zmiana)
     if od_razu:
         k.zapis()
+
+
+def przenies(zl: Zlecenie, z: int, na: int) -> None:
+    """Czekające karty zlecenia `z` przechodzą na jego dalszy ciąg `na`, także w zapisie dla restartu."""
+    from openkamil.sterowanie import Sterowanie
+
+    for k in pytania.przenies(z, na):
+        if k.miejsce is None:
+            continue
+        zapamietaj(replace(zl, sterowanie=Sterowanie(na)), k)
+        _zmien(z, functools.partial(_usun, id_=k.id))
+
+
+def _usun(d: dict, id_: str) -> None:
+    if (karty := d.get(POLE)) is not None:
+        karty.pop(id_, None)
+        if not karty:
+            del d[POLE]
 
 
 def przywroc() -> int:
@@ -169,6 +190,8 @@ def _karta(id_: str, z: dict) -> Karta:
         z["osoba"],
         z["utworzono"],
         odpowiedzi=list(z["odpowiedzi"]),
+        przekazane=int(z.get("przekazane") or 0),
+        zuzyte=int(z.get("zuzyte") or 0),
         tytul=z.get("tytul") or "",
         na_kanale=bool(z.get("na_kanale")),
         pliki=Path(z["pliki"]) if z.get("pliki") else None,
@@ -183,8 +206,9 @@ def _podlacz(w: ZlecenieWKolejce, k: Karta, z: dict) -> None:
 
     zl, _ = kolejka.odczytaj(w)
     ankieta = isinstance(k, pytania.Ankieta)
-    if ankieta and k.formularz:
-        k.zlecenie, k.pokazana = w.id, k.miejsce is not None
+    w_toku = ankieta and k.miejsce is not None and w.stan == kolejka.CZEKA  # praca ruszy dalej i dostanie odpowiedź
+    if ankieta and (k.formularz or w_toku):
+        k.zlecenie, k.pokazana, k.w_toku = w.id, k.miejsce is not None, w_toku
     if k.miejsce is not None:  # bez miejsca: odpowiedź z tą kartą sama jeszcze czeka na oddanie (oddawanie.py)
         zl = replace(zl, miejsce=k.miejsce, slowa=z["slowa"])
 

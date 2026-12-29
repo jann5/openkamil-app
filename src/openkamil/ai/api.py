@@ -31,7 +31,7 @@ from fastapi import APIRouter, Depends, Header, HTTPException, Path, Query, Requ
 from fastapi.concurrency import run_in_threadpool
 from pydantic import BaseModel, Field
 
-from openkamil import dlugie, polecenia, przerwanie
+from openkamil import dlugie, polecenia, przerwanie, samo_tak
 from openkamil.ai.komunikatory import Dostawca, Kanal, UstawieniaKanalu, WyborPracy, odmowa, wczytaj, zapisz
 from openkamil.ai.logowanie import BladAi, LogowanieAi, domyslna_usluga
 from openkamil.config import ustawienia
@@ -354,6 +354,9 @@ class SzkicApi(BaseModel):
         "pl", description="język całej karty: okna, a gdy karty w nim nie ma, jej własny"
     )
     brak: str | None = Field(None, description="czekająca karta: czego teraz brakuje, żeby to wyszło, i co kliknąć")
+    w_komunikatorze: bool = Field(
+        False, description="czekająca karta dotarła do podłączonego komunikatora, więc ekran główny o niej nie mówi"
+    )
 
 
 class PlikNaDysku(BaseModel):
@@ -569,7 +572,7 @@ def _brak_karty(sz) -> str | None:
 
 
 def _szkic_api(sz) -> SzkicApi:
-    from openkamil import szkice, zastapione, zgoda
+    from openkamil import karty_w_komunikatorze, szkice, zastapione, zgoda
     from openkamil.jezyk_okna import OKNO_PO_ANGIELSKU
     from openkamil.kanaly import slowa_kart
 
@@ -596,6 +599,7 @@ def _szkic_api(sz) -> SzkicApi:
         odmowa=sz.odmowa,
         wycofana=bool(sz.wycofana) and not sz.odmowa_slowem,
         brak=_brak_karty(sz) if stan == szkice.CZEKA else None,
+        w_komunikatorze=karty_w_komunikatorze.stoi_w_komunikatorze(sz),
     )
 
 
@@ -762,6 +766,7 @@ async def zlecenie(z: NoweZlecenie, u: Usluga):
         ) as kopia,
     ):
         praca.odpowiedz = z.odpowiedz
+        praca.sterowanie.poprzednia = samo_tak.z_rozmowy((w.kto, w.tekst) for w in z.historia)
         w = await run_in_threadpool(
             partial(
                 wykonaj_tekst,
@@ -1122,6 +1127,19 @@ def _stan_slacka() -> dict:
 @router.get("/slack", response_model=StanSlacka, dependencies=[Depends(_tylko_u_siebie)])
 def slack_stan():
     return _stan_slacka()
+
+
+class UprawnieniaSlacka(BaseModel):
+    brakuje: list[str] = Field(description="czego Slack nie dał Kamilowi do prowadzenia kanałów; puste: ma wszystko")
+
+
+@router.get("/slack/uprawnienia", response_model=UprawnieniaSlacka, dependencies=[Depends(_tylko_u_siebie)])
+def slack_uprawnienia():
+    """Osobno od stanu Slacka: to pytanie idzie do Slacka, a stan okno sprawdza co chwilę."""
+    from openkamil.kanaly.slack_zarzadzaj import brakuje
+
+    client = _klient_slacka()
+    return {"brakuje": brakuje(client) if client is not None else []}
 
 
 @router.post("/slack/dodaj", response_model=AdresDodania, dependencies=[Depends(_tylko_u_siebie)])
@@ -2118,7 +2136,7 @@ def wyloguj(dostawca: str, u: Usluga, konto: Konto = None, usun: bool = False):
     return _wywolaj(u.wyloguj, dostawca, konto, usun)
 
 
-# --- zgoda w aplikacji (A1): lista „Czeka na Twoją zgodę” i te same trzy przyciski co w Slacku ----------------------
+# --- zgoda w aplikacji (A1): karty, które czekają, i te same trzy przyciski co w Slacku ------------------------------
 class Rozstrzygniecie(BaseModel):
     ok: bool
     stan: str
@@ -2196,7 +2214,8 @@ def _po_kliknieciu(id_: int, r, uwaga: str | None = None) -> None:
 
 @router.get("/szkice", response_model=list[SzkicApi], dependencies=[Depends(_tylko_u_siebie)])
 def szkice_czekajace():
-    """„Czeka na Twoją zgodę”: szkice z aplikacji i ze Slacka, które czekają na właściciela tego komputera."""
+    """Wszystkie szkice, które czekają na właściciela tego komputera, skądkolwiek są. Ekran główny mówi tylko o tych,
+    których człowiek nie ma w komunikatorze (`w_komunikatorze`)."""
     from openkamil import szkice
     from openkamil.pamiec import WLASCICIEL
 

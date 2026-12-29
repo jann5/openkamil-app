@@ -127,7 +127,7 @@ DOZWOLONE_NA_SERWERZE: dict[str, tuple[str, ...]] = {
         "/konta",
         f"/({_AI}|lokalny)/(status|modele)",
         "/lokalne/adres",
-        "/slack",
+        "/slack(/uprawnienia)?",
         "/teams",
         "/telegram",
         "/discord",

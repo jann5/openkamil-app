@@ -50,7 +50,7 @@ from cryptography.exceptions import InvalidTag
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from sqlalchemy.exc import SQLAlchemyError
 
-from openkamil import dlugie, drugi_komputer, klucz_serwera, polecenia, telefon_api, urzadzenia
+from openkamil import dlugie, drugi_komputer, klucz_serwera, polecenia, samo_tak, telefon_api, urzadzenia
 from openkamil.config import ustawienia
 from openkamil.czuwanie import Czuwanie, czekaj, przerwa_po
 from openkamil.przegladarka import goscie, na_zywo, zdalnie
@@ -1165,6 +1165,10 @@ class Telefony:
         praca.zaczynam = lambda: self._wyslij(urz, {"id": mid, "typ": "zaczynam"})
         self._pokazuj_czynnosci(urz, mid, praca.sterowanie)
         praca.slowa = slowa
+        if praca.sterowanie is not None:
+            praca.sterowanie.poprzednia = samo_tak.z_rozmowy(
+                (str(w.get("kto")), str(w.get("tekst", ""))) for w in wpisy
+            )
         try:
             if self.pliki is not None and katalog is not None:
                 praca.zalaczniki = self.pliki.wejscie(katalog)
@@ -1228,15 +1232,17 @@ def przytnij(tresc: dict) -> dict:
 
 
 class ZgodyKomputera(Zgody):
-    """Szkice właściciela tego komputera, te same co na liście „Czeka na Twoją zgodę” w oknie aplikacji: ta sama
-    funkcja zatwierdza (dokładnie raz), a karta w Slacku albo Teams traci przyciski jak po kliknięciu w aplikacji."""
+    """Szkice właściciela tego komputera, te same co w oknie aplikacji: ta sama funkcja zatwierdza (dokładnie
+    raz), a karta w Slacku albo Teams traci przyciski jak po kliknięciu w aplikacji."""
 
     def lista(self) -> list[dict]:
         from openkamil import szkice
         from openkamil.ai.api import _szkic_api
         from openkamil.pamiec import WLASCICIEL
 
-        return [_szkic_api(sz).model_dump() for sz in szkice.czekajace(WLASCICIEL)]
+        lista = [_szkic_api(sz).model_dump() for sz in szkice.czekajace(WLASCICIEL)]
+        # Do telefonu idzie najwyżej MAX_SZKICOW: najpierw te, których człowiek nie ma w komunikatorze.
+        return sorted(lista, key=lambda sz: sz["w_komunikatorze"])
 
     def jeden(self, sid: int) -> dict | None:
         from openkamil import szkice

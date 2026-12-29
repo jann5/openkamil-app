@@ -1,12 +1,13 @@
-"""Dane z formularza dla pracy, która jeszcze trwa.
+"""Odpowiedzi z karty albo formularza dla pracy, która jeszcze trwa.
 
-Formularz pokazuje się od razu, a Kamil robi dalej to, co od danych nie zależy. Gdy człowiek odpowie wcześniej, niż
-praca się skończy, dane trafiają do niej tak jak dopisek w wątku. Nigdy nie rusza z nich druga praca obok."""
+Karta pokazuje się od razu, a Kamil robi dalej to, co od odpowiedzi nie zależy. Gdy człowiek odpowie wcześniej, niż
+praca się skończy, odpowiedzi trafiają do niej tak jak dopisek w wątku. Nigdy nie rusza z nich druga praca obok."""
 
 from __future__ import annotations
 
 import logging
 from collections.abc import Callable
+from dataclasses import replace
 from pathlib import Path
 
 from openkamil import pliki_rozmowy, pytania
@@ -17,9 +18,14 @@ log = logging.getLogger(__name__)
 
 
 def zmiana(a: pytania.Ankieta, w_toku: bool = True) -> Zmiana:
-    """Dane dla modelu (`w_toku=False`: praca jest inna niż ta, która pytała, więc dostaje też treść zlecenia). Do
-    zgody liczy się tylko to, co osoba napisała zdaniem w wątku, a nie wypełnione pola."""
-    return Zmiana(pytania.polecenie_wznowienia(a, w_toku=w_toku), "\n".join(przytoczone.slowa((a.napisal,))))
+    """Odpowiedzi dla modelu (`w_toku=False`: praca jest inna niż ta, która pytała, więc dostaje też treść zlecenia).
+    Do zgody wprost liczą się słowa, które osoba sama napisała; kliknięcie na karcie znaczy tyle co przy wznowieniu
+    (`karta`), a wypełnione pola formularza nic."""
+    a = replace(a, odpowiedzi=list(a.odpowiedzi))  # jedna chwila: kliknięcie obok nie zmienia tekstu w połowie
+    od = a.przekazane if w_toku else 0
+    slowa = "\n".join(przytoczone.slowa((a.napisal,))) if a.formularz else pytania.slowa_czlowieka(a, "", od)
+    tekst = pytania.polecenie_wznowienia(a, w_toku=w_toku)
+    return Zmiana(tekst, slowa, karta=not a.formularz, ankieta=a.id, ile=a.nr)
 
 
 def daj_pliki(a: pytania.Ankieta, sterowanie: Sterowanie | None) -> bool:
@@ -48,12 +54,20 @@ def _do_czekajacej(a: pytania.Ankieta) -> Callable[[dict], None]:
 
 
 def dopisz(a: pytania.Ankieta) -> bool:
-    """Dane do pracy z kolejki, która wciąż trwa albo czeka na swoją kolej. False: skończyła się, trzeba ją wznowić."""
+    """Odpowiedzi do pracy z kolejki, która wciąż trwa albo czeka na swoją kolej. False: skończyła się, trzeba ją
+    wznowić."""
     from openkamil import kolejka
 
     k = kolejka.aktywna()
-    if not a.formularz or a.zlecenie is None or k is None:
+    if a.zlecenie is None or k is None:
         return False
-    if not daj_pliki(a, k.sterowanie(a.zlecenie)):
-        k.zmien_dane(a.zlecenie, _do_czekajacej(a))  # praca jeszcze nie ruszyła: weźmie je na starcie
-    return k.dopisz(a.zlecenie, zmiana(a)) is not None
+    with a.dostawa:  # dwie odpowiedzi naraz: każda dochodzi do pracy raz
+        if not a.formularz and a.przekazane >= a.nr:
+            return True  # zabrała je dostawa, która szła tuż przed tą
+        if not daj_pliki(a, k.sterowanie(a.zlecenie)):
+            k.zmien_dane(a.zlecenie, _do_czekajacej(a))  # praca jeszcze nie ruszyła: weźmie je na starcie
+        z = zmiana(a)
+        if k.dopisz(a.zlecenie, z) is None:
+            return False
+        a.przekazane = z.ile
+    return True

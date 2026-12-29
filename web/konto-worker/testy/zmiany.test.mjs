@@ -349,13 +349,13 @@ test('komputer się odezwał: samo nic się nie usuwa, czeka na niego, także gd
   assert.equal(s.ile('konta'), 1);
   // Zostawia konto, a zużyta decyzja nie działa na następną prośbę.
   const [stara] = w.prosby;
-  assert.deepEqual(await mac.zyje(s, 'zostaw', stara), { status: 200, zna: true, prosby: [] });
+  assert.deepEqual(await mac.zyje(s, 'zostaw', stara), { status: 200, zna: true, prosby: [], urzadzenia: [mac.urzadzenie] });
   assert.equal((await moje(s, tel)).zmiana, null);
   await usun(s, tel);
   assert.equal((await mac.zyje(s, 'usun', stara)).kod, 'zgoda');
   const [nowa] = (await mac.zyje(s)).prosby;
   s.env.KONTO = 'wylaczone'; // wyłącznik logowania tego nie zatrzymuje
-  assert.deepEqual(await mac.zyje(s, 'usun', nowa), { status: 200, zna: true, prosby: [] });
+  assert.deepEqual(await mac.zyje(s, 'usun', nowa), { status: 200, zna: true, prosby: [], urzadzenia: [] });
   assert.equal(s.ile('konta'), 0);
   assert.equal(s.maile.at(-1).subject, 'Twoje konto OpenKamil zostało usunięte');
   assert.equal((await mac.zyje(s)).zna, false);
@@ -367,7 +367,7 @@ test('znaku życia ani decyzji nie da się podrobić, powtórzyć ani użyć do 
   const na_starcie = slyszany();
   await usun(s, tel);
   const klucz = mac.opis.klucz;
-  assert.deepEqual(await zly.zyje(s), { status: 200, zna: false, prosby: [] }, 'cudzy klucz nic nie widzi i niczego nie przedłuża');
+  assert.deepEqual(await zly.zyje(s), { status: 200, zna: false, prosby: [], urzadzenia: [] }, 'cudzy klucz nic nie widzi i niczego nie przedłuża');
   const cudzy = (await s.zapytaj('POST', 'zyje/numer', { klucz })).numer;
   for (const zamiast of [{ klucz }, { klucz, numer: cudzy }]) assert.equal((await zly.zyje(s, '', {}, { zamiast })).kod, 'zgoda');
   assert.equal((await mac.zyje(s, '', {}, { numer: `${s.teraz}.${'a'.repeat(64)}` })).kod, 'zgoda', 'zmyślony numer');
@@ -396,8 +396,14 @@ test('znaku życia ani decyzji nie da się podrobić, powtórzyć ani użyć do 
 test('jeden komputer założył dwa konta: decyzja dotyczy tylko jednego', async () => {
   const s = new Swiat();
   const mac = await new Mac('Mac Studio').zaloguj(s, JA);
-  const { sesja } = mac;
+  const { sesja, urzadzenie: pierwszy } = mac;
   await mac.zaloguj(s, NOWY);
+  const oba = [pierwszy, mac.urzadzenie];
+  // Cudze konto, na które ten komputer tylko się zalogował, nie jest jego.
+  const obcy = await new Mac('Mac kogoś').zaloguj(s, 'ktos@example.com');
+  await s.zaloguj('ktos@example.com', mac.opis);
+  assert.deepEqual((await mac.zyje(s)).urzadzenia, oba);
+  assert.deepEqual((await obcy.zyje(s)).urzadzenia, [obcy.urzadzenie]);
   await usun(s, await s.zaloguj(JA, urzadzenie('iPhone')));
   await usun(s, await s.zaloguj(NOWY, urzadzenie('iPhone')));
   const { prosby } = await mac.zyje(s);

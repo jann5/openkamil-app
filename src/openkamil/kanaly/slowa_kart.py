@@ -71,9 +71,14 @@ _NUMER_OSOBY = re.compile(r" \(<@\w+>\)")  # w odpowiedzi „osoba” dla Kamila
 BEZ_FORMULARZA = "bez odpowiedzi w {} minut Kamil pracuje dalej"
 
 
+ROBI_RESZTE = "Kamil w tym czasie robi resztę"
+
+
 def koniec_pytan(a: pytania.Ankieta) -> tuple[str, str]:
     """Co widać na karcie po ostatniej odpowiedzi albo po ciszy: pogrubiony początek i dalszy ciąg."""
     j = w_jezyku(a)
+    if pytania.ZATRZYMANO in a.odpowiedzi:
+        return j("Zatrzymane."), j("Te pytania są już nieaktualne.")
     if pytania.CISZA in a.odpowiedzi or pytania.CZEKAM in a.odpowiedzi:
         return j("Pracuję dalej bez odpowiedzi."), j("Jeśli ma być inaczej, napisz to w tym wątku.")
     return j("Dzięki, mam odpowiedzi."), j("Kamil dokańcza zadanie.")
@@ -84,12 +89,16 @@ def licznik_pytan(a: pytania.Ankieta) -> str:
     j, razem = w_jezyku(a), len(a.pytania)
     if a.formularz:
         czesci = [j("Formularz")]
-        if not a.czeka_bez_konca:
+        if a.w_toku:
+            czesci.append(j(ROBI_RESZTE))
+        elif not a.czeka_bez_konca:
             czesci.append(j(BEZ_FORMULARZA, pytania.CISZA_S // 60))
         if a.prywatne:
             czesci.append(j(PRYWATNY))
         return " · ".join(czesci)
     ile = j("Pytanie {} z {}", a.nr + 1, razem) if razem > 1 else j("Pytanie")
+    if a.w_toku:
+        return f"{ile} · {j(ROBI_RESZTE)}"
     return f"{ile} · {j('bez odpowiedzi w {} minut Kamil wybierze sam', pytania.CISZA_S // 60)}"
 
 

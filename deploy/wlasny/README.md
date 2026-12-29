@@ -32,11 +32,12 @@ Kolejność ma znaczenie: `wydanie.json` idzie prawie na końcu, bo od tej chwil
    oba są w podsumowaniu publikacji. Pakiet w rejestrze musi być publiczny.
 3. **Pliki**: `wydanie.py spakuj WERSJA ghcr.io/jann5/openkamil-serwer@sha256:… ROZMIAR klucz-publiczny KATALOG`.
 4. **Podpis** na osobnym komputerze, na którym nic się nie buduje: `wydanie.py podpisz KATALOG KLUCZ_PRYWATNY`.
-5. **Wgranie** do magazynu pod `serwer/`: najpierw `narzedzia-NUMER.pyz`, `seccomp.json`, `compose.yml`, potem
+5. **Znacznik `latest`** w rejestrze na ten sam skrót. Korzysta z niego tylko Compose i bez niego nie pobierze obrazu,
+   dlatego ma być przed wgraniem `compose.yml`.
+6. **Wgranie** do magazynu pod `serwer/`: najpierw `narzedzia-NUMER.pyz`, `seccomp.json`, `compose.yml`, potem
    `wydanie.json.sig` i zaraz po nim `wydanie.json`.
-6. **Znacznik `latest`** w rejestrze na ten sam skrót. Z niego korzysta tylko Compose.
 7. Za pierwszym razem: `serwer.sh` do magazynu, potem wydanie aplikacji z oknem i poradnik na stronie.
-   Przy zmianie `serwer.sh` (nowy klucz albo poprawka) wgraj go po kroku 5.
+   Przy zmianie `serwer.sh` (nowy klucz albo poprawka) wgraj go po kroku 6.
 
 Podpis jest ważny tylko dla opisu wydania (przestrzeń `openkamil-wydanie`), więc niczego innego podpisanego tym kluczem
 nie da się podać za wydanie. Klucz publiczny siedzi w `serwer.sh` i w narzędziach: zmiana klucza oznacza, że stare serwery trzeba przeprowadzić wydaniem podpisanym jeszcze starym kluczem.

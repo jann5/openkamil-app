@@ -23,6 +23,7 @@ log = logging.getLogger(__name__)
 KANALY, KANALY_PRYWATNE, PRZYPIECIA, CZYTA_PRZYPIECIA = "channels:manage", "groups:write", "pins:write", "pins:read"
 MAX_NAZWA, MAX_TEMAT = 80, 250
 WEJDZ_ZAKRES = "channels:join"
+PROWADZENIE = (WEJDZ_ZAKRES, KANALY, KANALY_PRYWATNE, CZYTA_PRZYPIECIA, PRZYPIECIA)
 
 
 @dataclass(frozen=True)
@@ -88,6 +89,21 @@ def _manifest() -> str:
 def prosi_o(zakres: str) -> bool:
     """Czy ta wersja Kamila prosi Slacka o to uprawnienie. Bez tego ponowne dodanie do Slacka nic nie zmienia."""
     return re.search(rf"^\s*-\s*{re.escape(zakres)}\s*(?:#.*)?$", _manifest(), re.M) is not None
+
+
+def brakuje(client: Any) -> list[str]:
+    """Czego Kamilowi brak w tym Slacku do prowadzenia kanałów. Pyta Slacka za każdym razem, bo po „Allow” odpowiedź ma być
+    od razu nowa, i tę samą odpowiedź zapisuje dla narzędzi. Pusto także wtedy, gdy Slack nie odpowie albo ta wersja
+    Kamila o to nie prosi: nie ma czego klikać."""
+    from openkamil.kanaly import slack_nadawca
+
+    try:
+        ma = slack_nadawca.zakresy(r := client.auth_test())
+        slack_nadawca.przyjmij(client, r)
+    except Exception as e:  # noqa: BLE001  (podpowiedź w ustawieniach; Kamil działa i bez niej)
+        log.info("uprawnienia Kamila do kanałów: %s", type(e).__name__)
+        return []
+    return [z for z in PROWADZENIE if z not in ma and prosi_o(z)] if ma else []
 
 
 def _imie_kamila(client: Any) -> str:

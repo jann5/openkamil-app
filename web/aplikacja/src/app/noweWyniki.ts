@@ -63,7 +63,7 @@ export const skonczone = (przedtem: Readonly<Record<string, string>>, teraz: rea
   teraz.filter((z) => przedtem[z.id] === 'w-toku' && z.status !== 'w-toku').map((z) => z.id);
 
 /**
- * Ile rzeczy czeka na człowieka: rozmowy z pytaniem albo z nowym wynikiem i karty zgody spoza nich (np. ze Slacka).
+ * Ile rzeczy czeka na człowieka: rozmowy z pytaniem albo z nowym wynikiem i karty zgody spoza nich, których nie ma w komunikatorze.
  * Karta w policzonej rozmowie to ta sama sprawa, więc nie liczy się drugi raz.
  */
 export function ileNaCiebie<R extends { id: string; archiwum?: boolean }>(rozmowy: readonly R[], czeka: (r: R) => boolean, noweIds: ReadonlySet<string>, karty: readonly number[], kartyW: (r: R) => number[]): number {
