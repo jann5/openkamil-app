@@ -14,7 +14,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from openkamil import obrazy, rodzaje_plikow, seria, strony_pdf
+from openkamil import nazwy_plikow, obrazy, rodzaje_plikow, seria, strony_pdf
 from openkamil import pliki as pl
 from openkamil.pamiec import BladPamieci
 
@@ -473,9 +473,9 @@ def _podstawy(pliki: list[Path], szablon: str, od: int, wynik: Wynik) -> tuple[l
 
 def _wolna(podstawa: str, koncowka: str, zajete: set[str], dopisek: str = "") -> str:
     nazwa, n = f"{podstawa}{dopisek}{koncowka}", 2
-    while nazwa.casefold() in zajete:
+    while nazwy_plikow.klucz(nazwa) in zajete:
         nazwa, n = f"{podstawa}{dopisek} ({n}){koncowka}", n + 1
-    zajete.add(nazwa.casefold())
+    zajete.add(nazwy_plikow.klucz(nazwa))
     return nazwa
 
 
@@ -520,7 +520,7 @@ def zrob(
         zajete, w_paczce, nazwy_w_paczce = set(obce), set(), []
         for robocze, podstawa, plik, szer, wys in gotowe:
             koncowka = robocze.suffix
-            czysta = f"{podstawa}{koncowka}".casefold()
+            czysta = nazwy_plikow.klucz(f"{podstawa}{koncowka}")
             nazwa = _wolna(podstawa, koncowka, zajete, " - gotowe" if czysta in obce else "")
             nazwy_w_paczce.append(_wolna(podstawa, koncowka, w_paczce))
             robocze.replace(folder / nazwa)

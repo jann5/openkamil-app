@@ -16,7 +16,7 @@ from collections.abc import Callable, Iterable
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from openkamil import dysk, pamiec_tekst, wlasne_slowa, zakres_miejsca
+from openkamil import dysk, pamiec_tekst, sciezki, wlasne_slowa, zakres_miejsca
 from openkamil.jezyk_okna import dwa
 from openkamil.karta_zbiorcza import KLUCZ
 from openkamil.pamiec import BladPamieci
@@ -83,7 +83,7 @@ def _z_wywolania(n: Narzedzie) -> Callable[[dict], Warunki] | None:
 
 
 def _na_dysku(g: str) -> bool:
-    return g.startswith("/")
+    return sciezki.pelna(g)
 
 
 def _dla(n: Narzedzie, gdzie: Iterable[str]) -> list[str]:
@@ -100,6 +100,8 @@ def _jest_w(n: Narzedzie, co: str, g: str) -> bool:
 def _sciezka_w(t: str) -> str:
     """Ścieżka folderu wpisana w opis: zgody zapisane, zanim miejsce miało swoje pole."""
     m = re.search(r"(?:^|(?<=[\s:„\"(]))~?/.*", t)
+    if m is None and sciezki.windows():
+        m = re.search(r"(?:^|(?<=[\s:„\"(]))(?:~\\|[A-Za-z]:[\\/]|\\\\).*", t)
     return str(Path(m[0].strip(" „”\"')").rstrip("/")).expanduser()) if m else ""
 
 
@@ -152,7 +154,7 @@ def _sprawdz(p: Praca, nazwa: str, id_: str, slowa: Iterable[str] | None = None)
             f"gdzie: osoba nie napisała „{nazwa}”. W polu nazwa podaj samą nazwę miejsca z jej wiadomości. Gdy żadnego "
             "nie nazwała, zapytaj ją raz, którego to dotyczy"
         )
-    if id_.startswith(("/", "~")):
+    if sciezki.pelna(id_) or id_.startswith("~"):
         f = dysk.sciezka(str(Path(id_).expanduser()))
         if not _tak_sie_nazywa(nazwa, f.name, str(dysk.po_ludzku(f)).rpartition(" › ")[2]):
             raise BladPamieci(f"gdzie: {f} to folder „{f.name}”, a nie „{nazwa}”. Podaj ścieżkę tego, o którym pisze")

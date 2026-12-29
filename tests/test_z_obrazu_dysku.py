@@ -6,6 +6,7 @@ Pilnuje całości, nie jednego zdania: każdej zgody Maca, plików, Kosza, przeg
 import errno
 import re
 import subprocess
+import sys
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -107,6 +108,7 @@ def test_link_z_wiadomosci_pokazuje_krok(brak, z_obrazu, monkeypatch):  # noqa: 
     assert KROK in strona and "Otworzyłem" not in strona
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="otwarcie z obrazu dysku i zgody macOS na foldery są tylko na Macu")
 def test_foldery_i_kosz(z_obrazu, monkeypatch, tmp_path):
     folder = tmp_path / "Documents"
     t = dysk.opis_zgody([folder])

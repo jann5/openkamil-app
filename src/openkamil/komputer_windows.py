@@ -1027,6 +1027,9 @@ try {
   $OutputEncoding = $u
 } catch {}
 $ProgressPreference = 'SilentlyContinue'
+# Podpowiedzi Kamila mówią o $DO_WATKU. Bez tego `> $DO_WATKU/raport.txt` pisałoby do C:\raport.txt.
+$global:DO_WATKU = $env:DO_WATKU
+$global:FOLDER_ZESPOLU = $env:FOLDER_ZESPOLU
 $PSDefaultParameterValues['*:Encoding'] = 'utf8'
 $PSDefaultParameterValues['Invoke-WebRequest:UseBasicParsing'] = $true
 try {

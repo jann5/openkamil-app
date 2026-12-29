@@ -150,6 +150,7 @@ def test_blad_programu_na_ekranie_mowi_co_dalej():
     assert "element zniknął" in tekst and "ekran_drzewo" in tekst and "bez zgadywania" in tekst
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="zgoda macOS na nagrywanie ekranu; na Windowsie jej nie ma")
 def test_zrzut_bez_zgody_nagrywania_kieruje_do_drzewa(monkeypatch):
     monkeypatch.setattr(ne.zm, "stan", lambda z: z != "nagrywanie")
     monkeypatch.setattr(ne, "_mac", lambda: pytest.fail("bez zgody nie robimy zrzutu"))

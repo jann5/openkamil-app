@@ -93,6 +93,7 @@ from openkamil import (
     narzedzia_filmu,
     narzedzia_prezentacji,
     nastepny_krok,
+    nazwy_plikow,
     nieobecnosc,
     niewypelnione,
     nowa_osoba,
@@ -514,7 +515,8 @@ class Praca:
         zajete: set[str] = set()
         while True:
             n = _bezpieczna_nazwa(nazwa, zajete)
-            obecny = next((x for d in self.katalogi() for x in d.iterdir() if x.name.casefold() == n.casefold()), None)
+            kn = nazwy_plikow.klucz(n)
+            obecny = next((x for d in self.katalogi() for x in d.iterdir() if nazwy_plikow.klucz(x.name) == kn), None)
             if obecny is None:
                 (k / n).write_bytes(tresc)
                 return n
@@ -3412,7 +3414,7 @@ def _zdjecia_zmien(p: Praca, a: dict) -> str | tuple[str, bytes, str]:
         z,
         nazwy=nazwy,
         nr_od=int(_liczba_z(a, "nr_od", "pierwszy numer, np. 1") or 1),
-        obce={n.casefold() for n in pl.lista([k for k in p.katalogi() if k != folder])},
+        obce={nazwy_plikow.klucz(n) for n in pl.lista([k for k in p.katalogi() if k != folder])},
         paczka=str(a.get("nazwa_paczki") or ""),
         luzem=min(seria.MAX_LUZEM, max(MAX_PLIKOW_ODPOWIEDZI - len(p.wybor.pliki), 0)),
     )
@@ -3527,7 +3529,7 @@ def _dokumenty_porownaj(p: Praca, a: dict) -> str | tuple[str, bytes, str]:
         return tekst
     koncowka = ".pdf" if nazwa.lower().endswith(".pdf") else ".docx"
     cel = p.katalog_wynikow() / pl.nazwa_pliku(nazwa, koncowka)
-    if cel.name.casefold() in (stary.name.casefold(), nowy.name.casefold()):
+    if nazwy_plikow.klucz(cel.name) in (nazwy_plikow.klucz(stary.name), nazwy_plikow.klucz(nowy.name)):
         cel = cel.with_name(f"{cel.stem} - porównanie{koncowka}")
     tytul, tresc = porownanie_dokumentow.raport(w, "en" if p.en else "pl")
     uwaga = (dokument.pdf if koncowka == ".pdf" else dokument.docx)(cel, tytul, tresc)
@@ -3555,7 +3557,7 @@ def _listy_porownaj(p: Praca, a: dict) -> str | tuple[str, bytes, str]:
         )
     w = porownanie.porownaj(listy["stara"], listy["nowa"], klucz, pary, wpisywane)
     cel = p.katalog_wynikow() / pl.nazwa_pliku(a["nazwa"], ".xlsx")
-    if cel.name.casefold() == pliki["stara"].name.casefold():
+    if nazwy_plikow.klucz(cel.name) == nazwy_plikow.klucz(pliki["stara"].name):
         cel = cel.with_name(f"{cel.stem} - zmiany.xlsx")
     liczbowe = porownanie.zapisz(cel, w, listy["stara"], listy["nowa"])
     _oddaj(p, cel)
@@ -3699,7 +3701,7 @@ def _waluty_przelicz(p: Praca, a: dict) -> str | tuple[str, bytes, str]:
     roz = rodzaje_plikow.rodzaj(plik) if plik else ""
     w_pliku = roz in (".xlsx", ".xlsm")
     cel = p.katalog_wynikow() / pl.nazwa_pliku(a.get("nazwa") or f"{plik.stem} - {na}", roz if w_pliku else ".xlsx")
-    if plik and cel.name.casefold() == plik.name.casefold():
+    if plik and nazwy_plikow.klucz(cel.name) == nazwy_plikow.klucz(plik.name):
         cel = cel.with_name(f"{cel.stem} - {na}{cel.suffix}")
     if w_pliku:
         uwagi += kursy.wpisz(plik, cel, lista, pozycje, kwoty, opisy)
@@ -3786,7 +3788,7 @@ def _wplaty_rozlicz(p: Praca, a: dict) -> str | tuple[str, bytes, str]:
     w_pliku = roz in (".xlsx", ".xlsm")
     rdzen = a.get("nazwa") or (f"{plik.stem} - wpłaty" if plik else "Wpłaty")
     cel = p.katalog_wynikow() / pl.nazwa_pliku(rdzen, roz if w_pliku else ".xlsx")
-    if plik and cel.name.casefold() == plik.name.casefold():
+    if plik and nazwy_plikow.klucz(cel.name) == nazwy_plikow.klucz(plik.name):
         cel = cel.with_name(f"{cel.stem} - wpłaty{cel.suffix}")
     opis_wplat = "każdy przelew: z czym rozliczony, co sprawdzić i co zostało bez pary"
     if w_pliku:
@@ -3900,7 +3902,7 @@ def _trasa_uloz(p: Praca, a: dict) -> str | tuple[str, bytes, str]:
     if not (plik or a.get("nazwa") or len(miejsca) > 25):
         return tekst
     cel = p.katalog_wynikow() / pl.nazwa_pliku(a.get("nazwa") or (f"{plik.stem} - trasa" if plik else "Trasa"), ".xlsx")
-    if plik and cel.name.casefold() == plik.name.casefold():
+    if plik and nazwy_plikow.klucz(cel.name) == nazwy_plikow.klucz(plik.name):
         cel = cel.with_name(f"{cel.stem} - trasa.xlsx")
     trasa.zapisz(cel, t, start, koniec, lista, jak)
     _oddaj(p, cel)

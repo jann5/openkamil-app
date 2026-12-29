@@ -2173,6 +2173,7 @@ KARTY: dict[str, str] = {
     "domowego": "home",
     "Usunąć na stałe pliki z folderu {}?": "Permanently delete files from the folder {}?",
     "Nie udało się policzyć, ile ich będzie.": "I couldn’t count how many there will be.",
+    "Chodzi o: {}.": "This is about: {}.",
     "ponad {}": "over {}",
     "Usunąć na stałe folder {} ({})?": "Permanently delete the folder {} ({})?",
     "Usunąć na stałe plik {}?": "Permanently delete the file {}?",

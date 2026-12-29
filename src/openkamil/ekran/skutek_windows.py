@@ -59,6 +59,11 @@ _ODINSTALUJ = re.compile(
 )
 _LUSTRO = re.compile(rf"{_PRZED}robocopy(?:\.exe)?\b[^\n;|]*\s/(?:mir|purge)\b", re.I)
 _REJESTR_USUWA = re.compile(rf"{_PRZED}reg(?:\.exe)?\s+delete\s+(?P<co>\"[^\"]+\"|'[^']+'|\S+)", re.I)
+_USTAWIENIE_USUWA = re.compile(rf"{_PRZED}(?:(?:remove|clear)-itemproperty|{_NA_POCZATKU}(?:rp|clp))(?![\w-])", re.I)
+_REJESTR = re.compile(r"^(?:[\w.]+/)?(?:registry::|hk(?:cu|lm|cr|u|cc):|hkey_)", re.I)
+# Miejsca, których z samego tekstu nie da się znaleźć na dysku: zmienna cmd, certyfikaty i inne „dyski” PowerShella,
+# litera dysku bez „/”. Tego, że „nie ma tam pliku”, nie wolno wtedy brać za „nie ma czego stracić”.
+_NIEPEWNE = re.compile(r"%[^%/]+%|![^!/]+!|::|^[^/:]{2,}:|^[a-z]:(?!/)", re.I)
 _WYLACZA = re.compile(rf"{_PRZED}(?:stop-computer|restart-computer|shutdown|logoff)(?![\w-])|win32shutdown", re.I)
 _ADMIN = re.compile(rf"-verb[\s:]+[\"']?runas\b|{_PRZED}(?:runas|gsudo|sudo|psexec\w*)(?:\.exe)?\s", re.I)
 _ZABEZPIECZENIA = re.compile(
@@ -180,11 +185,25 @@ def _sciezki(t: str) -> list[str]:
     return wynik
 
 
-def _kasuj(z: sp._Zbior, sciezki: list[str], od: datetime | None, wzor: str = "usuwa na stałe: {}") -> None:
+def _ustawienia(z: sp._Zbior, co: list[str]) -> None:
+    z.dodaj(
+        R_USUWANIE,
+        "usuwa ustawienia w Windowsie",
+        *([sp._nazwy(x) for x in co] or [("?",)]),
+        pytanie="Usunąć ustawienia w Windowsie?",
+    )
+
+
+def _kasuj(z: sp._Zbior, sciezki: list[str], od: datetime | None, czesc: bool = False) -> None:
     nieznane = [x for x in sciezki if not x.replace("$?/", "").strip("/") or re.fullmatch(r"\$[\w?:.]+", x)]
     stare: list[str] = []
     zostaja = [x for x in sciezki if x not in nieznane and (".." in x or not _TYMCZASOWE.search(x))]
-    grupy = sp._usuwane(zostaja, od, set(), z.folder, stare)
+    if ustawienia := [x for x in zostaja if _REJESTR.search(x)]:
+        _ustawienia(z, ustawienia)
+        zostaja = [x for x in zostaja if x not in ustawienia]
+    niepewne = [x for x in zostaja if _NIEPEWNE.search(x)]
+    grupy = sp._usuwane([x for x in zostaja if x not in niepewne], od, set(), z.folder, stare)
+    grupy += sp._usuwane(niepewne, None, set(), None, stare)
     if nieznane or not sciezki:
         z.dodaj(
             R_USUWANIE,
@@ -195,8 +214,9 @@ def _kasuj(z: sp._Zbior, sciezki: list[str], od: datetime | None, wzor: str = "u
             uwaga="Kamil nie potrafi z góry policzyć, ile ich będzie.",
         )
     elif grupy:
-        z.kasowane.append(sp.Kasowane(tuple(stare), z.folder))
-        z.dodaj(R_USUWANIE, dwa(wzor, ", ".join(sp._krotko(x) for x in stare[:5])), *grupy)
+        nazwane = tuple("$?/" + x if x in niepewne else x for x in stare)  # karta nie liczy tego, czego nie znajdzie
+        z.kasowane.append(sp.Kasowane(nazwane, z.folder, czesc=czesc))
+        z.dodaj(R_USUWANIE, dwa("usuwa na stałe: {}", ", ".join(sp._krotko(x) for x in stare[:5])), *grupy)
 
 
 def _usuwanie(z: sp._Zbior, kawalki: list[str], od: datetime | None) -> None:
@@ -218,7 +238,7 @@ def _usuwanie(z: sp._Zbior, kawalki: list[str], od: datetime | None) -> None:
                     "",
                 )
                 zrodlo = _LISTA.search(skad)
-                _kasuj(z, _sciezki(re.split(r"[|]", skad[zrodlo.end() :])[0]) if zrodlo else [], None)
+                _kasuj(z, _sciezki(re.split(r"[|]", skad[zrodlo.end() :])[0]) if zrodlo else [], None, czesc=True)
             else:
                 _kasuj(z, sciezki, od)
         for m in _METODA_USUWA.finditer(k):
@@ -262,12 +282,9 @@ def _usuwanie(z: sp._Zbior, kawalki: list[str], od: datetime | None) -> None:
                 pytanie=dwa("Usunąć z folderu {} pliki, których nie ma w kopiowanym?", co),
             )
         if m := _REJESTR_USUWA.search(k):
-            z.dodaj(
-                R_USUWANIE,
-                "usuwa ustawienia w Windowsie",
-                sp._nazwy(_goly(m["co"])),
-                pytanie="Usunąć ustawienia w Windowsie?",
-            )
+            _ustawienia(z, [_goly(m["co"])])
+        if m := _USTAWIENIE_USUWA.search(k):
+            _ustawienia(z, _sciezki(re.split(r"[|&]", k[m.end() :], maxsplit=1)[0]))
         if m := sp._SQL_USUWA.search(k):
             z.dodaj(R_USUWANIE, "usuwa dane z bazy", tuple(re.findall(r"\w{3,}", m[0])[1:]) or ("?",))
 

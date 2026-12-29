@@ -41,7 +41,7 @@ from typing import Any, Protocol
 
 from sqlalchemy.exc import IntegrityError
 
-from openkamil import nagrania, nowosci, obrazy, po_zgodzie, pytania, szkice, wysylka_plikow, zgoda
+from openkamil import nagrania, nazwy_plikow, nowosci, obrazy, po_zgodzie, pytania, szkice, wysylka_plikow, zgoda
 from openkamil import pliki as pl
 from openkamil import pliki_rozmowy as pr
 from openkamil import uwaga as prosby
@@ -411,12 +411,12 @@ _ZLY_ZNAK = re.compile(r"[^\w ąćęłńóśźżĄĆĘŁŃÓŚŹŻ.,()-]")
 
 
 def _bezpieczna_nazwa(nazwa: str, zajete: set[str]) -> str:
-    n = _ZLY_ZNAK.sub("_", Path(nazwa or "plik").name).strip(" .") or "plik"
+    n = _ZLY_ZNAK.sub("_", nazwy_plikow.nfc(Path(nazwa or "plik").name)).strip(" .") or "plik"
     rdzen, roz = Path(n).stem[:90] or "plik", Path(n).suffix.lower()
     kandydat, i = f"{rdzen}{roz}", 2
-    while kandydat.lower() in zajete:
+    while nazwy_plikow.klucz(kandydat) in zajete:
         kandydat, i = f"{rdzen} ({i}){roz}", i + 1
-    zajete.add(kandydat.lower())
+    zajete.add(nazwy_plikow.klucz(kandydat))
     return kandydat
 
 

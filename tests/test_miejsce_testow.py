@@ -61,23 +61,36 @@ def test_po_przebiegu_nic_nie_zostaje(przebieg, koniec, kod):
     assert list(gdzie.iterdir()) == []
 
 
+def _pid(folder: Path) -> int:
+    """Numer procesu, który założył folder. Na Windowsie `python.exe` środowiska tylko uruchamia właściwego Pythona,
+    więc numer z Popen należy do kogoś innego."""
+    return int(folder.name.split("-")[1])
+
+
 def test_po_ubitym_sprzata_nastepny_a_dzialajacego_i_cudzych_nie_rusza(przebieg):
     gdzie, rusz = przebieg
     ubity = rusz("time.sleep(60)")
     dziala = None
     try:
-        assert _czekaj(lambda: list(gdzie.glob(f"okt-{ubity.pid}-*/kamil-test-*/z/plik")))
+        assert _czekaj(lambda: list(gdzie.glob("okt-*/kamil-test-*/z/plik")))
+        [folder_ubitego] = gdzie.glob("okt-*")
+        pid_ubitego = _pid(folder_ubitego)
+        assert os.name == "nt" or pid_ubitego == ubity.pid
         ubity.send_signal(getattr(signal, "SIGKILL", signal.SIGTERM))
         ubity.wait(20)
-        assert list(gdzie.glob(f"okt-{ubity.pid}-*")), "ubity niczego po sobie nie sprzątnął"
+        assert _czekaj(lambda: not miejsce_testow.zyje(pid_ubitego))
+        assert folder_ubitego.exists(), "ubity niczego po sobie nie sprzątnął"
         (gdzie / "wczesniejsze-abc").mkdir()
         (gdzie / "okt-notatki").mkdir()
 
         dziala = rusz("time.sleep(60)")
-        assert _czekaj(lambda: list(gdzie.glob(f"okt-{dziala.pid}-*/kamil-test-*/z/plik")))
-        assert not list(gdzie.glob(f"okt-{ubity.pid}-*"))
+        wzor = "okt-*/kamil-test-*/z/plik"
+        assert _czekaj(lambda: [p for p in gdzie.glob(wzor) if folder_ubitego not in p.parents])
+        [folder_dzialajacego] = {p.parents[2] for p in gdzie.glob(wzor)}  # po ubitym nic już nie ma
+        assert os.name == "nt" or _pid(folder_dzialajacego) == dziala.pid
+        assert not folder_ubitego.exists()
         assert miejsce_testow.posprzataj_stare(gdzie) == []
-        assert {p.name.split("-")[1] for p in gdzie.iterdir()} == {str(dziala.pid), "abc", "notatki"}
+        assert {p.name.split("-")[1] for p in gdzie.iterdir()} == {str(_pid(folder_dzialajacego)), "abc", "notatki"}
     finally:
         for p in (ubity, dziala):
             if p:

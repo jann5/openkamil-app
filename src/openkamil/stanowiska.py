@@ -7,7 +7,9 @@ nadpisywały i zabierały sobie pliki, a plik jednej osoby mógł trafić do wyn
   znikają przez to, co w folderze zrobiło inne zlecenie;
 - po końcu wracają tylko pliki nowe i zmienione, a usunięte znikają tylko wtedy, gdy nikt inny ich w tym czasie nie
   zmienił;
-- gdy ktoś inny zmienił ten sam plik, zostają obie wersje: druga pod nazwą z numerem. Nic nie ginie po cichu.
+- gdy ktoś inny zmienił ten sam plik, zostają obie wersje: druga pod nazwą z numerem. Nic nie ginie po cichu;
+- zmiana samej wielkości liter albo zapisu polskich znaków to na dysku Maca i Windowsa dalej ten sam plik: dostaje nową
+  nazwę, a nie „nowy plik i usunięcie starego”.
 
 Kopia pomocnika i programu w tle powstaje z kopii zlecenia i do niej wraca, dopóki zlecenie trwa. Na macOS kopie to
 klony plików (APFS), więc nie zajmują miejsca, dopóki ktoś ich nie zmieni. Spis stanu kopii leży w katalogu danych,
@@ -33,6 +35,7 @@ from pathlib import Path
 from typing import BinaryIO
 
 from openkamil.config import ustawienia
+from openkamil.nazwy_plikow import klucz as klucz_nazwy
 
 WINDOWS = sys.platform == "win32"
 if WINDOWS:  # tam katalogu nie otwiera się po deskryptorze: te same funkcje na uchwytach
@@ -119,7 +122,15 @@ def _jest(folder: int, nazwa: str) -> bool:
         os.stat(nazwa, dir_fd=folder, follow_symlinks=False)
     except FileNotFoundError:
         return False
+    except OSError as e:
+        if e.errno != errno.ELOOP:  # tak `katalogi_windows` zgłasza dowiązanie
+            raise
     return True
+
+
+def _obce_dowiazanie(folder: int, nazwa: str) -> bool:
+    """Na Windowsie dowiązań nie przenosimy, więc nie mają stanu, ale zajmują nazwę: nic ich nie nadpisze."""
+    return WINDOWS and _stan(folder, nazwa) is None and _jest(folder, nazwa)
 
 
 def _stan(folder: int, nazwa: str) -> Stan | None:
@@ -158,6 +169,53 @@ def _drzewo(korzen: int) -> dict[str, Stan]:
         except OSError:
             continue
     return wynik
+
+
+def _pisownia(korzen: int, rel: str) -> str | None:
+    """Jak dysk zapisał tę ścieżkę. None: nic pod nią nie ma. Inna niż `rel`: dysk nie rozróżnia wielkości liter
+    (Mac, Windows) albo zapisu polskich znaków (Mac), więc to ten sam plik pod nową nazwą."""
+    czesci = Path(rel).parts
+    try:
+        with _w_glab(korzen, czesci[:-1]) as folder:
+            os.stat(czesci[-1], dir_fd=folder, follow_symlinks=False)  # najczęściej pliku po prostu nie ma
+        wynik: list[str] = []
+        for nazwa in czesci:
+            with _w_glab(korzen, tuple(wynik)) as folder:
+                nr = os.stat(nazwa, dir_fd=folder, follow_symlinks=False).st_ino
+                with os.scandir(folder) as it:
+                    nazwy = {e.name: e.inode() for e in it}
+            if nazwa not in nazwy:
+                k = klucz_nazwy(nazwa)
+                nazwa = next((n for n, i in nazwy.items() if i == nr and klucz_nazwy(n) == k), nazwa)
+            wynik.append(nazwa)
+    except OSError:
+        return None
+    return "/".join(wynik)
+
+
+def _nowe_pisownie(z: int, moje: dict[str, Stan], do: int, wpisy: dict[str, Stan], *, oddaje: bool) -> None:
+    """Pliki i foldery, którym w `z` zmieniła się sama pisownia nazwy, dostają ją też w `do` i w spisie. Bez tego
+    stara nazwa wyglądałaby na usuniętą i razem z nią zniknąłby plik. Gdzie dysk rozróżnia pisownię, nic nie robi."""
+    glebokosc = 0
+    while brak := [r for r in wpisy if r not in moje and r.count("/") >= glebokosc]:
+        for rel in sorted(r for r in brak if r.count("/") == glebokosc):  # najpierw foldery, ich pliki idą za nimi
+            nowa = _pisownia(z, rel)
+            if nowa is None:
+                continue  # naprawdę usunięty
+            swoje = [rel, *(r for r in wpisy if r.startswith(rel + "/"))] if wpisy[rel][0] == "D" else [rel]
+            jest = _pisownia(do, nowa)
+            if nowa not in moje or nowa in wpisy or (jest is None and oddaje):
+                # Pojawił się w trakcie, ma już swój wpis albo w `do` go nie ma: bez wpisu nic nie zniknie, a plik,
+                # którego tam brakuje, pójdzie jako nowy.
+                for r in swoje:
+                    del wpisy[r]
+                continue
+            if jest is not None and (stara := Path(jest).name) != Path(nowa).name:
+                with suppress(OSError), _w_glab(do, Path(jest).parts[:-1]) as folder:
+                    os.rename(stara, Path(nowa).name, src_dir_fd=folder, dst_dir_fd=folder)
+            for r in swoje:
+                wpisy[nowa + r[len(rel) :]] = wpisy.pop(r)
+        glebokosc += 1
 
 
 # --- spis kopii -------------------------------------------------------------------------------------------------------
@@ -245,7 +303,7 @@ def _katalogi_do(korzen: int, czesci: tuple[str, ...]) -> Iterator[tuple[int, li
     try:
         for nazwa in czesci:
             cel, n = nazwa, 2
-            while (s := _stan(fd, cel)) is not None and s[0] != "D":
+            while _obce_dowiazanie(fd, cel) or ((s := _stan(fd, cel)) is not None and s[0] != "D"):
                 cel, n = _numerowana(nazwa, n), n + 1
             with suppress(FileExistsError):
                 os.mkdir(cel, dir_fd=fd)
@@ -297,25 +355,18 @@ def _usun_drzewo(k: Path) -> None:
     os.usun_drzewo(k) if WINDOWS else shutil.rmtree(k, ignore_errors=True)
 
 
-def _znikniete(wpisy: dict[str, Stan], jest: dict[str, Stan]) -> set[str]:
-    """Co ze spisu już nie istnieje. Na Windowsie `A.txt` i `a.txt` to jeden plik, więc zmiana wielkości liter niczego
-    nie usuwa."""
-    brak = set(wpisy) - set(jest)
-    if WINDOWS and brak:
-        nazwy = {r.casefold() for r in jest}
-        brak = {r for r in brak if r.casefold() not in nazwy}
-    return brak
-
-
 # --- dociągnięcie i oddanie -------------------------------------------------------------------------------------------
 def _dociagnij(zrodlo: int, cel: int, wpisy: dict[str, Stan], czesc_zlecenia: bool) -> None:
     """`czesc_zlecenia`: źródłem jest kopia zlecenia, więc jej zmiany i usunięcia też przychodzą. Z folderu zespołu
     przychodzą tylko nowe pliki: to, co inne zlecenie w nim zmieniło albo usunęło, nie zmienia się w połowie pracy."""
-    w_zrodle, w_celu = _drzewo(zrodlo), _drzewo(cel)
+    w_zrodle = _drzewo(zrodlo)
+    if czesc_zlecenia:
+        _nowe_pisownie(zrodlo, w_zrodle, cel, wpisy, oddaje=False)
+    w_celu = _drzewo(cel)
     for rel, s in sorted(w_zrodle.items()):
         stary = wpisy.get(rel)
-        if stary is None and rel in w_celu:
-            continue  # to zlecenie założyło własny plik o tej nazwie
+        if stary is None and (rel in w_celu or (w_celu and _pisownia(cel, rel) is not None)):
+            continue  # to zlecenie założyło własny plik o tej nazwie (na dysku Maca także `Raport` obok `raport`)
         if stary is not None and (not czesc_zlecenia or stary == s or w_celu.get(rel) != stary):
             continue  # już jest, bez zmian u źródła albo zmienione lub usunięte tutaj
         czesci = Path(rel).parts
@@ -339,7 +390,7 @@ def _dociagnij(zrodlo: int, cel: int, wpisy: dict[str, Stan], czesc_zlecenia: bo
             log.warning("stanowisko: nie skopiowano %s", rel, exc_info=True)
     if not czesc_zlecenia:
         return
-    for rel in sorted(_znikniete(wpisy, w_zrodle), reverse=True):  # najpierw zawartość, potem katalog
+    for rel in sorted(set(wpisy) - set(w_zrodle), reverse=True):  # najpierw zawartość, potem katalog
         if w_celu.get(rel) == wpisy[rel]:
             _usun(cel, rel, wpisy[rel])
             del wpisy[rel]
@@ -360,6 +411,7 @@ def _oddaj(z: int, do: int, wpisy: dict[str, Stan]) -> tuple[list[str], bool]:
     """Zmiany z kopii `z` do folderu `do`. Zwraca nazwy drugich wersji (ktoś inny zmienił ten sam plik) i czy udało się
     oddać wszystko."""
     moje = _drzewo(z)
+    _nowe_pisownie(z, moje, do, wpisy, oddaje=True)
     obok: list[str] = []
     wszystko = True
     for rel, s in sorted(moje.items()):
@@ -376,7 +428,7 @@ def _oddaj(z: int, do: int, wpisy: dict[str, Stan]) -> tuple[list[str], bool]:
             with _w_glab(z, czesci[:-1]) as skad, _katalogi_do(do, czesci[:-1]) as (k, uzyte):
                 nazwa = czesci[-1]
                 jest = _stan(k, nazwa)
-                if jest is not None and jest != wpisy.get(rel):
+                if (jest is not None and jest != wpisy.get(rel)) or _obce_dowiazanie(k, nazwa):
                     if _takie_same(skad, czesci[-1], k, nazwa) or (nazwa := _wolna(k, nazwa, skad, nazwa)) is None:
                         continue
                     obok.append("/".join((*uzyte, nazwa)))
@@ -384,8 +436,11 @@ def _oddaj(z: int, do: int, wpisy: dict[str, Stan]) -> tuple[list[str], bool]:
         except OSError:
             log.exception("stanowisko: nie oddano %s", rel)
             wszystko = False  # reszta plików idzie dalej, a kopia zostaje na następną próbę
-    for rel in sorted(_znikniete(wpisy, moje), reverse=True):
-        _usun(do, rel, wpisy[rel])
+    if usuniete := set(wpisy) - set(moje):
+        w_celu = _drzewo(do)
+        for rel in sorted(usuniete, reverse=True):
+            if w_celu.get(rel) == wpisy[rel]:  # ta sama pisownia: pliku, któremu ktoś zmienił nazwę, nie kasujemy
+                _usun(do, rel, wpisy[rel])
     return obok, wszystko
 
 

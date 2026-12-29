@@ -1,7 +1,6 @@
 """Terminal Kamila: długie polecenie nie ginie, program można podejrzeć, odpowiedzieć mu i go zatrzymać."""
 
 import json
-import os
 import re
 import threading
 import time
@@ -13,6 +12,7 @@ from openkamil import komputer, komputer_miejsca, narzedzia
 from openkamil.__main__ import migruj
 from openkamil.config import ustawienia
 from openkamil.pamiec import Gdzie
+from tests.system import NA_WINDOWS, dziala, po
 
 GDZIE = Gdzie("wlasciciel", "slack:T1", autor="UANIA")
 pytestmark = pytest.mark.skipif(not komputer.dostepny(), reason="na tym komputerze nie ma piaskownicy")
@@ -46,7 +46,7 @@ def _id(tekst: str) -> str:
 
 
 def test_polecenie_po_czasie_dziala_dalej_i_oddaje_pliki(praca):
-    polecenie = "echo start; sleep 12; echo dane > $DO_WATKU/raport.txt; echo meta"
+    polecenie = "echo start; sleep 12; echo dane > $DO_WATKU/raport.txt; echo meta"  # $DO_WATKU działa w obu powłokach
     wynik = _uzyj(praca, "powloka_uruchom", polecenie=polecenie, czas=6)
     assert "start" in wynik and "nie został przerwany" in wynik and not praca.pliki
     wynik = _uzyj(praca, "powloka_podglad", id=_id(wynik), czekaj_s=30)
@@ -56,6 +56,7 @@ def test_polecenie_po_czasie_dziala_dalej_i_oddaje_pliki(praca):
     assert not praca.powroty
 
 
+@pytest.mark.skipif(NA_WINDOWS, reason="na Windowsie Kamil nie ma terminala z odpisywaniem (pole `terminal` schowane)")
 def test_program_pyta_a_kamil_odpowiada(praca):
     od = time.monotonic()
     wynik = _uzyj(praca, "powloka_uruchom", polecenie="read -p 'Imie? ' x; echo \"czesc $x\"", terminal=True, czas=60)
@@ -67,20 +68,25 @@ def test_program_pyta_a_kamil_odpowiada(praca):
 
 
 def test_folder_i_zmienne_zostaja(praca):
-    _uzyj(praca, "powloka_uruchom", polecenie="mkdir -p projekt && cd projekt && export KOLOR=zielony")
-    wynik = _uzyj(praca, "powloka_uruchom", polecenie="echo $KOLOR; pwd; false")
+    ustaw = po("mkdir projekt; cd projekt; export KOLOR=zielony", "mkdir projekt; cd projekt; $env:KOLOR = 'zielony'")
+    _uzyj(praca, "powloka_uruchom", polecenie=ustaw)
+    czytaj = po("echo $KOLOR; pwd; false", "echo $env:KOLOR; pwd; cmd /c exit 1")
+    wynik = _uzyj(praca, "powloka_uruchom", polecenie=czytaj)
     assert "zielony" in wynik and "[folder: projekt" in wynik
     assert "zielony" in _uzyj(praca, "kod_uruchom", kod="import os; print(os.environ['KOLOR'])")
 
 
 def test_zatrzymaj_konczy_tez_programy_potomne(praca):
-    wynik = _uzyj(praca, "powloka_uruchom", polecenie="sleep 60 & echo potomny=$!; wait", czas=6)
+    polecenie = po(
+        "sleep 60 & echo potomny=$!; wait",
+        "$p = Start-Process cmd -ArgumentList '/c', 'ping -n 60 127.0.0.1' -NoNewWindow -PassThru; "
+        "echo potomny=$($p.Id); sleep 60",
+    )
+    wynik = _uzyj(praca, "powloka_uruchom", polecenie=polecenie, czas=6)
     pid = int(re.search(r"potomny=(\d+)", wynik).group(1))
     assert "Przerwano" not in _uzyj(praca, "powloka_zatrzymaj", id=_id(wynik))
     for _ in range(50):
-        try:
-            os.kill(pid, 0)
-        except ProcessLookupError:
+        if not dziala(pid):
             break
         time.sleep(0.1)
     else:

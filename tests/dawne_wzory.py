@@ -16,6 +16,7 @@ from openkamil.narzedzia import Praca
 PLIKI = frozenset(
     {
         "test_bez_pytan_o_skrypty",
+        "test_bez_pytan_windows",
         "test_cofniecie_o_czym",
         "test_cofniecie_tematu",
         "test_dawne_prosby",

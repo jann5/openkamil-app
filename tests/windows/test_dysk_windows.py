@@ -118,6 +118,7 @@ def test_dluga_sciezka_i_nazwy_zastrzezone(mac):  # noqa: F811
         dysk.sciezka(str(root / "NUL.txt"), cel=True)
 
 
+@pytest.mark.usefixtures("najpierw_karta")
 def test_usuniecie_karta_i_cofniecie(mac):  # noqa: F811
     root, p, _ = mac
     f = root / "Rok" / "Faktura.csv"
@@ -128,6 +129,17 @@ def test_usuniecie_karta_i_cofniecie(mac):  # noqa: F811
     wynik, blad = narzedzia.wywolaj(p, "narzedzia_wywolaj", {"nazwa": "dysk_cofnij", "argumenty": {}})
     assert not blad and f.exists(), (wynik, opis(f))
     assert f.read_text().startswith("koszt")
+
+
+def test_zlecone_usuniecie_bez_karty_da_sie_cofnac(mac):  # noqa: F811
+    """Bez karty rzecz też idzie do kosza, a nie na zawsze."""
+    root, p, _ = mac
+    f = root / "Rok" / "Faktura.csv"
+    p.slowa = ("usuń plik Faktura.csv z folderu Rok",)
+    wynik, blad = call(p, "zmien", akcja="usun", plik=str(f))
+    assert not blad and not p.szkice and not f.exists(), (wynik, opis(f))
+    wynik, blad = narzedzia.wywolaj(p, "narzedzia_wywolaj", {"nazwa": "dysk_cofnij", "argumenty": {}})
+    assert not blad and f.read_text().startswith("koszt"), (wynik, opis(f))
 
 
 def test_domyslne_foldery_bez_wyboru(mac):  # noqa: F811

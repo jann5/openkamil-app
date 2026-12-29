@@ -1083,7 +1083,8 @@ _cofanie = threading.Lock()
 def _klucz(f: Path | str) -> str:
     """Jedna nazwa dla dysku Maca: wielkość liter i zapis polskich znaków nie robią drugiego pliku."""
     if dysk_windows.jest():
-        f = dysk_windows.krotka(Path(f))  # Path ujednolica ukośniki
+        # Path ujednolica ukośniki, a dalej wszystkie są w jedną stronę: po „/” zgody dzielą ścieżkę na foldery.
+        f = dysk_windows.krotka(Path(f)).replace("\\", "/")
     return unicodedata.normalize("NFC", str(f)).casefold()
 
 

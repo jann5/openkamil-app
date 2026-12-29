@@ -20,6 +20,7 @@ from pathlib import Path
 
 from cryptography.exceptions import InvalidTag
 
+from openkamil import nazwy_plikow
 from openkamil import telefon as tel
 from openkamil.czuwanie import Czuwanie, czekaj, przerwa_po
 from openkamil.zdania_serwera import tu
@@ -525,15 +526,17 @@ class Laptop:
         if len(pliki) > pr.MAX_PLIKOW:
             raise Blad("pliki", tu(f"Najwyżej {pr.MAX_PLIKOW} plików w jednym zadaniu. Spakuj je w jeden plik ZIP."))
         nazwy: list[str] = []
+        zajete: set[str] = set()
         for p in pliki:
             if not p.is_file():
                 raise Blad("pliki", tu(f"Nie ma pliku {p.name}."))
             if not 0 < p.stat().st_size <= pr.MAX_PLIK:
                 raise Blad("pliki", tu(f"Plik {p.name} jest pusty albo ma ponad 50 MB."))
             n, i = p.name, 2
-            while n in nazwy:
+            while nazwy_plikow.klucz(n) in zajete:
                 n, i = f"{p.stem} ({i}){p.suffix}", i + 1
             nazwy.append(n)
+            zajete.add(nazwy_plikow.klucz(n))
         return nazwy
 
     def _katalog_plikow(self, numer: str) -> Path:

@@ -3,6 +3,7 @@ cofnięcie, stałe zadanie i notatki nie stoją przez to w miejscu ani nie zatrz
 
 import json
 import os
+import sys
 import threading
 import time
 from pathlib import Path
@@ -104,6 +105,9 @@ def test_po_zgodzie_zadanie_wraca_i_widzi_wszystko(mac):
     assert len(wynik["wyniki"]) == 3 and "bez_zgody_macos" not in wynik
 
 
+@pytest.mark.skipif(
+    sys.platform == "win32", reason="odczyt i przenoszenie pliku po macowemu; okno zgody na folder jest tylko na Macu"
+)
 def test_otwarcie_pliku_ma_limit(mac):
     p, plik = praca(), str(mac.dom / "Documents" / "umowa.txt")
     wynik, blad = szybko(lambda: call(p, "dysk_otworz", plik=plik))
@@ -128,6 +132,9 @@ def pyta_od_nowa(mac):
     mac._odpowiedz.clear()
 
 
+@pytest.mark.skipif(
+    sys.platform == "win32", reason="odczyt i przenoszenie pliku po macowemu; okno zgody na folder jest tylko na Macu"
+)
 @pytest.mark.usefixtures("najpierw_karta")
 def test_karta_czeka_bez_blokady_i_da_sie_kliknac_jeszcze_raz(mac):
     p, karta, f, cel = karta_przeniesienia(mac)
@@ -141,6 +148,9 @@ def test_karta_czeka_bez_blokady_i_da_sie_kliknac_jeszcze_raz(mac):
     assert szkice.zatwierdz(karta, p.kto).ok and cel.read_text() == "treść umowy"
 
 
+@pytest.mark.skipif(
+    sys.platform == "win32", reason="odczyt i przenoszenie pliku po macowemu; okno zgody na folder jest tylko na Macu"
+)
 @pytest.mark.usefixtures("najpierw_karta")
 def test_cofniecie_czeka_bez_blokady(mac):
     p, karta, f, cel = karta_przeniesienia(mac)

@@ -24,7 +24,7 @@ from decimal import Decimal
 from pathlib import Path
 from typing import Any
 
-from openkamil import arkusz_wyniki, rodzaje_plikow, zmiany_arkusza, zmiany_dokumentu, zmiany_pdf
+from openkamil import arkusz_wyniki, nazwy_plikow, rodzaje_plikow, zmiany_arkusza, zmiany_dokumentu, zmiany_pdf
 from openkamil import pliki as pl
 from openkamil.jezyk_okna import dwa, polacz
 from openkamil.pamiec import BladPamieci
@@ -632,7 +632,7 @@ def _wypelnij(
         szablon += " {lp}"
     if Path(szablon).suffix.lower() == koncowka:
         szablon = szablon[: -len(koncowka)]
-    zajete = {wzor.name.casefold()} if wzor.parent.resolve() == folder.resolve() else set()
+    zajete = {nazwy_plikow.klucz(wzor.name)} if wzor.parent.resolve() == folder.resolve() else set()
     excel = w.rodzaj.startswith(".xls")
     uwagi: dict[str, list[str]] = {}
     nieudane: list[str] = []
@@ -652,7 +652,7 @@ def _wypelnij(
         ]
         podstawa = _nazwa_pliku(POLE.sub(lambda m: dane.wartosc(m[1], wiersz, i), szablon)) or f"{wzor.stem} {i + 1}"  # noqa: B023
         nazwa, n = podstawa + koncowka, 2
-        while nazwa.casefold() in zajete:
+        while nazwy_plikow.klucz(nazwa) in zajete:
             nazwa, n = f"{podstawa} ({n}){koncowka}", n + 1
         plik, strony = robocze / f"{i}{koncowka}", [1]
         try:
@@ -670,7 +670,7 @@ def _wypelnij(
                 raise BladPamieci(f"wzór „{wzor.name}” nie daje się wypełnić (wiersz {wiersz.nr}): {powod}") from e
             nieudane.append(f"wiersz {wiersz.nr}: {skrot(powod, 200)}")
             continue
-        zajete.add(nazwa.casefold())
+        zajete.add(nazwy_plikow.klucz(nazwa))
         gotowe.append((plik, nazwa))
         wynik.zmiany = wynik.zmiany or opisy
         for x in u:

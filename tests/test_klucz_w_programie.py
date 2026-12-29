@@ -24,8 +24,10 @@ from openkamil.aplikacje import rdzen
 from openkamil.rutyny import pochodzenie
 from openkamil.wiedza import mcp
 from openkamil.wiedza.mcp import BladWiedzy
+from tests.system import po
 from tests.test_aplikacje import call, obcy, praca  # noqa: F401
 
+POBIERZ = ('curl -sS "$SKLEP_ADRES', 'curl.exe -sS "$env:SKLEP_ADRES')  # w bashu i w PowerShellu
 KLUCZ = 'tajny/klucz+987"ą'.replace("ą", "=") + "Zz"
 mac = pytest.mark.skipif(not komputer.dostepny(), reason="na tym komputerze nie ma piaskownicy")
 
@@ -212,7 +214,9 @@ def test_program_czyta_z_usluga_a_klucza_nigdzie_nie_ma(sklep, praca, caplog):  
     wynik = str(wywolaj(praca, "kod_uruchom", kod=KOD, uslugi=["sklep"]))
     assert "/v1/produkty?s=1" in wynik and "/v1/produkty?s=2" in wynik
     assert "Usługa Sklep: zapytań 4." in wynik
-    z_curl = str(wywolaj(praca, "powloka_uruchom", polecenie='curl -sS "$SKLEP_ADRES/produkty?s=9"', uslugi=["Sklep"]))
+    z_curl = str(
+        wywolaj(praca, "powloka_uruchom", polecenie=po(*(f'{p}/produkty?s=9"' for p in POBIERZ)), uslugi=["Sklep"])
+    )
     assert "/v1/produkty?s=9" in z_curl
     assert all(z[2]["x-api-key"] == KLUCZ for z in sklep.zadania)
     slady = [wynik, z_curl, caplog.text, str(praca.__dict__)]
@@ -262,11 +266,17 @@ def test_wylaczenie_przez_czlowieka_dziala_od_razu(sklep, praca):  # noqa: F811
 def test_zapamietane_zmienne_nie_podmieniaja_adresu(sklep, praca):  # noqa: F811
     """Zmienne zostają między poleceniami, a adres usługi jest nowy przy każdym starcie."""
     dodaj(sklep)
-    czytaj = 'curl -s "$SKLEP_ADRES/produkty"'
-    wywolaj(praca, "powloka_uruchom", polecenie="export SKLEP_ADRES=http://127.0.0.1:9/stary; export INNA=zostaje")
-    assert "zostaje" in str(wywolaj(praca, "powloka_uruchom", polecenie=f"echo $INNA; {czytaj}", uslugi=["sklep"]))
+    czytaj = po(*(f'{p}/produkty"' for p in POBIERZ))
+    ustaw = po(
+        "export SKLEP_ADRES=http://127.0.0.1:9/stary; export INNA=zostaje",
+        "$env:SKLEP_ADRES = 'http://127.0.0.1:9/stary'; $env:INNA = 'zostaje'",
+    )
+    wywolaj(praca, "powloka_uruchom", polecenie=ustaw)
+    inna = po("echo $INNA", "echo $env:INNA")
+    assert "zostaje" in str(wywolaj(praca, "powloka_uruchom", polecenie=f"{inna}; {czytaj}", uslugi=["sklep"]))
     assert len(sklep.zadania) == 1
-    wywolaj(praca, "powloka_uruchom", polecenie=f"{czytaj}; unset SKLEP_ADRES", uslugi=["sklep"])
+    usun = po("unset SKLEP_ADRES", "Remove-Item env:SKLEP_ADRES")
+    wywolaj(praca, "powloka_uruchom", polecenie=f"{czytaj}; {usun}", uslugi=["sklep"])
     wywolaj(praca, "powloka_uruchom", polecenie=czytaj, uslugi=["sklep"])
     assert len(sklep.zadania) == 3
 

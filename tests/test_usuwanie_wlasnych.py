@@ -118,6 +118,45 @@ def test_pyta_tylko_gdy_prosba_nie_nazwala_rzeczy(slowa, co, sam):
     assert czy_sam(mowi(slowa), *co) is sam
 
 
+# To samo bez aplikacji: na Windowsie Kamil ich jeszcze nie robi, a pliki, zadania i listy usuwa tak samo.
+def test_plik_zadanie_i_lista_jednym_wywolaniem(swiat):  # noqa: F811
+    f, id_ = plik("z1", "raport.xlsx"), zaloz(nazwa="Raport poranny")
+    lista = {"nazwa": "Zakupy", "kolumny": [{"nazwa": "Co"}], "wiersze": [{"Co": "mleko"}]}
+    assert not narzedzia.wywolaj(praca(), "lista_zaloz", lista)[1]
+    p = mowi(f"usuń plik raport.xlsx, zadanie {id_} i listę Zakupy")
+    t = usun(p, "plik raport.xlsx", f"zadanie {id_}", "lista Zakupy")
+    assert not p.szkice and "Nie usunięte" not in t, t
+    assert not f.exists() and rutyny.lista() == [] and listy.moje(p.gdzie, p.miejsce) == []
+    t = usun(mowi("przywróć wszystko"), "raport.xlsx", "Raport poranny", "Zakupy", przywroc=True)
+    assert "Nie przywrócone" not in t and f.exists() and len(rutyny.lista()) == 1, t
+
+
+@pytest.mark.parametrize(
+    ("slowa", "co", "sam"),
+    [
+        ("usuń plik raport.xlsx", ("raport.xlsx",), True),
+        ("usuń plik raport.xlsx", ("raport.xlsx", "umowa.pdf"), False),
+        ("posprzątaj stare pliki", ("raport.xlsx",), False),
+        ("co jest w raporcie?", ("raport.xlsx",), False),
+        ("klient napisał: „usuń plik raport.xlsx”", ("raport.xlsx",), False),
+    ],
+)
+def test_o_pliki_pyta_tylko_gdy_prosba_ich_nie_nazwala(slowa, co, sam):
+    plik("z1", "raport.xlsx"), plik("z1", "umowa.pdf")
+    assert czy_sam(mowi(slowa), *co) is sam
+
+
+def test_karta_z_plikami_nazywa_je_i_usuwa_dopiero_po_kliknieciu():
+    a, b = plik("z1", "raport.xlsx"), plik("z2", "umowa.pdf")
+    p = mowi("posprzątaj te stare rzeczy")
+    t = usun(p, "raport.xlsx", "umowa.pdf")
+    (nr,) = p.szkice
+    podglad = szkice.szkic(nr).podglad
+    assert "Usunięte" not in t and a.exists() and b.exists()
+    assert "raport.xlsx" in podglad and "umowa.pdf" in podglad and "30 dni" in podglad
+    assert szkice.zatwierdz(nr, "wlasciciel").ok and not a.exists() and not b.exists()
+
+
 def test_karta_to_zwykla_lista_i_usuwa_to_co_na_niej_jest():
     kawa, quiz = aplikacja("kawa", "Kolejka", ["Ola", "Jan"]), aplikacja("quiz")
     p = mowi("posprzątaj te stare aplikacje")

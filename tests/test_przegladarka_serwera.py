@@ -1,6 +1,7 @@
 """Przeglądarka Kamila na serwerze: prośba do człowieka, przejęcie z telefonu i trwały profil (bez prawdziwego Chromium)."""
 
 import json
+import sys
 import time
 from types import SimpleNamespace
 
@@ -133,6 +134,9 @@ def chromium(tmp_path, monkeypatch):
     return o
 
 
+@pytest.mark.skipif(
+    sys.platform == "win32", reason="okno serwera działa tylko na Linuksie, a atrapa Chromium to skrypt sh"
+)
 def test_powod_awarii_chromium_jest_z_takiego_samego_startu_jak_prawdziwy(chromium):
     """Bez wskazanego profilu Chromium pada wcześniej i na czym innym, więc opiekun szukałby nie tam."""
     chromium.binarka.write_text(

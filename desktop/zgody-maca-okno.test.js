@@ -28,7 +28,8 @@ function wczytaj(program, { spakowana = true } = {}) {
   }
 }
 
-test('z obrazu dysku: jedno okienko naraz, a po zamknięciu może wrócić', async () => {
+// Ścieżkę pakietu Maca składa `path` systemu: na Windowsie „/Volumes” dostałoby literę dysku, a obrazu dysku tam nie ma.
+test('z obrazu dysku: jedno okienko naraz, a po zamknięciu może wrócić', { skip: process.platform === 'win32' }, async () => {
   const { m, okna } = wczytaj('/Volumes/OpenKamil/OpenKamil.app');
   assert.equal(m.zObrazu, true);
   assert.equal(m.przeniesNajpierw(), true);

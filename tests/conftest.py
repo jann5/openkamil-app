@@ -21,7 +21,19 @@ import pytest
 from sqlalchemy import create_engine, text
 from sqlalchemy.exc import DBAPIError
 
-from openkamil import config, dysk, narzedzia, nowosci, opis_wyjatku, poprawka, straznik, tekst_skanu, windows, zgody
+from openkamil import (
+    config,
+    dysk,
+    dysk_windows,
+    narzedzia,
+    nowosci,
+    opis_wyjatku,
+    poprawka,
+    straznik,
+    tekst_skanu,
+    windows,
+    zgody,
+)
 from openkamil.db import polaczenie as sesja_mod
 from openkamil.kanaly import zewnetrzne
 from openkamil.pamiec import BladPamieci
@@ -294,7 +306,19 @@ def bez_prawdziwego_maca(request, monkeypatch):
         k = kosz()
         return nie("Kosz") if k == DOM / ".Trash" else k
 
+    def do_kosza_testu(f: Path) -> Path:
+        """Kosz Windowsa jest jeden na całe konto, więc podstawiony katalog domowy przed nim nie chroni."""
+        k = dysk.kosz()
+        k.mkdir(parents=True, exist_ok=True)
+        cel = k / f.name
+        if os.path.lexists(cel):
+            cel = k / f"{f.stem} {os.urandom(4).hex()}{f.suffix}"
+        os.rename(dysk_windows.dluga(f), dysk_windows.dluga(cel))
+        return cel
+
     kosz = dysk.kosz
+    if os.name == "nt" and request.node.path.name != "test_dysk_windows.py":  # tamten test sprawdza sam Kosz
+        monkeypatch.setattr(dysk_windows, "do_kosza", do_kosza_testu)
     monkeypatch.setattr(subprocess.Popen, "__init__", start)
     monkeypatch.setattr(dysk, "kosz", kosz_testu)
     monkeypatch.setattr(os, "system", lambda polecenie: nie(f"os.system {polecenie}"))

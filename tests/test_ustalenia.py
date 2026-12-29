@@ -1,5 +1,6 @@
 """Ustalenia z rozmowy: pokrycie w wiadomościach, linki, „nie ustalono”, daty, czytanie wątku i kanału ze Slacka."""
 
+import itertools
 from datetime import UTC, date, datetime, timedelta
 
 import pytest
@@ -128,8 +129,13 @@ def test_po_angielsku():
 
 
 # --- Slack ----------------------------------------------------------------------------------------------------------
+_kolejna = itertools.count()
+
+
 def ts(dni_temu, sekunda=0):
-    return f"{(datetime.now(UTC) - timedelta(days=dni_temu)).timestamp() + sekunda:.6f}"
+    """Każda wiadomość ma w Slacku inny numer. Zegar Windowsa rusza się co kilkanaście ms, więc sam by tego nie dał."""
+    chwila = (datetime.now(UTC) - timedelta(days=dni_temu)).timestamp() + sekunda
+    return f"{chwila + next(_kolejna) / 100_000:.6f}"
 
 
 class Slack:

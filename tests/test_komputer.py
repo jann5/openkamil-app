@@ -209,6 +209,7 @@ def test_narzedzie_kod_uruchom_oddaje_plik():
     assert [p.name for p in praca.pliki] == ["raport.csv"]
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="projektów (projekt_*) na Windowsie jeszcze nie ma")
 def test_strona_w_wynikach_podpowiada_projekt(tmp_path):
     def wynik(nazwa):
         return komputer.opis_wyniku(komputer.Wynik(kod_wyjscia=0, wyjscie="", czas_s=0, pliki=[tmp_path / nazwa]))
@@ -695,6 +696,7 @@ def _xcode_select(monkeypatch, wynik: str):
     )
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="Xcode i sandbox-exec są tylko na Macu")
 def test_narzedzia_apple_przy_xcode_otwieraja_cala_aplikacje(tmp_path, monkeypatch):
     programista = tmp_path.resolve() / "Xcode.app" / "Contents" / "Developer"
     (programista / "usr").mkdir(parents=True)

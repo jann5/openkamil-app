@@ -281,11 +281,13 @@ class Krok:
 
 @dataclass(frozen=True)
 class Kasowane:
-    """Co polecenie usuwa na stałe i skąd. `find`: całe polecenie, które samo wyszukuje pliki do skasowania."""
+    """Co polecenie usuwa na stałe i skąd. `find`: całe polecenie, które samo wyszukuje pliki do skasowania. `czesc`:
+    z pierwszej ścieżki znika tylko to, co wybierze reszta polecenia."""
 
     sciezki: tuple[str, ...]
     folder: Path | None
     find: tuple[str, ...] = ()
+    czesc: bool = False
 
 
 class _Zbior:

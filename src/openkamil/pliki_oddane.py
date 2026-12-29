@@ -27,7 +27,7 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from openkamil import pliki_rozmowy, pliki_zlecen, wybor_plikow
+from openkamil import nazwy_plikow, pliki_rozmowy, pliki_zlecen, wybor_plikow
 from openkamil.config import ustawienia
 from openkamil.db import sesja
 from openkamil.db.modele import RozmowaAplikacji
@@ -190,10 +190,6 @@ def _kamila(msgs: list) -> Iterator[Path]:
 
 
 # --- do zlecenia ------------------------------------------------------------------------------------------------------
-def _klucz(nazwa: str) -> str:
-    return nazwa.casefold()
-
-
 def poloz(p: Praca, sciezka: Path) -> str | None:
     """Kopia pliku obok plików zlecenia. Zwraca nazwę, pod którą leży (inną, gdy tak nazywa się już inny plik).
     None: nie udało się go skopiować."""
@@ -205,9 +201,9 @@ def poloz(p: Praca, sciezka: Path) -> str | None:
                     continue
                 if f.stat().st_size == sciezka.stat().st_size and filecmp.cmp(f, sciezka, shallow=False):
                     return f.name
-                zajete.add(_klucz(f.name))
+                zajete.add(nazwy_plikow.klucz(f.name))
         nazwa = sciezka.name
-        if _klucz(nazwa) in zajete:
+        if nazwy_plikow.klucz(nazwa) in zajete:
             nazwa = _bezpieczna_nazwa(nazwa, zajete)
         shutil.copy2(sciezka, p.folder_dawnych() / nazwa)
     except OSError:
@@ -304,11 +300,11 @@ def dolacz(p: Praca) -> list[str]:
         widziane: set[str] = set()
         razem = 0
         for f in _z_tej_rozmowy(p):
-            if not f.od_kamila or _klucz(f.sciezka.name) in widziane:
+            if not f.od_kamila or nazwy_plikow.klucz(f.sciezka.name) in widziane:
                 continue
             if len(widziane) >= MAX_PLIKOW:
                 break
-            widziane.add(_klucz(f.sciezka.name))
+            widziane.add(nazwy_plikow.klucz(f.sciezka.name))
             razem += f.sciezka.stat().st_size
             if razem > MAX_RAZEM:
                 break

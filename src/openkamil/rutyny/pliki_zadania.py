@@ -15,8 +15,8 @@ from collections.abc import Iterable, Mapping
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from openkamil import nazwy_plikow, pliki_rozmowy, sciezki
 from openkamil import pliki as pl
-from openkamil import pliki_rozmowy, sciezki
 from openkamil.pamiec import BladPamieci
 from openkamil.rutyny import warunki
 from openkamil.zdania_serwera import tu
@@ -210,7 +210,7 @@ def dodaj(id_: int, nazwa: str, tresc: bytes) -> list[str]:
     if len(tresc) > pl.MAX_Z_ROZMOWY:
         raise BladPamieci(ZA_DUZY.format(nazwa=nazwa, mb=pl.MAX_Z_ROZMOWY // (1024 * 1024)))
     with _blokada:
-        dawne = [p for p in _pliki(id_) if p.name.lower() == nazwa.lower()]
+        dawne = [p for p in _pliki(id_) if nazwy_plikow.klucz(p.name) == nazwy_plikow.klucz(nazwa)]
         inne = [p for p in _pliki(id_) if p not in dawne]
         _w_limicie(len(inne) + 1, sum(p.stat().st_size for p in inne) + len(tresc))
         nowy = _katalog(id_).with_name(f"{int(id_)}.nowy")
@@ -222,10 +222,11 @@ def dodaj(id_: int, nazwa: str, tresc: bytes) -> list[str]:
             nowy.unlink(missing_ok=True)
             log.warning("pliki stałego zadania %s", id_, exc_info=True)
             raise BladPamieci(BRAK_MIEJSCA) from e
+        nazwy_plikow.nadaj_pisownie(_katalog(id_) / nazwa)
         for p in dawne:
             if p.name != nazwa and not p.samefile(_katalog(id_) / nazwa):
                 p.unlink(missing_ok=True)
-        _ubyly(id_, {n: x for n, x in _zrodla(id_).items() if n.lower() != nazwa.lower()})
+        _ubyly(id_, {n: x for n, x in _zrodla(id_).items() if nazwy_plikow.klucz(n) != nazwy_plikow.klucz(nazwa)})
         return nazwy(id_)
 
 

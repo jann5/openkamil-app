@@ -45,7 +45,7 @@ def _kalendarz(p: Praca | None) -> str:
 
     if narzedzia._po_nazwie("windows_kalendarz", p=p) is not None:
         return (
-            "Gdy na tym komputerze jest klasyczny Outlook, wydarzenia czytasz z niego przez windows_kalendarz "
+            "Gdy człowiek ma klasyczny program Outlook, wydarzenia czytasz z niego przez windows_kalendarz "
             "(z narzedzia_wywolaj). Podłączać niczego nie trzeba."
         )
     if narzedzia._po_nazwie("mac_kalendarz", p=p) is None:

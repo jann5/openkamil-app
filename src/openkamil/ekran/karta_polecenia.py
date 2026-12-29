@@ -124,11 +124,21 @@ def _wspolny_folder(rzeczy: list[Path]) -> Path | None:
     return rodzice.pop() if len(rodzice) == 1 else None
 
 
+def _ostatnia_nazwa(sciezka: str) -> str:
+    """Nazwa pliku albo folderu z polecenia, bez drogi do niego; pusta, gdy to sam znak zamiast nazwy."""
+    nazwa = sciezka.replace("\\", "/").rstrip("/").rpartition("/")[2]
+    return "" if re.search(r"[$`%{]", nazwa) or not re.search(r"\w", nazwa) else nazwa
+
+
 def _usuwanie(kasowane: list[skutek_polecenia.Kasowane]) -> tuple[Dwujezyczny, list[str]]:
     """Pytanie o skasowanie i linie pod nim: ile plików, skąd i jak się nazywają."""
     rzeczy: list[Path] = []
     pliki: list[Path] | None = []
     for k in kasowane:
+        if k.czesc:  # „lista | usuń”: znika tylko to, co lista wybierze, więc całego folderu nie liczymy
+            rzeczy += _na_czas(lambda k=k: _rozwin(k.sciezki[0], k.folder)) or []
+            pliki = None
+            continue
         if k.find:
             znalezione = _na_czas(lambda k=k: _znalezione(list(k.find), k.folder))
             nowe = None if znalezione is None else [x for x in znalezione if not x.is_dir() or x.is_symlink()]
@@ -140,7 +150,11 @@ def _usuwanie(kasowane: list[skutek_polecenia.Kasowane]) -> tuple[Dwujezyczny, l
             rzeczy += r or []
             nowe = None if r is None else _na_czas(lambda r=r: _pliki(r))
             pliki = None if pliki is None or nowe is None else pliki + nowe
-    z_find = any(k.find for k in kasowane)
+    if not rzeczy and not pliki and not any(k.find for k in kasowane):
+        # Niczego pod tą nazwą nie widać: plik powstanie dopiero w trakcie albo nazwa zależy od programu. „0 plików”
+        # wyglądałoby jak brak strat, więc karta mówi, czego nie wie, i podaje nazwy z polecenia.
+        pliki = None
+    z_find = any(k.find or k.czesc for k in kasowane)
     folder = (rzeczy[0] if len(rzeczy) == 1 else None) if z_find else _wspolny_folder(rzeczy)
     jeden = rzeczy[0] if len(rzeczy) == 1 and not z_find else None
     linie: list[str] = []
@@ -151,6 +165,11 @@ def _usuwanie(kasowane: list[skutek_polecenia.Kasowane]) -> tuple[Dwujezyczny, l
             else dwa("Usunąć pliki na stałe?")
         )
         linie.append(dwa("Nie udało się policzyć, ile ich będzie."))
+        nazwane = [
+            n for k in kasowane for s in k.sciezki if (n := _ostatnia_nazwa(s)) and (not folder or n != folder.name)
+        ]
+        if nazwane := list(dict.fromkeys(nazwane)):
+            linie.append(dwa("Chodzi o: {}.", ", ".join(nazwane[:NAZWY_NA_KARCIE])))
     elif jeden is not None and jeden.is_dir() and not jeden.is_symlink():
         ile = dwa("ponad {}", _plikow(LICZ_MAX)) if len(pliki) > LICZ_MAX else _plikow(len(pliki))
         pytanie = dwa("Usunąć na stałe folder {} ({})?", _nazwa_folderu(jeden), ile)

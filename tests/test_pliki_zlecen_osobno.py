@@ -10,6 +10,7 @@ import pytest
 from openkamil import config, komputer, narzedzia
 from openkamil.__main__ import migruj
 from openkamil.pamiec import Gdzie
+from tests.system import NA_WINDOWS, po, tresc
 
 ANIA = Gdzie("wlasciciel", "slack:T1", autor="UANIA")
 OLA = Gdzie("wlasciciel", "slack:T1", autor="UOLA")
@@ -20,6 +21,10 @@ pytestmark = pytest.mark.skipif(not komputer.dostepny(), reason="na tym komputer
 def baza():
     config.ustawienia.cache_clear()
     migruj()
+
+
+CZYTAJ_ALBO_BRAK = po("cat {} 2>/dev/null || echo brak", "if (Test-Path {0}) {{ cat {0} }} else {{ echo brak }}")
+SKRYPT = po("sh {}.sh", "./{}.ps1").format
 
 
 class Zlecenie:
@@ -38,11 +43,11 @@ class Zlecenie:
         self.powloka(polecenie, w_tle=True, opis="program")
 
     def pliki(self) -> dict[str, str]:
-        return {p.name: p.read_text() for p in self.praca.pliki}
+        return {p.name: tresc(p) for p in self.praca.pliki}
 
     def pliki_z_tla(self) -> dict[str, str]:
         assert self.koniec.wait(60)
-        return {p.name: p.read_text() for p in self.z_tla[0][0]}
+        return {p.name: tresc(p) for p in self.z_tla[0][0]}
 
     def zamknij(self) -> None:
         narzedzia.zamknij(self.token)
@@ -51,7 +56,12 @@ class Zlecenie:
 @pytest.mark.parametrize("sciezka", ["do_watku/zapis.txt", "$DO_WATKU/zapis.txt", "./do_watku/zapis.txt"])
 def test_program_w_tle_nie_traci_pliku_gdy_rusza_inne_zlecenie(sciezka):
     ania, ola = Zlecenie(ANIA), Zlecenie(OLA)
-    ania.w_tle(f"for i in 1 2 3 4 5 6; do echo $i >> {sciezka}; sleep 0.5; done")
+    ania.w_tle(
+        po(
+            f"for i in 1 2 3 4 5 6; do echo $i >> {sciezka}; sleep 0.5; done",
+            f"foreach ($i in 1..6) {{ echo $i >> {sciezka}; Start-Sleep -Milliseconds 500 }}",
+        )
+    )
     threading.Event().wait(1.2)
     ola.powloka("echo moje > do_watku/oli.txt")
     assert ania.pliki_z_tla() == {"zapis.txt": "1\n2\n3\n4\n5\n6\n"}
@@ -85,7 +95,7 @@ def test_dwa_programy_w_tle_naraz():
 def test_dwa_programy_w_tle_jednego_zlecenia_i_zwykle_polecenie_obok():
     z = Zlecenie()
     konce: list = []
-    z.praca.w_tle = lambda polecenie, pliki, katalog: konce.append({p.name: p.read_text() for p in pliki})
+    z.praca.w_tle = lambda polecenie, pliki, katalog: konce.append({p.name: tresc(p) for p in pliki})
     for n in ("1", "2"):
         z.w_tle(f"echo {n} > do_watku/czesc{n}.txt; sleep 1.5")
     z.powloka("echo x > do_watku/od_razu.txt")
@@ -114,7 +124,7 @@ def test_zalacznik_jednej_osoby_nie_trafia_do_wyniku_drugiej(tmp_path):
 def test_plik_roboczy_miedzy_krokami_nie_jest_nadpisany_przez_drugie_zlecenie():
     ania, ola = Zlecenie(ANIA), Zlecenie(OLA)
     ania.powloka("echo 100 > dane.csv")
-    assert "brak" in ola.powloka("cat dane.csv 2>/dev/null || echo brak")  # Ania jeszcze pracuje
+    assert "brak" in ola.powloka(CZYTAJ_ALBO_BRAK.format("dane.csv"))  # Ania jeszcze pracuje
     ola.powloka("echo 999 > dane.csv")
     ania.powloka("cp dane.csv do_watku/raport.txt")
     ola.powloka("cp dane.csv do_watku/raport.txt")
@@ -123,27 +133,28 @@ def test_plik_roboczy_miedzy_krokami_nie_jest_nadpisany_przez_drugie_zlecenie():
     ola.zamknij()
     # Po obu zleceniach żadna wersja nie ginie.
     k = komputer.katalog("slack:T1")
-    assert sorted(p.read_text() for p in k.glob("dane*.csv")) == ["100\n", "999\n"]
+    assert sorted(tresc(p) for p in k.glob("dane*.csv")) == ["100\n", "999\n"]
 
 
 def test_to_co_zlecenie_zapisalo_zostaje_na_nastepne():
     pierwsze = Zlecenie()
-    pierwsze.powloka("mkdir -p skrypty && echo 'echo z-wczoraj' > skrypty/r.sh && echo stary > do_usuniecia.txt")
+    plik = po("skrypty/r.sh", "skrypty/r.ps1")
+    pierwsze.powloka(f"mkdir skrypty; echo 'echo z-wczoraj' > {plik}; echo stary > do_usuniecia.txt")
     pierwsze.zamknij()
     drugie = Zlecenie(OLA)
-    assert "z-wczoraj" in drugie.powloka("sh skrypty/r.sh")
-    drugie.powloka("rm do_usuniecia.txt && echo 'echo z-dzisiaj' > skrypty/r.sh")
+    assert "z-wczoraj" in drugie.powloka(SKRYPT("skrypty/r"))
+    drugie.powloka(f"rm do_usuniecia.txt; echo 'echo z-dzisiaj' > {plik}")
     drugie.zamknij()
     trzecie = Zlecenie()
-    assert "z-dzisiaj" in trzecie.powloka("sh skrypty/r.sh")
+    assert "z-dzisiaj" in trzecie.powloka(SKRYPT("skrypty/r"))
     assert "do_usuniecia" not in trzecie.powloka("ls")
     trzecie.zamknij()
 
 
 def test_program_w_tle_widzi_pliki_zlecenia_a_jego_pliki_zostaja():
     z = Zlecenie()
-    z.powloka("echo 'echo policzone > suma.txt; cp suma.txt do_watku/suma.txt' > licz.sh")
-    z.w_tle("sh licz.sh")
+    z.powloka("echo 'echo policzone > suma.txt; cp suma.txt do_watku/suma.txt' > " + po("licz.sh", "licz.ps1"))
+    z.w_tle(SKRYPT("licz"))
     assert z.pliki_z_tla() == {"suma.txt": "policzone\n"}
     z.zamknij()
     nastepne = Zlecenie()
@@ -154,7 +165,7 @@ def test_program_w_tle_widzi_pliki_zlecenia_a_jego_pliki_zostaja():
 def test_wyslanie_pliku_z_folderu_bierze_wlasny(tmp_path):
     ania, ola = Zlecenie(ANIA), Zlecenie(OLA)
     for z, t in ((ania, "ania"), (ola, "ola")):
-        z.powloka(f"mkdir -p filmy && echo {t} > filmy/klip.txt")
+        z.powloka(f"mkdir filmy; echo {t} > filmy/klip.txt")
     wynik, blad = narzedzia.wywolaj(ania.praca, "plik_wyslij", {"plik": "filmy/klip.txt"})
     assert not blad, wynik
     assert ania.pliki() == {"klip.txt": "ania\n"}
@@ -167,7 +178,13 @@ def test_rozmowa_prywatna_nie_czyta_kopii_roboczych_zespolu():
     zespol.powloka("echo sekret > notatka.txt")
     prywatna = komputer.katalog("slack:T1", "osoba:UOLA")
     w = komputer.powloka(
-        'cat "$FOLDER_ZESPOLU"/.stanowiska/*/notatka.txt 2>/dev/null || echo zablokowane', prywatna, siec=False
+        po(
+            'cat "$FOLDER_ZESPOLU"/.stanowiska/*/notatka.txt 2>/dev/null || echo zablokowane',
+            "$x = cat $FOLDER_ZESPOLU/.stanowiska/*/notatka.txt -ErrorAction SilentlyContinue; "
+            "if ($x) { $x } elseif (Test-Path $FOLDER_ZESPOLU) { echo zablokowane } else { echo zly-adres }",
+        ),
+        prywatna,
+        siec=False,
     )
     assert w.wyjscie.strip() == "zablokowane"
     zespol.zamknij()
@@ -177,7 +194,13 @@ def test_program_nie_siega_do_kopii_i_folderu_poza_swoja():
     ania, ola = Zlecenie(ANIA), Zlecenie(OLA)
     ania.powloka("echo sekret > notatka.txt")
     w = ola.powloka(
-        "cat ../*/notatka.txt 2>/dev/null || echo nie-czyta; echo x > ../../podrzut.txt 2>/dev/null || echo nie-pisze"
+        po(
+            "cat ../*/notatka.txt 2>/dev/null || echo nie-czyta; "
+            "echo x > ../../podrzut.txt 2>/dev/null || echo nie-pisze",
+            "$x = cat ../*/notatka.txt -ErrorAction SilentlyContinue; if ($x) { $x } else { 'nie-' + 'czyta' }; "
+            "try { [IO.File]::WriteAllText((Join-Path (Get-Location) '../../podrzut.txt'), 'x') } "
+            "catch { 'nie-' + 'pisze' }",
+        )
     )
     assert "sekret" not in w and "nie-czyta" in w and "nie-pisze" in w
     ania.zamknij()
@@ -198,7 +221,7 @@ def test_pomocnik_widzi_pliki_robocze_zlecenia_a_jego_pliki_wracaja_do_niego():
     assert z.powloka("cat od_pomocnika.txt").endswith("7")
     assert not (komputer.katalog("slack:T1") / "od_pomocnika.txt").exists()  # zlecenie jeszcze trwa
     z.zamknij()
-    assert (komputer.katalog("slack:T1") / "od_pomocnika.txt").read_text() == "7\n"
+    assert tresc(komputer.katalog("slack:T1") / "od_pomocnika.txt") == "7\n"
 
 
 def test_pliki_po_przerwaniu_restartem_wracaja_do_folderu(monkeypatch):
@@ -261,7 +284,7 @@ def test_zmiana_innego_zlecenia_zostaje_a_przerwana_lezy_obok(monkeypatch):
     wynik, blad = _wyslij(dalej)
     assert not blad and "raport (2).txt" in wynik
     assert dalej.pliki() == {"raport.txt": "v3-oli\n"}
-    assert (komputer.katalog("slack:T1") / "raport (2).txt").read_text() == "v2\n"
+    assert tresc(komputer.katalog("slack:T1") / "raport (2).txt") == "v2\n"
     dalej.zamknij()
 
 
@@ -299,6 +322,13 @@ def test_prywatna_dostaje_plik_przerwanej_pracy_z_folderu_zespolu(monkeypatch):
     dalej.zamknij()
 
 
+def _ten_katalog(otwarty, folder) -> bool:
+    """Czy otwarty katalog (na Macu i Linuksie deskryptor, na Windowsie `katalogi_windows.Katalog`) to ten folder."""
+    if NA_WINDOWS:
+        return os.path.samefile(otwarty.sciezka, folder)
+    return os.path.samestat(os.fstat(otwarty), os.stat(folder))
+
+
 @pytest.mark.parametrize("stara", [True, False], ids=["stara_byla", "starej_nie_bylo"])
 @pytest.mark.parametrize("po_programie", [False, True], ids=["od_razu", "po_programie"])
 def test_gdy_nie_da_sie_oddac_nie_wysyla_starej_i_mowi_gdzie_nowa(monkeypatch, stara, po_programie):
@@ -308,11 +338,10 @@ def test_gdy_nie_da_sie_oddac_nie_wysyla_starej_i_mowi_gdzie_nowa(monkeypatch, s
     przepisz = stanowiska._przepisz
 
     def brak_miejsca(z, nazwa, do, cel):
-        if nazwa == "raport.txt" and os.path.sameopenfile(do, folder_fd):
+        if nazwa == "raport.txt" and _ten_katalog(do, komputer.katalog("slack:T1")):
             raise OSError(28, "brak miejsca")
         przepisz(z, nazwa, do, cel)
 
-    folder_fd = os.open(komputer.katalog("slack:T1"), os.O_RDONLY)
     monkeypatch.setattr(stanowiska, "_przepisz", brak_miejsca)
     dalej = Zlecenie()
     if po_programie:
@@ -321,7 +350,6 @@ def test_gdy_nie_da_sie_oddac_nie_wysyla_starej_i_mowi_gdzie_nowa(monkeypatch, s
     assert blad and "nowsza wersja" in wynik and ".stanowiska" in wynik, wynik
     assert dalej.pliki() == {}
     monkeypatch.setattr(stanowiska, "_przepisz", przepisz)
-    os.close(folder_fd)
     if not po_programie:  # po programie kopia zlecenia ma starą treść, a folder już nową
         wynik, blad = _wyslij(dalej)
         assert not blad and dalej.pliki() == {"raport.txt": "v2\n"}, wynik
@@ -334,7 +362,7 @@ def test_zlecenia_z_folderami_wynikow_o_tej_samej_nazwie_maja_osobne_kopie(tmp_p
         (tmp_path / kto / "wyniki").mkdir(parents=True)
         z.praca._wyniki = tmp_path / kto / "wyniki"
     ania.powloka("echo ania > notatka.txt")
-    assert "brak" in ola.powloka("cat notatka.txt 2>/dev/null || echo brak")
+    assert "brak" in ola.powloka(CZYTAJ_ALBO_BRAK.format("notatka.txt"))
     ania.zamknij()
     ola.zamknij()
 
@@ -370,6 +398,12 @@ def test_podmiana_katalogu_tuz_przed_zapisem_nie_wyprowadza_pliku_na_zewnatrz(tm
     monkeypatch.setattr(stanowiska, "_przepisz", z_podmiana)
     stanowiska.zamknij(praca, "tlo")
     assert not list(poza.iterdir())
+    if NA_WINDOWS:  # otwartego katalogu nikt tam nie odsunie: podmiana się nie udaje, a plik czeka na następną próbę
+        assert (w_tle / "d" / "plik").read_text() == "wynik" and not (zlecenie / "d0").exists()
+        monkeypatch.setattr(stanowiska, "_przepisz", przepisz)
+        stanowiska.zamknij(praca, "tlo")
+        assert (zlecenie / "d" / "plik").read_text() == "wynik"
+        return
     assert (zlecenie / "d0" / "plik").read_text() == "wynik"
 
 
@@ -412,21 +446,23 @@ def test_podmiana_katalogu_u_zrodla_nie_wciaga_do_kopii_cudzego_pliku(tmp_path, 
 
     monkeypatch.setattr(stanowiska, "_drzewo", z_podmiana)
     pomocnik = stanowiska.otworz(praca, "pomocnik", "zlecenie")
-    assert len(listy) >= 2 and "sekret" not in [p.read_text() for p in pomocnik.rglob("*") if p.is_file()]
+    assert len(listy) >= 2 and "sekret" not in [tresc(p) for p in pomocnik.rglob("*") if p.is_file()]
 
 
 def test_cudze_zmiany_i_usuniecia_nie_ruszaja_plikow_w_trakcie_pracy():
     pierwsze = Zlecenie()
-    pierwsze.powloka("mkdir -p dane && echo 1 > dane/a.txt && echo 1 > dane/b.txt")
+    pierwsze.powloka("mkdir dane; echo 1 > dane/a.txt; echo 1 > dane/b.txt")
     pierwsze.zamknij()
     ania, ola = Zlecenie(ANIA), Zlecenie(OLA)
-    ania.powloka("true")
-    ola.powloka("rm dane/a.txt && echo 22 > dane/b.txt && echo 3 > dane/c.txt")
+    ania.powloka("echo ok")
+    ola.powloka("rm dane/a.txt; echo 22 > dane/b.txt; echo 3 > dane/c.txt")
     ola.zamknij()
-    assert ania.powloka("cat dane/a.txt dane/b.txt dane/c.txt").split()[-3:] == ["1", "1", "3"]  # nowy plik przychodzi
+    assert ania.powloka(po("cat dane/a.txt dane/b.txt dane/c.txt", "cat dane/a.txt, dane/b.txt, dane/c.txt")).split()[
+        -3:
+    ] == ["1", "1", "3"]  # nowy plik przychodzi
     ania.zamknij()
     k = komputer.katalog("slack:T1") / "dane"
-    assert {p.name: p.read_text() for p in k.iterdir()} == {"b.txt": "22\n", "c.txt": "3\n"}
+    assert {p.name: tresc(p) for p in k.iterdir()} == {"b.txt": "22\n", "c.txt": "3\n"}
 
 
 def test_kopia_bez_spisu_jest_sprzatana():
@@ -434,7 +470,7 @@ def test_kopia_bez_spisu_jest_sprzatana():
     osierocona.mkdir(parents=True)
     (osierocona / "polowa.txt").write_text("x")
     z = Zlecenie()
-    z.powloka("true")
+    z.powloka("echo ok")
     assert not osierocona.exists()
     z.zamknij()
 
@@ -455,4 +491,4 @@ def test_pelny_dysk_program_nie_rusza_na_niepelnej_kopii(monkeypatch, narzedzie)
     folder = narzedzia._folder(drugie.praca)
     assert not (folder / "nowy.txt").exists()
     assert not list((folder / stanowiska.KATALOG).glob("*"))  # niedokończona kopia nie zajmuje miejsca
-    assert (folder / "faktury.csv").read_text() == "faktura\n"
+    assert tresc(folder / "faktury.csv") == "faktura\n"

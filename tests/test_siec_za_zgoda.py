@@ -2,6 +2,7 @@
 samego Kamila (raport kagańców, punkt 18)."""
 
 import socket
+import sys
 
 import pytest
 
@@ -133,3 +134,34 @@ def test_odmowa_w_wyniku_mowi_jak_poprosic():
     assert "powloka_zezwol_adres" in tekst and "localhost:3000" in tekst
     tekst = komputer.opis_wyniku(komputer.Wynik(7, "", 1.0, odmowy=[f"169.254.169.254: metadane: {ks.ZADNA_ZGODA}"]))
     assert "powloka_zezwol_adres" not in tekst
+
+
+def test_zgoda_na_program_na_tym_komputerze_naprawde_laczy(serwer):  # noqa: F811
+    """Zgoda bez połączenia nic nie daje: curl i Python mają dostać stronę, a bez zgody powód i co dalej."""
+    if not komputer.dostepny() or not komputer.siec_lokalna():
+        pytest.skip("na tym komputerze nie ma piaskownicy albo sieci lokalnej")
+    migruj()
+    folder, adres = komputer.katalog(GDZIE.zespol), f"http://localhost:{serwer}/"
+    program = f"import urllib.request as u; print(u.urlopen({adres!r}, timeout=10).read().decode())"
+    if sys.platform == "darwin":  # gdzie indziej program widzi własne serwery, więc pyta sam siebie
+        w = komputer.powloka(f"curl -sS -m 10 {adres}", folder)
+        assert "ok z serwera" not in w.wyjscie and w.odmowy and "powloka_zezwol_adres" in komputer.opis_wyniku(w)
+    komputer.dodaj_adres(folder, f"localhost:{serwer}")
+    curl = "curl.exe" if sys.platform == "win32" else "curl"
+    for w in (komputer.powloka(f"{curl} -sS -m 10 {adres}", folder), komputer.uruchom(program, folder)):
+        assert "ok z serwera" in w.wyjscie, (w.wyjscie, w.odmowy)
+
+
+@pytest.mark.parametrize(
+    ("system", "nasluch", "zgody", "wprost"),
+    [
+        ("darwin", (), [], []),
+        ("darwin", (5000,), ["localhost:3000"], ["localhost", "127.0.0.1", "::1"]),
+        ("linux", (), [], ["localhost", "127.0.0.1", "::1"]),
+        ("win32", (), ["localhost:3000", "192.168.1.20:*"], ["127.0.0.1", "::1"]),
+        ("win32", (), ["[::1]:3000", "127.0.0.1:*"], ["localhost"]),
+    ],
+)
+def test_ktore_nazwy_omijaja_posrednika(monkeypatch, system, nasluch, zgody, wprost):
+    monkeypatch.setattr(sys, "platform", system)
+    assert komputer._wprost(nasluch, zgody) == wprost

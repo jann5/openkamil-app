@@ -12,6 +12,7 @@ from openkamil import narzedzia, przechowywanie, szkice
 from openkamil.przegladarka import dolaczone, po_kliknieciu
 from openkamil.przegladarka.cdp import BladCDP
 
+from .system import tylko_wlasciciel
 from .test_przegladarka_na_zywo import ANIA, GDZIE, WATEK, nr, okno, wywolaj  # noqa: F401  (fikstura)
 
 BRAK = object()
@@ -104,9 +105,9 @@ def karta_zgody(numery):
 @pytest.mark.usefixtures("baza")
 def test_kopia_czeka_z_karta_i_znika_po_niej(tmp_path, monkeypatch):
     k = kopia(tmp_path)
-    assert (
-        k.name == "umowa.pdf" and k.stat().st_mode & 0o077 == 0 and k.parent.parent.parent.stat().st_mode & 0o077 == 0
-    )
+    assert k.name == "umowa.pdf"
+    tylko_wlasciciel(k)
+    tylko_wlasciciel(k.parent.parent.parent)
     numery = dolaczone.do_karty("K1", 1.0, ["umowa.pdf"])
     assert len(numery) == 1 and dolaczone.do_karty("K2", 1.0, []) == [] == dolaczone.do_karty("K1", 5.0, [])
     id_ = karta_zgody(numery)
@@ -236,7 +237,10 @@ def test_plik_dochodzi_raz_takze_po_wolnym_serwerze_na_zywo(okno, formularz, tmp
 def test_blad_po_kliknieciu_to_nie_zrobione_na_zywo(okno, formularz, tmp_path, jak):  # noqa: F811, ARG001
     r = szkice.zatwierdz(przygotuj_karte(tmp_path, formularz + jak), ANIA)
     assert not r.ok and r.niepewne and "Zrobione" not in r.tekst and "nie wiem, czy to doszło" in r.tekst, r.tekst
-    assert "Najpierw sprawdź" in r.dla_modelu and len(Formularz.dostane) == 1
+    assert "Najpierw sprawdź" in r.dla_modelu
+    # Chrome sam ponawia prośbę, gdy serwer zerwał połączenie otwarte na zapas (na Windowsie zdarza się to prawie zawsze).
+    # Drugie kliknięcie dałoby nowy znacznik formularza, a ponowienie ma te same bajty.
+    assert len(set(Formularz.dostane)) == 1 and (len(Formularz.dostane) == 1 or jak == "zerwij")
 
 
 def test_plik_ktory_zniknal_mimo_wszystko_na_zywo(okno, formularz, tmp_path, monkeypatch):  # noqa: F811

@@ -59,7 +59,7 @@ jobs:
           shopt -s nullglob
           uv run --no-sync pytest -v --tb=long -p no:cacheprovider --continue-on-collection-errors --import-mode=importlib -o faulthandler_timeout=300 \
             --junitxml=wyniki/windows.xml tests/windows tests/test_*windows*.py tests/test_procesy.py \
-            tests/test_siec_firmowa.py tests/test_zawartosc_paczki.py tests/ai/test_programy.py tests/ai/test_instalacja.py
+            tests/test_siec_firmowa.py tests/test_zawartosc_paczki.py tests/test_nazwy_plikow.py tests/ai/test_programy.py tests/ai/test_instalacja.py
       - name: Testy aplikacji (Electron)
         if: ${{ !cancelled() }}
         working-directory: desktop
