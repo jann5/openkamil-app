@@ -5,6 +5,7 @@ Systemu nie pytamy naprawdę: podmieniamy `_system()` i sprawdzenia, więc testy
 
 import errno
 import json
+import sys
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 
@@ -467,6 +468,7 @@ def test_prosba_sprzed_aktualizacji_nie_ucisza_nowej_a_inne_zgody_bez_zmian(brak
     assert len(wyslane) == 3 and wyslane[2].startswith("Po tej aktualizacji")
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="zgody macOS po aktualizacji; na Windowsie ich nie ma")
 def test_zgoda_ktora_dziala_konczy_sprawe_aktualizacji(brak, monkeypatch):
     _po_aktualizacji({zm.NAGRYWANIE: "byla", zm.KALENDARZ: "byla", zm.PLIKI: "moze", zm.DYSK: "moze"})
     monkeypatch.setattr(zm, "stan", lambda z: z == zm.NAGRYWANIE)
@@ -479,6 +481,7 @@ def test_zgoda_ktora_dziala_konczy_sprawe_aktualizacji(brak, monkeypatch):
     assert "aktualizac" not in str(ne.brak_zgody(zm.NAGRYWANIE))  # wyłączona później: to już nowa sprawa
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="zgody macOS po aktualizacji; na Windowsie ich nie ma")
 def test_foldery_po_aktualizacji(brak, monkeypatch, tmp_path):
     _po_aktualizacji({zm.PLIKI: "moze"})
     for n in dysk.CHRONIONE:

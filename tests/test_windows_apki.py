@@ -9,6 +9,7 @@ import re
 import shutil
 import sys
 import time
+from dataclasses import replace
 from datetime import datetime, timedelta
 from pathlib import Path
 from types import SimpleNamespace
@@ -17,6 +18,7 @@ import pytest
 
 from openkamil import config, grupy_narzedzi
 from openkamil.czynnosci import z_narzedzia
+from openkamil.dwa_teksty import BladDzialania
 from openkamil.ekran import narzedzia_ekranu as ne
 from openkamil.ekran import odczyt_windows, windows_skrypty
 from openkamil.ekran import windows_apki as wa
@@ -69,6 +71,15 @@ def zrob(polecenie, **a):
     return wa.polecenie(None, {"polecenie": polecenie, "co": "próba", **a})
 
 
+def nie_wyszlo(polecenie, *, ruszylo=True, **a):
+    """Tekst dla modelu z nieudanego polecenia. To zawsze błąd, nie wynik: inaczej karta powiedziałaby „Zrobione”."""
+    with pytest.raises(BladDzialania) as e:
+        zrob(polecenie, **a)
+    assert (e.value.__cause__ is not None) == ruszylo  # po tym ślad pracy wie, czy coś mogło się już zmienić
+    assert "Co dalej" not in str(e.value)
+    return e.value.dla_modelu
+
+
 # --- przekazanie skryptu i wynik --------------------------------------------------------------------------------------
 def test_skrypt_idzie_w_pliku_dokladnie_taki_jaki_jest(ps):
     skrypt = "$t = \"cudzysłów 'a' „b” `n %PATH% ^ & | <>\"\n'zażółć' + $t # 😀"
@@ -98,7 +109,7 @@ def test_program_nie_widzi_kluczy_kamila(ps, monkeypatch):
 
 def test_blad_programu_z_wiersza_polecen_jest_powiedziany(ps):
     ps.odpowiedz({"wyjscie": "x", "stan": {"kod": 3}})
-    assert "zwrócił błąd (kod 3)" in zrob("Get-Process")
+    assert "zwrócił błąd (kod 3)" in nie_wyszlo("Get-Process")
 
 
 def test_haslo_z_wyjscia_jest_zasloniete(ps):
@@ -116,7 +127,7 @@ def test_dlugie_wyjscie_jest_przyciete(ps):
 def test_limit_czasu_konczy_skrypt_i_sprzata_tylko_po_nim(ps):
     ps.odpowiedz({"wyjscie": "zaczynam", "spi": 60}, {})
     t0 = time.monotonic()
-    t = zrob("Start-Sleep 60", sekundy=1)
+    t = nie_wyszlo("Start-Sleep 60", sekundy=1)
     assert time.monotonic() - t0 < 15
     assert "Przerwałem po 1 s" in t and "zaczynam" in t and "ekran_drzewo" in t
     _, sprzatanie = ps.wywolania()
@@ -137,7 +148,7 @@ def test_zajety_program_odczyt_powtarza_a_zmiany_nigdy(ps, monkeypatch):
     assert "jest" in zrob("Get-Process")
     assert len(ps.wywolania()) == 2
     ps.odpowiedz(zajety)
-    assert "Program czeka na człowieka" in zrob("$x.Save()")
+    assert "Program czeka na człowieka" in nie_wyszlo("$x.Save()")
     assert len(ps.wywolania()) == 3
 
 
@@ -170,7 +181,7 @@ def test_zajety_program_odczyt_powtarza_a_zmiany_nigdy(ps, monkeypatch):
 )
 def test_kazdy_blad_mowi_co_dalej(ps, stan, slowa):
     ps.odpowiedz({"stan": {"ok": False, "hr": "", "id": "", **stan}})
-    t = zrob("Get-Process")
+    t = nie_wyszlo("Get-Process", ruszylo=stan.get("id") != "ParseException")
     assert t.startswith("Polecenie nie wyszło.") and "Co dalej: " in t
     assert all(s in t for s in slowa), t
     assert "OK_" not in t
@@ -179,7 +190,7 @@ def test_kazdy_blad_mowi_co_dalej(ps, stan, slowa):
 def test_blad_pokazuje_wiersz_i_to_co_juz_zrobione(ps):
     stan = {"ok": False, "hr": "0x80131501", "id": "x", "tekst": "bum", "linia": 2, "wiersz": "throw 'bum'"}
     ps.odpowiedz({"wyjscie": "zapisany pierwszy", "stan": stan})
-    t = zrob("$x.Save()\nthrow 'bum'")
+    t = nie_wyszlo("$x.Save()\nthrow 'bum'")
     assert "wiersz 2: throw 'bum'" in t and "zapisany pierwszy" in t and "mogły się już wykonać" in t
 
 
@@ -188,7 +199,7 @@ def test_otwarcie_bez_procesu_to_nie_porazka(ps):
     s = "Start-Process 'https://example.com' -PassThru"
     stan = {"ok": False, "hr": "0x80131509", "id": "BezProcesu", "tekst": "x", "linia": 2, "wiersz": s}
     ps.odpowiedz({"wyjscie": "zapisany pierwszy", "stan": stan})
-    t = zrob(f"$x.Save()\n{s}; 'dalej'")
+    t = nie_wyszlo(f"$x.Save()\n{s}; 'dalej'")
     assert "Polecenie nie wyszło" not in t and "zatrzymało się w trakcie" in t and "zapisany pierwszy" in t, t
     assert all(x in t for x in ("wiersz 2", "nie otwieraj drugi raz", "ekran_drzewo", "same dalsze wiersze")), t
 
@@ -205,20 +216,40 @@ def test_programy_windowsa_przed_plikami_gita(ps, monkeypatch, polecenie):
 
 def test_polityka_firmy_i_brak_powershella(ps, monkeypatch):
     ps.odpowiedz({"polityka": True})
-    assert "blokuje polityka firmy" in zrob("Get-Process") and "OK_POLITYKA" not in zrob("Get-Process")
+    t = nie_wyszlo("Get-Process", ruszylo=False)
+    assert "blokuje polityka firmy" in t and "OK_POLITYKA" not in t
     ps.odpowiedz({"cisza": "Dostęp zabroniony, żółć"})
     blad = "Dostęp zabroniony, żółć"
     if sys.platform == "win32":  # strona kodowa konsoli zależy od języka Windowsa: angielska nie ma „ę” ani „ż”
         blad = blad.encode("oem", "replace").decode("oem")
-    assert blad in zrob("Get-Process")
+    assert blad in nie_wyszlo("Get-Process")
     monkeypatch.setattr(wa, "_powershell", lambda: ["/nie/ma/powershell.exe"])
-    assert "nie ma PowerShella" in zrob("Get-Process")
+    assert "nie ma PowerShella" in nie_wyszlo("Get-Process", ruszylo=False)
 
 
 def test_uwagi_o_niezapisanych_zmianach(ps):
     ps.odpowiedz({"wyjscie": "1", "stan": {"uwagi": ["niezapisane|Koszty.xlsx", "porzucone|Plan.docx"]}})
     t = zrob("Get-Process")
     assert "Koszty.xlsx jest otwarty u człowieka i ma niezapisane zmiany" in t and "Plan.docx miał zmiany" in t
+
+
+@pytest.mark.parametrize(
+    ("skrypt", "kod", "udane"),
+    [
+        ("robocopy C:\\A D:\\B /E", 1, True),
+        ("& 'C:\\Windows\\System32\\Robocopy.exe' C:\\A D:\\B; Get-ChildItem D:\\B", 3, True),
+        ("robocopy C:\\A D:\\B /E", 8, False),  # od 8 coś się nie skopiowało
+        ("robocopy C:\\A D:\\B; git push", 1, False),  # kod jest już innego programu
+        ("robocopy C:\\A D:\\B; $x = git push", 1, False),
+        ("Write-Output robocopy; git push", 1, False),
+    ],
+)
+def test_robocopy_po_udanym_kopiowaniu_to_nie_blad(ps, skrypt, kod, udane):
+    ps.odpowiedz({"wyjscie": "Pliki: 3", "stan": {"kod": kod}})
+    if udane:
+        assert zrob(skrypt).startswith("Polecenie wykonane. Wyjście:")
+    else:
+        assert f"zwrócił błąd (kod {kod})" in nie_wyszlo(skrypt)
 
 
 # --- zgoda i karta ----------------------------------------------------------------------------------------------------
@@ -542,3 +573,43 @@ def test_prawdziwy_powershell_kalendarz_nie_otwiera_outlooka(pwsh, monkeypatch, 
     else:
         with pytest.raises(wa.OutlookZamkniety):
             wa.wydarzenia(*okres, otworz=False)
+
+
+@pytest.mark.usefixtures("najpierw_karta")
+@pytest.mark.parametrize("en", [False, True])
+@pytest.mark.parametrize(
+    ("odpowiedz", "pl", "ang"),
+    [
+        ({"wyjscie": "zle", "stan": {"kod": 3}}, "program zwrócił błąd (kod 3)", "returned an error (code 3)"),
+        ({"stan": {"ok": False, "id": "x", "tekst": "bum"}}, "Błąd: bum", "Error: bum"),
+        (
+            {"stan": {"ok": False, "id": "x", "tekst": "OK_BRAK|Excel.Application|0x80040154"}},
+            "Program Excel nie jest zainstalowany",
+            "The app Excel isn’t installed",
+        ),
+        ({"polityka": True}, "blokuje polityka firmy", "Company policy"),
+    ],
+)
+def test_karta_z_nieudanym_poleceniem_nie_mowi_zrobione(ps, monkeypatch, odpowiedz, pl, ang, en):
+    """To samo co na Macu (test_ekran_wlasciciela.py): po nieudanym kroku człowiek nie czyta „Zrobione”."""
+    from openkamil import narzedzia, szkice
+    from openkamil.__main__ import migruj
+    from openkamil.kanaly import slowa_kart
+    from openkamil.pamiec import Gdzie
+    from openkamil.rozmowa.model import Miejsce
+
+    migruj()
+    n = replace(narzedzie(), wlaczone=lambda: True, dla=lambda _p: True)
+    monkeypatch.setattr(narzedzia, "NARZEDZIA", [*(x for x in narzedzia.NARZEDZIA if x.nazwa != n.nazwa), n])
+    ps.odpowiedz(odpowiedz)
+    ania = "slack:T1:UANIA"
+    p = narzedzia.Praca(
+        Gdzie("wlasciciel", "slack:T1", autor="UANIA"), kto=ania, miejsce=Miejsce("slack", "T1", "C1", "1.1")
+    )
+    p.jezyk_karty = en
+    wynik, _ = narzedzia.wywolaj(p, n.nazwa, {"polecenie": "New-Item C:\\Dane\\x.txt", "co": "robię plik"})
+    assert len(p.szkice) == 1, wynik
+    r = szkice.zatwierdz(p.szkice[-1], ania)
+    po = slowa_kart.po_decyzji(szkice.szkic(r.szkic.id))
+    assert not r.ok and po.znak == "warning" and (ang if en else pl) in po.reszta, po
+    assert not any(x in f"{r.tekst} {po.glowa} {po.reszta}" for x in ("Zrobione", "Done", "Co dalej"))

@@ -3,7 +3,6 @@ tylko brakujące kawałki. Zegar jest podstawiony, więc widać, ile minut czeka
 
 import json
 import sqlite3
-import stat
 import subprocess
 import sys
 import threading
@@ -26,6 +25,7 @@ from openkamil.kanaly import (
 )
 from openkamil.przegladarka import narzedzia_przegladarki, wybor
 from openkamil.rozmowa.model import Miejsce
+from tests.system import tylko_wlasciciel
 from tests.test_slack_bez_przegladarki import (
     ANIA,
     BIURO,
@@ -342,7 +342,8 @@ def test_edycja_i_usuniecie_widac_od_razu(s):
     plik = next(Path(config.ustawienia().katalog_danych).glob("slack_odebrane/*.db"))
     db = slack_odebrane._db()
     assert not db.execute("SELECT 1 FROM wiadomosci WHERE ts=?", (numer["Odpowiedź numer 30."],)).fetchone()
-    assert stat.S_IMODE(plik.stat().st_mode) == 0o600 and stat.S_IMODE(plik.parent.stat().st_mode) == 0o700
+    tylko_wlasciciel(plik)
+    tylko_wlasciciel(plik.parent)
     assert "Odpowiedź numer".encode() not in plik.read_bytes()  # zaszyfrowane jak inne sekrety
 
 

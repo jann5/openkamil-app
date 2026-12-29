@@ -29,6 +29,7 @@ from typing import TYPE_CHECKING, Any
 
 from openkamil import dysk
 from openkamil.config import ustawienia
+from openkamil.dwa_teksty import BladDzialania
 from openkamil.ekran import karta_polecenia, mac_apki, odczyt_windows, skutek_windows, windows_skrypty
 from openkamil.ekran import narzedzia_ekranu as ne
 from openkamil.jezyk_okna import dwa, polacz
@@ -493,24 +494,84 @@ def _uwagi(w: Wynik) -> str:
     return "".join(f"\nUwaga: {z}" for z in zdania)
 
 
+# Powód na kartę: krótko i bez wskazówek dla modelu (te są w `co_dalej`). Klucz to nasz kod `OK_…` albo rodzaj błędu.
+_NA_KARTE = {
+    "BRAK": "Program {} nie jest zainstalowany albo nie przyjmuje poleceń.",
+    "ZAMKNIETY": "Program {} nie jest teraz otwarty.",
+    "NIEGOTOWY": "Program {} jeszcze nie skończył się uruchamiać.",
+    "NIEZNANY": "Nie znam programu {}.",
+    "BRAK_PLIKU": "Nie ma pliku {}.",
+    "POZA": "{} jest poza folderami udostępnionymi Kamilowi.",
+    "TAJNE": "{} to dane programów, a takich plików Kamil nie otwiera.",
+    "RODZAJ": "Office nie otwiera plików tego rodzaju: {}.",
+    "ZAJETY": "Plik {} jest teraz otwarty gdzie indziej.",
+    "polityka": "Na tym komputerze skrypty blokuje polityka firmy albo program zabezpieczający.",
+    "brak-powershella": "Na tym komputerze nie ma PowerShella w zwykłym miejscu.",
+}
+_NIC_NIE_RUSZYLO = frozenset(("polityka", "brak-powershella", "ParseException"))
+_KROK = re.compile(r"[;\n]+")
+_ROBOCOPY = re.compile(r"\s*(?:&\s*)?['\"]?(?:[a-z]:\\[^'\"\s]*\\)?robocopy(?:\.exe)?\b", re.I)
+# Kroki, po których zostaje kod robocopy; `$x = git …` już nie.
+_BEZ_KODU = re.compile(r"\s*(?:$|#|[a-z]+-[a-z]+\b(?!\.)|\$[\w:.]+\s*$|if\b|throw\b|['\"{}])", re.I)
+ROBOCOPY_BLAD = 8
+
+
+def _robocopy_skopiowal(skrypt: str, kod: int) -> bool:
+    """Robocopy oddaje 1-7 także po udanym kopiowaniu (1: skopiował pliki); błąd zaczyna się od 8."""
+    kroki = _KROK.split(skrypt)
+    ostatni = next((i for i in reversed(range(len(kroki))) if _ROBOCOPY.match(kroki[i])), None)
+    return 0 < kod < ROBOCOPY_BLAD and ostatni is not None and all(map(_BEZ_KODU.match, kroki[ostatni + 1 :]))
+
+
+def _powod(w: Wynik) -> str:
+    """Zdanie na kartę albo pusty napis, gdy powód mówi już sam błąd PowerShella."""
+    m = re.match(r"OK_([A-Z_]+)\|([^|]*)", str(w.blad.get("tekst") or "").strip())
+    if wzor := _NA_KARTE.get(m[1] if m else str(w.blad.get("id") or "")):
+        return dwa(wzor, m[2].strip().removesuffix(".Application")) if m else dwa(wzor)
+    return ""
+
+
 def polecenie(_p: Praca, a: dict) -> str:
+    """Nieudane polecenie to błąd, a nie zwykły wynik: karta mówi wtedy „Nie udało się”, nie „Zrobione”. Człowiek czyta, co
+    się stało, a model także, co dalej."""
     skrypt, limit = (a.get("polecenie") or "").strip(), ne._limit(a)  # noqa: SLF001
     _sprawdz(skrypt)
     w = uruchom(skrypt, sekundy=limit, czytanie=tylko_czyta(a))
-    wyjscie = _czyste(w.wyjscie) or "(puste)"
+    wyjscie, uwagi = _czyste(w.wyjscie) or "(puste)", _uwagi(w)
+    # Przyczyna mówi śladowi pracy, że polecenie ruszyło i mogło coś zmienić (narzedzia._od_razu).
+    zaczete = subprocess.CalledProcessError(w.kod, "powershell")
+    if w.ok and (not w.kod or _robocopy_skopiowal(skrypt, w.kod)):
+        return f"Polecenie wykonane. Wyjście:\n{wyjscie}{uwagi}"
     if w.ok:
-        stan = "wykonane" if not w.kod else f"zakończone, ale program zwrócił błąd (kod {w.kod})"
-        return f"Polecenie {stan}. Wyjście:\n{wyjscie}{_uwagi(w)}"
+        t = polacz(dwa("Polecenie zakończone, ale program zwrócił błąd (kod {}). Wyjście:", w.kod), f"\n{wyjscie}")
+        raise BladDzialania(t, f"{t}{uwagi}") from zaczete
     b = w.blad
-    t = "Polecenie nie wyszło."
-    if b.get("id") == _BEZ_PROCESU:
-        t = "Polecenie zatrzymało się w trakcie: Windows przyjął otwarcie, ale dalsze wiersze skryptu się nie wykonały."
+    rodzaj = str(b.get("id") or "")
+    t = dwa("Polecenie nie wyszło.")
+    if rodzaj == _BEZ_PROCESU:
+        t = dwa(
+            "Polecenie zatrzymało się w trakcie: Windows przyjął otwarcie, ale dalsze wiersze skryptu się nie wykonały."
+        )
+    elif rodzaj == "czas":
+        t = polacz(t, " ", dwa("Przerwałem je po {} s.", f"{limit:g}"))
+    blad = ""
     if (szczegol := str(b.get("tekst") or "").strip()) and not szczegol.startswith("OK_"):
         gdzie = f"wiersz {b['linia']}: {str(b.get('wiersz') or '').strip()[:200]}\n" if b.get("linia") else ""
-        t += f"\nBłąd: {gdzie}{_czyste(szczegol)[:1500]}" + (f" ({b['hr']})" if b.get("hr") else "")
+        blad = f"{gdzie}{_czyste(szczegol)[:1500]}" + (f" ({b['hr']})" if b.get("hr") else "")
+    wypisane = ""
     if w.wyjscie.strip():
-        t += f"\nTo zdążyło się wypisać (wcześniejsze kroki mogły się już wykonać):\n{wyjscie}"
-    return f"{t}\nCo dalej: {co_dalej(w, limit)}{_uwagi(w)}"
+        wypisane = polacz(
+            "\n", dwa("To zdążyło się wypisać (wcześniejsze kroki mogły się już wykonać):"), f"\n{wyjscie}"
+        )
+    pelny = f"{t}" + (f"\nBłąd: {blad}" if blad else "") + wypisane
+    pelny += f"\nCo dalej: {co_dalej(w, limit)}{uwagi}"
+    if powod := _powod(w):
+        karta = polacz(t, " ", powod, wypisane)
+    else:
+        karta = polacz(t, *(("\n", dwa("Błąd:"), f" {blad}") if blad else ()), wypisane)
+    if rodzaj in _NIC_NIE_RUSZYLO and not w.wyjscie.strip():
+        raise BladDzialania(karta, pelny)
+    raise BladDzialania(karta, pelny) from zaczete
 
 
 def _json(skrypt: str, dane: dict | None = None, sekundy: float = 30) -> dict:

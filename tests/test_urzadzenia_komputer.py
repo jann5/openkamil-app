@@ -14,6 +14,7 @@ from openkamil.urzadzenia import protokol as p
 from openkamil.urzadzenia.komputer import Komputer
 from openkamil.urzadzenia.konto import BladKonta
 from openkamil.urzadzenia.sejf import Sejf, Zegar
+from tests.system import tylko_wlasciciel
 from tests.test_telefon import AtrapaPrzekaznika, od_telefonu, teraz_ms
 
 
@@ -575,7 +576,7 @@ def test_decyzja_innego_komputera_stara_i_cudza_odpada(sw):
 def test_klucz_i_numer_komputera_zostaja_po_restarcie_takze_bez_zmian(tmp_path):
     a, b = Sejf(tmp_path), Sejf(tmp_path)
     assert (a.komputer, a.publiczny, a.dane["pokoje"]) == (b.komputer, b.publiczny, b.dane["pokoje"])
-    assert (tmp_path / "urzadzenia.json").stat().st_mode & 0o077 == 0
+    tylko_wlasciciel(tmp_path / "urzadzenia.json")
 
 
 def test_stare_numery_nie_wracaja_po_wyczyszczeniu(tmp_path, monkeypatch):

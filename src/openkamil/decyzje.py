@@ -512,7 +512,7 @@ def o_poleceniach(w: Wpis) -> bool:
 
     if w.skutek == POLECENIA:
         return True
-    czynnosc = zasada_pytania._co_robi("mac_polecenie")
+    czynnosc = zasada_pytania._POLECENIA  # nie z narzędzia: na Windowsie nie ma mac_polecenie
     return w.skutek == WSZYSTKO and bool(w.temat) and cofniecie_o_czym.pasuje(w.slowa_tematu, czynnosc)
 
 

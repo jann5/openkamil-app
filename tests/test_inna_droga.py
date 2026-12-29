@@ -1,6 +1,8 @@
 """Gdy brakujące narzędzie ma inną działającą drogę, Kamil ją dostaje i robi zadanie, a człowiek nie widzi karty z prośbą
 o podłączenie. Gdy innej drogi nie ma, karta powstaje jak zawsze."""
 
+import sys
+
 import pytest
 
 from openkamil import inna_droga, narzedzia, polaczenia, uwaga
@@ -200,6 +202,7 @@ def _mac(monkeypatch):
     monkeypatch.setattr(narzedzia, "NARZEDZIA", podmienione)
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="program Kalendarz jest na Macu; Windows ma windows_kalendarz")
 def test_na_macu_kalendarz_ma_te_sama_zasade(monkeypatch):
     """Druga rzecz z tą samą zasadą: zamiast karty „Nic nie trzeba podłączać” Kamil wie, czym czytać kalendarz."""
     _mac(monkeypatch)

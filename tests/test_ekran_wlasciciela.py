@@ -26,6 +26,10 @@ from openkamil.pamiec import BladPamieci, Gdzie
 from openkamil.rozmowa import spoznienie
 
 tylko_powloka_maca = pytest.mark.skipif(sys.platform == "win32", reason="mac_polecenie działa tylko na Macu")
+tylko_zgody_maca = pytest.mark.skipif(
+    sys.platform == "win32",
+    reason="zgody macOS (Dostępność, Nagrywanie ekranu); na Windowsie ich nie ma i Kamil o nie nie prosi",
+)
 # Program, który ma każdy komputer z tym systemem, i końcówka, z którą człowiek czasem go podaje.
 PROGRAM, KONCOWKA = ("Microsoft Edge", ".exe") if sys.platform == "win32" else ("Safari", ".app")
 
@@ -158,6 +162,7 @@ def test_programy_z_katalogow_mac(tmp_path, monkeypatch):
 
 
 # --- zgody macOS -----------------------------------------------------------------------------------------------------
+@tylko_zgody_maca
 def test_brak_dostepnosci_w_narzedziach_ekranu_prowadzi_do_prosby(system, monkeypatch):
     system["zgody"][zm.DOSTEPNOSC] = False
     monkeypatch.setattr(ne, "_mac", lambda: pytest.fail("bez zgody nie dotykamy ekranu"))
@@ -167,6 +172,7 @@ def test_brak_dostepnosci_w_narzedziach_ekranu_prowadzi_do_prosby(system, monkey
         assert "ekran_popros_o_zgode" in str(e.value) and "Dostępność" in str(e.value)
 
 
+@tylko_zgody_maca
 def test_zrzut_bez_nagrywania_prowadzi_do_prosby(system):
     system["zgody"][zm.NAGRYWANIE] = False
     with pytest.raises(BladPamieci) as e:
@@ -174,6 +180,7 @@ def test_zrzut_bez_nagrywania_prowadzi_do_prosby(system):
     assert "ekran_popros_o_zgode" in str(e.value) and "zgoda=nagrywanie" in str(e.value)
 
 
+@tylko_zgody_maca
 def test_zgoda_juz_jest_nic_nie_pisze_i_nie_otwiera(system):
     wyslane = []
     wynik = _narzedzie("ekran_popros_o_zgode").wykonaj(_praca(postep=wyslane.append), {"zgoda": "dostepnosc"})
@@ -181,6 +188,7 @@ def test_zgoda_juz_jest_nic_nie_pisze_i_nie_otwiera(system):
     assert wyslane == [] and system["ustawienia"] == []
 
 
+@tylko_zgody_maca
 def test_prosba_otwiera_ustawienia_pisze_w_watku_i_czeka_na_wlaczenie(system, monkeypatch):
     monkeypatch.setattr(narzedzia, "_adres", "http://127.0.0.1:47999")
     kolejne = iter([False, False, True])
@@ -199,6 +207,7 @@ def _popros(p=None, **a):
     return _narzedzie("ekran_popros_o_zgode").wykonaj(p or _praca(), {"zgoda": "dostepnosc", "sekundy": 1, **a})
 
 
+@tylko_zgody_maca
 def test_prosba_gdy_nikt_nie_patrzy_nie_czeka_i_nie_otwiera_okien(system):
     system["zgody"][zm.NAGRYWANIE] = False
     system["bezczynnosc"] = 3600.0
@@ -208,6 +217,7 @@ def test_prosba_gdy_nikt_nie_patrzy_nie_czeka_i_nie_otwiera_okien(system):
     assert "czekałem 0 s" in wynik and "jeszcze raz" in wynik and "Zakończ i otwórz ponownie" in wynik
 
 
+@tylko_zgody_maca
 def test_prosba_bez_wiadomosci_w_watku_daje_tekst_do_odpowiedzi(system):
     system["zgody"][zm.DOSTEPNOSC] = False
     system["bezczynnosc"] = 3600.0
@@ -215,6 +225,7 @@ def test_prosba_bez_wiadomosci_w_watku_daje_tekst_do_odpowiedzi(system):
     assert "Napisz właścicielowi" in wynik and "Prywatność i ochrona › Dostępność" in wynik
 
 
+@tylko_zgody_maca
 def test_w_oknie_aplikacji_instrukcja_jest_w_odpowiedzi(system):
     """Wiadomości z czasu pracy są tam zwinięte po jej końcu: „instrukcja wyżej” prowadziłaby donikąd."""
     system["zgody"][zm.DOSTEPNOSC] = False
@@ -224,6 +235,7 @@ def test_w_oknie_aplikacji_instrukcja_jest_w_odpowiedzi(system):
     assert "już w wątku" not in wynik
 
 
+@tylko_zgody_maca
 def test_o_zgode_prosi_raz_takze_w_nastepnym_zleceniu(system):
     system["zgody"][zm.DOSTEPNOSC] = False
     wyslane = []
@@ -236,6 +248,7 @@ def test_o_zgode_prosi_raz_takze_w_nastepnym_zleceniu(system):
         _narzedzie("ekran_drzewo").wykonaj(_praca(), {})
 
 
+@tylko_zgody_maca
 def test_zgoda_ktora_byla_i_przepadla_to_jedna_nowa_prosba(system, monkeypatch):
     monkeypatch.setattr(ne, "_mac", lambda: pytest.fail("dalej już nie idziemy"))
     system["zgody"][zm.DOSTEPNOSC] = False
@@ -250,6 +263,7 @@ def test_zgoda_ktora_byla_i_przepadla_to_jedna_nowa_prosba(system, monkeypatch):
     assert system["ustawienia"] == ["dostepnosc"] * 2
 
 
+@tylko_zgody_maca
 def test_stale_zadanie_nie_otwiera_okien_i_wspomina_o_zgodzie_raz(system):
     system["zgody"][zm.DOSTEPNOSC] = False
     rutyna = _praca(slowa=("Co rano sprawdź kalendarz.",))
@@ -262,6 +276,7 @@ def test_stale_zadanie_nie_otwiera_okien_i_wspomina_o_zgodzie_raz(system):
     assert system["ustawienia"] == ["dostepnosc"]
 
 
+@tylko_zgody_maca
 def test_wlaczona_a_macos_odmawia_raz_podaje_wlasciwa_droge(system):
     """Właściciel: „jest włączony przecież”. Zamiast tej samej prośby jedna wskazówka o starym wpisie na liście."""
     system["zgody"][zm.DOSTEPNOSC] = False
@@ -277,6 +292,7 @@ def test_wlaczona_a_macos_odmawia_raz_podaje_wlasciwa_droge(system):
     assert system["ustawienia"] == ["dostepnosc"] * 2
 
 
+@tylko_zgody_maca
 def test_wlaczona_i_dziala_nie_ma_o_czym_pisac(system):
     wyslane = []
     assert "już jest" in _popros(_praca(postep=wyslane.append), wlaczona=True)
@@ -292,6 +308,7 @@ def test_w_aplikacji_naprawa_to_jeden_przelacznik(monkeypatch):
     assert "Ustawienia › Dostęp do Maca" in bez and "„Nie działa?”" in bez
 
 
+@tylko_zgody_maca
 def test_link_z_biletem_nie_idzie_na_wspolny_kanal(system, monkeypatch):
     monkeypatch.setattr(narzedzia, "_adres", "http://127.0.0.1:47999")
     system["zgody"][zm.DOSTEPNOSC] = False
@@ -302,6 +319,7 @@ def test_link_z_biletem_nie_idzie_na_wspolny_kanal(system, monkeypatch):
     assert "bilet=" in _popros(prywatna)
 
 
+@tylko_zgody_maca
 def test_gdy_macos_nie_odpowiada_kamil_probuje_zamiast_prosic(system, monkeypatch):
     """Zgoda dana, a sprawdzenie się nie udało (osascript nie zdążył): to nie powód, żeby o nią pytać."""
     system["zgody"][zm.DOSTEPNOSC] = None
@@ -328,6 +346,7 @@ def test_nieudane_sprawdzenie_to_nie_brak_zgody(monkeypatch, blad):
         assert zm.stan(zgoda) is None and not zm.jest(zgoda)
 
 
+@tylko_zgody_maca
 def test_wiadomosc_idzie_nawet_gdy_ustawienia_sie_nie_otworza(system, monkeypatch):
     def nie(_z, _naprawa=False):
         raise subprocess.CalledProcessError(1, ["/usr/bin/open"])
@@ -339,11 +358,13 @@ def test_wiadomosc_idzie_nawet_gdy_ustawienia_sie_nie_otworza(system, monkeypatc
     assert len(wyslane) == 1 and "Otworzyłem" not in wyslane[0]
 
 
+@tylko_zgody_maca
 def test_zla_zgoda(system):
     with pytest.raises(BladPamieci, match="dostepnosc"):
         _narzedzie("ekran_popros_o_zgode").wykonaj(_praca(), {"zgoda": "kamera"})
 
 
+@tylko_zgody_maca
 def test_link_z_czatu_otwiera_ustawienia_tylko_z_biletem(system):
     api = FastAPI()
     api.include_router(ne.router)
@@ -356,6 +377,7 @@ def test_link_z_czatu_otwiera_ustawienia_tylko_z_biletem(system):
     assert system["ustawienia"] == ["nagrywanie"]
 
 
+@tylko_zgody_maca
 def test_link_z_czatu_po_wskazowce_prowadzi_do_naprawy(system, monkeypatch):
     otwarte = []
     monkeypatch.setattr(zm, "otworz_ustawienia", lambda z, naprawa: otwarte.append((z, naprawa)))
@@ -708,6 +730,7 @@ def test_polecenie_z_bledem_i_limitem_czasu(tmp_path, monkeypatch):
         ne._polecenie(None, {"polecenie": "echo zaczynam; sleep 5", "sekundy": 1})
 
 
+@tylko_powloka_maca
 @pytest.mark.usefixtures("najpierw_karta")
 @pytest.mark.parametrize("en", [False, True])
 def test_karta_z_nieudanym_poleceniem_nie_mowi_zrobione(na_macu, tmp_path, monkeypatch, en):

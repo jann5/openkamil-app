@@ -160,3 +160,67 @@ def test_karta_pyta_o_skutek_slowami_o_tym_komputerze(tmp_path, monkeypatch, zwy
 def test_ocena_idzie_przez_wspolna_decyzje():
     assert not zgody.Skutek(wybor="").ryzyko
     assert skutek_windows.skutek("Get-Process").czyje == zgody.WLASCICIELA
+
+
+# --- czego nie widać na dysku, nie znaczy „nie ma czego stracić” ------------------------------------------------------
+@pytest.mark.parametrize(
+    "polecenie",
+    [
+        "Remove-Item HKCU:\\Software\\Firma -Recurse",
+        "Remove-Item Registry::HKEY_CURRENT_USER\\Software\\Firma",
+        "Remove-ItemProperty 'HKCU:\\Software\\Firma' -Name Licencja",
+        "Clear-ItemProperty 'HKCU:\\Software\\Firma' -Name Licencja",
+        "rp HKCU:\\Software\\Firma Licencja",
+        "Remove-Item Cert:\\CurrentUser\\My\\ABCDEF0123",
+        "Remove-Item FileSystem::C:\\Dane\\a.docx",
+        "cmd /v:on /c \"set X=C:\\Dane& del !X!\\a.docx\"",
+        "cmd /c del %APPDATA%\\Firma\\baza.db",
+        "cd D:\\; Remove-Item D:umowa.docx",
+    ],
+)  # fmt: skip
+def test_usuwanie_z_niejasnego_miejsca_zawsze_ma_ryzyko(polecenie):
+    assert R_USUWANIE in ryzyko(polecenie, datetime.now(UTC))
+
+
+def test_zmiana_ustawienia_to_nie_usuwanie():
+    assert (
+        ryzyko("Set-ItemProperty 'HKCU:\\Control Panel\\Desktop' -Name Wallpaper -Value x", datetime.now(UTC)) == set()
+    )
+
+
+def _karta(polecenie: str, od: datetime | None = None):
+    return karta_polecenia.z_oceny(skutek_windows.przejrzyj(polecenie, od), "")
+
+
+@pytest.mark.parametrize(
+    ("polecenie", "nazwa"),
+    [
+        ("Remove-Item 'C:\\Nie ma tego\\umowa.docx'", "umowa.docx"),
+        ("Remove-Item \"$env:USERPROFILE\\Nie ma tego\\*.pdf\"", "*.pdf"),
+        ("cmd /c del %APPDATA%\\Firma\\baza.db", "baza.db"),
+        ("$d = Get-Folder; Remove-Item \"$d\\Faktury\" -Recurse", "Faktury"),
+    ],
+)  # fmt: skip
+def test_karta_nigdy_nie_mowi_ze_usunie_zero_plikow(polecenie, nazwa):
+    """„0 plików” wygląda jak brak strat. Gdy liczby nie ma, karta to mówi i podaje nazwy z polecenia."""
+    k = _karta(polecenie)
+    assert k.tytul == "Usunąć pliki na stałe?"
+    assert "Nie udało się policzyć" in k.tekst and f"Chodzi o: {nazwa}" in k.tekst
+
+
+def test_usuwanie_wybranych_z_listy_nie_udaje_calego_folderu(tmp_path, zwykly_folder):
+    folder = tmp_path / "Faktury"
+    folder.mkdir()
+    for n in ("a.xlsx", "b.pdf", "c.pdf"):
+        (folder / n).write_text("x")
+    k = _karta(f"Get-ChildItem '{folder}' -Filter *.xlsx | Remove-Item")
+    assert k.tytul == "Usunąć na stałe pliki z folderu Faktury?" and "Chodzi o: *.xlsx" in k.tekst
+
+
+def test_karta_liczy_kilka_plikow_i_mowi_skad(tmp_path, zwykly_folder):
+    folder = tmp_path / "Faktury"
+    folder.mkdir()
+    for i in range(4):
+        (folder / f"{i}.pdf").write_text("x")
+    k = _karta(f"Remove-Item '{folder}/*.pdf'")
+    assert k.tytul == "Usunąć na stałe 4 pliki z folderu Faktury?"

@@ -463,7 +463,7 @@ def test_usuwanie_wlasnych_plikow_zadania_nie_chowa_cudzych(tmp_path, monkeypatc
     monkeypatch.setattr(skutek_polecenia, "_ODTWARZALNE", re.compile(r"(?!)"))  # folder testu leży w tymczasowych
     (tmp_path / "klienci").mkdir()
     przed, po = datetime.now().astimezone() - timedelta(hours=1), datetime.now().astimezone() + timedelta(hours=1)
-    s = lambda x, od: skutek_polecenia.skutek(x.format(tmp_path), od).ryzyko  # noqa: E731
+    s = lambda x, od: skutek_polecenia.skutek(x.format(tmp_path.as_posix()), od).ryzyko  # noqa: E731
     for x in ("rm -rf {}/klienci", "cd {} && rm -rf klienci", "mkdir -p {0}/nowy && rm -rf {0}/nowy"):
         assert not s(x, przed), x
     for x in (

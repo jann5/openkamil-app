@@ -11,11 +11,12 @@ from openkamil import dysk, narzedzia, pamiec, zgody
 from openkamil.__main__ import migruj
 from openkamil.pamiec import Gdzie
 from openkamil.rozmowa.model import Miejsce
+from tests.system import POLECENIE, USUN_STARE_FAKTURY, dom_czlowieka
 
 USUN = {"zmiany": [{"akcja": "usun", "plik": "~/Desktop/Remont", "_katalog": True}]}
 # narzędzie, argumenty, zlecenie z tą rzeczą, zlecenie o czymś innym
 RODZINY = {
-    "terminal": ("mac_polecenie", {"polecenie": "rm -rf ~/Documents/stare-faktury"}, "usuń folder stare faktury", "co jest w dokumentach?"),
+    "terminal": (POLECENIE, {"polecenie": USUN_STARE_FAKTURY}, "usuń folder stare faktury", "co jest w dokumentach?"),
     "dysk": ("dysk_zmien", USUN, "usuń folder Remont z Biurka", "co leży na Biurku?"),
     "przegladarki": ("przegladarki_usun", {"cel": {"nazwa": "Sklep"}}, "usuń przeglądarkę Sklep", "sprawdź zamówienia"),
     "tablica": ("tablica_wystaw", {"_numer": None, "_rozmowa": "C2", "_nazwa": "#biuro"}, "wystaw tablicę na #biuro", "zrób tablicę zadań"),
@@ -28,7 +29,7 @@ rodziny = pytest.mark.parametrize("rodzina", list(RODZINY))
 @pytest.fixture(autouse=True)
 def baza(tmp_path, monkeypatch):
     migruj()
-    monkeypatch.setenv("HOME", str(tmp_path))
+    dom_czlowieka(monkeypatch, tmp_path)
     (tmp_path / "Documents/stare-faktury").mkdir(parents=True)
     os.utime(tmp_path / "Documents/stare-faktury", (0, 0))  # był przed tym zadaniem
 

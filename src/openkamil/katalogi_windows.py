@@ -9,6 +9,7 @@ blokuje. Dowiązań i połączeń katalogów (junction) nie przenosimy i nigdy w
 from __future__ import annotations
 
 import ctypes
+import errno
 import os
 import stat as _stat
 from pathlib import Path
@@ -130,7 +131,7 @@ def close(k: Katalog) -> None:
 def stat(nazwa: str, *, dir_fd: Katalog, follow_symlinks: bool = False) -> os.stat_result:  # noqa: ARG001
     s = os.lstat(dir_fd / nazwa)
     if _stat.S_ISLNK(s.st_mode) or getattr(s, "st_reparse_tag", 0) == 0xA0000003:  # junction udaje zwykły katalog
-        raise OSError(f"dowiązanie: {nazwa}")
+        raise OSError(errno.ELOOP, f"dowiązanie: {nazwa}")
     return s
 
 

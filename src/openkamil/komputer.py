@@ -101,6 +101,7 @@ CISZA_W_TERMINALU_S = 5  # program w terminalu, który coś wypisał i milczy, p
 MAX_W_KOLEJCE = 10  # programów jednej osoby czekających na miejsce
 PROGRAMY = "komputer_programy"  # w katalogu danych: wyjście i stan programów (poza piaskownicą)
 DO_WATKU = "do_watku"
+TEN_KOMPUTER = ("localhost", "127.0.0.1", "::1")
 ZALACZNIKI = "zalaczniki"
 PAKIETY = ".pakiety"
 W_TLE = ".w_tle"
@@ -738,6 +739,21 @@ def _moduly(praca: Path) -> list[str]:
     ]
 
 
+def _wprost(nasluch: tuple[int, ...], zgody: list[str]) -> list[str]:
+    """Nazwy tego komputera, z którymi program łączy się sam, a nie przez pośrednika.
+
+    Serwer z projektu ma swój port i woła go bezpośrednio. Zwykły program na Macu nie może niczego nasłuchiwać, więc
+    bezpośrednie połączenie i tak by nie wyszło: pośrednik przepuści adres, na który właściciel się zgodził, a przy innym
+    powie, że trzeba o zgodę poprosić. Na innych systemach program widzi własny serwer, więc przez pośrednika idą tylko
+    nazwy ze zgody."""
+    if nasluch:
+        return list(TEN_KOMPUTER)
+    if sys.platform == "darwin":
+        return []
+    ze_zgody = {z.rpartition(":")[0].strip("[]") for z in zgody}
+    return [n for n in TEN_KOMPUTER if n not in ze_zgody]
+
+
 def _srodowisko(
     praca: Path,
     tmp: Path,
@@ -747,6 +763,7 @@ def _srodowisko(
     pip: Path | None,
     dom: Path | None = None,
     bez_ochrony: bool = False,
+    wprost: list[str] | None = None,
 ) -> dict:
     """Zmienne środowiska programu: tylko to, czego potrzebuje praca. Bez kluczy, tokenów i ścieżek spoza piaskownicy."""
     pakiety = praca / PAKIETY
@@ -795,7 +812,7 @@ def _srodowisko(
         ):
             env[k] = adres
         env["NODE_USE_ENV_PROXY"] = "1"
-        env["NO_PROXY"] = env["no_proxy"] = "localhost,127.0.0.1,::1"  # pośrednik i tak nie prowadzi do tego komputera
+        env["NO_PROXY"] = env["no_proxy"] = ",".join(TEN_KOMPUTER if wprost is None else wprost)
     if bez_ochrony:
         env["PYTHONPATH"] = env["KAMIL_PYTHONPATH"] = str(pip or "")
         env["KAMIL_NA_KONCU"] = os.pathsep.join([str(pakiety / "python"), *_moduly(praca)])
@@ -1003,7 +1020,8 @@ class _Przebieg:
                 if slave is not None:
                     wewnatrz = _z_terminalem(tmp, wewnatrz)
                 argv = [NICE, "-n", "10", SANDBOX_EXEC, "-p", regulki, *wewnatrz]
-            env = _srodowisko(self.praca, tmp, self.do_watku, self.znacznik, port, pip, dom, self.bez_ochrony)
+            wprost = _wprost(self.nasluch, adresy(self.zespol or self.praca))
+            env = _srodowisko(self.praca, tmp, self.do_watku, self.znacznik, port, pip, dom, self.bez_ochrony, wprost)
             if self.zmienne is not None:
                 env |= self.zmienne(tmp, env)
             if apple is not None:

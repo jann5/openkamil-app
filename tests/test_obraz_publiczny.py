@@ -7,6 +7,7 @@ import gzip
 import hashlib
 import io
 import json
+import os
 import re
 import subprocess
 import tarfile
@@ -90,6 +91,9 @@ def test_kod_z_obrazu_nie_siega_do_czesci_ktorych_w_nim_nie_ma():
             assert not {x for x in nazwy if x.startswith("serwer_")} - zawartosc.SERWER, p
 
 
+@pytest.mark.skipif(
+    os.name == "nt", reason="warunek z Dockerfile dla powłoki Linuksa; obraz budujemy tylko na Linuksie"
+)
 def test_budowanie_publicznego_obrazu_staje_na_obcej_czesci_serwera(tmp_path):
     """Ten sam warunek co w Dockerfile, na prawdziwych folderach."""
     m = re.search(r"^RUN (if \[ -n \"\$PUBLICZNY\" \].+?; fi)$", SERWER.read_text().replace("\\\n", " "), re.M)
@@ -192,6 +196,8 @@ def test_obraz_wysyla_tylko_czlowiek_po_udanej_probie():
     folder = REPO / ".github" / "workflows"
     if not (folder / "serwer-obraz.yml").exists():
         pytest.skip("ta kopia nie ma plików próby")
+    if not (folder / "serwer-proba.yml").exists() and not (folder / "aplikacja-mac.yml").exists():
+        pytest.skip("publiczna kopia nie dostaje pliku próby; to sprawdzenie robi repozytorium, w którym powstaje")
     proba, obraz = ((folder / f"serwer-{n}.yml").read_text() for n in ("proba", "obraz"))
     for t in (proba, obraz):
         assert "secrets." not in t

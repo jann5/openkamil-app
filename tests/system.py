@@ -7,6 +7,35 @@ import subprocess
 from pathlib import Path
 
 NA_WINDOWS = os.name == "nt"  # nie `sys.platform`: testy podstawiają w nim inny system
+BIURKO = "Pulpit" if NA_WINDOWS else "Biurko"
+# Narzędzie, którym Kamil uruchamia polecenia na komputerze człowieka, i to samo usunięcie w jego powłoce.
+POLECENIE = "windows_polecenie" if NA_WINDOWS else "mac_polecenie"
+USUN_STARE_FAKTURY = (
+    r"Remove-Item ~\Documents\stare-faktury -Recurse -Force" if NA_WINDOWS else "rm -rf ~/Documents/stare-faktury"
+)
+TYLKO_POWLOKA_MACA = "polecenia powłoki Maca, narzędzia mac_* na Windowsie nie ma; to samo dla PowerShella sprawdza test_bez_pytan_windows"
+
+
+def po(bash: str, powershell: str) -> str:
+    """To samo polecenie w powłoce, w której działa tu Kamil: bash na Macu i Linuksie, Windows PowerShell na Windowsie."""
+    return powershell if NA_WINDOWS else bash
+
+
+def tresc(plik: Path) -> str:
+    """Tekst z pliku od polecenia. Windows PowerShell przy `>` zawsze stawia na początku znacznik UTF-8."""
+    return Path(plik).read_text(encoding="utf-8-sig")
+
+
+def dom_czlowieka(monkeypatch, dom: Path) -> Path:
+    """Folder domowy człowieka na czas testu. Mac i Linux biorą go z HOME, Windows z USERPROFILE.
+
+    Pulpit, Dokumenty i Pobrane Windows podaje osobno, więc bez ostatniego wiersza pokazałby te prawdziwe."""
+    from openkamil import dysk_windows
+
+    monkeypatch.setenv("HOME", str(dom))
+    monkeypatch.setenv("USERPROFILE", str(dom))
+    monkeypatch.setattr(dysk_windows, "znany_folder", lambda _n: None)
+    return dom
 
 
 def tylko_wlasciciel(sciezka: Path, prawa: int | None = None) -> None:

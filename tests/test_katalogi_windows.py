@@ -16,6 +16,7 @@ WINDOWS = sys.platform == "win32"
 def windows(monkeypatch, tmp_path):
     config.ustawienia.cache_clear()
     if WINDOWS:
+        yield
         return
     otwarte: list[str] = []
 
@@ -131,6 +132,22 @@ def test_dowiazanie_nie_wyprowadza_poza_folder(folder, tmp_path):
     assert (obce / "tajne.txt").read_text() == "tajne"
     _dowiazanie(folder / "dane" / "skrot", obce)
     assert not (stanowiska.otworz(folder, "z2") / "dane" / "skrot").exists()
+
+
+def test_dowiazanie_w_folderze_zajmuje_nazwe_a_wynik_programu_nie_ginie(folder, tmp_path):
+    """Człowiek ma w folderze skrót o nazwie, której użył też program: wyniki stają obok, a nie czekają w kopii."""
+    obce = tmp_path / "obce"
+    obce.mkdir()
+    kopia = stanowiska.otworz(folder, "z")
+    (kopia / "raport").mkdir()
+    (kopia / "raport" / "suma.txt").write_text("7")
+    (kopia / "skrot").write_text("8")
+    _dowiazanie(folder / "raport", obce)
+    _dowiazanie(folder / "skrot", obce)
+    assert stanowiska.zamknij(folder, "z") == ["skrot (2)"]
+    assert (folder / "raport (2)" / "suma.txt").read_text() == "7" and (folder / "skrot (2)").read_text() == "8"
+    assert os.path.realpath(folder / "skrot") == os.path.realpath(obce)
+    assert not list(obce.iterdir()) and not kopia.exists()
 
 
 @pytest.mark.parametrize("nazwa", ["", ".", "..", "a\\b", "a/b", "plik:strumien"])

@@ -6,13 +6,15 @@ obu naraz. Pilnuje tego narzędzie, nie polecenie dla Kamila:
 - plik człowieka, do którego Kamil dopisuje albo z którego robi nową wersję: kodowanie zostaje takie, jakie było.
 
 Zmienia się samo kodowanie: wartości, końce linii i znak między polami zostają. Pliku, którego nie da się odczytać bez
-zgadywania, nie ruszamy.
+zgadywania, nie ruszamy. Na Windowsie program zapisuje zwykły tekst z innym końcem linii (CRLF), więc plik człowieka,
+który miał sam LF, dostaje swój z powrotem: inaczej po dopisaniu jednego wiersza zmieniłby się każdy.
 """
 
 from __future__ import annotations
 
 import logging
 import os
+import sys
 import tempfile
 from pathlib import Path
 
@@ -20,6 +22,7 @@ from openkamil import rodzaje_plikow, zapis_danych
 
 log = logging.getLogger(__name__)
 
+WINDOWS = sys.platform == "win32"
 NOWY = "utf-8-sig"
 MAX = 50 * 1024 * 1024
 _ZNACZNIKI = {"utf-16-le": b"\xff\xfe", "utf-16-be": b"\xfe\xff"}
@@ -76,6 +79,17 @@ def _docelowe(wzor: Path | None) -> str:
     return "ascii" if dane.isascii() else rodzaje_plikow.kodowanie(dane)
 
 
+def _sam_lf(wzor: Path | None) -> bool:
+    """Czy w pliku człowieka każda linia kończy się samym LF."""
+    if wzor is None or wzor.stat().st_size > MAX:
+        return False
+    try:
+        tekst = odczytaj(wzor.read_bytes())
+    except UnicodeError:
+        return False
+    return "\n" in tekst and "\r" not in tekst
+
+
 def wzor(plik: Path, wejscie: list[Path]) -> Path | None:
     """Plik człowieka, którego nową wersją jest `plik`: o tej samej nazwie albo z tą samą tabelą."""
     pliki = [x for x in wejscie if to_csv(x) and x != plik and x.is_file() and x.stat().st_size <= MAX]
@@ -97,6 +111,8 @@ def ujednolic(plik: Path, wzor: Path | None = None) -> bool:
         if not dane or (b"\x00" in dane and rodzaje_plikow.kodowanie(dane) not in _ZNACZNIKI):
             return False
         tekst, kod = odczytaj(dane), _docelowe(wzor)
+        if WINDOWS and "\r\n" in tekst and _sam_lf(wzor):
+            tekst = tekst.replace("\r\n", "\n")
         try:
             nowe = _ZNACZNIKI.get(kod, b"") + tekst.encode(kod)
         except UnicodeEncodeError:  # doszedł znak, którego stare kodowanie nie zna

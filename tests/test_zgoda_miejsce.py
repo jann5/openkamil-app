@@ -4,10 +4,11 @@ import json
 
 import pytest
 
-from openkamil import config, dysk, narzedzia, szkice, zakres, zakres_gdzie, zgody
+from openkamil import config, dysk, dysk_windows, narzedzia, szkice, zakres, zakres_gdzie, zgody
 from openkamil.db import sesja
 from openkamil.db.modele import ZgodaStala
 from openkamil.pamiec import BladPamieci
+from tests.system import BIURKO
 from tests.test_zakres import do_rutyny, mail, poczta, praca, uruchomienie, zrob  # noqa: F401
 
 FOLDERY = ("sklep", "biuro", "gabinet", "sklep stary")
@@ -19,6 +20,7 @@ def mac(tmp_path, monkeypatch):
     config.ustawienia.cache_clear()
     dom = tmp_path / "dom"
     monkeypatch.setattr(dysk.Path, "home", classmethod(lambda cls: dom))
+    monkeypatch.setattr(dysk_windows, "znany_folder", lambda _n: None)  # Pulpit też w tym folderze domowym
     for f in FOLDERY:
         (dom / "Desktop" / f).mkdir(parents=True)
         (dom / "Desktop" / f / "menu.txt").write_text("kawa")
@@ -69,8 +71,8 @@ def test_pole_gdzie(mac, kolejnosc):
     p = praca(*cytaty.values())
     for f in kolejnosc:
         t = zgoda(p, cytaty[f], (f, mac / f), zastepuje=[])
-        assert f"tylko tutaj: Biurko › {f}" in t
-    assert "Obok niej działają dalej" in t and f"Biurko › {kolejnosc[0]}" in t
+        assert f"tylko tutaj: {BIURKO} › {f}" in t
+    assert "Obok niej działają dalej" in t and f"{BIURKO} › {kolejnosc[0]}" in t
     assert [kopia(p, mac / f, "nowe.txt") for f in FOLDERY] == [True, True, False, False]
     # inna rozmowa, bez tamtych słów
     p = praca("posprzątaj", watek="1800.1")

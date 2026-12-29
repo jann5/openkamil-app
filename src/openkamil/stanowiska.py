@@ -122,7 +122,15 @@ def _jest(folder: int, nazwa: str) -> bool:
         os.stat(nazwa, dir_fd=folder, follow_symlinks=False)
     except FileNotFoundError:
         return False
+    except OSError as e:
+        if e.errno != errno.ELOOP:  # tak `katalogi_windows` zgłasza dowiązanie
+            raise
     return True
+
+
+def _obce_dowiazanie(folder: int, nazwa: str) -> bool:
+    """Na Windowsie dowiązań nie przenosimy, więc nie mają stanu, ale zajmują nazwę: nic ich nie nadpisze."""
+    return WINDOWS and _stan(folder, nazwa) is None and _jest(folder, nazwa)
 
 
 def _stan(folder: int, nazwa: str) -> Stan | None:
@@ -295,7 +303,7 @@ def _katalogi_do(korzen: int, czesci: tuple[str, ...]) -> Iterator[tuple[int, li
     try:
         for nazwa in czesci:
             cel, n = nazwa, 2
-            while (s := _stan(fd, cel)) is not None and s[0] != "D":
+            while _obce_dowiazanie(fd, cel) or ((s := _stan(fd, cel)) is not None and s[0] != "D"):
                 cel, n = _numerowana(nazwa, n), n + 1
             with suppress(FileExistsError):
                 os.mkdir(cel, dir_fd=fd)
@@ -420,7 +428,7 @@ def _oddaj(z: int, do: int, wpisy: dict[str, Stan]) -> tuple[list[str], bool]:
             with _w_glab(z, czesci[:-1]) as skad, _katalogi_do(do, czesci[:-1]) as (k, uzyte):
                 nazwa = czesci[-1]
                 jest = _stan(k, nazwa)
-                if jest is not None and jest != wpisy.get(rel):
+                if (jest is not None and jest != wpisy.get(rel)) or _obce_dowiazanie(k, nazwa):
                     if _takie_same(skad, czesci[-1], k, nazwa) or (nazwa := _wolna(k, nazwa, skad, nazwa)) is None:
                         continue
                     obok.append("/".join((*uzyte, nazwa)))

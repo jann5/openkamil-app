@@ -4,7 +4,16 @@ import ntpath
 
 import pytest
 
-from openkamil import czynnosci, sciezki, umiejetnosci, zakres_miejsca
+from openkamil import (
+    czynnosci,
+    decyzje,
+    dysk_windows,
+    narzedzia,
+    sciezki,
+    umiejetnosci,
+    zakres_gdzie,
+    zakres_miejsca,
+)
 from openkamil import pliki as pl
 from openkamil.pamiec import BladPamieci
 from openkamil.rutyny import pliki_zadania, zrodla_zalozenia
@@ -129,3 +138,34 @@ def test_w_oknie_i_w_umiejetnosci_zostaje_sama_nazwa(win):
     assert czynnosci._wartosc("plik", rf"{FAKTURY}\maj.xlsx") == "maj.xlsx"
     assert umiejetnosci.sciezka_z_folderu(rf"{FAKTURY}\skrypt.py") == "skrypt.py"
     assert umiejetnosci.sciezka_z_folderu(r"dane\wzor.csv") == "dane/wzor.csv"
+
+
+# --- zgoda na folder ---------------------------------------------------------------------------------------------------
+@pytest.fixture
+def win_zgody(win, monkeypatch):
+    monkeypatch.setattr(dysk_windows, "jest", lambda: True)
+
+
+def test_folder_windowsa_obejmuje_to_co_w_nim_lezy(win_zgody):
+    plik = decyzje.nadrzedne(rf"plik:{FAKTURY}\2026\maj.pdf")
+    for folder in (FAKTURY, FAKTURY.upper(), FAKTURY.replace("\\", "/"), rf"{DOM}\Documents", "C:\\"):
+        assert decyzje.klucz_miejsca(f"plik:{folder}") in plik, folder
+    for obcy in (rf"{DOM}\Documents\Moje", rf"{DOM}\Desktop", "D:\\"):
+        assert decyzje.klucz_miejsca(f"plik:{obcy}") not in plik, obcy
+
+
+def test_zgoda_na_zadanie_w_folderze_windowsa(win_zgody):
+    dysk_zmien = next(n for n in narzedzia.NARZEDZIA if n.nazwa == "dysk_zmien")
+    assert zakres_gdzie._na_dysku(FAKTURY) and not zakres_gdzie._na_dysku("Firma/Sklep")
+    assert zakres_gdzie._jest_w(dysk_zmien, rf"{FAKTURY}\2026\maj.pdf", FAKTURY)
+    assert not zakres_gdzie._jest_w(dysk_zmien, rf"{DOM}\Documents\Moje faktury stare\maj.pdf", FAKTURY)
+    assert not zakres_gdzie._jest_w(dysk_zmien, rf"{DOM}\Desktop\maj.pdf", FAKTURY)
+
+
+@pytest.mark.parametrize("opis", [rf"pliki w {FAKTURY}", rf"pliki w „{FAKTURY}”", r"pliki w \\serwer\faktury"])
+def test_dawna_zgoda_z_folderem_w_opisie(win_zgody, opis):
+    assert zakres_gdzie._sciezka_w(opis) == (FAKTURY if "serwer" not in opis else r"\\serwer\faktury")
+
+
+def test_na_macu_sciezka_windowsa_to_zwykly_tekst(mac):
+    assert zakres_gdzie._sciezka_w(rf"pliki w {FAKTURY}") == "" and not zakres_gdzie._na_dysku(FAKTURY)
