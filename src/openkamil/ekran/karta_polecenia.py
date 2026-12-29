@@ -11,6 +11,7 @@ import glob
 import os
 import re
 import subprocess
+import sys
 import threading
 from collections.abc import Iterable
 from datetime import datetime
@@ -21,6 +22,7 @@ from openkamil.jezyk_okna import Dwujezyczny, dwa, polacz, z_przekladem
 from openkamil.szkice import Podglad
 from openkamil.zgody import R_USUWANIE
 
+WINDOWS = sys.platform == "win32"
 LICZ_S = 3.0  # macOS potrafi wstrzymać czytanie folderu, dopóki ktoś nie odpowie w swoim oknie
 LICZ_MAX = 10_000
 NAZWY_NA_KARCIE = 5
@@ -33,6 +35,7 @@ _DOMOWE = {
     "music": ("Muzyka", "Music"),
     "library": ("Biblioteka", "Library"),
 }
+_DOMOWE_WINDOWS = _DOMOWE | {"desktop": ("Pulpit", "Desktop"), "videos": ("Wideo", "Videos")}
 # Zdanie „po co” pisze model. Gdy wpada w żargon, karta obywa się bez niego.
 _ZARGON = re.compile(
     r"[`$|~]|--?\w+=|(?:^|\s)-{1,2}[a-z]|\w/\w+/|(?:^|\s)/\w|\b(?:skrypt\w*|script\w*|terminal\w*|polecen\w*|command\w*|"
@@ -52,7 +55,7 @@ def _plikow(n: int) -> Dwujezyczny:
 
 
 def _nazwa_folderu(p: Path) -> str:
-    if p.parent == Path.home() and (domowy := _DOMOWE.get(p.name.casefold())):
+    if p.parent == Path.home() and (domowy := (_DOMOWE_WINDOWS if WINDOWS else _DOMOWE).get(p.name.casefold())):
         return z_przekladem(*domowy)
     return dwa("domowego") if p == Path.home() else p.name or str(p)
 
@@ -170,10 +173,16 @@ def _usuwanie(kasowane: list[skutek_polecenia.Kasowane]) -> tuple[Dwujezyczny, l
 
 def podglad(polecenie: str, co: str, od: datetime | None = None) -> Podglad:
     """Karta: pytanie o najważniejszy skutek, a pod nim szczegóły, pozostałe skutki i „po co”."""
-    z = skutek_polecenia.przejrzyj(polecenie, od)
+    return z_oceny(skutek_polecenia.przejrzyj(polecenie, od), co)
+
+
+def z_oceny(
+    z: skutek_polecenia._Zbior, co: str, zmiana: str = "Zmiana na Twoim Macu", zrobic: str = "Zrobić to na Twoim Macu?"
+) -> Podglad:
+    """Karta z gotowej oceny polecenia; `zmiana` i `zrobic` to zdania z nazwą tego komputera."""
     co = " ".join((co or "").split()).strip()
     if not z.kroki:  # nic ryzykownego: tytuł trafia do dziennika, a na kartę tylko, gdy właściciel kazał pytać
-        return Podglad((co[:1].upper() + co[1:90]) or dwa("Zmiana na Twoim Macu"), co)
+        return Podglad((co[:1].upper() + co[1:90]) or dwa(zmiana), co)
     pytania: list[str] = []
     linie: list[str] = []
     if z.kasowane:
@@ -182,7 +191,7 @@ def podglad(polecenie: str, co: str, od: datetime | None = None) -> Podglad:
     reszta = [k for k in z.kroki if not (z.kasowane and k.ryzyko == R_USUWANIE and k.pytanie is None)]
     if not pytania:
         glowny = reszta.pop(0)
-        pytania.append(glowny.pytanie or dwa("Zrobić to na Twoim Macu?"))
+        pytania.append(glowny.pytanie or dwa(zrobic))
         if glowny.uwaga:
             linie.append(glowny.uwaga)
     if reszta:

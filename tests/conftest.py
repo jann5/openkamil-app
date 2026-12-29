@@ -10,8 +10,10 @@ import re
 import shlex
 import socket
 import subprocess
+import sys
 import tempfile
 import threading
+import time
 from dataclasses import replace
 from pathlib import Path
 
@@ -19,7 +21,7 @@ import pytest
 from sqlalchemy import create_engine, text
 from sqlalchemy.exc import DBAPIError
 
-from openkamil import config, dysk, narzedzia, nowosci, opis_wyjatku, poprawka, straznik, tekst_skanu, zgody
+from openkamil import config, dysk, narzedzia, nowosci, opis_wyjatku, poprawka, straznik, tekst_skanu, windows, zgody
 from openkamil.db import polaczenie as sesja_mod
 from openkamil.kanaly import zewnetrzne
 from openkamil.pamiec import BladPamieci
@@ -35,6 +37,15 @@ except ImportError:
 
 BAZA_TESTOWA = os.environ.get("OPENKAMIL_TEST_BAZA_URL")
 DOM_CZLOWIEKA = Path.home()
+
+if hasattr(time, "tzset"):
+    # Przed wczytaniem testów, bo część z nich liczy godziny już na górze pliku. Sama zmienna nie wystarcza: Mac i Linux
+    # czytają ją dopiero na to wezwanie.
+    os.environ["TZ"] = "Europe/Warsaw"
+    time.tzset()
+
+if sys.platform == "win32":
+    windows._cierpliwe_pliki()  # to samo robi start Kamila: antywirus trzyma świeży plik przez ułamek sekundy
 
 
 @pytest.hookimpl(tryfirst=True)  # przed tym, jak pytest wybierze miejsce na `tmp_path`
@@ -150,6 +161,12 @@ def nowosci_wlaczone(monkeypatch):
 
     monkeypatch.setattr(nowosci, "_zapisane", zapisane)
     monkeypatch.setattr(nowosci, "NOWOSCI", tuple(replace(n, domyslnie=True) for n in nowosci.NOWOSCI))
+
+
+@pytest.fixture(autouse=True)
+def strefa_warszawska(monkeypatch):
+    """Godziny w testach są liczone dla komputera w Warszawie, a maszyny do testów stoją zwykle w UTC."""
+    monkeypatch.setenv("TZ", "Europe/Warsaw")
 
 
 @pytest.fixture(autouse=True)

@@ -68,7 +68,7 @@ def test_uszkodzony_pdf_mowi_co_dalej(tmp_path):
 def test_dluga_umowa_do_ostatniego_paragrafu(tmp_path):
     tresc = "\n".join(f"§ {i}. Postanowienie numer {i} " + "treść " * 20 for i in range(1, 601))
     plik = tmp_path / "umowa.txt"
-    plik.write_text(tresc, encoding="utf-8")
+    plik.write_bytes(tresc.encode())  # te same znaki końca wiersza na każdym systemie
     pierwszy = pl.czytaj(plik)
     assert "§ 600." not in pierwszy and "to nie koniec pliku" in pierwszy
     assert _czytaj_do_konca(lambda od: pl.czytaj(plik, od)) == tresc

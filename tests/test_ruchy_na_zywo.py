@@ -4,14 +4,20 @@ Strony są lokalne i celowo różne: lista, która doczytuje kolejne pozycje, ta
 tylko widoczne wiersze, okienko z regulaminem, menu z CSS i menu ze skryptu, które zamyka się po zjechaniu myszą.
 """
 
+import contextlib
 import re
+import sys
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from types import SimpleNamespace
 
 import pytest
 
 from openkamil import narzedzia, szkice
+from openkamil.przegladarka import okno as okno_mod
 from openkamil.przegladarka.aplikacja import CzlowiekMaOkno, OknoAplikacji
+from openkamil.przegladarka.cdp import BladCDP
+from openkamil.przegladarka.okno import Przegladarka
 from openkamil.przegladarka.serwer import OknoSerwera
 from tests.test_przegladarka_na_zywo import ANIA, GDZIE, WATEK, nr, pytestmark, wywolaj  # noqa: F401
 from tests.test_przegladarka_na_zywo import okno as okno  # noqa: PLC0414 - fixture
@@ -239,6 +245,30 @@ def test_nowa_karta_i_zamykanie(p, okno, adres):
         assert "karta się zamknęła" in t, t
     assert not re.search("Zgłoszenie", rob(p, "przegladarka_karty"))
     assert "Strona: Status" in rob(p, "przegladarka_otworz", adres=f"{adres}/status")
+
+
+@pytest.mark.parametrize("okno", ["chrome"], indirect=True)
+def test_okno_ktore_gasnie_z_ostatnia_karta(p, okno, adres, monkeypatch):
+    """Poza Makiem Chrome kończy się sam po zamknięciu ostatniej karty; na Macu kończy go ten test."""
+    koniec = threading.Event()
+
+    def gas():
+        while not koniec.wait(0.05):
+            with contextlib.suppress(BladCDP):
+                if okno._ws and okno.dziala() and not Przegladarka.karty(okno):
+                    okno._przegladarka("Browser.close")
+
+    if sys.platform == "darwin":
+        monkeypatch.setattr(okno_mod, "sys", SimpleNamespace(platform="linux"))
+        threading.Thread(target=gas, daemon=True).start()
+    try:
+        for _ in range(3):
+            t = rob(p, "przegladarka_otworz", adres=f"{adres}/status")
+            assert "Strona: Status" in t, t
+            assert "To była ostatnia" in rob(p, "przegladarka_zamknij_karte")
+        assert "about:blank" in rob(p, "przegladarka_karty")
+    finally:
+        koniec.set()
 
 
 def test_karty_z_ktora_pomaga_czlowiek_kamil_nie_zamyka(p, okno, adres):

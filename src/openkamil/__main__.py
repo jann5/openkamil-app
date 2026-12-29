@@ -38,6 +38,8 @@ def _pilnuj_rodzica() -> None:
         # Windows nie przepina sierot do innego rodzica: czekamy, aż proces aplikacji się zakończy.
         import ctypes
 
+        from openkamil import zamykanie
+
         jadro = ctypes.windll.kernel32
         uchwyt = jadro.OpenProcess(0x00100000, False, rodzic)  # SYNCHRONIZE
         if not uchwyt:  # nie da się pilnować rodzica: serwer działa dalej, aplikacja zatrzyma go przy zamknięciu
@@ -45,7 +47,7 @@ def _pilnuj_rodzica() -> None:
 
         def pilnuj() -> None:
             jadro.WaitForSingleObject(uchwyt, 0xFFFFFFFF)  # INFINITE
-            os._exit(0)
+            zamykanie.popros()
     else:
 
         def pilnuj() -> None:
@@ -85,6 +87,14 @@ def _rusz_prace(u: Ustawienia) -> None:
         from openkamil import komputer_linux
 
         komputer_linux.posprzataj(u.katalog_danych, 0)  # katalogi programów Kamila przerwanych restartem serwera
+    elif sys.platform == "win32":
+        from openkamil import komputer, komputer_windows
+
+        def przygotuj_komputer() -> None:
+            komputer_windows.posprzataj(u.katalog_danych, 0)
+            komputer.dostepny()  # pierwsza próba dopisuje uprawnienia i trwa kilka sekund: lepiej teraz niż w rozmowie
+
+        threading.Thread(target=przygotuj_komputer, name="komputer-przygotuj", daemon=True).start()
     # Slack z .env (serwer zespołu) albo podłączony w aplikacji; Kamil wykonuje zlecenia na koncie AI człowieka.
     menedzer().start()
     from openkamil.kanaly import slack_biurko, teams_biurko
@@ -132,10 +142,19 @@ def serwer(host: str, port: int) -> None:
     from openkamil.logi import konfiguracja_uvicorna
 
     dictConfig(konfiguracja_uvicorna())  # od początku, żeby kłopoty przy starcie też miały datę
-    if os.environ.get("OPENKAMIL_PILNUJ_RODZICA") == "1":
+    z_aplikacja = os.environ.get("OPENKAMIL_PILNUJ_RODZICA") == "1"
+    if z_aplikacja and sys.platform == "win32":
+        from openkamil import zamykanie
+
+        zamykanie.wlacz()  # przed wszystkim, co uruchamia programy
+    if z_aplikacja:
         _pilnuj_rodzica()
     u = ustawienia()
     u.katalog_danych.mkdir(parents=True, exist_ok=True)
+    if sys.platform == "win32":
+        from openkamil import windows
+
+        windows.wlacz(u.katalog_danych)
     from openkamil import epoka_rozmow, klucz_serwera, kopia_danych, pamiec_md
 
     klucz_serwera.przy_starcie()  # serwer bez klucza do haseł albo z cudzym nie rusza i niczego nie zmienia
@@ -166,9 +185,14 @@ def serwer(host: str, port: int) -> None:
         threading.Thread(target=bramka.przy_starcie, name="projekty-start", daemon=True).start()
     from openkamil.zmiany_rozmow import zmiany
 
+    # `zmiany.zamknij`: okno czekające na zmiany rozmów nie wstrzymuje zamknięcia.
+    if z_aplikacja and sys.platform == "win32":
+        zamykanie.uruchom(api, przy_koncu=zmiany.zamknij, host=host, port=port, log_config=konfiguracja_uvicorna())
+        return
+
     class Serwer(uvicorn.Server):
         def handle_exit(self, sig, frame) -> None:
-            zmiany.zamknij()  # okno czekające na zmiany rozmów nie wstrzymuje zamknięcia
+            zmiany.zamknij()
             super().handle_exit(sig, frame)
 
     serwer = Serwer(uvicorn.Config(api, host=host, port=port, log_config=konfiguracja_uvicorna()))

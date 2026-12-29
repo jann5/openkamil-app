@@ -48,7 +48,7 @@ def test_kwota_jest_z_obrazu_a_nie_z_programu_skanera(tmp_path, system):  # noqa
     assert "280,00" in PdfReader(skan).pages[0].extract_text()  # dotąd Kamil podawał tę kwotę za pewną
     tekst = pl.czytaj(skan)
     assert tekst.count("1 230,00 zł") == 2 and "280,00" not in tekst
-    assert "strony 1-2 to skan" in tekst and "na tym Macu" in tekst
+    assert "strony 1-2 to skan" in tekst and ts.gdzie() in tekst
 
 
 @pytest.mark.parametrize("czemu", ["linux", "blad"])

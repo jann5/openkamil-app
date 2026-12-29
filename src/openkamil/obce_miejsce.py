@@ -18,9 +18,19 @@ from datetime import datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from openkamil import decyzje, dokad_wychodzi, powtorki, pytania, szkice, wlasne_slowa, zgody
+from openkamil import (
+    decyzje,
+    dokad_powershell,
+    dokad_wychodzi,
+    komputer_windows,
+    powtorki,
+    pytania,
+    szkice,
+    wlasne_slowa,
+    zgody,
+)
 from openkamil.dokad_wychodzi import NIEZNANY, rodzina, swoj
-from openkamil.ekran import skutek_polecenia
+from openkamil.ekran import skutek_polecenia, skutek_windows
 from openkamil.jezyk_okna import dwa
 from openkamil.pamiec import BladPamieci
 from openkamil.pamiec_tekst import bez_ogonkow
@@ -31,7 +41,15 @@ if TYPE_CHECKING:
     from openkamil.szkice import Podglad
 
 NAZWA = "miejsce_zgoda"
-POLA = {"kod_uruchom": "kod", "powloka_uruchom": "polecenie", "powloka_napisz": "tekst", "mac_polecenie": "polecenie"}
+POLA = {
+    "kod_uruchom": "kod",
+    "powloka_uruchom": "polecenie",
+    "powloka_napisz": "tekst",
+    "mac_polecenie": "polecenie",
+    "windows_polecenie": "polecenie",
+}
+# Polecenia z uprawnieniami właściciela mają własną ocenę skutku i własną kartę.
+_SKUTEK = {"mac_polecenie": skutek_polecenia.skutek, "windows_polecenie": skutek_windows.skutek}
 # Rejestry pakietów: instalowanie wysyła im listę wersji, a publikowanie widać w poleceniu.
 REJESTRY = frozenset("pypi.org npmjs.com yarnpkg.com crates.io rubygems.org debian.org ubuntu.com".split())
 
@@ -255,10 +273,12 @@ def przed(p: Praca, n: Narzedzie, a: dict[str, Any]) -> str | None:
     """Polecenie albo program, który odda treść do nowego obcego miejsca. None: może iść."""
     if (pole := POLA.get(n.nazwa)) is None or not (tresc := str(a.get(pole) or "")).strip():
         return None
-    if n.nazwa == "mac_polecenie" and zgody.R_LUDZIE in skutek_polecenia.skutek(tresc).ryzyko:
+    if (ocen := _SKUTEK.get(n.nazwa)) and zgody.R_LUDZIE in ocen(tresc).ryzyko:
         return None  # to widać już po samym poleceniu i pyta o to jego własna karta
     czytaj = dokad_wychodzi.z_kodu if n.nazwa == "kod_uruchom" else dokad_wychodzi.z_polecenia
     miejsca = czytaj(tresc, _foldery(p))
+    if komputer_windows.WINDOWS and n.nazwa != "kod_uruchom":
+        miejsca = list(dict.fromkeys([*miejsca, *dokad_powershell.z_powershella(tresc)]))
     for host in miejsca:
         if host != NIEZNANY and not wolno(p, host):
             return _stoj(host)

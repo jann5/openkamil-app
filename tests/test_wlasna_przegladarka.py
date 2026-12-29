@@ -257,6 +257,7 @@ def test_odmowa_brak_odpowiedzi_i_wylaczone_sterowanie_mowia_co_dalej(chrome, mo
     assert blad and "Zezwalaj" in tekst and p.przegladarka is None
 
     chrome.serwer.shutdown()  # przeglądarka zamknięta, plik z portem został
+    monkeypatch.setattr(wlasna.WlasnaPrzegladarka.polacz, "__defaults__", (15.0,))  # Windows: odmowa portu po ok. 2 s
     tekst, blad = wybierz(p)
     assert blad and "chrome://inspect/#remote-debugging" in tekst
     (chrome.katalog / "DevToolsActivePort").unlink()

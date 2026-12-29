@@ -9,6 +9,9 @@
  */
 import { innyKomputer } from '../onboarding/gdzie.ts';
 import { WLASNY_SERWER } from '../onboarding/wlasnyWlaczony.ts';
+import { NA_WINDOWS } from '../ui/system.ts';
+import { naWindows as naWindowsEn } from './en/naWindows.ts';
+import { naWindows as naWindowsPl } from './pl/naWindows.ts';
 import { en } from './en/index.ts';
 import { naInnym as naInnymEn, zrobToTam as zrobToTamEn } from './en/naInnym.ts';
 import { naSerwerze as naSerwerzeEn } from './en/naSerwerze.ts';
@@ -77,6 +80,9 @@ const NA_SERWERZE: Record<Jezyk, Nakladka> = { pl: naSerwerzePl, en: naSerwerzeE
 const NA_WLASNYM: Record<Jezyk, Nakladka> = { pl: naWlasnymPl, en: naWlasnymEn };
 type Galaz = { [k: string]: unknown };
 const galaz = (w: unknown): w is Galaz => typeof w === 'object' && w !== null && !Array.isArray(w);
+/** Okno na Windowsie: Eksplorator zamiast Findera, Ctrl zamiast ⌘ i ścieżki z C:\. Zdania o serwerze nakładają się na to. */
+export const slownikNaWindows = (j: Jezyk): Slownik => naloz(SLOWNIKI[j], { pl: naWindowsPl, en: naWindowsEn }[j]) as unknown as Slownik;
+if (typeof window !== 'undefined' && NA_WINDOWS) for (const j of JEZYKI) SLOWNIKI[j] = slownikNaWindows(j);
 function naloz(na: Galaz, z: Galaz): Galaz {
   const w = { ...na };
   for (const [k, v] of Object.entries(z)) w[k] = galaz(v) && galaz(na[k]) ? naloz(na[k], v) : v;

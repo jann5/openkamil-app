@@ -6,7 +6,8 @@ obok nich. Zabity serwer nie wykona już żadnego kodu, dlatego pilnuje go ktoś
 
 - macOS i Linux: mały proces powłoki we własnej sesji. Dostaje na wejściu numery grup („+ 123” po starcie, „- 123” po
   końcu), a gdy wejście się zamknie, czyli serwer zniknął w dowolny sposób, kończy grupy, które zostały.
-- Windows: obiekt „job” z zamykaniem przy zamknięciu uchwytu; system robi to sam, gdy proces serwera znika.
+- Windows: nic tutaj. Każdy program ma od startu własny obiekt „job” (`procesy.py`), który system zamyka razem z
+  serwerem. Wspólny job dla wszystkich zamykałby też okna, które Kamil otworzył człowiekowi (np. arkusz w Excelu).
 """
 
 from __future__ import annotations
@@ -39,14 +40,12 @@ exit 0
 _blokada = threading.Lock()
 _pilnowane: set[int] = set()
 _proces: subprocess.Popen | None = None
-_job: int | None = None
 
 
 def pilnuj(proc: subprocess.Popen) -> None:
     """Wołane zaraz po starcie programu z własną grupą procesów. Błąd nie zatrzymuje pracy, tylko trafia do logu."""
     try:
         if NA_WINDOWS:
-            _do_joba(proc)
             return
         # Numer musi być liczbą naszej grupy: cudzej (ani atrapy z testów) nigdy potem nie kończymy.
         if not isinstance(proc.pid, int) or proc.pid <= 1 or os.getpgid(proc.pid) != proc.pid:
@@ -89,49 +88,3 @@ def _napisz(linia: str) -> None:
         linia = "".join(f"+ {n}\n" for n in sorted(_pilnowane))
     _proces.stdin.write(linia)
     _proces.stdin.flush()
-
-
-def _do_joba(proc: subprocess.Popen) -> None:
-    """Windows: proces i jego przyszłe dzieci w jobie, który system zamyka razem z serwerem."""
-    import ctypes
-    from ctypes import wintypes
-
-    class Podstawowe(ctypes.Structure):
-        _fields_ = [
-            ("PerProcessUserTimeLimit", ctypes.c_int64),
-            ("PerJobUserTimeLimit", ctypes.c_int64),
-            ("LimitFlags", wintypes.DWORD),
-            ("MinimumWorkingSetSize", ctypes.c_size_t),
-            ("MaximumWorkingSetSize", ctypes.c_size_t),
-            ("ActiveProcessLimit", wintypes.DWORD),
-            ("Affinity", ctypes.c_size_t),
-            ("PriorityClass", wintypes.DWORD),
-            ("SchedulingClass", wintypes.DWORD),
-        ]
-
-    class Rozszerzone(ctypes.Structure):
-        _fields_ = [
-            ("BasicLimitInformation", Podstawowe),
-            ("IoInfo", ctypes.c_uint64 * 6),
-            ("ProcessMemoryLimit", ctypes.c_size_t),
-            ("JobMemoryLimit", ctypes.c_size_t),
-            ("PeakProcessMemoryUsed", ctypes.c_size_t),
-            ("PeakJobMemoryUsed", ctypes.c_size_t),
-        ]
-
-    global _job
-    jadro = ctypes.WinDLL("kernel32", use_last_error=True)
-    jadro.CreateJobObjectW.restype = wintypes.HANDLE
-    jadro.CreateJobObjectW.argtypes = [ctypes.c_void_p, wintypes.LPCWSTR]
-    jadro.SetInformationJobObject.argtypes = [wintypes.HANDLE, ctypes.c_int, ctypes.c_void_p, wintypes.DWORD]
-    jadro.AssignProcessToJobObject.argtypes = [wintypes.HANDLE, wintypes.HANDLE]
-    with _blokada:
-        if _job is None:
-            job = jadro.CreateJobObjectW(None, None)
-            info = Rozszerzone()
-            info.BasicLimitInformation.LimitFlags = 0x2000  # JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
-            if not job or not jadro.SetInformationJobObject(job, 9, ctypes.byref(info), ctypes.sizeof(info)):
-                raise ctypes.WinError(ctypes.get_last_error())
-            _job = job
-    if not jadro.AssignProcessToJobObject(_job, int(proc._handle)):  # noqa: SLF001  (uchwyt z Popen)
-        raise ctypes.WinError(ctypes.get_last_error())

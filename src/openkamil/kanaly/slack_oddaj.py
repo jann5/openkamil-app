@@ -15,6 +15,7 @@ from __future__ import annotations
 import json
 import logging
 import re
+import secrets
 import shutil
 import time
 from dataclasses import dataclass
@@ -699,7 +700,8 @@ def _z_watku(rozmowa: Rozmowa, m: Miejsce, osoba: str, ja: str | None) -> tuple[
     if not pliki:
         return tekst, None, []
     _posprzataj()
-    katalog = ustawienia().katalog_danych / KATALOG / f"{time.time_ns()}"
+    # Zegar Windowsa stoi nawet 15 ms, więc sam czas nie rozróżni dwóch osób oddających sprawę naraz.
+    katalog = ustawienia().katalog_danych / KATALOG / f"{time.time_ns()}-{secrets.token_hex(4)}"
     katalog.mkdir(parents=True, mode=0o700)
     _, uwagi = slack.zapisz_pliki(pliki, katalog, client.token or "")
     return tekst, katalog, uwagi

@@ -34,6 +34,10 @@ from typing import BinaryIO
 
 from openkamil.config import ustawienia
 
+WINDOWS = sys.platform == "win32"
+if WINDOWS:  # tam katalogu nie otwiera się po deskryptorze: te same funkcje na uchwytach
+    from openkamil import katalogi_windows as os  # type: ignore[no-redef]
+
 log = logging.getLogger(__name__)
 
 KATALOG = ".stanowiska"
@@ -289,6 +293,20 @@ def _wolne(folder: int) -> int:
     return dysk.f_bavail * dysk.f_frsize
 
 
+def _usun_drzewo(k: Path) -> None:
+    os.usun_drzewo(k) if WINDOWS else shutil.rmtree(k, ignore_errors=True)
+
+
+def _znikniete(wpisy: dict[str, Stan], jest: dict[str, Stan]) -> set[str]:
+    """Co ze spisu już nie istnieje. Na Windowsie `A.txt` i `a.txt` to jeden plik, więc zmiana wielkości liter niczego
+    nie usuwa."""
+    brak = set(wpisy) - set(jest)
+    if WINDOWS and brak:
+        nazwy = {r.casefold() for r in jest}
+        brak = {r for r in brak if r.casefold() not in nazwy}
+    return brak
+
+
 # --- dociągnięcie i oddanie -------------------------------------------------------------------------------------------
 def _dociagnij(zrodlo: int, cel: int, wpisy: dict[str, Stan], czesc_zlecenia: bool) -> None:
     """`czesc_zlecenia`: źródłem jest kopia zlecenia, więc jej zmiany i usunięcia też przychodzą. Z folderu zespołu
@@ -321,7 +339,7 @@ def _dociagnij(zrodlo: int, cel: int, wpisy: dict[str, Stan], czesc_zlecenia: bo
             log.warning("stanowisko: nie skopiowano %s", rel, exc_info=True)
     if not czesc_zlecenia:
         return
-    for rel in sorted(set(wpisy) - set(w_zrodle), reverse=True):  # najpierw zawartość, potem katalog
+    for rel in sorted(_znikniete(wpisy, w_zrodle), reverse=True):  # najpierw zawartość, potem katalog
         if w_celu.get(rel) == wpisy[rel]:
             _usun(cel, rel, wpisy[rel])
             del wpisy[rel]
@@ -366,7 +384,7 @@ def _oddaj(z: int, do: int, wpisy: dict[str, Stan]) -> tuple[list[str], bool]:
         except OSError:
             log.exception("stanowisko: nie oddano %s", rel)
             wszystko = False  # reszta plików idzie dalej, a kopia zostaje na następną próbę
-    for rel in sorted(set(wpisy) - set(moje), reverse=True):
+    for rel in sorted(_znikniete(wpisy, moje), reverse=True):
         _usun(do, rel, wpisy[rel])
     return obok, wszystko
 
@@ -416,7 +434,7 @@ def otworz(praca: Path, klucz: str, rodzic: str | None = None) -> Path:
                 raise
             if nowa:
                 _otwarte.discard((praca, klucz))
-                shutil.rmtree(cel, ignore_errors=True)
+                _usun_drzewo(cel)
                 with suppress(OSError):
                     _spis(praca, klucz).unlink()
             raise _brak_miejsca(praca, zrodlo) from e
@@ -442,7 +460,7 @@ def zamknij(praca: Path, klucz: str) -> list[str]:
         except OSError:
             log.exception("stanowisko: nie oddano kopii %s", klucz)
         if wszystko:
-            shutil.rmtree(cel, ignore_errors=True)
+            _usun_drzewo(cel)
             _spis(praca, klucz).unlink(missing_ok=True)
     return obok
 
@@ -477,7 +495,7 @@ def _oddaj_porzucone(praca: Path) -> list[str]:
             if _spis(praca, nazwa).is_file():
                 obok += zamknij(praca, nazwa)
             else:  # przerwane zakładanie albo nieudane sprzątanie: program tu nie ruszył albo pliki już wróciły
-                shutil.rmtree(praca / KATALOG / nazwa, ignore_errors=True)
+                _usun_drzewo(praca / KATALOG / nazwa)
         except OSError:
             log.exception("stanowisko: nie oddano kopii %s", nazwa)
     return obok

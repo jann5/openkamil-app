@@ -19,6 +19,8 @@ from dataclasses import asdict, dataclass
 from typing import Any
 from urllib.parse import urlsplit
 
+from openkamil import sciezki
+
 log = logging.getLogger(__name__)
 MAX_SZCZEGOLU = 70
 
@@ -151,6 +153,7 @@ NARZEDZIA: dict[str, Zdanie] = {
     "projekt_spakuj": _z("Pakuję i sprawdzam program", "Packing and testing the app", "nazwa"),
     "projekt_pokaz": _z("Przygotowuję podgląd dla Ciebie", "Preparing a preview for you", "nazwa"),
     "drugi_komputer": _z("Pracuję na drugim komputerze", "Working on your other computer", "opis"),
+    "komputer_bez_ochrony": _z("Pracuję w programie na komputerze", "Working in an app on the computer", "po_co"),
     "powloka_uruchom": _z("Pracuję na swoim komputerze", "Working on my computer", "opis"),
     "powloka_podglad": _z("Zaglądam do programu", "Checking on a program"),
     "powloka_napisz": _z("Odpowiadam programowi", "Answering a program"),
@@ -162,12 +165,15 @@ NARZEDZIA: dict[str, Zdanie] = {
     "ekran_okno": _z("Układam okna", "Arranging windows", "aplikacja"),
     "ekran_nagraj": _z("Nagrywam ekran", "Recording the screen", "aplikacja"),
     "mac_polecenie": _z("Pracuję w programie na komputerze", "Working in an app on the computer", "co"),
+    "windows_polecenie": _z("Pracuję w programie na komputerze", "Working in an app on the computer", "co"),
     "kalendarz": _z("Zaglądam do kalendarza", "Checking the calendar", "szukaj"),
     "kalendarz_podlacz": _z("Podłączam kalendarz", "Connecting the calendar"),
     "kalendarz_odlacz": _z("Odłączam kalendarz", "Disconnecting the calendar"),
     "mac_kalendarz": _z("Zaglądam do kalendarza", "Checking the calendar", "szukaj"),
     "mac_kalendarz_zmien": _z("Zmieniam kalendarz", "Updating the calendar", "tytul"),
     "mac_kontakty": _z("Szukam w kontaktach", "Searching contacts", "szukaj"),
+    "windows_kalendarz": _z("Zaglądam do kalendarza", "Checking the calendar", "szukaj"),
+    "windows_kontakty": _z("Szukam w kontaktach", "Searching contacts", "szukaj"),
     # przeglądarka
     "przegladarka_otworz": _z("Otwieram stronę", "Opening a site", "adres"),
     "przegladarka_odczyt": _STRONA,
@@ -252,6 +258,7 @@ GRUPY: tuple[tuple[str, Zdanie], ...] = (
     ("mac_", _KOMPUTER),
     ("projekt_", _z("Pracuję nad stroną", "Working on the site")),
     ("kod_", _z("Pracuję nad kodem", "Working on code")),
+    ("windows_", _KOMPUTER),
     ("powloka_", _z("Pracuję na swoim komputerze", "Working on my computer")),
     ("poczta_", _z("Pracuję w poczcie", "Working in mail")),
     ("pamiec_", _PAMIEC),
@@ -299,7 +306,7 @@ def _wartosc(nazwa: str, w: Any) -> str:
     if "://" in t:
         return urlsplit(t).hostname or "" if " " not in t else ""
     if nazwa in ("plik", "pliki", "nazwa", "nazwy", "sciezka", "folder", "nowa"):
-        t = t.rstrip("/").rsplit("/", 1)[-1]
+        t = sciezki.nazwa(t)
     if nazwa == "usluga":
         t = t[:1].upper() + t[1:]
     return t if len(t) <= MAX_SZCZEGOLU else t[: MAX_SZCZEGOLU - 1].rstrip() + "…"

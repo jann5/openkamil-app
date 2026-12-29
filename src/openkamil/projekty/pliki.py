@@ -2,8 +2,7 @@
 
 Program w piaskownicy może w każdej chwili podmienić swój plik albo folder na dowiązanie do czegoś, czego sam nie
 przeczyta (hasła, dane OpenKamil). Dlatego schodzimy folder po folderze i żadnego kroku nie robimy przez dowiązanie:
-między sprawdzeniem a otwarciem nie ma chwili na podmianę. Windows nie umie tak otwierać, ale tam nie ma też programów
-z piaskownicy, więc wystarczy sprawdzenie prawdziwej ścieżki.
+między sprawdzeniem a otwarciem nie ma chwili na podmianę. Na Windowsie to samo dają uchwyty (`katalogi_windows`).
 """
 
 from __future__ import annotations
@@ -17,7 +16,9 @@ from contextlib import contextmanager
 from pathlib import Path, PurePosixPath
 from typing import BinaryIO
 
-KROKAMI = sys.platform != "win32"
+KROKAMI = sys.platform != "win32"  # tylko dla `kopiuj`; projekty z własnym adresem na Windowsie nie działają
+if not KROKAMI:
+    from openkamil import katalogi_windows as os  # type: ignore[no-redef]
 _BEZ_DOWIAZAN = getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_CLOEXEC", 0)
 _FOLDER = _BEZ_DOWIAZAN | getattr(os, "O_DIRECTORY", 0) | os.O_RDONLY
 _BINARNY = getattr(os, "O_BINARY", 0)
@@ -68,11 +69,9 @@ def otworz(korzen: Path, wzgledna: str) -> BinaryIO:
     droga = czesci(wzgledna)
     if not droga:
         raise IsADirectoryError(wzgledna)
-    if not KROKAMI:
-        return _zwykla(korzen, droga).open("rb")
     with _folder(korzen, droga[:-1]) as fd:
         # Bez czekania: kolejka (mkfifo) zamiast pliku zatrzymałaby serwer Kamila.
-        plik = os.open(droga[-1], os.O_RDONLY | os.O_NONBLOCK | _BEZ_DOWIAZAN, dir_fd=fd)
+        plik = os.open(droga[-1], os.O_RDONLY | getattr(os, "O_NONBLOCK", 0) | _BEZ_DOWIAZAN, dir_fd=fd)
     try:
         if not stat.S_ISREG(os.fstat(plik).st_mode):
             raise IsADirectoryError(wzgledna)
@@ -96,14 +95,6 @@ def zapisz(korzen: Path, wzgledna: str, dane: bytes) -> bool:
     droga = czesci(wzgledna)
     if not droga:
         raise IsADirectoryError(wzgledna)
-    if not KROKAMI:
-        p = _zwykla(korzen, droga)
-        p.parent.mkdir(parents=True, exist_ok=True)
-        nowy = not p.exists()
-        tymczasowy = p.with_name(f".{secrets.token_hex(6)}")
-        tymczasowy.write_bytes(dane)
-        tymczasowy.replace(p)
-        return nowy
     with _folder(korzen, droga[:-1], zaloz=True) as fd:
         prawa, nowy = 0o644, True
         try:
@@ -132,8 +123,6 @@ def zapisz(korzen: Path, wzgledna: str, dane: bytes) -> bool:
 def jest_folder(korzen: Path, wzgledna: str) -> bool:
     try:
         droga = czesci(wzgledna)
-        if not KROKAMI:
-            return _zwykla(korzen, droga).is_dir()
         with _folder(korzen, droga):
             return True
     except OSError:
@@ -165,12 +154,8 @@ def przejdz(
         tu = stos.pop()
         wpisy: list[tuple[str, os.stat_result]] = []
         try:
-            if KROKAMI:
-                with _folder(korzen, [*poczatek, *tu]) as fd, os.scandir(fd) as it:
-                    wpisy = [(e.name, e.stat(follow_symlinks=False)) for e in it]
-            else:
-                with os.scandir(_zwykla(korzen, [*poczatek, *tu])) as it:
-                    wpisy = [(e.name, e.stat(follow_symlinks=False)) for e in it]
+            with _folder(korzen, [*poczatek, *tu]) as fd, os.scandir(fd) as it:
+                wpisy = [(e.name, e.stat(follow_symlinks=False)) for e in it]
         except OSError:
             continue
         foldery = []

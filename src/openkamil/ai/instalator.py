@@ -8,6 +8,7 @@ sam ze źródła dostawcy).
 
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import io
 import json
@@ -18,6 +19,7 @@ import re
 import shutil
 import tarfile
 import tempfile
+import time
 import urllib.request
 import zipfile
 from pathlib import Path
@@ -268,12 +270,20 @@ def _zapisz(bin_: Path, program: str, dane: bytes) -> Path:
     """Zapis atomowy: plik pojawia się pod docelową nazwą dopiero cały i sprawdzony."""
     bin_.mkdir(parents=True, exist_ok=True)
     cel = bin_ / program
+    for stary in bin_.glob(f".{program}-stary-*"):  # odłożony przy poprzedniej aktualizacji, gdy jeszcze działał
+        with contextlib.suppress(OSError):
+            stary.unlink()
     fd, tymczasowy = tempfile.mkstemp(dir=bin_, prefix=f".{program}-")
     try:
         with os.fdopen(fd, "wb") as f:
             f.write(dane)
         os.chmod(tymczasowy, 0o755)  # noqa: S103 (program wykonywalny w prywatnym katalogu Kamila)
-        os.replace(tymczasowy, cel)
+        try:
+            os.replace(tymczasowy, cel)
+        except PermissionError:  # Windows: program właśnie działa. Przenieść go wolno, zastąpić nie.
+            odlozony = cel.with_name(f".{program}-stary-{os.getpid()}-{time.monotonic_ns()}")
+            os.rename(cel, odlozony)
+            os.replace(tymczasowy, cel)
     except BaseException:
         Path(tymczasowy).unlink(missing_ok=True)
         raise

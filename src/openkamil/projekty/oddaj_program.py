@@ -21,7 +21,7 @@ import zipfile
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from openkamil import komputer
+from openkamil import komputer, projekty
 from openkamil.pamiec import BladPamieci
 from openkamil.projekty import kopiuj, pliki, program_startowy, rejestr, serwer, zapisy
 from openkamil.projekty.rejestr import USTAWIENIA, Projekt, Ustawienia
@@ -321,7 +321,7 @@ def _uruchom_probe(x: Projekt, folder: str, js: bool) -> None:
 
     def praca() -> None:
         try:
-            s.wynik = przebieg.wykonaj(lambda tmp: komputer._skrypt_powloki(polecenie, tmp, PROBA_S))
+            s.wynik = przebieg.wykonaj(lambda tmp: komputer._skrypt_powloki(polecenie, tmp, PROBA_S, praca=x.praca))
         except Exception as e:
             bledy.append(f"{type(e).__name__}: {e}")
         finally:
@@ -445,6 +445,7 @@ def narzedzia() -> list[Narzedzie]:
             {"nazwa": ("string", True, "nazwa projektu; samotny plik z kodem najpierw uruchom przez projekt_uruchom")},
             _z_dysku(_spakuj),
             w_katalogu=True,
+            wlaczone=projekty.dostepne,
             pliki=True,
             powtarzalne=True,
             skrot="Daj program albo aplikację jako plik do uruchomienia na innym komputerze, sprawdzony przed oddaniem",

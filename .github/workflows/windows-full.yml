@@ -1,0 +1,116 @@
+name: Windows full
+
+on:
+  push:
+    branches: [windows, windows-quick]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: windows-full-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  PYTHONUTF8: "1"
+
+jobs:
+  windows:
+    name: Real Windows (${{ matrix.name }})
+    runs-on: windows-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: files, tests: "tests/windows/test_dysk_windows.py tests/windows/test_tekst_skanu_windows.py" }
+          - { name: programs, tests: "tests/windows/test_programy.py" }
+          - { name: screen, tests: "tests/windows/test_ekran_windows.py tests/windows/test_otwieranie.py" }
+          - { name: system, tests: "tests/windows/test_system.py tests/windows/test_procesy.py tests/windows/test_zamykanie.py tests/windows/test_pora_windows.py tests/windows/test_na_pdf_windows.py" }
+          - { name: compute, tests: "tests/windows/test_komputer.py tests/test_komputer_windows.py" }
+          - { name: ai, tests: "tests/windows/test_programy_ai.py" }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          enable-cache: false
+      - run: uv sync --locked
+      - run: uv run --no-sync python -m pytest -v -rs --tb=long --durations=10 -p no:cacheprovider ${{ matrix.tests }}
+
+  python:
+    name: All tests (${{ matrix.part }})
+    if: github.ref_name == 'windows'
+    runs-on: windows-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]
+    env:
+      OPENKAMIL_BEZ_PRZEGLADARKI: "1" # live windows run in the browser job
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          enable-cache: false
+      - run: uv sync --locked
+      - run: uv pip install pytest-timeout==2.4.0
+      - run: uv run --no-sync python .github/pomoc/pliki_testow.py ${{ matrix.part }} 12
+
+  browser:
+    name: Browser (${{ matrix.name }})
+    runs-on: windows-latest
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: own window, tests: '-k chrome tests/test_przegladarka_na_zywo.py' }
+          - { name: app window, tests: '-k "not chrome" tests/test_przegladarka_na_zywo.py' }
+          - { name: moves, tests: "tests/test_ruchy_na_zywo.py tests/test_osadzone_na_zywo.py" }
+          - { name: accounts and mail, tests: "tests/test_przegladarki_na_zywo.py tests/test_poczta_prywatnie_na_zywo.py tests/test_pamiec_logowan_na_zywo.py tests/test_nowy_mail_na_stronie.py tests/test_listy_strony.py tests/test_slack_szukaj.py" }
+    env:
+      OPENKAMIL_WYMAGAJ_OKNA: "1" # a missing browser fails here instead of skipping
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          enable-cache: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+      - run: npm ci --no-audit --no-fund
+        working-directory: desktop
+      - run: uv sync --locked
+      - run: uv pip install pytest-timeout==2.4.0
+      - run: uv run --no-sync python -m pytest -v -rs --tb=long --durations=10 --timeout=240 -p no:cacheprovider ${{ matrix.tests }}
+
+  node:
+    name: Desktop and screens
+    runs-on: windows-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - run: git config --global core.autocrlf false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+      - run: node --test desktop/*.test.js
+      - if: always()
+        working-directory: web/aplikacja
+        run: |
+          npm ci --no-audit --no-fund
+          npm test
+          npm run build

@@ -201,6 +201,9 @@ def test_odczyt_zawiodl(tmp_path, monkeypatch):
     system.skan(tmp_path / "o.pdf", tmp_path / "a.pdf")
     monkeypatch.setattr(tekst_skanu, "_rozpoznaj", tekst_skanu._uruchom)
     monkeypatch.setattr(tekst_skanu.subprocess, "run", psuje)
+    # Windows czyta własnym programem, nie przez `subprocess.run`
+    monkeypatch.setattr(tekst_skanu.tekst_skanu_windows, "stan", lambda: {"jezyk": "pl-PL", "bok": 0})
+    monkeypatch.setattr(tekst_skanu.tekst_skanu_windows, "_wywolaj", psuje)
     tekst_skanu._odczyty.clear()
     with pytest.raises(BladPamieci, match="(nie zadziałało|nie ma programu).*Strony 1 to obraz.*obszary"):
         zamazywanie.zamaz(tmp_path / "a.pdf", tmp_path / "b.pdf", ["Tomczyk"], [], [])

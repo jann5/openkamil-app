@@ -4,9 +4,23 @@ jedna usuwa stałą, której druga używa; wychodzi to dopiero u człowieka, w �
 import ast
 import importlib
 import inspect
+import sys
 from pathlib import Path
 
 SRC = Path(__file__).parent.parent / "src"
+
+
+_NIE_NA_KAZDYM_SYSTEMIE = {"AppKit", "ApplicationServices", "Foundation", "Quartz", "objc", "fcntl"}
+
+
+def _modul(nazwa: str) -> object | None:
+    """None: moduł sięga po biblioteki, których ten system nie ma. Jego nazwy sprawdza ten sam test na Macu."""
+    try:
+        return importlib.import_module(nazwa)
+    except ModuleNotFoundError as e:
+        if sys.platform != "darwin" and (e.name or "").split(".")[0] in _NIE_NA_KAZDYM_SYSTEMIE:
+            return None
+        raise
 
 
 def _moduly(drzewo: ast.AST) -> dict[str, object]:
@@ -14,12 +28,14 @@ def _moduly(drzewo: ast.AST) -> dict[str, object]:
     for n in ast.walk(drzewo):
         if not (isinstance(n, ast.ImportFrom) and n.level == 0 and (n.module or "").split(".")[0] == "openkamil"):
             continue
-        pakiet = importlib.import_module(n.module)
+        pakiet = _modul(n.module)
+        if pakiet is None:
+            continue
         for a in n.names:
             if hasattr(pakiet, a.name):
                 cel = getattr(pakiet, a.name)
             else:
-                cel = importlib.import_module(f"{n.module}.{a.name}")
+                cel = _modul(f"{n.module}.{a.name}")
             if type(cel).__name__ == "module":
                 wynik[a.asname or a.name] = cel
     return wynik
@@ -52,7 +68,7 @@ def _wolana(n: ast.Call, plik: Path, moduly: dict[str, object], zmienne: set[str
         return getattr(moduly.get(f.value.id), f.attr, None)
     if isinstance(f, ast.Name) and f.id not in zmienne:
         nazwa = ".".join(plik.relative_to(SRC).with_suffix("").parts).removesuffix(".__init__")
-        return getattr(importlib.import_module(nazwa), f.id, None)
+        return getattr(_modul(nazwa), f.id, None)
     return None
 
 

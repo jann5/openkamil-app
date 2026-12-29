@@ -5,7 +5,6 @@ Atrapa `claude_na_zywo.py` zachowuje się jak prawdziwe CLI: bierze dopiski po s
 """
 
 import json
-import sys
 import tempfile
 import threading
 import time
@@ -14,7 +13,7 @@ from pathlib import Path
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
-from helpers import HERE, fake_adapter, new_store
+from helpers import fake_adapter, new_store, program_atrapy
 
 from openkamil.ai import api as ai_api
 from openkamil.ai.api import router, usluga
@@ -24,7 +23,7 @@ from openkamil.sterowanie import Sterowanie
 from openkamil.wykonawca import wykonaj_tekst
 
 H = {"X-OpenKamil": "1"}
-ZYWO = [sys.executable, str(HERE / "fakes" / "claude_na_zywo.py")]
+ZYWO = program_atrapy("claude_na_zywo.py")
 
 
 def dziennik(root: Path) -> list[dict]:

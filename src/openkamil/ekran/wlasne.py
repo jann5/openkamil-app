@@ -2,13 +2,14 @@
 
 W tych oknach człowiek zatwierdza działania Kamila, daje mu dostępy i paruje urządzenia. Gdyby Kamil mógł nacisnąć coś w
 nich sam, cudzy mail albo strona mogłyby go namówić do zatwierdzenia własnego kroku. Dlatego nie patrzymy na napisy na
-przyciskach, tylko na to, czyje jest okno, i pytamy o to tuż przed każdym ruchem (mac.py, mac_okna.py). Czytać, robić
-zrzuty, przesuwać i chować te okna wolno.
+przyciskach, tylko na to, czyje jest okno, i pytamy o to tuż przed każdym ruchem (mac.py, mac_okna.py, windows.py).
+Czytać, robić zrzuty, przesuwać i chować te okna wolno.
 """
 
 from __future__ import annotations
 
 import os
+from pathlib import PureWindowsPath
 
 from openkamil.pamiec import BladPamieci
 
@@ -22,6 +23,12 @@ def aplikacja() -> int | None:
 
 def moje(pid: int | None, pakiet: str = "") -> bool:
     return pid is not None and (pid == aplikacja() or pakiet.startswith(PAKIETY))
+
+
+def nasz_program(exe: str) -> bool:
+    """Windows nie ma identyfikatora pakietu: drugą kopię aplikacji poznajemy po nazwie pliku programu."""
+    nazwa = PureWindowsPath(exe).name.lower()
+    return nazwa == "openkamil.exe" or nazwa.startswith("openkamil ")
 
 
 def odmow() -> None:

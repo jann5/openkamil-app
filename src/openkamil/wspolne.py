@@ -180,7 +180,7 @@ class Pula:
     def ustawienia(self) -> dict:
         with _blokada:
             try:
-                d = json.loads(self.plik.read_text())
+                d = json.loads(self.plik.read_text("utf-8"))
             except (OSError, ValueError):
                 return _domyslne()
         return d if isinstance(d, dict) and isinstance(d.get("zrodla"), list) else _domyslne()
@@ -203,7 +203,7 @@ class Pula:
         with _blokada:
             self.katalog.mkdir(parents=True, exist_ok=True)
             fd, tymczasowy = tempfile.mkstemp(dir=self.katalog, prefix=".wspolne-")
-            with os.fdopen(fd, "w") as f:
+            with os.fdopen(fd, "w", encoding="utf-8") as f:
                 json.dump(d, f, ensure_ascii=False, indent=2)
             os.replace(tymczasowy, self.plik)
         return d
@@ -335,13 +335,13 @@ class Pula:
             linie = self._linie()[-(MAX_DZIENNIK - 1) :]
             linie.append(json.dumps(wpis, ensure_ascii=False))
             fd, tymczasowy = tempfile.mkstemp(dir=self.katalog, prefix=".wspolne-dziennik-")
-            with os.fdopen(fd, "w") as f:
+            with os.fdopen(fd, "w", encoding="utf-8") as f:
                 f.write("\n".join(linie) + "\n")
             os.replace(tymczasowy, self.dziennik_plik)
 
     def _linie(self) -> list[str]:
         try:
-            return [x for x in self.dziennik_plik.read_text().splitlines() if x.strip()]
+            return [x for x in self.dziennik_plik.read_text("utf-8").splitlines() if x.strip()]
         except OSError:
             return []
 

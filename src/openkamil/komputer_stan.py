@@ -1,12 +1,13 @@
 """Ciągłość komputera Kamila: folder, w którym skończyło poprzednie polecenie, i zmienne środowiska, które ustawiło.
 
-Każde polecenie to nowy bash, więc bez tego `cd projekt` albo `source .venv/bin/activate` znikałyby po jednym kroku.
+Każde polecenie to nowy bash (na Windowsie PowerShell), więc bez tego `cd projekt` albo `source .venv/bin/activate` znikałyby po jednym kroku.
 Stan trzymamy tylko w pamięci, osobno dla każdej rozmowy (inna rozmowa nie widzi cudzych zmiennych), i nakładamy na
 środowisko przy starcie programu. Ścieżki kopii roboczej i katalogu tymczasowego zmieniają się między zleceniami, więc
 zapisujemy je jako znaczniki. Pakiety z pip i npm zostają i tak w folderze (`.pakiety`)."""
 
 from __future__ import annotations
 
+import sys
 import threading
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -19,6 +20,12 @@ _STALE = frozenset(
     "_ SHLVL PWD OLDPWD HOME TMPDIR MPLCONFIGDIR DO_WATKU FOLDER_ZESPOLU PIP_TARGET PIP_CACHE_DIR npm_config_prefix "
     "npm_config_cache SSL_CERT_FILE NODE_EXTRA_CA_CERTS REQUESTS_CA_BUNDLE CURL_CA_BUNDLE PIP_CERT NODE_USE_ENV_PROXY "
     "DEVELOPER_DIR xcrun_nocache".split()
+)
+WINDOWS = sys.platform == "win32"
+# Tam wielkość liter w nazwach się nie liczy, a część zmiennych ustawia `komputer_windows`.
+_STALE_WINDOWSA = frozenset(x.upper() for x in _STALE) | frozenset(
+    "USERPROFILE HOMEDRIVE HOMEPATH USERNAME TEMP TMP LOCALAPPDATA APPDATA CURL_HOME NODE_OPTIONS PSMODULEPATH "
+    "PSEXECUTIONPOLICYPREFERENCE PYTHONSAFEPATH __PYVENV_LAUNCHER__ PROMPT SYSTEMROOT WINDIR COMSPEC".split()
 )
 
 
@@ -34,6 +41,8 @@ _blokada = threading.Lock()
 
 
 def _przenoszona(nazwa: str) -> bool:
+    if WINDOWS and nazwa.upper() in _STALE_WINDOWSA:
+        return False
     return not (
         nazwa in _STALE or nazwa.startswith(("KAMIL_", "BASH_FUNC_")) or nazwa.lower().endswith("_proxy") or not nazwa
     )
@@ -54,6 +63,8 @@ def stan(praca: Path, klucz: str) -> Stan:
 
 def nalozony(s: Stan, env: dict[str, str], tmp: Path, dom: Path) -> dict[str, str]:
     """`env` z tym, co zostawiły poprzednie polecenia."""
+    if WINDOWS:
+        env = {k.upper(): v for k, v in env.items()}
     wynik = {k: v for k, v in env.items() if k not in s.usuniete}
     for nazwa, wartosc in s.zmienne.items():
         for znacznik, sciezka in _znaczniki(tmp, dom):
@@ -87,7 +98,8 @@ def _srodowisko(plik: Path) -> dict[str, str] | None:
         tekst = plik.read_bytes().decode("utf-8", "surrogateescape")
     except OSError:
         return None
-    return dict(x.split("=", 1) for x in tekst.split("\0") if "=" in x)
+    pary = (x.split("=", 1) for x in tekst.split("\0") if "=" in x)
+    return {k.upper() if WINDOWS else k: v for k, v in pary}
 
 
 def zapisz(praca: Path, klucz: str, tmp: Path, dom: Path) -> None:

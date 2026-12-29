@@ -7,6 +7,8 @@ import json
 import os
 import shlex
 import socket
+import subprocess
+import sys
 import tarfile
 import tempfile
 import threading
@@ -20,9 +22,10 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from helpers import FAKE, KIND, new_store, w_limicie
 
-from openkamil.ai import instalator
+from openkamil import mowa
+from openkamil.ai import instalator, logowanie
 from openkamil.ai.api import router, usluga
-from openkamil.ai.logowanie import KLASY, LogowanieAi
+from openkamil.ai.logowanie import KLASY, PROGRAMY, LogowanieAi
 from openkamil.jezyk_okna import po_angielsku as po_ang
 
 H = {"X-OpenKamil": "1"}
@@ -57,6 +60,10 @@ def atrapa_instalatora(monkeypatch, wywolania, czekaj: threading.Event | None = 
             raise blad
         cel = Path(katalog_cli) / "bin" / program
         cel.parent.mkdir(parents=True, exist_ok=True)
+        if sys.platform == "win32":  # skrypt udaje program tylko z końcówką .cmd, tak jak programy z npm
+            cel = cel.with_suffix(".cmd")
+            cel.write_text(f"@{subprocess.list2cmdline(FAKE + [KIND[prov]])} %*\n", encoding="utf-8")
+            return cel
         cel.write_text(f'#!/bin/sh\nexec {shlex.join(FAKE + [KIND[prov]])} "$@"\n')
         cel.chmod(0o755)
         return cel
@@ -88,7 +95,7 @@ def test_wybor_dostawcy_zaczyna_pobieranie_a_logowanie_na_nie_czeka(monkeypatch,
         assert r.status_code == 200, r.text
         assert r.json()["adres"].startswith("https://auth.example.test/")
         assert c.get("/ai/claude/status").json()["instalacja"] is None
-        assert (katalog / "bin" / "claude").exists()
+        assert Path(u.adaptery["claude"].exe[0]).parent == katalog / "bin"
         assert wywolania == ["claude"]
     finally:
         u.zamknij()
@@ -159,7 +166,7 @@ def test_instalator_sprawdza_sume_i_wyciaga_program(monkeypatch, katalog):
     monkeypatch.setattr(instalator, "_pobierz", pobierz)
     monkeypatch.setattr(instalator, "_system", lambda: ("darwin", "arm64"))
     cel = instalator.zainstaluj("gemini", "agy", katalog)
-    assert cel.read_bytes() == program and cel.stat().st_mode & 0o111
+    assert cel.read_bytes() == program and os.access(cel, os.X_OK)
 
     odpowiedzi["agy.tar.gz"] = archiwum + b"x"  # podmieniony plik
     with pytest.raises(instalator.BladInstalacji, match="Suma kontrolna"):
@@ -256,7 +263,7 @@ def test_codex_instaluje_sie_jako_pelna_paczka(monkeypatch, katalog):
     teraz.update(wydanie=wydanie, paczka=archiwum)
     cel = instalator.zainstaluj("codex", "codex", katalog)
     paczka = katalog / "pakiety" / "codex-0.177.3"
-    assert cel == paczka / "bin" / "codex" and cel.stat().st_mode & 0o111
+    assert cel == paczka / "bin" / "codex" and os.access(cel, os.X_OK)
     assert (paczka / "bin" / "codex-code-mode-host").read_bytes() == b"host"
     assert (paczka / "codex-resources" / "codex-command-runner.exe").exists()
     assert not (paczka / "codex-resources" / "voice").exists()  # głos pomijamy
@@ -283,7 +290,7 @@ def test_codex_instaluje_sie_jako_pelna_paczka(monkeypatch, katalog):
     from openkamil.ai.logowanie import zbuduj_adaptery
 
     (katalog / "bin").mkdir()
-    (katalog / "bin" / "codex").write_text("stary")
+    (katalog / "bin" / PROGRAMY["codex"]).write_text("stary")
     assert zbuduj_adaptery(new_store(), katalog)["codex"].exe == [str(cel)]
 
 
@@ -292,7 +299,7 @@ def test_stary_codex_przechodzi_na_paczke_przed_zleceniem(monkeypatch, katalog):
     jej używa. Nazwa z wykonawcy to dostawca („chatgpt”), nie program. Nieudane pobranie nie blokuje zlecenia."""
     from openkamil.providers.codex import CodexAdapter
 
-    stary = katalog / "bin" / "codex"
+    stary = katalog / "bin" / PROGRAMY["codex"]
     stary.parent.mkdir(parents=True)
     stary.write_text("#!/bin/sh\n")
     stary.chmod(0o755)
@@ -302,7 +309,7 @@ def test_stary_codex_przechodzi_na_paczke_przed_zleceniem(monkeypatch, katalog):
         proby.append(1)
         if len(proby) == 1:
             raise OSError("brak sieci")
-        cel = Path(katalog_cli) / "pakiety" / "codex-1.0.0" / "bin" / "codex"
+        cel = Path(katalog_cli) / "pakiety" / "codex-1.0.0" / "bin" / PROGRAMY["codex"]
         cel.parent.mkdir(parents=True)
         cel.write_text("#!/bin/sh\n")
         cel.chmod(0o755)
@@ -315,7 +322,9 @@ def test_stary_codex_przechodzi_na_paczke_przed_zleceniem(monkeypatch, katalog):
     assert u.zapewnij_pelny_program("chatgpt").exe == [str(stary)] and len(proby) == 1  # bez ponawiania od razu
     u._blad_pakietu -= 10_000
     ad = u.zapewnij_pelny_program("chatgpt")
-    assert ad.exe == [str(katalog / "pakiety" / "codex-1.0.0" / "bin" / "codex")] and u.adaptery["codex"] is ad
+    assert (
+        ad.exe == [str(katalog / "pakiety" / "codex-1.0.0" / "bin" / PROGRAMY["codex"])] and u.adaptery["codex"] is ad
+    )
     assert not stary.exists()  # stary plik sprzątnięty
     assert u.zapewnij_pelny_program("chatgpt") is ad and len(proby) == 2
     assert u.zapewnij_pelny_program("claude") is None  # inni dostawcy bez zmian
@@ -406,9 +415,37 @@ def test_grok_w_stalej_wersji_ze_sprawdzona_suma(monkeypatch, katalog, system):
 def test_program_copilota_jest_z_tej_samej_pary_co_biblioteka(katalog):
     from copilot._cli_version import CLI_VERSION
 
-    from openkamil.ai.logowanie import PROGRAMY, zbuduj_adaptery
+    from openkamil.ai.logowanie import zbuduj_adaptery
 
     assert instalator.COPILOT_WERSJA == CLI_VERSION  # inna wersja odmawia połączenia
     # Kamil bierze tylko własny egzemplarz, nigdy `copilot` z terminala człowieka w innej wersji.
     exe = zbuduj_adaptery(new_store(), katalog, szukaj=True)["copilot"].exe
     assert exe == [str(katalog / "bin" / PROGRAMY["copilot"])]
+
+
+@pytest.mark.parametrize("modul, klasa, daj", [(logowanie, "LogowanieAi", "domyslna_usluga"), (mowa, "Mowa", "mowa")])
+@w_limicie(LIMIT_TESTU_S)
+def test_pierwsze_zadania_naraz_dostaja_te_sama_usluge(monkeypatch, modul, klasa, daj):
+    """Okno po starcie pyta kilkoma żądaniami naraz. Druga usługa pobierałaby te same setki megabajtów drugi raz."""
+    zbudowane, razem, dostane = [], threading.Barrier(6), []
+
+    class Wolna:
+        def __init__(self, *_, **__):
+            zbudowane.append(self)
+            time.sleep(0.2)
+
+        def zapewnij_w_tle(self):
+            pass
+
+    monkeypatch.setattr(modul, klasa, Wolna)
+    pobierz = getattr(modul, daj)
+    pobierz.cache_clear()
+    try:
+        watki = [threading.Thread(target=lambda: (razem.wait(5), dostane.append(pobierz()))) for _ in range(6)]
+        for w in watki:
+            w.start()
+        for w in watki:
+            w.join(10)
+        assert len(zbudowane) == 1 and dostane == zbudowane * 6
+    finally:
+        pobierz.cache_clear()

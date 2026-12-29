@@ -775,6 +775,21 @@ POMOCNIK = r"""
     }
     return Object.assign(info(el), { fokus: z_kursorem() === el });
   }
+  if (op === "lista") {
+    // Rozwinięta lista rysuje się poza stroną, na ekranie człowieka. Strona dostaje kliknięcie (nieraz dopiero wtedy
+    // wczytuje pozycje), a pozycje czytamy z niej. Tak samo rozpoznaje listę listy_strony.py.
+    const el = po_nr();
+    if (!el || el.tagName !== "SELECT" || el.multiple || el.size > 1 || getComputedStyle(el).appearance === "base-select")
+      return null;
+    if (a.kliknij) {
+      el.focus();
+      for (const z of ["pointerdown", "mousedown", "pointerup", "mouseup", "click"])
+        el.dispatchEvent(new (z.startsWith("p") ? PointerEvent : MouseEvent)(z, { bubbles: true, cancelable: true, composed: true, view: window }));
+      return true;
+    }
+    const widac = [...el.options].filter((x) => !x.hidden && !x.disabled && !x.closest("optgroup[hidden],optgroup[disabled]"));
+    return { ile: widac.length, opcje: widac.slice(0, 200).map((x) => czysc(x.label || x.text).slice(0, 160)) };
+  }
   if (op === "wybierz") {
     const el = po_nr();
     if (!el || el.tagName !== "SELECT") return null;
@@ -1063,8 +1078,9 @@ POLE_Z_PULAPKI = (
 
 # Operacje, które coś na stronie ruszają (przewijają, przenoszą kursor, zmieniają pole). Reszta tylko czyta.
 RUSZA = frozenset(
-    {"przewin", "pokaz_tekst", "cel", "wskaz", "znajdz", "fokus", "wybierz", "ustaw", "ruch_od", "ruch_cel", "ruch_lap"}
-    | {"ruch_nad", "ruch_upusc", "ruch_plik", "ruch_fokus", "druk_przewin", "druk_rozwin", "druk_cofnij"}
+    {"przewin", "pokaz_tekst", "cel", "wskaz", "znajdz", "fokus", "lista", "wybierz", "ustaw"}
+    | {"ruch_od", "ruch_cel", "ruch_lap", "ruch_nad", "ruch_upusc", "ruch_plik", "ruch_fokus"}
+    | {"druk_przewin", "druk_rozwin", "druk_cofnij"}
 )
 
 

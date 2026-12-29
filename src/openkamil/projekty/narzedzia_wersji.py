@@ -13,7 +13,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from openkamil import zgody
+from openkamil import projekty, zgody
 from openkamil.jezyk_okna import polacz, z_przekladem
 from openkamil.pamiec import BladPamieci
 from openkamil.projekty import dane, nazwane_wpisy, pliki, przywracanie, rejestr, wersje, zapisy
@@ -441,6 +441,7 @@ def narzedzia() -> list[Narzedzie]:
             bez_karty=lambda a: not _numery(a),
             skutek=_skutek_wpisow,
             w_katalogu=True,
+            wlaczone=projekty.dostepne,
             pliki=True,
             skrot="Przeczytaj albo na prośbę usuń wpisy, które ludzie zostawili na Twojej stronie lub w aplikacji",
         ),
@@ -464,6 +465,7 @@ def narzedzia() -> list[Narzedzie]:
             bez_karty=_bez_karty,
             skutek=_skutek_cofniecia,
             w_katalogu=True,
+            wlaczone=projekty.dostepne,
             pliki=True,
             skrot="Cofnij zmianę na stronie albo w aplikacji, wróć do poprzedniej wersji, przywróć usunięte wpisy",
         ),

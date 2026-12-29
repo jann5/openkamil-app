@@ -38,7 +38,8 @@ def poszlo(monkeypatch):
     lista: list[str] = []
     dawne = {}
     for nazwa in decyzje.NARZEDZIA_POLECEN:
-        n = narzedzia._po_nazwie(nazwa)
+        if (n := narzedzia._po_nazwie(nazwa)) is None:
+            continue  # polecenie drugiego systemu
         dawne[nazwa] = (n, n.wykonaj)
         object.__setattr__(n, "wykonaj", lambda _p, _a, nazwa=nazwa: lista.append(nazwa) or "Gotowe.")
     yield lista
@@ -77,6 +78,8 @@ def popros(zdanie: str) -> str:
 
 @pytest.mark.parametrize("nazwa", sorted(decyzje.NARZEDZIA_POLECEN))
 def test_bez_prosby_zadne_polecenie_nie_ma_karty(poszlo, nazwa):
+    if narzedzia._po_nazwie(nazwa) is None:
+        pytest.skip("polecenie drugiego systemu")
     p = praca("Policz wydatki z marca")
     zrob(p, nazwa)
     assert poszlo == [nazwa] and not p.szkice
@@ -134,11 +137,12 @@ def test_przycisk_na_karcie_konczy_prosbe(poszlo):
     sz = szkice.szkic(p.szkice[-1])
     koniec = next(k for k, _ in sz.wybory if k == "koniec_prosby")
     szkice.zatwierdz(sz.id, OSOBA, wroc=False, wybor=koniec)
-    for nazwa in sorted(decyzje.NARZEDZIA_POLECEN):
+    tutaj = sorted(n for n in decyzje.NARZEDZIA_POLECEN if narzedzia._po_nazwie(n))
+    for nazwa in tutaj:
         p = praca("Zrób to samo", watek="3.3")
         zrob(p, nazwa)
         assert not p.szkice
-    assert len(poszlo) == len(decyzje.NARZEDZIA_POLECEN)
+    assert len(poszlo) == len(tutaj)
 
 
 @pytest.mark.parametrize("zdanie", ["Już nie musisz pytać o polecenia", "Stop asking me about commands, ever"])

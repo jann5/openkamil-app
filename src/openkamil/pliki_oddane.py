@@ -66,7 +66,8 @@ def _plik(sciezka: Path, od_kamila: bool, dla: str = "", wyslany: bool = True, o
 
 
 def _najnowsze(pliki: Iterable[Plik]) -> list[Plik]:
-    return sorted(dict.fromkeys(pliki), key=lambda f: (f.kiedy, f.wyslany), reverse=True)
+    """Przy tej samej godzinie (zegar plików na Windowsie skacze co ok. 15 ms) nowszy jest plik z dalszej wiadomości."""
+    return sorted(list(dict.fromkeys(pliki))[::-1], key=lambda f: (f.kiedy, f.wyslany), reverse=True)
 
 
 # --- komunikatory: zapis obok gotowych plików -------------------------------------------------------------------------

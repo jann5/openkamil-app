@@ -21,6 +21,22 @@ export const start: Slownik['start'] = {
   przyciskOtworz: 'Open OpenKamil',
   pytanie: 'If your browser asks whether to open OpenKamil, click “Open”.',
   windows: 'A Windows version comes later.',
+  naWindows: {
+    tytul: 'Kamil in an app on your computer',
+    telefon: 'The app runs on Mac and Windows. Open this page on your computer to download it.',
+    bezPodpisu: 'The test version doesn’t have a signature Windows knows yet, so the first time you need to let it through:',
+    kroki: [
+      'Open the downloaded file, OpenKamil-windows.exe. If your browser asks what to do with it, choose “Keep”.',
+      'Windows shows “Windows protected your PC”. Click “More info”, then “Run anyway”.',
+      'OpenKamil installs on its own, with no administrator password, and opens right away.',
+    ],
+    nieMaTytul: 'Can’t see “Run anyway”?',
+    nieMa: [
+      'Windows 11 may have Smart App Control turned on. It stops apps without a signature, and it can’t allow just one of them. Leave it on: wait for the signed version on this computer, and use another one for now.',
+      'On a work computer, the IT team usually decides which apps can run. Show them this page and ask them to allow OpenKamil.',
+    ],
+    masz: 'Already have the app? Open OpenKamil from the Start menu, or with this button.',
+  },
   serwer: 'Prefer Kamil on a server in the EU?',
   serwerLink: 'EU server coming soon: join the list',
   poLogowaniu: {

@@ -13,6 +13,7 @@ import os
 import re
 import secrets
 import shutil
+import time
 import unicodedata
 from pathlib import Path
 
@@ -63,6 +64,19 @@ def profile_na_dysku(katalog: Path) -> list[Path]:
         for p in sorted(katalog.glob(f"{PROFIL}*"))
         if p.is_dir() and (p.name == PROFIL or _LOSOWE_ID.fullmatch(p.name.removeprefix(f"{PROFIL}-")))
     ]
+
+
+def _skasuj(profil: Path) -> None:
+    """Cały profil z logowaniami. Przeglądarka, która się dopiero kończy, sama kasuje swoje pliki: plik, który zniknie
+    w trakcie, przerywa rmtree i reszta by została, więc kasujemy do skutku."""
+    for _ in range(50):
+        try:
+            return shutil.rmtree(profil)
+        except FileNotFoundError:
+            if not profil.exists():
+                return
+            time.sleep(0.05)
+    shutil.rmtree(profil)
 
 
 def _prywatna(wpis: dict, tak: bool) -> dict:
@@ -204,9 +218,7 @@ class Lista:
             raise BladPrzegladarki("pierwszej przeglądarki nie da się usunąć; można zmienić jej nazwę")
         self._zapisz([w for w in self.lista() if w["id"] != id_])
         try:
-            shutil.rmtree(profil)
-        except FileNotFoundError:
-            pass
+            _skasuj(profil)
         except OSError as e:
             raise BladPrzegladarki(
                 f"przeglądarka zniknęła z listy, ale jej danych nie udało się skasować ({profil.name}): zamknij jej okno "
@@ -216,5 +228,5 @@ class Lista:
     def wyczysc(self) -> None:
         """„Usuń moje dane”: profile wszystkich przeglądarek i sama lista (okna muszą być już zamknięte)."""
         for p in profile_na_dysku(self.katalog):
-            shutil.rmtree(p)
+            _skasuj(p)
         self._plik.unlink(missing_ok=True)

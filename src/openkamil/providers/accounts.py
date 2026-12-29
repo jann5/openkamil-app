@@ -9,16 +9,17 @@ Zasady:
 
 from __future__ import annotations
 
+import contextlib
 import os
 import re
 import shutil
-import signal
-import subprocess
+import stat
 import sys
+import time
 from dataclasses import dataclass
 from pathlib import Path
 
-from openkamil import siec_firmowa
+from openkamil import procesy, siec_firmowa
 
 _ID = re.compile(r"^[a-z0-9][a-z0-9_-]{0,63}$")
 
@@ -47,6 +48,12 @@ PASS_THROUGH_WINDOWS = (
     "PROGRAMDATA",
     "PROGRAMFILES",
     "PROGRAMFILES(X86)",
+    "PROGRAMW6432",
+    "COMMONPROGRAMFILES",
+    "ALLUSERSPROFILE",
+    "PUBLIC",
+    "SYSTEMDRIVE",
+    "PSMODULEPATH",  # Claude bez Git for Windows uruchamia PowerShella, a ten bez niej nie ma swoich poleceń
     "NUMBER_OF_PROCESSORS",
     "PROCESSOR_ARCHITECTURE",
 )
@@ -68,6 +75,35 @@ SYSTEM_DOZWOLONY = ("claude", "codex")
 
 class AccountError(Exception):
     pass
+
+
+class ZostalyPliki(OSError):
+    """Pliku konta nie da się usunąć, bo trzyma go inny program."""
+
+
+def usun(sciezka: Path, limit_s: float = 5.0) -> bool:
+    """Usuwa plik albo cały folder. Coś, co zniknęło w trakcie, pomija; coś zajętego (na Windows plik otwarty w innym
+    programie) ponawia do `limit_s`, a resztę i tak usuwa. False: coś zostało."""
+
+    def pomin(_f, p, _e) -> None:
+        with contextlib.suppress(OSError):  # Windows nie usuwa plików tylko do odczytu
+            if NA_WINDOWS:
+                os.chmod(p, stat.S_IWRITE)
+
+    koniec = time.monotonic() + limit_s
+    while True:
+        if sciezka.is_dir() and not sciezka.is_symlink():
+            shutil.rmtree(sciezka, onexc=pomin)
+        else:
+            try:
+                sciezka.unlink(missing_ok=True)
+            except OSError:
+                pomin(None, sciezka, None)
+        if not os.path.lexists(sciezka):
+            return True
+        if time.monotonic() > koniec:
+            return False
+        time.sleep(0.2)
 
 
 @dataclass(frozen=True)
@@ -125,10 +161,10 @@ class AccountStore:
             os.chmod(d, 0o700)
         owner_file = root / "OWNER"
         if owner_file.exists():
-            if owner_file.read_text().strip() != owner:
+            if owner_file.read_text(encoding="utf-8").strip() != owner:
                 raise AccountError("konto należy do innej osoby")
         else:
-            owner_file.write_text(owner)
+            owner_file.write_text(owner, encoding="utf-8")
             os.chmod(owner_file, 0o600)
         return Account(provider, account_id, owner, root, root / "home")
 
@@ -174,6 +210,10 @@ class AccountStore:
             env["USERPROFILE"] = str(acct.home)
             env["APPDATA"] = str(acct.home / "AppData" / "Roaming")
             env["LOCALAPPDATA"] = str(acct.home / "AppData" / "Local")
+            naped, reszta = os.path.splitdrive(str(acct.home))
+            env["HOMEDRIVE"], env["HOMEPATH"] = naped, reszta or "\\"
+            for k in ("APPDATA", "LOCALAPPDATA"):  # Windows zakłada je z kontem, więc programy ich nie tworzą
+                Path(env[k]).mkdir(parents=True, exist_ok=True)
         if acct.provider == "claude" and sys.platform == "darwin":
             # Na macOS Claude Code trzyma logowanie w pęku kluczy, który `security` znajduje przez HOME
             # (~/Library/Keychains). Z podmienionym HOME zapis kończy się „Couldn't save your login”.
@@ -190,10 +230,24 @@ class AccountStore:
             env.update(extra)
         return env
 
+    def do_logowania(self, acct: Account, env: dict[str, str]) -> dict[str, str]:
+        """Środowisko samego logowania. Program dostawcy otwiera wtedy przeglądarkę, a na Windows ona i wszystko, co z
+        niej ruszy, bierze profil z tych zmiennych. Z katalogiem konta byłaby pusta: bez haseł i zalogowanych stron
+        człowieka. Dlatego logowanie dostaje prawdziwy profil, a konta rozdziela katalog stanu dostawcy, tak jak przy
+        Claude na Macu. Dostawca bez takiego katalogu zostaje w swoim profilu."""
+        if not NA_WINDOWS or acct.system or not self.STATE_ENV[acct.provider]:
+            return env
+        wynik = {k: v for k, v in env.items() if k != "HOME" and k not in PROFIL_WINDOWS}
+        return wynik | {k: os.environ[k] for k in ("HOME", *PROFIL_WINDOWS) if k in os.environ}
+
     def wipe(self, acct: Account) -> None:
-        """Usuwa całe konto razem z poświadczeniami (po wylogowaniu)."""
-        if self.base in acct.root.parents and acct.root.exists():
-            shutil.rmtree(acct.root)
+        """Usuwa całe konto razem z poświadczeniami (po wylogowaniu). Właściciela kasuje na końcu: gdy coś się nie da
+        usunąć (OSError), konto zostaje na liście i można spróbować jeszcze raz."""
+        if self.base not in acct.root.parents or not acct.root.exists():
+            return
+        zostalo = [p for p in acct.root.iterdir() if p.name != "OWNER" and not usun(p)]
+        if zostalo or not usun(acct.root):
+            raise ZostalyPliki(f"nie da się usunąć: {', '.join(p.name for p in zostalo) or acct.root.name}")
 
     @staticmethod
     def preexec() -> None:
@@ -205,22 +259,10 @@ class AccountStore:
         """Argumenty Popen dla procesu dostawcy: własna grupa procesów (żeby zatrzymać go razem z dziećmi).
         Na Windows nie ma preexec_fn: nowa grupa procesów i bez okna konsoli."""
         if NA_WINDOWS:
-            return {"creationflags": subprocess.CREATE_NEW_PROCESS_GROUP | subprocess.CREATE_NO_WINDOW}
+            return procesy.opcje()
         return {"preexec_fn": AccountStore.preexec}
 
     @staticmethod
     def zatrzymaj_grupe(pid: int, twardo: bool = True) -> None:
         """Zatrzymuje proces dostawcy razem z procesami, które uruchomił. Brak procesu nie jest błędem."""
-        if NA_WINDOWS:
-            taskkill = os.path.join(os.environ.get("SYSTEMROOT", r"C:\Windows"), "System32", "taskkill.exe")
-            subprocess.run(  # noqa: S603  (taskkill z systemu, pid z naszego Popen)
-                [taskkill, "/T", *(["/F"] if twardo else []), "/PID", str(pid)],
-                capture_output=True,
-                creationflags=subprocess.CREATE_NO_WINDOW,
-                check=False,
-            )
-            return
-        try:
-            os.killpg(pid, signal.SIGKILL if twardo else signal.SIGTERM)
-        except (ProcessLookupError, PermissionError):
-            pass
+        procesy.zakoncz(pid, twardo)

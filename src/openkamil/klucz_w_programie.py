@@ -32,7 +32,7 @@ from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 from urllib.parse import parse_qsl, unquote, urljoin, urlsplit
 
-from openkamil import komputer, komputer_siec
+from openkamil import komputer, komputer_siec, komputer_windows
 from openkamil.aplikacje import narzedzia_aplikacji, rdzen, rest, skutki, wylaczanie
 from openkamil.aplikacje.katalog import BRAK, KLUCZ
 from openkamil.wiedza import mcp
@@ -522,7 +522,10 @@ class Uslugi:
         korzen = b.path.rstrip("/")
         if (x.scheme, x.netloc.lower()) != (b.scheme, b.netloc) or not (x.path + "/").startswith(korzen + "/"):
             return pelny
-        return self._lokalny(u) + x.path[len(korzen) :] + (f"?{x.query}" if x.query else "")
+        reszta = x.path[len(korzen) :] + (f"?{x.query}" if x.query else "")
+        if self._port == komputer_windows.PORT:  # prawdziwy port zna tylko program, więc adres jest względem niego
+            return urlsplit(self._lokalny(u)).path + reszta
+        return self._lokalny(u) + reszta
 
     def _oddaj(
         self,

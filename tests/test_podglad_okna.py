@@ -73,7 +73,9 @@ def test_programow_nie_otwieramy(okno, pliki, monkeypatch, nazwa):
     monkeypatch.setattr(podglad_plikow, "_soffice", lambda: None)
     (pliki / nazwa).write_bytes(b"x")
     p = _podglad(okno, nazwa)
-    assert (p["rodzaj"], p["powod"], p["otwiera"]) == ("brak", "nieznany", False)
+    # Windows sam robi strony z arkusza, więc zepsuty nazywa zepsutym. Makr nie uruchamia i tu.
+    powod = "nie_da_sie" if sys.platform == "win32" and nazwa == "makra.xlsm" else "nieznany"
+    assert (p["rodzaj"], p["powod"], p["otwiera"]) == ("brak", powod, False)
     assert okno.post("/ai/pliki/otworz", json={"klucz": f"pliki/zlecenie-1/{nazwa}"}).json() == {"ok": False}
 
 

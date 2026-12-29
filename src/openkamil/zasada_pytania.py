@@ -626,7 +626,7 @@ _TEZ_TAK = {"pliki": "dokumenty foldery katalogi documents folders", "maile": "p
 
 # Zwykłe polecenie idzie bez karty i nie należy do zgody na całe zadanie. „Pytaj mnie przed poleceniami” i tak ma działać.
 _BEZ_ZAKRESU = dict.fromkeys(
-    ("mac_polecenie", "powloka_uruchom", "kod_uruchom"),
+    ("mac_polecenie", "windows_polecenie", "powloka_uruchom", "kod_uruchom"),
     "uruchamiać uruchomienie uruchomisz polecenia skrypty programy terminal instalacja zainstalujesz "
     "commands scripts terminal running installing",
 )

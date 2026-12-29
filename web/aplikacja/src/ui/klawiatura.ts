@@ -6,6 +6,8 @@
  * Jeden nasłuch na dokumencie w fazie przechwytywania (przed Reactem), więc działa w każdym menu bez zmian w komponentach.
  */
 
+import { maKlawiszCmd } from './system.ts';
+
 const KONTENER = '[role="menu"],[role="listbox"],[role="radiogroup"]';
 const POZYCJE: Record<string, string> = {
   menu: '[role="menuitem"],[role="menuitemradio"],[role="menuitemcheckbox"]',
@@ -154,6 +156,6 @@ export function wlaczKlawiature() {
 }
 
 /** Klawisz skrótów do pokazania: ⌘ na Macu i iPadzie, Ctrl na Windows i Linuksie (skróty i tak przyjmują oba). */
-export const MOD = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent) ? '⌘' : 'Ctrl';
+export const MOD = typeof navigator !== 'undefined' && maKlawiszCmd(navigator) ? '⌘' : 'Ctrl';
 /** Skrót do wyświetlenia, np. skrot('K') → „⌘K” albo „Ctrl+K”. */
 export const skrot = (...klawisze: string[]) => (MOD === '⌘' ? `⌘${klawisze.join('')}` : ['Ctrl', ...klawisze.map((k) => (k === '⇧' ? 'Shift' : k))].join('+'));

@@ -456,7 +456,7 @@ def _dysk(q: Pytanie, z: Zrodlo) -> None:
     if stan["bez_zgody"]:
         z.uwagi.append("dysk: " + dysk.opis_zgody(stan["bez_zgody"]))
     koniec = time.monotonic() + CZAS_DYSKU
-    dane_kamila = ustawienia().katalog_danych.resolve()
+    dane_kamila = dysk._rzeczywista(ustawienia().katalog_danych)
     znalezione: dict[str, float] = {}
     do_przeczytania: dict[Path, float] = {}
 
@@ -478,20 +478,20 @@ def _dysk(q: Pytanie, z: Zrodlo) -> None:
                 )
                 return
             baza = Path(katalog)
+            # Te same foldery i pliki co w dysk_lista: bez dowiązań i złącz, a na Windowsie też bez ukrytych i systemowych.
             dirs[:] = [
                 n
                 for n in dirs
-                if dysk.widoczny(n)
-                and n != "node_modules"
-                and not (baza / n).is_symlink()
-                and (baza / n).resolve() != dane_kamila
+                if n != "node_modules"
+                and dysk._do_przejscia(baza / n, root)
+                and dysk._rzeczywista(baza / n) != dane_kamila
             ]
             dirs[:] = dysk.bez_zamknietych(baza, dirs)[0]
             w_kliencie = katalog in klienta
             klienta.update(str(baza / n) for n in dirs if w_kliencie or q.kogo.w(n))
             for n in files:
                 f = baza / n
-                if not dysk.widoczny(n) or f.is_symlink():
+                if not dysk._plik_widoczny(f) or f.is_symlink():
                     continue
                 try:
                     if w_kliencie or q.kogo.w(n):

@@ -3,7 +3,6 @@
 Strona stoi pod poczta.localhost, czyli na tym komputerze. Każda przeglądarka to osobny profil i osobne ciasteczka."""
 
 import secrets
-import shutil
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs
@@ -15,6 +14,7 @@ from openkamil.przegladarka import narzedzia_przegladarki as npz
 from openkamil.przegladarka import wybor
 from openkamil.przegladarka.okno import Przegladarka
 from openkamil.przegladarka.przegladarki import GLOWNA
+from tests.okno_na_zywo import brak_okna, skasuj
 from tests.test_poczta_prywatnie import MOJA, OLI, ZDANIE, karty, moje, oli
 from tests.test_poczta_prywatnie import poczta as poczta  # noqa: PLC0414 - fixture
 from tests.test_poczta_prywatnie import slack as slack  # noqa: PLC0414 - fixture
@@ -65,7 +65,7 @@ class Poczta(BaseHTTPRequestHandler):
 @pytest.fixture
 def strona(slack, tmp_path, monkeypatch):  # noqa: ARG001, F811
     if BINARKA is None:
-        pytest.skip("okno Chrome: tylko macOS z Chrome, Edge, Brave albo Chromium")
+        brak_okna("okno Chrome: tylko macOS i Windows z Chrome, Edge, Brave albo Chromium")
     otwarte: list[Przegladarka] = []
 
     def nowe(id_: str) -> Przegladarka:
@@ -82,7 +82,7 @@ def strona(slack, tmp_path, monkeypatch):  # noqa: ARG001, F811
     for b in otwarte:
         b.zamknij()
     for katalog in tmp_path.glob("profil-*"):
-        shutil.rmtree(katalog, ignore_errors=True)
+        skasuj(katalog)
 
 
 def czlowiek_loguje_sie(id_: str, login: str) -> None:

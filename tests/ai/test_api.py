@@ -12,6 +12,7 @@ from helpers import fake_adapter, new_store
 
 from openkamil.ai.api import router, usluga
 from openkamil.ai.logowanie import LogowanieAi
+from tests.system import dziala, tylko_wlasciciel, z_potomnymi
 
 H = {"X-OpenKamil": "1"}
 KOD_TAJNY = "ZLY-KOD-SEKRETNY-1234567890"
@@ -76,7 +77,7 @@ def test_claude_start_zly_kod_potem_dobry_i_wylogowanie(api):
     assert "SEKRET" not in ok.text and "GOOD-CODE" not in ok.text
 
     konto = store.base / "claude" / "lokalny"
-    assert oct(konto.stat().st_mode & 0o777) == "0o700"
+    tylko_wlasciciel(konto)
     assert c.post("/ai/claude/logowanie", headers=H).status_code == 409  # już połączony
 
     w = c.delete("/ai/claude", headers=H)
@@ -184,13 +185,12 @@ def test_limit_czasu_zabija_proces():
     c, u, _ = zbuduj(limit_s=1)
     try:
         assert c.post("/ai/claude/logowanie", headers=H).status_code == 200
-        pid = u._sesje["claude/lokalny"].login.pid
-        time.sleep(2)
-        assert c.get("/ai/claude/status").json()["logowanie_w_toku"] is False
-        with pytest.raises(ProcessLookupError):
-            import os
-
-            os.kill(pid, 0)
+        program = z_potomnymi(u._sesje["claude/lokalny"].login.pid)
+        assert dziala(program[0])
+        koniec = time.monotonic() + 15
+        while c.get("/ai/claude/status").json()["logowanie_w_toku"] or any(map(dziala, program)):
+            assert time.monotonic() < koniec, [p for p in program if dziala(p)]
+            time.sleep(0.1)
     finally:
         u.zamknij()
 
@@ -317,7 +317,7 @@ def test_lista_kont_etykiety_i_usuwanie(api):
     lista = c.get("/ai/konta").json()
     assert {(x["dostawca"], x["konto"]) for x in lista} == {("claude", "firmowe"), ("claude", "prywatne")}
     assert {x["etykieta"] for x in lista} == {"Firmowe konto", None}
-    assert oct((store.base / "claude" / "lokalny__firmowe" / "NAZWA").stat().st_mode & 0o777) == "0o600"
+    tylko_wlasciciel(store.base / "claude" / "lokalny__firmowe" / "NAZWA")
     c.delete("/ai/claude?konto=firmowe&usun=true", headers=H)
     assert {(x["dostawca"], x["konto"]) for x in c.get("/ai/konta").json()} == {("claude", "prywatne")}
     assert not (store.base / "claude" / "lokalny__firmowe").exists()
@@ -863,3 +863,66 @@ def test_limity_kont(api, monkeypatch):
     assert c.get("/ai/konta").json()[0]["limit"]["okna"][1]["procent"] == 41
     c.get("/ai/limity")
     assert len(wywolania) == 1  # świeży odczyt: drugi raz nie pytamy dostawcy
+
+
+def polacz_w_przegladarce(c, u, dostawca, konto="lokalny"):
+    """Człowiek zatwierdził w przeglądarce, a okno pyta o stan tylko do pierwszego „zalogowany”."""
+    assert c.post(f"/ai/{dostawca}/logowanie?konto={konto}", headers=H).status_code == 200
+    acct = u._konto(dostawca, None, konto, utworz=False)[1]
+    acct.state_dir.mkdir(parents=True, exist_ok=True)
+    (acct.state_dir / "zatwierdzone").write_text("1")
+    for _ in range(50):
+        if c.get(f"/ai/{dostawca}/status?konto={konto}").json()["zalogowany"]:
+            (acct.state_dir / "zatwierdzone").unlink(missing_ok=True)
+            return acct
+        time.sleep(0.1)
+    raise AssertionError("logowanie atrapy się nie zakończyło")
+
+
+@pytest.mark.parametrize("dostawca", ["claude", "chatgpt"])
+def test_polacz_ponownie_gdy_poprzednie_logowanie_jeszcze_sie_zamyka(api, monkeypatch, dostawca):
+    """Program dostawcy zapisał konto, ale skończył się chwilę później, już po ostatnim pytaniu okna o stan. Dawniej
+    „Połącz ponownie” dostawało odmowę „logowanie już trwa”, a stare konto było już wtedy wylogowane."""
+    c, u, _ = api
+    with monkeypatch.context() as m:
+        m.setattr("openkamil.providers.login.PtyLogin._reap", lambda self: None)  # program jeszcze się nie zamknął
+        acct = polacz_w_przegladarce(c, u, dostawca)
+        assert c.get(f"/ai/{dostawca}/status").json()["logowanie_w_toku"] is True
+        u.oznacz_wygasle(dostawca, acct)
+        r = c.post(f"/ai/{dostawca}/logowanie", headers=H)
+        assert r.status_code == 200, r.text
+        # To logowanie naprawdę trwa: drugie kliknięcie go nie przerywa.
+        r = c.post(f"/ai/{dostawca}/logowanie", headers=H)
+        assert r.status_code == 409 and "już trwa" in r.json()["detail"]
+        assert c.get(f"/ai/{dostawca}/status").json()["logowanie_w_toku"] is True
+
+
+@pytest.mark.parametrize("dostawca", ["claude", "chatgpt"])
+def test_polacz_ponownie_w_trakcie_kolejnej_proby_na_odrzuconym_koncie(api, dostawca):
+    """Kolejka co jakiś czas próbuje jeszcze raz na odrzuconym koncie. Dopóki praca nie ruszy, okno nie udaje, że konto
+    jest połączone, a „Połącz ponownie” działa. Spóźniona odmowa starej próby nie psuje świeżego logowania."""
+    c, u, _ = api
+    acct = polacz_w_przegladarce(c, u, dostawca)
+    u.oznacz_wygasle(dostawca, acct)
+    od = time.monotonic()
+    assert u.konto_mimo_odrzucenia(dostawca) is not None
+    st = c.get(f"/ai/{dostawca}/status").json()
+    assert (st["zalogowany"], st["wygaslo"]) == (False, True)
+    polacz_w_przegladarce(c, u, dostawca)
+    u.oznacz_wygasle(dostawca, acct, od=od)
+    st = c.get(f"/ai/{dostawca}/status").json()
+    assert (st["zalogowany"], st["wygaslo"]) == (True, False)
+    u.oznacz_wygasle(dostawca, acct, od=time.monotonic())  # odmowa dla nowego logowania liczy się jak zawsze
+    assert c.get(f"/ai/{dostawca}/status").json()["wygaslo"] is True
+
+
+def test_udana_proba_na_odrzuconym_koncie_znowu_je_laczy(api):
+    c, u, _ = api
+    acct = polacz_w_przegladarce(c, u, "chatgpt")
+    u.oznacz_wygasle("chatgpt", acct)
+    assert u.konto_mimo_odrzucenia("chatgpt") is not None
+    u.konto_dziala(acct)
+    st = c.get("/ai/chatgpt/status").json()
+    assert (st["zalogowany"], st["wygaslo"]) == (True, False)
+    r = c.post("/ai/chatgpt/logowanie", headers=H)
+    assert r.status_code == 409 and "już połączone" in r.json()["detail"]

@@ -1,0 +1,254 @@
+name: Aplikacja Windows
+
+# Testy na prawdziwym Windowsie, budowa instalatora (PyInstaller + Electron, NSIS) i cała droga człowieka na świeżej
+# maszynie, na zwykłym koncie z polskimi znakami: instalacja, start, programy AI, obliczenia, pliki, Notatnik,
+# przeglądarka, aktualizacja, odinstalowanie. Dziennik i zrzuty są w wynikach (Artifacts).
+#
+# Działa w publicznym repozytorium na darmowych maszynach GitHuba. Zasady (pilnuje ich tests/test_budowa_windows.py):
+# tylko darmowe maszyny GitHuba, żadnych sekretów ani kont, uprawnienia tylko do odczytu, bez uruchamiania na
+# cudzych zmianach z pull requestów, akcje przypięte do pełnego sha. Instalator jest bez podpisu.
+#
+# windows-latest to Windows Server: nie sprawdza Windows 10/11 dla domu, OneDrive, Office'a ani logowania do konta AI.
+
+on:
+  workflow_dispatch:
+    inputs:
+      kanal:
+        description: "Kanał wydań (np. test): aplikacja sprawdza aktualizacje w /pobierz/<kanał>/. Puste: zwykłe wydanie."
+        required: false
+        default: ""
+  push:
+    branches: [windows-app]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: windows-${{ github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    shell: bash
+
+env:
+  PYTHONUTF8: "1"
+
+jobs:
+  testy:
+    # W prywatnym repozytorium minuty Windowsa są płatne.
+    if: ${{ !github.event.repository.private }}
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - name: Pliki z repozytorium bez zamiany końców wierszy
+        run: git config --global core.autocrlf false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          enable-cache: true
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: 22
+      - run: uv sync --locked --managed-python
+      - name: Testy na prawdziwym systemie
+        run: |
+          mkdir -p wyniki
+          shopt -s nullglob
+          uv run --no-sync pytest -v --tb=long -p no:cacheprovider --continue-on-collection-errors --import-mode=importlib -o faulthandler_timeout=300 \
+            --junitxml=wyniki/windows.xml tests/windows tests/test_*windows*.py tests/test_procesy.py \
+            tests/test_siec_firmowa.py tests/test_zawartosc_paczki.py tests/ai/test_programy.py tests/ai/test_instalacja.py
+      - name: Testy aplikacji (Electron)
+        if: ${{ !cancelled() }}
+        working-directory: desktop
+        run: |
+          npm ci --no-audit --no-fund
+          node --test *.test.js
+      - name: Okna, zasobnik i zrzut ekranu w prawdziwym Electronie
+        if: ${{ !cancelled() && hashFiles('desktop/windows-proba.js') != '' }}
+        working-directory: desktop
+        run: npx electron windows-proba.js ../wyniki/okna
+      - name: Testy ekranu konfiguracji
+        if: ${{ !cancelled() }}
+        working-directory: web/aplikacja
+        run: |
+          npm ci --no-audit --no-fund
+          npm test
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        if: always()
+        with:
+          name: windows-testy
+          path: wyniki
+          retention-days: 14
+
+  # Wszystkie testy serwera w czterech częściach. To rozpoznanie: pokazuje, co na Windowsie działa inaczej, i niczego
+  # nie zatrzymuje, bo część testów opisuje zachowanie Maca albo Linuksa.
+  rozpoznanie:
+    if: ${{ !github.event.repository.private }}
+    runs-on: windows-latest
+    timeout-minutes: 60
+    continue-on-error: true
+    strategy:
+      fail-fast: false
+      matrix:
+        czesc: [0, 1, 2, 3]
+    steps:
+      - name: Pliki z repozytorium bez zamiany końców wierszy
+        run: git config --global core.autocrlf false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          enable-cache: true
+      - run: uv sync --locked --managed-python
+      - name: Część testów serwera
+        env:
+          CZESC: ${{ matrix.czesc }}
+        run: |
+          mkdir -p wyniki
+          git ls-files 'tests/test_*.py' 'tests/**/test_*.py' ':!tests/windows' | sort -u \
+            | awk -v c="$CZESC" 'NR % 4 == c' > wyniki/pliki.txt
+          wc -l < wyniki/pliki.txt
+          uv run --no-sync pytest -v --tb=short -p no:cacheprovider --continue-on-collection-errors -o faulthandler_timeout=300 \
+            --junitxml="wyniki/serwer-$CZESC.xml" $(tr '\n' ' ' < wyniki/pliki.txt) > wyniki/serwer.log 2>&1 && KOD=0 || KOD=$?
+          grep -E '^(FAILED|ERROR) |^=+ .* in ' wyniki/serwer.log | cut -c1-400 | tail -n 200 || true
+          exit "$KOD"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        if: always()
+        with:
+          name: windows-rozpoznanie-${{ matrix.czesc }}
+          path: wyniki
+          retention-days: 14
+
+  # Prawdziwa przeglądarka Kamila: osobne okno Chrome i okno w aplikacji. Brak okna to tu awaria, nie pominięcie.
+  przegladarka:
+    if: ${{ !github.event.repository.private }}
+    runs-on: windows-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { nazwa: osobne-okno, testy: "-k chrome tests/test_przegladarka_na_zywo.py" }
+          - { nazwa: okno-aplikacji, testy: "-k 'not chrome' tests/test_przegladarka_na_zywo.py" }
+          - { nazwa: ruchy, testy: "tests/test_ruchy_na_zywo.py tests/test_osadzone_na_zywo.py" }
+          - { nazwa: konta-i-poczta, testy: "tests/test_przegladarki_na_zywo.py tests/test_poczta_prywatnie_na_zywo.py tests/test_pamiec_logowan_na_zywo.py" }
+    env:
+      OPENKAMIL_WYMAGAJ_OKNA: "1"
+    steps:
+      - name: Pliki z repozytorium bez zamiany końców wierszy
+        run: git config --global core.autocrlf false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          enable-cache: true
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: 22
+      - run: npm ci --no-audit --no-fund
+        working-directory: desktop
+      - run: uv sync --locked --managed-python
+      - name: Przeglądarka na żywo (${{ matrix.nazwa }})
+        run: uv run --no-sync pytest -v -rs --tb=long -p no:cacheprovider -o faulthandler_timeout=300 ${{ matrix.testy }}
+
+  # Biblioteki filmów i zdjęć HEIC bez x264 i x265 (licencja GPL) powstają skrośnie na Linuksie, w tym samym Debianie co
+  # obraz serwera. Budują się raz, potem wracają z pamięci podręcznej, aż zmieni się skrypt.
+  biblioteki:
+    if: ${{ !github.event.repository.private }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5
+        id: gotowe
+        with:
+          path: media
+          key: media-windows-${{ hashFiles('desktop/media_bez_gpl.sh') }}
+      - name: FFmpeg i libheif dla Windowsa
+        if: steps.gotowe.outputs.cache-hit != 'true'
+        run: docker run --rm -v "$PWD:/repo" debian:bookworm-slim /repo/desktop/media_bez_gpl.sh windows /repo/media
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: media-windows
+          path: media
+          if-no-files-found: error
+          retention-days: 14
+
+  budowa:
+    needs: biblioteki
+    if: ${{ !github.event.repository.private }}
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      - name: Pliki z repozytorium bez zamiany końców wierszy
+        run: git config --global core.autocrlf false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          enable-cache: true
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: 22
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
+        with:
+          name: media-windows
+          path: media
+      - name: Instalator
+        env:
+          OPENKAMIL_MEDIA: media
+          OPENKAMIL_KANAL: ${{ inputs.kanal || (github.ref_name == 'windows-app' && 'test') || '' }}
+        run: ./desktop/buduj_windows.sh
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: OpenKamil-windows
+          path: |
+            desktop/dist/OpenKamil-windows.exe
+            desktop/dist/OpenKamil-windows.json
+          if-no-files-found: error
+          retention-days: 14
+
+  aplikacja:
+    needs: budowa
+    runs-on: windows-latest # świeża maszyna: bez bibliotek i narzędzi z budowy
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: 22
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
+        with:
+          name: OpenKamil-windows
+          path: instalator
+      - name: Instalacja, praca, aktualizacja i odinstalowanie na zwykłym koncie
+        run: |
+          mkdir -p /c/proba/wyniki /c/proba/tests/probki
+          cp -r desktop instalator /c/proba/
+          cp -r tests/probki/media /c/proba/tests/probki/
+          python -m pip install --quiet --no-deps --target 'C:\proba\biblioteki' websockets==17.4
+          python desktop/sprawdz_konto_windows.py --jednorazowa-maszyna --folder 'C:\proba' \
+            --dziennik 'C:\proba\wyniki\przebieg.log' --limit 2700 -- \
+            "$(python -c 'import sys; print(sys.executable)')" 'C:\proba\desktop\sprawdz_instalacje.py' \
+            --instalator 'C:\proba\instalator\OpenKamil-windows.exe' --opis 'C:\proba\instalator\OpenKamil-windows.json' \
+            --wyniki 'C:\proba\wyniki' --biblioteki 'C:\proba\biblioteki' \
+            --node "$(node -p process.execPath)"
+      - name: Dziennik Kamila
+        if: always()
+        run: tail -n 80 /c/proba/wyniki/kamil.log || true
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        if: always()
+        with:
+          name: windows-aplikacja
+          path: C:\proba\wyniki
+          retention-days: 14

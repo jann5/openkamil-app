@@ -39,7 +39,9 @@ WSZYSTKO, WSZEDZIE = "wszystko", "*"
 POLECENIA = "polecenia"  # „pytaj mnie przed każdym poleceniem”: sam sposób pracy, a nie jego skutek
 SKUTKI = (WYSYLKA, ZMIANA, USUWANIE, DOSTEP, SEKRETY, POLECENIA, WSZYSTKO)
 PUBLIKACJA = "publikacja"  # oddawanie treści jednemu obcemu serwisowi (obce_miejsce.py); żaden inny krok jej nie używa
-NARZEDZIA_POLECEN = frozenset({"mac_polecenie", "powloka_uruchom", "powloka_napisz", "kod_uruchom"})
+NARZEDZIA_POLECEN = frozenset(
+    {"mac_polecenie", "windows_polecenie", "powloka_uruchom", "powloka_napisz", "kod_uruchom"}
+)
 Z_RYZYKA = {
     zgody.R_LUDZIE: WYSYLKA,
     zgody.R_USUWANIE: USUWANIE,
