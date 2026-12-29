@@ -9,6 +9,7 @@ from __future__ import annotations
 import base64
 import contextlib
 import json
+import logging
 import os
 import shutil
 import subprocess
@@ -26,6 +27,8 @@ from openkamil.przegladarka.ladowanie import Ladowanie
 from openkamil.przegladarka.okienka import Okienka
 from openkamil.przegladarka.pobrania import Pobrania
 from openkamil.przegladarka.strona import wyrazenie
+
+log = logging.getLogger(__name__)
 
 PRZEGLADARKI = ("Google Chrome", "Microsoft Edge", "Brave Browser", "Chromium")
 BRAK = (
@@ -57,6 +60,8 @@ BRAK_WINDOWS = (
     "Chromium). Napisz człowiekowi, że wystarczy zainstalować jedną z nich."
 )
 PLIK_PORTU = "DevToolsActivePort"
+# Na wolnym komputerze z Windowsem pierwszy start po włączeniu trwa nieraz dłużej niż pół minuty.
+CZAS_STARTU_S = 90 if sys.platform == "win32" else 30
 PUSTA = "about:blank"
 STAN_STRONY = "[document.readyState, location.href]"
 NARYSUJ = (
@@ -191,6 +196,7 @@ class Przegladarka:
         self.dodatkowe = dodatkowe
         self.aktywna: str | None = None
         self._proces: subprocess.Popen | None = None
+        self._wstaje = False  # uruchomiona, ale jeszcze nie odpowiedziała
         self._port: int | None = None
         self._ws: str | None = None
         self.okienka = Okienka()
@@ -248,27 +254,47 @@ class Przegladarka:
         self._ws = self._port = None
         self.aktywna = None
         self._rozlacz_karty()
-        self.profil.mkdir(parents=True, exist_ok=True)
-        (self.profil / PLIK_PORTU).unlink(missing_ok=True)
-        self._proces = subprocess.Popen(  # noqa: S603 - stała ścieżka przeglądarki i stałe argumenty
-            self.argv(),
-            stdin=subprocess.DEVNULL,
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL,
-            **procesy.opcje(),  # okno zostaje otwarte (z sesją człowieka), gdy serwer się zatrzyma
-        )
-        koniec = time.monotonic() + 30
+        # Druga przeglądarka na tym samym profilu oddałaby start pierwszej i zgasła, a bez pliku portu nie byłoby jak się
+        # połączyć. Po nieudanym czekaniu czekamy więc dalej na tę samą, jeżeli jeszcze wstaje.
+        ponownie = self._wstaje and self._proces is not None and self._proces.poll() is None
+        if not ponownie:
+            self.profil.mkdir(parents=True, exist_ok=True)
+            (self.profil / PLIK_PORTU).unlink(missing_ok=True)
+            self._proces = subprocess.Popen(  # noqa: S603 - stała ścieżka przeglądarki i stałe argumenty
+                self.argv(),
+                stdin=subprocess.DEVNULL,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                **procesy.opcje(),  # okno zostaje otwarte (z sesją człowieka), gdy serwer się zatrzyma
+            )
+            self._wstaje = True
+        koniec = time.monotonic() + CZAS_STARTU_S
         while not self._z_pliku():
             if time.monotonic() > koniec:
+                port = "jest" if (self.profil / PLIK_PORTU).exists() else "brak"
+                log.warning(
+                    "przeglądarka nie odpowiada po %s s (ponownie: %s, plik portu: %s)", CZAS_STARTU_S, ponownie, port
+                )
+                if ponownie:  # zawieszona: następna próba ma zacząć od nowa, a nie trafić znów na nią
+                    self._porzuc()
                 raise BladPrzegladarki(
-                    "przeglądarka nie wystartowała w 30 s; spróbuj raz jeszcze tym samym narzędziem; gdy znowu się nie uda, napisz człowiekowi dokładnie ten błąd, bez zgadywania przyczyny"
+                    f"przeglądarka nie wystartowała w {CZAS_STARTU_S} s; spróbuj raz jeszcze tym samym narzędziem; gdy znowu się nie uda, napisz człowiekowi dokładnie ten błąd, bez zgadywania przyczyny"
                 )
             if self._proces.poll() is not None and not (self.profil / PLIK_PORTU).exists():
                 raise BladPrzegladarki(
                     "przeglądarka zamknęła się zaraz po starcie; spróbuj raz jeszcze tym samym narzędziem; gdy znowu się nie uda, napisz człowiekowi dokładnie ten błąd, bez zgadywania przyczyny"
                 )
             time.sleep(0.2)
+        self._wstaje = False
         self._pozwol_zapisywac()
+
+    def _porzuc(self) -> None:
+        """Zamknij naszą przeglądarkę, która nie wstała. Nikt w niej jeszcze nic nie zrobił."""
+        if self._proces is not None:
+            procesy.zakoncz(self._proces)
+            with contextlib.suppress(subprocess.TimeoutExpired):
+                self._proces.wait(5)
+        self._proces, self._wstaje = None, False
 
     def _pozwol_zapisywac(self) -> None:
         """Plik kliknięty na stronie zapisuje się w Pobrane/Kamil, a Kamil dostaje o nim notatkę (pobrania.py)."""
@@ -304,6 +330,7 @@ class Przegladarka:
                 self._proces.kill()
         self.pobrania.wylacz()
         self._ws = self._port = self._proces = self.aktywna = None
+        self._wstaje = False
 
     def _przegladarka(self, metoda: str, parametry: dict | None = None) -> dict:
         if self._ws is None:

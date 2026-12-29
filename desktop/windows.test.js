@@ -19,9 +19,24 @@ const ENV = { SystemDrive: 'C:', SystemRoot: 'C:\\Windows', ProgramFiles: 'C:\\P
 test('środowisko Kamila: to, czego potrzebuje system, bez kluczy i reszty z powłoki', () => {
   const s = w.srodowisko({ Path: 'C:\\x', SystemRoot: 'C:\\Windows', 'ProgramFiles(x86)': 'C:\\Program Files (x86)', PSModulePath: 'C:\\m', OneDrive: `${DOM}\\OneDrive`, OPENAI_API_KEY: 'sk-x', NODE_OPTIONS: '--inspect' });
   assert.deepEqual(s, {
-    PATH: 'C:\\x', SYSTEMROOT: 'C:\\Windows', 'PROGRAMFILES(X86)': 'C:\\Program Files (x86)', PSMODULEPATH: 'C:\\m', ONEDRIVE: `${DOM}\\OneDrive`,
+    PATH: 'C:\\x', SYSTEMROOT: 'C:\\Windows', 'PROGRAMFILES(X86)': 'C:\\Program Files (x86)', PSMODULEPATH: 'C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\Modules;C:\\m', ONEDRIVE: `${DOM}\\OneDrive`,
     OPENKAMIL_DYSK_FOLDERY: 'desktop',
   });
+});
+
+test('PowerShell szuka poleceń najpierw w modułach systemu, a modułów PowerShella 7 nie dostaje', () => {
+  const SYSTEM = 'C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\Modules';
+  const wynik = (PSModulePath, reszta = { SystemRoot: 'C:\\Windows' }) => w.srodowisko({ PSModulePath, ...reszta }).PSMODULEPATH;
+  const wspolne = 'C:\\Program Files\\WindowsPowerShell\\Modules';
+  // Tak ma zwykły człowiek z Eksploratora: Program Files przed systemem.
+  assert.equal(wynik(`${wspolne};C:\\WINDOWS\\system32\\WindowsPowerShell\\v1.0\\Modules\\`), `${SYSTEM};${wspolne}`);
+  // A tak po uruchomieniu z PowerShella 7; własne foldery zostają w swojej kolejności.
+  assert.equal(
+    wynik(`${DOM}\\Documents\\PowerShell\\Modules;C:\\Program Files\\PowerShell\\Modules;c:\\program files\\powershell\\7\\Modules;D:\\moje;;${wspolne};${SYSTEM};${DOM}\\Documents\\WindowsPowerShell\\Modules`),
+    `${SYSTEM};D:\\moje;${wspolne};${DOM}\\Documents\\WindowsPowerShell\\Modules`,
+  );
+  assert.equal(wynik('C:\\m', {}), 'C:\\m');
+  assert.equal(wynik(undefined), undefined);
 });
 
 test('koniec Kamila: najpierw prośba i czas na zapis, potem pomocnik, na końcu sam Kamil', () => {
@@ -272,10 +287,13 @@ test('prawdziwy Windows: Kamil dostaje prośbę o koniec i kończy zapis, choć 
   assert.ok(await czekaj(skasowany, 10_000), `po zamknięciu Kamila coś dalej trzyma jego folder (${system()})`);
 });
 
-test('prawdziwy Windows: PowerShell działa w środowisku, które dostaje Kamil', naWindowsie, () => {
+test('prawdziwy Windows: PowerShell działa w środowisku, które dostaje Kamil', naWindowsie, (t) => {
   const p = path.join(process.env.SystemRoot, 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
+  const start = Date.now();
   const r = spawnSync(p, ['-NoProfile', '-NonInteractive', '-Command', 'Write-Output ("ok " + (Get-Date).Year)'], { env: w.srodowisko(), encoding: 'utf8', timeout: 45_000, windowsHide: true });
-  assert.match(String(r.stdout), /^ok 20\d\d/, `kod ${r.status}, błąd ${r.error?.code}, ${system()}\n${r.stdout}\n${r.stderr}\nzmienne: ${Object.keys(w.srodowisko())}`);
+  const czas = `${Date.now() - start} ms, moduły: ${w.srodowisko().PSMODULEPATH}`;
+  t.diagnostic(`PowerShell: ${czas}`);
+  assert.match(String(r.stdout), /^ok 20\d\d/, `${czas}, kod ${r.status}, błąd ${r.error?.code}, ${system()}\n${r.stdout}\n${r.stderr}\nzmienne: ${Object.keys(w.srodowisko())}`);
 });
 
 test('prawdziwy Windows: katalog domowy wolno udostępnić, a dysku systemowego i Windowsa nie', naWindowsie, () => {
