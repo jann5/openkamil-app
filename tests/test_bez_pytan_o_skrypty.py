@@ -10,13 +10,13 @@ import pytest
 from openkamil import komputer, narzedzia, pamiec, szkice
 from openkamil import komputer_siec as ks
 from openkamil.__main__ import migruj
-from openkamil.ekran import karta_polecenia, skutek_polecenia
+from openkamil.ekran import karta_polecenia
 from openkamil.ekran import narzedzia_ekranu as ne
 from openkamil.jezyk_okna import wersja
 from openkamil.pamiec import Gdzie
 from openkamil.rozmowa.model import Miejsce
 
-from .system import NA_WINDOWS, TYLKO_POWLOKA_MACA, dom_czlowieka
+from .system import NA_WINDOWS, TYLKO_POWLOKA_MACA, dom_czlowieka, stare_pliki
 from .test_komputer_siec import _pobierz, serwer  # noqa: F401  (fixture)
 from .test_siec_za_zgoda import _na
 
@@ -34,7 +34,7 @@ def srodowisko(monkeypatch):
     monkeypatch.setattr(ne, "wlaczone", lambda: True)
     monkeypatch.setattr(ne, "dostepne_dla", lambda _p: True, raising=False)
     monkeypatch.setattr(komputer, "dostepny", lambda: True)
-    monkeypatch.setattr(skutek_polecenia, "_z_tego_zadania", lambda _stan, _od: False)
+    stare_pliki(monkeypatch)
 
 
 @pytest.fixture

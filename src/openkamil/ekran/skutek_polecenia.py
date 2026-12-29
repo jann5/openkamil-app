@@ -203,7 +203,7 @@ def _usuwane(
     folder: Path | None,
     stare: list[str] | None = None,
     *,
-    wlasne: Callable[[Path, datetime], bool] = _z_tego_zadania,
+    wlasne: Callable[[Path, datetime], bool] | None = None,
     odtwarzalne: bool = True,
 ) -> list[_Grupa]:
     """`wlasne`: jak poznać rzecz z tego zadania. `odtwarzalne`: czy foldery w rodzaju node_modules idą bez pytania."""
@@ -215,7 +215,7 @@ def _usuwane(
         if ".." not in s and any(pelna == n or pelna.startswith(n + "/") for n in nowe):
             continue
         if od is not None and (stan := _w_folderze(folder, s)):
-            if wlasne(stan, od):
+            if (wlasne or _z_tego_zadania)(stan, od):
                 continue
         if stare is not None:
             stare.append(s)

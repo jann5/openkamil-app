@@ -95,9 +95,18 @@ def _srodowisko(czytanie: bool) -> dict[str, str]:
         system = env.get("SystemRoot") or env.get("SYSTEMROOT") or r"C:\Windows"
         sciezka = next((k for k in env if k.upper() == "PATH"), "PATH")
         env[sciezka] = ";".join([rf"{system}\System32", system, env.get(sciezka, "")])
-        if czytanie:
-            dom = PureWindowsPath(Path.home())
-            env |= {"USERPROFILE": str(dom), "HOMEDRIVE": dom.drive, "HOMEPATH": str(dom)[len(dom.drive) :]}
+        # `~` i `$HOME` w PowerShellu mają prowadzić tam, gdzie patrzy Kamil. Firmowy komputer bywa ustawiony inaczej:
+        # USERPROFILE na C:, a HOMEDRIVE i HOMEPATH, z których bierze je PowerShell, na dysku sieciowym.
+        dom, firmowy = PureWindowsPath(Path.home()), env.get("HOMEDRIVE", "") + env.get("HOMEPATH", "")
+        env |= {"USERPROFILE": str(dom), "HOMEDRIVE": dom.drive, "HOMEPATH": str(dom)[len(dom.drive) :]}
+        if (
+            not czytanie
+            and firmowy
+            and "HOME" not in env
+            and PureWindowsPath(firmowy) != dom
+            and os.path.isdir(firmowy)
+        ):
+            env["HOME"] = firmowy  # Git trzyma tam ustawienia i klucze; bez tego szukałby ich w folderze z C:
     return env
 
 

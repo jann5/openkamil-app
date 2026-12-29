@@ -500,7 +500,7 @@ class Uslugi:
         if tresc is not None:
             naglowki["Content-Type"] = "application/json"
         polaczenie = http.client.HTTPConnection(a.hostname or "", a.port or 443)
-        polaczenie.sock = self._polacz(p, z_kluczem, cel)
+        polaczenie.sock = p.do_czytania(self._polacz(p, z_kluczem, cel))
         p._licz(len(tresc or b"") + len(z_kluczem))
         polaczenie.request(metoda, (a.path or "/") + (f"?{a.query}" if a.query else ""), tresc, naglowki)
         r = polaczenie.getresponse()

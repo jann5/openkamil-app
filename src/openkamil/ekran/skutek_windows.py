@@ -8,6 +8,7 @@ treści nie widać, co zrobi. Opis od modelu niczego tu nie zmienia.
 
 from __future__ import annotations
 
+import os
 import re
 from datetime import datetime
 from pathlib import Path
@@ -65,6 +66,15 @@ _REJESTR = re.compile(r"^(?:[\w.]+/)?(?:registry::|hk(?:cu|lm|cr|u|cc):|hkey_)",
 # Miejsca, których z samego tekstu nie da się znaleźć na dysku: zmienna cmd, certyfikaty i inne „dyski” PowerShella,
 # litera dysku bez „/”. Tego, że „nie ma tam pliku”, nie wolno wtedy brać za „nie ma czego stracić”.
 _NIEPEWNE = re.compile(r"%[^%/]+%|![^!/]+!|::|^[^/:]{2,}:|^[a-z]:(?!/)", re.I)
+# Skrypt sam zmienia, dokąd prowadzi `~`, `$HOME`, `$env:USERPROFILE` albo folder tymczasowy.
+_ZMIENIA_DOM = re.compile(
+    r"\$\{?(?:env:(?:userprofile|home\w*|te?mp)|home)\}?\s*[-+*/?]*=(?!=)|(?<![${\w])env:[\\/]*(?:userprofile|home\w*|te?mp)\b|"
+    r"\bset\s+[\"']?(?:userprofile|home\w*|te?mp)=|"
+    rf"{_PRZED}(?:set-variable|sv|new-variable|nv)\s[^\n;]*\bhome\b|setenvironmentvariable|\.home\s*=(?!=)",
+    re.I,
+)
+# Tu `~` rozwija cmd (wcale) albo program z Gita (z HOME), a nie PowerShell.
+_NIE_POWERSHELL = re.compile(rf"{_PRZED}cmd(?:\.exe)?[\"']?\s|\.exe$", re.I)
 _WYLACZA = re.compile(rf"{_PRZED}(?:stop-computer|restart-computer|shutdown|logoff)(?![\w-])|win32shutdown", re.I)
 _ADMIN = re.compile(rf"-verb[\s:]+[\"']?runas\b|{_PRZED}(?:runas|gsudo|sudo|psexec\w*)(?:\.exe)?\s", re.I)
 _ZABEZPIECZENIA = re.compile(
@@ -145,8 +155,12 @@ def _prosty(s: str) -> str:
         s,
     )
     s = re.sub(r"\$\{?(\w+)\}?(?!\w|:|\s*=(?!=))", lambda m: zmienne.get(m[1].casefold(), m[0]), s)
+    if _ZMIENIA_DOM.search(s):
+        return s
     dom = str(Path.home())
-    s = re.sub(r"\$\{?(?:env:(?:userprofile|home)|home)\}?(?!\w)|%userprofile%", lambda _: dom, s, flags=re.I)
+    s = re.sub(r"\$\{?(?:env:userprofile|home)\}?(?!\w)|%userprofile%", lambda _: dom, s, flags=re.I)
+    if os.path.normcase(os.environ.get("HOME", "")) == os.path.normcase(dom):  # Windows sam jej nie ma, a Git Bash tak
+        s = re.sub(r"\$\{?env:home\}?(?!\w)", lambda _: dom, s, flags=re.I)
     return re.sub(r"\$\{?env:te?mp\}?(?!\w)|%te?mp%", "$TMPDIR", s, flags=re.I)
 
 
@@ -184,6 +198,11 @@ def _sciezki(t: str) -> list[str]:
         elif not re.match(r"[0-9*]?>|/[a-z](?::\w+)?$|[$](?:null|true|false)$", x, re.I) and (g := _goly(x)):
             wynik.append(g)
     return wynik
+
+
+def _bez_domu(sciezki: list[str]) -> list[str]:
+    """Ścieżki od `~` tam, gdzie nie rozwija go PowerShell: nie wiadomo, dokąd prowadzą."""
+    return ["$?/" + x[1:].lstrip("/") if x.startswith("~") else x for x in sciezki]
 
 
 def _ustawienia(z: sp._Zbior, co: list[str]) -> None:
@@ -229,6 +248,8 @@ def _usuwanie(z: sp._Zbior, kawalki: list[str], od: datetime | None) -> None:
         for m in (*_USUWA.finditer(k), *_CZYSCI.finditer(k)):
             reszta = re.split(r"[|&]|(?<=\s)\)", k[m.end() :], maxsplit=1)[0]
             sciezki = _sciezki(reszta)
+            if _NIE_POWERSHELL.search(k[: m.end()]):
+                sciezki = _bez_domu(sciezki)
             z_potoku = "|" in k[: m.start()] or k[m.start()] == "|"
             if (not sciezki and z_potoku) or (sciezki and all(_OBECNY.search(x) for x in sciezki)):
                 # „Get-ChildItem X | Remove-Item” kasuje to, co jest w X; „% { Remove-Item $_ }” też
@@ -248,7 +269,7 @@ def _usuwanie(z: sp._Zbior, kawalki: list[str], od: datetime | None) -> None:
             if re.search(r"sendtorecyclebin", m[0], re.I):
                 continue
             if _PLIKI_Z_NAPISOW.search(k[max(0, m.start() - 40) : m.end()]):
-                _kasuj(z, [_goly(x) for x in _NAPIS.findall(m[2])] or ["$?/"], od)
+                _kasuj(z, _bez_domu([_goly(x) for x in _NAPIS.findall(m[2])]) or ["$?/"], od)
             else:
                 z.dodaj(
                     R_USUWANIE, "usuwa coś w programie", ("?",), pytanie="Usunąć to w programie na Twoim komputerze?"
@@ -440,7 +461,7 @@ def przejrzyj(polecenie: str, od: datetime | None = None) -> sp._Zbior:
     t = _prosty(polecenie)
     if re.search(rf"{_PRZED}(?:set-location|push-location|cd|chdir|sl|pushd)(?![\w-])|currentdirectory", t, re.I):
         z.folder = None  # nie wiadomo, w którym folderze polecenie teraz stoi
-    if wlasne_windows.STARE_POD_NOWA_NAZWA.search(t):
+    if wlasne_windows.STARE_POD_NOWA_NAZWA.search(t) or _ZMIENIA_DOM.search(t):
         od, z.przenosi = None, True  # pod tą ścieżką, także wśród plików tymczasowych, może leżeć stara rzecz
     kawalki = _kawalki(t)
     _obcy(z, t, kawalki)

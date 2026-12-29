@@ -1,7 +1,9 @@
 """Sieć lokalna i inne porty dla komputera Kamila: tylko po kliknięciu właściciela, nigdy metadane chmury ani porty
 samego Kamila (raport kagańców, punkt 18)."""
 
+import http.client
 import socket
+import ssl
 import sys
 import threading
 import time
@@ -13,7 +15,7 @@ from openkamil import komputer_siec as ks
 from openkamil.__main__ import migruj
 from openkamil.pamiec import Gdzie
 
-from .system import NA_WINDOWS
+from .test_klucz_w_programie import _certyfikat
 from .test_komputer_siec import _pobierz, serwer  # noqa: F401  (fixture)
 
 GDZIE = Gdzie("wlasciciel", "slack:T1", autor="UANIA")
@@ -298,6 +300,110 @@ def test_nieczytelne_zgody_to_brak_zgody(echo):
         s.close()
 
 
+def _koniec_odczytu(czytaj):
+    """Odczyt po cofnięciu zgody kończy się zaraz i bez danych: Mac i Linux oddają pusty, Windows błąd zamknięcia."""
+    start = time.monotonic()
+    try:
+        dane = czytaj()
+    except TimeoutError:
+        return False
+    except OSError:
+        dane = b""
+    return dane == b"" and time.monotonic() - start < 3
+
+
+@pytest.fixture(params=["ten system", "shutdown nie budzi"])
+def budzenie(request, monkeypatch):
+    """Drugi wariant to Windows: `shutdown` nie budzi odczytu, który czeka, dopóki druga strona się nie rozłączy."""
+    if request.param != "ten system":
+        monkeypatch.setattr(ks, "KROK_S", 0.1)
+        monkeypatch.setattr(socket.socket, "shutdown", lambda *_: None, raising=False)
+
+
+@pytest.fixture
+def milczek():
+    """Usługa, która po końcu połączenia sama się nie rozłącza: oddaje przyjęte gniazdo testowi."""
+    with socket.create_server(("127.0.0.1", 0)) as s:
+        s.settimeout(5)
+        yield s
+
+
+def test_cofniecie_nie_czeka_az_druga_strona_sie_rozlaczy(budzenie, milczek):
+    port = milczek.getsockname()[1]
+    zgody = {f"localhost:{port}"}
+    with ks.Posrednik(rozwiaz=_na("127.0.0.1"), dozwolone=lambda: set(zgody)) as p:
+        s = _tunel(p, f"localhost:{port}")
+        usluga, _ = milczek.accept()
+        with s, usluga:
+            s.sendall(b"ping")
+            assert usluga.recv(10) == b"ping"
+            zgody.clear()
+            assert _koniec_odczytu(lambda: s.recv(10)), "program ma od razu dostać koniec"
+            assert not _odbija(s)
+            koniec = time.monotonic() + 3
+            while (p._cofniete or p._otwarte) and time.monotonic() < koniec:
+                time.sleep(0.01)
+            assert not p._cofniete and not p._otwarte
+
+
+@pytest.mark.parametrize("tls", [False, True], ids=["zwykłe", "szyfrowane"])
+@pytest.mark.parametrize("cofnij", [False, True], ids=["zgoda trwa", "cofnięta"])
+def test_odpowiedz_uslugi_z_kluczem(budzenie, milczek, tmp_path, tls, cofnij):
+    """Ta sama droga, którą idzie zapytanie z kluczem: wolna odpowiedź dochodzi cała, a po cofnięciu urywa się zaraz."""
+    port = milczek.getsockname()[1]
+    zgody, dalej = {f"localhost:{port}"}, threading.Event()
+    if tls:
+        pem = _certyfikat(tmp_path)
+        serwerowy, kliencki = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER), ssl.create_default_context(cafile=str(pem))
+        serwerowy.load_cert_chain(pem)
+
+    def usluga():
+        c, _ = milczek.accept()
+        c = serwerowy.wrap_socket(c, server_side=True) if tls else c
+        with c:
+            c.recv(4096)
+            c.sendall(b"HTTP/1.1 200 OK\r\nContent-Length: 10\r\nConnection: close\r\n\r\npocz")
+            if cofnij:
+                dalej.wait(20)
+                return
+            time.sleep(0.5)  # kilka kroków czekania bez danych
+            c.sendall(b"koniec")
+
+    t = threading.Thread(target=usluga, daemon=True)
+    t.start()
+    with ks.Posrednik(rozwiaz=_na("127.0.0.1"), dozwolone=lambda: set(zgody)) as p:
+        s, _ = p._polacz("localhost", port, "https")
+        if tls:
+            s = p._otwarte_gniazdo(kliencki.wrap_socket(s, server_hostname="sklep.example"), zamiast=s)
+        polaczenie = http.client.HTTPConnection("localhost", port)
+        polaczenie.sock = p.do_czytania(s)
+        polaczenie.request("GET", "/")
+        r = polaczenie.getresponse()
+        assert r.read1(4) == b"pocz"
+        if cofnij:
+            zgody.clear()
+            assert _koniec_odczytu(lambda: r.read1(10)) and p.odmowy
+        else:
+            assert r.read() == b"koniec"
+        dalej.set()
+        s.close()
+        p._zapomnij(s)
+        assert not p._za_zgoda and not p._otwarte and not p._cofniete
+    t.join(5)
+
+
+def test_dlugi_brak_ruchu_dalej_konczy_polaczenie(budzenie, milczek):
+    port = milczek.getsockname()[1]
+    zgoda = frozenset({f"localhost:{port}"})
+    with ks.Posrednik(rozwiaz=_na("127.0.0.1"), dozwolone=zgoda, bez_ruchu_s=0.4) as p:
+        s = _tunel(p, f"localhost:{port}")
+        assert _koniec_odczytu(lambda: s.recv(10))
+        s.close()
+        s, _ = p._polacz("localhost", port, "https")
+        with s, pytest.raises(TimeoutError):
+            p._czytaj(s, 10)
+
+
 def test_szyfrowane_polaczenie_z_kluczem_tez_sie_zamyka():
     """Połączenie z kluczem zmienia się po drodze w szyfrowane: zgoda idzie za nim, a nie zostaje przy starym."""
     cel = socket.create_server(("127.0.0.1", 0))
@@ -312,12 +418,7 @@ def test_szyfrowane_polaczenie_z_kluczem_tez_sie_zamyka():
         assert usluga.recv(10) == b"ping" and list(p._za_zgoda) == [nowe] and s not in p._otwarte
         zgody.clear()
         assert usluga.recv(10) == b"", "usługa po drugiej stronie ma dostać koniec połączenia"
-        # U nas gniazdo jest zamknięte w obie strony: Mac i Linux oddają wtedy pusty odczyt, Windows błąd 10058.
-        if NA_WINDOWS:
-            with pytest.raises(BrokenPipeError):
-                nowe.recv(10)
-        else:
-            assert nowe.recv(10) == b""
+        assert _koniec_odczytu(lambda: p._czytaj(nowe, 10))
         with pytest.raises(BrokenPipeError):
             nowe.sendall(b"x")
         nowe.close()

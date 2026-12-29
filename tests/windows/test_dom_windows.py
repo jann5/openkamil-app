@@ -1,0 +1,76 @@
+"""`~` i `$HOME` na prawdziwym Windowsie: PowerShell kasuje dokładnie tam, gdzie Kamil sprawdził, czyje to jest.
+
+Bez podmian w programie: prawdziwy folder w prawdziwych Dokumentach tego konta, o niepowtarzalnej nazwie."""
+
+from __future__ import annotations
+
+import os
+import shutil
+import sys
+import uuid
+from datetime import UTC, datetime
+from pathlib import Path
+from types import SimpleNamespace
+
+import pytest
+
+from openkamil import narzedzia
+from openkamil.ekran import windows_apki as wa
+from openkamil.zgody import R_USUWANIE
+
+pytestmark = pytest.mark.skipif(sys.platform != "win32", reason="prawdziwy Windows")
+
+POLECENIA = (
+    r"rm -rf ~/Documents/{}",
+    r"Remove-Item ~\Documents\{} -Recurse -Force",
+    r"Remove-Item $HOME\Documents\{} -Recurse -Force",
+    r'Remove-Item "$env:USERPROFILE\Documents\{}" -Recurse -Force',
+)
+
+
+@pytest.fixture
+def klienci():
+    f = Path.home() / "Documents" / f"klienci-{uuid.uuid4().hex[:12]}"
+    f.mkdir(parents=True)
+    (f / "umowa.txt").write_text("x", encoding="utf-8")
+    yield f
+    shutil.rmtree(f, ignore_errors=True)
+
+
+@pytest.fixture(params=["zwykły komputer", "dom na dysku sieciowym"])
+def komputer(request, tmp_path, monkeypatch):
+    """Na firmowym komputerze HOMEDRIVE i HOMEPATH prowadzą gdzie indziej niż USERPROFILE."""
+    if request.param != "zwykły komputer":
+        naped, reszta = os.path.splitdrive(str(tmp_path))
+        monkeypatch.setenv("HOMEDRIVE", naped)
+        monkeypatch.setenv("HOMEPATH", reszta)
+
+
+def _ryzyko(polecenie: str) -> frozenset[str]:
+    """Ocena tak, jak liczy ją narzędzie, dla zadania, które zaczyna się teraz."""
+    n = next(x for x in narzedzia.NARZEDZIA if x.nazwa == "windows_polecenie")
+    return n.skutek(SimpleNamespace(start=datetime.now(UTC)), {"polecenie": polecenie}).ryzyko
+
+
+@pytest.mark.parametrize("wzor", POLECENIA)
+def test_stary_folder_z_dokumentow_ma_karte(komputer, klienci, wzor):
+    assert _ryzyko(wzor.format(klienci.name)) == {R_USUWANIE}
+    assert _ryzyko(wzor.format("nie-ma-" + klienci.name)) == frozenset()
+
+
+@pytest.mark.parametrize("czytanie", [True, False])
+def test_powershell_rozumie_dom_tak_jak_kamil(komputer, czytanie):
+    skrypt = "(Resolve-Path ~).ProviderPath; $HOME; $env:USERPROFILE"
+    if not czytanie:
+        skrypt += "; powershell -NoProfile -Command '(Resolve-Path ~).ProviderPath; $HOME'"
+    w = wa.uruchom(skrypt, sekundy=60, czytanie=czytanie)
+    assert w.ok, w
+    miejsca = w.wyjscie.splitlines()
+    assert len(miejsca) == (3 if czytanie else 5), w
+    assert {os.path.normcase(x.strip()) for x in miejsca} == {os.path.normcase(str(Path.home()))}
+
+
+@pytest.mark.parametrize("wzor", POLECENIA[1:])
+def test_kasuje_ten_folder_o_ktory_pytala_karta(komputer, klienci, wzor):
+    w = wa.uruchom(wzor.format(klienci.name), sekundy=60)
+    assert w.ok and not klienci.exists(), w

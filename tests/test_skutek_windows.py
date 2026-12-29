@@ -14,6 +14,7 @@ import pytest
 from openkamil import zgody
 from openkamil.ekran import karta_polecenia, skutek_polecenia, skutek_windows, wlasne_windows
 from openkamil.zgody import R_DOSTEP, R_LUDZIE, R_SEKRETY, R_USUWANIE
+from tests.system import dom_czlowieka, stare_pliki
 
 
 def ryzyko(polecenie: str, od: datetime | None = None) -> set[str]:
@@ -130,6 +131,72 @@ def test_wlasny_plik_z_tego_zadania_mozna_usunac(tmp_path, zwykly_folder):
     assert ryzyko(f"Remove-Item '{p}'", teraz + timedelta(minutes=1)) == {R_USUWANIE}
     # Pod tą samą nazwą może już leżeć przeniesiona stara rzecz.
     assert ryzyko(f"Move-Item stary.txt '{p}' -Force; Remove-Item '{p}'", teraz - timedelta(minutes=1)) == {R_USUWANIE}
+
+
+# --- `~` i `$HOME` prowadzą tam, gdzie patrzy Kamil, albo jest karta ---------------------------------------------------
+Z_DOMU = """Remove-Item ~\\Documents\\{} -Recurse -Force
+rm -rf ~/Documents/{}
+Remove-Item $HOME\\Documents\\{} -Recurse
+Remove-Item "$env:USERPROFILE\\Documents\\{}" -Recurse
+$p = '~\\Documents\\{}'; Remove-Item $p -Recurse
+powershell -NoProfile -Command "Remove-Item ~\\Documents\\{} -Recurse"
+cmd /c rd /s /q "%USERPROFILE%\\Documents\\{}\"""".splitlines()
+
+
+@pytest.mark.parametrize("wzor", Z_DOMU)
+def test_stary_folder_z_dokumentow_ma_karte(tmp_path, monkeypatch, zwykly_folder, wzor):
+    """Prawdziwy folder na dysku i prawdziwe sprawdzenie, czyj jest; bez karty znika tylko to, czego nie ma."""
+    (dom_czlowieka(monkeypatch, tmp_path) / "Documents/klienci").mkdir(parents=True)
+    od = datetime.now(UTC)
+    assert R_USUWANIE in ryzyko(wzor.replace("{}", "klienci"), od)
+    assert ryzyko(wzor.replace("{}", "nie-ma-mnie"), od) == set()
+
+
+@pytest.mark.parametrize(
+    "polecenie",
+    [
+        "$env:USERPROFILE = 'D:\\Firma'; Remove-Item $env:USERPROFILE\\faktury -Recurse",
+        "$env:HOMEPATH = '\\Firma'; powershell -Command 'Remove-Item ~\\faktury -Recurse'",
+        "${env:HOMEDRIVE}='H:'; powershell -Command 'Remove-Item ~\\faktury'",
+        "$env:TEMP = 'D:\\Firma'; Remove-Item $env:TEMP\\* -Recurse",
+        "Set-Item env:TEMP 'D:\\Firma'; Remove-Item \"$env:TEMP\\faktury\" -Recurse",
+        "[Environment]::SetEnvironmentVariable('USERPROFILE', 'D:\\Firma'); Remove-Item $env:USERPROFILE\\faktury",
+        "Set-Variable HOME 'D:\\Firma' -Force; Remove-Item $HOME\\faktury",
+        "(Get-PSProvider FileSystem).Home = 'D:\\Firma'; Remove-Item ~\\faktury -Recurse",
+        'cmd /c "set TEMP=D:\\Firma&& del /q %TEMP%\\faktury"',
+        "cmd /c rm -rf ~/faktury",
+        "rm.exe -rf ~/faktury",
+        "[IO.File]::Delete('~\\faktury')",
+        "bash -c 'rm -rf ~/faktury'",
+        "wsl rm -rf ~/faktury",
+    ],
+)
+def test_dom_ktory_moze_prowadzic_gdzie_indziej_ma_karte(tmp_path, monkeypatch, polecenie):
+    """Tych plików tu nie ma, ale powłoka może ich szukać w innym miejscu niż Kamil: to nie jest „nie ma czego stracić”."""
+    dom_czlowieka(monkeypatch, tmp_path)
+    assert R_USUWANIE in ryzyko(polecenie, datetime.now(UTC))
+
+
+def test_zmienna_home_liczy_sie_tylko_gdy_prowadzi_do_domu(tmp_path, monkeypatch, zwykly_folder):
+    """`$env:HOME` na Windowsie zwykle nie ma, a z Git Basha bywa inne niż folder człowieka."""
+    dom_czlowieka(monkeypatch, tmp_path / "dom")
+    monkeypatch.setattr(skutek_windows.Path, "home", lambda: tmp_path / "dom")
+    od, polecenie = datetime.now(UTC), "Remove-Item $env:HOME\\nie-ma-mnie -Recurse"
+    assert ryzyko(polecenie, od) == set()
+    monkeypatch.setenv("HOME", str(tmp_path / "git"))
+    assert ryzyko(polecenie, od) == {R_USUWANIE}
+    monkeypatch.delenv("HOME")
+    assert ryzyko(polecenie, od) == {R_USUWANIE}
+
+
+def test_udawane_stare_pliki_dzialaja_w_ocenie_obu_systemow(tmp_path, monkeypatch):
+    """Bez tego testy zgód na jednym z systemów cicho sprawdzałyby co innego: „nie ma takiego folderu” zamiast karty."""
+    dom_czlowieka(monkeypatch, tmp_path)
+    od, polecenie = datetime.now(UTC), "rm -rf ~/Documents/nie-ma-mnie"
+    oceny = (skutek_polecenia.skutek, skutek_windows.skutek)
+    assert [set(o(polecenie, od).ryzyko) for o in oceny] == [set(), set()]
+    stare_pliki(monkeypatch)
+    assert [set(o(polecenie, od).ryzyko) for o in oceny] == [{R_USUWANIE}, {R_USUWANIE}]
 
 
 # --- „to zrobiło samo zadanie” musi być pewne, inaczej karta ----------------------------------------------------------

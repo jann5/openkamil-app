@@ -214,6 +214,25 @@ def test_programy_windowsa_przed_plikami_gita(ps, monkeypatch, polecenie):
     assert env["PATH"].split(";")[:3] == [r"C:\Windows\System32", r"C:\Windows", r"C:\Program Files\Git\usr\bin"]
 
 
+@pytest.mark.parametrize("czytanie", [True, False])
+def test_dom_w_powershellu_ten_sam_co_u_kamila(tmp_path, monkeypatch, czytanie):
+    """Firmowy komputer z domem na dysku sieciowym: PowerShell bierze `~` z HOMEDRIVE i HOMEPATH, a Kamil z USERPROFILE."""
+    firmowy = tmp_path / "siec"
+    firmowy.mkdir()
+    naped, reszta = os.path.splitdrive(str(firmowy))
+    monkeypatch.setattr(wa.sys, "platform", "win32")
+    monkeypatch.setattr(wa.Path, "home", lambda: "C:\\Users\\Ania")
+    for k, v in {"USERPROFILE": "C:\\Users\\Ania", "HOMEDRIVE": naped or "", "HOMEPATH": reszta}.items():
+        monkeypatch.setenv(k, v)
+    monkeypatch.delenv("HOME", raising=False)
+    env = wa._srodowisko(czytanie)
+    assert (env["USERPROFILE"], env["HOMEDRIVE"], env["HOMEPATH"]) == ("C:\\Users\\Ania", "C:", "\\Users\\Ania")
+    # Git bez HOME szuka ustawień i kluczy w dawnym HOMEDRIVE i HOMEPATH: przy pracy ma je dalej znaleźć.
+    assert env.get("HOME") == (None if czytanie else str(firmowy))
+    monkeypatch.setenv("HOME", "C:\\git")
+    assert wa._srodowisko(czytanie)["HOME"] == "C:\\git"
+
+
 def test_polityka_firmy_i_brak_powershella(ps, monkeypatch):
     ps.odpowiedz({"polityka": True})
     t = nie_wyszlo("Get-Process", ruszylo=False)

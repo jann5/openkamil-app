@@ -15,6 +15,7 @@ from openkamil.ekran import skutek_polecenia
 from openkamil.jezyk_okna import wersja
 from openkamil.pamiec import Gdzie
 from openkamil.rozmowa.model import Miejsce
+from tests.system import stare_pliki
 
 OSOBA = "slack:T1:U_WL"
 GDZIE = Gdzie(pamiec.WLASCICIEL, "slack:T1")
@@ -27,10 +28,10 @@ def baza():
 
 
 @pytest.fixture(autouse=True)
-def stare_pliki(request, monkeypatch):
+def pliki_sprzed_zadania(request, monkeypatch):
     """Ścieżki z tych testów mają udawać pliki, które leżały na komputerze przed zadaniem."""
     if "wlasnych_plikow" not in request.node.name:
-        monkeypatch.setattr(skutek_polecenia, "_z_tego_zadania", lambda _stan, _od: False)
+        stare_pliki(monkeypatch)
 
 
 # --- każde narzędzie mówi, jaki ma skutek -----------------------------------------------------------------------------
