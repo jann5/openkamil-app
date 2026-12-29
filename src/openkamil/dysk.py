@@ -30,6 +30,7 @@ from openkamil import (
     pliki,
     przeczytane,
     roznica,
+    sciezki,
     szkice,
     tabela,
     trafnosc,
@@ -1082,7 +1083,7 @@ _cofanie = threading.Lock()
 
 def _klucz(f: Path | str) -> str:
     """Jedna nazwa dla dysku Maca: wielkość liter i zapis polskich znaków nie robią drugiego pliku."""
-    if dysk_windows.jest():
+    if str(f) and (dysk_windows.jest() or sciezki.windows()):  # Path z pustego tekstu zrobiłby „.”, czyli jakiś folder
         # Path ujednolica ukośniki, a dalej wszystkie są w jedną stronę: po „/” zgody dzielą ścieżkę na foldery.
         f = dysk_windows.krotka(Path(f)).replace("\\", "/")
     return unicodedata.normalize("NFC", str(f)).casefold()

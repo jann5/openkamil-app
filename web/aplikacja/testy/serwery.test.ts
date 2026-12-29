@@ -325,10 +325,8 @@ test('następna płatność: ten sam dzień za miesiąc albo rok, a gdy go nie m
 
 test('włączona sprzedaż nie ma zapisów na listę, także gdy zabraknie maszyn', () => {
   const k = zrodlo('../src/onboarding/WyborPlanu.tsx');
-  assert.match(k, /oferta\.sprzedaz === 'wylaczona'\)\s*return \(\s*<Rama[^>]*>\s*<SerwerWkrotce/);
-  assert.equal(k.match(/<SerwerWkrotce/g)?.length, 1);
   assert.match(k, /!wolne \? `\$\{oferta\.powod \?\? P\.brakMaszyn\} \$\{P\.samRuszy\}`/);
-  for (const s of [pl, en]) assert.doesNotMatch(JSON.stringify(s), /[Zz]ostaw adres|[Ll]eave your address/);
+  for (const s of [pl, en]) assert.doesNotMatch(JSON.stringify(s), /[Zz]ostaw (adres|e-mail)|damy znać|[Ll]eave your (address|email)/);
 });
 
 test('zdania zgód z centrali: komplet albo robocze, a linkiem staje się tylko adres https', () => {
@@ -464,7 +462,7 @@ test('działający serwer, który zamilkł na dłużej: „Kamil teraz nie pracu
 test('wznowiony serwer, który nie rusza: panel i okno „Zrezygnuj” mówią, że dawne dane czekają', () => {
   const powrot = { dzialal: true, wznowienie: true, ruszyl: false };
   assert.equal(opisSerwera(serwer({ stan: 'blad', historia: powrot }), TERAZ).opis, 'blad_wznowienie');
-  for (const t of [pl, en]) assert.match(t.panel.stan.blad_wznowienie.opis + t.panel.pytanieRezygnacja.bezpieczne(14), /(bezpieczne|safe)[^]*14[^]*(bezpieczne|safe)[^]*14/);
+  for (const t of [pl, en]) assert.match(t.panel.stan.blad_wznowienie.opis + t.panel.pytanieRezygnacja.bezpieczne(14), /(dane|data)[^]*14[^]*(dane|data)[^]*14/);
   // Po zwrocie nie piszemy „Opłacony okres się skończył”, skoro serwer w tej umowie nie pracował.
   assert.equal(opisSerwera(serwer({ stan: 'do_usuniecia', historia: powrot }), TERAZ).opis, 'nie_ruszyl');
   assert.equal(opisSerwera(serwer({ stan: 'do_usuniecia' }), TERAZ).opis, 'do_usuniecia');

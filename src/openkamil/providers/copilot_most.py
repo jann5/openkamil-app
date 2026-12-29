@@ -36,6 +36,8 @@ from copilot.session_events import (
 
 SERWER = "kamil"
 CO_ILE_PING_S = 20.0  # program, który padł w trakcie pracy, nie kończy tury sam: sprawdzamy, czy żyje
+# Bez tego program zapisuje dłuższy wynik (już od ok. 30 kB) do pliku w /tmp, a zamknięty model go nie przeczyta.
+MAKS_WYNIK = 1_000_000
 CZAS_NARZEDZIA_MS = 660_000  # tyle co u pozostałych: polecenie na Macu i czekanie trwają do 10 min
 _BRAK_LOGOWANIA = "To konto Copilot nie jest zalogowane."
 
@@ -192,7 +194,10 @@ async def praca(klient: CopilotClient, z: dict) -> int:
         client_name=SERWER,
         working_directory=z["katalog"],
         permissions={"on_request": tura.zgoda},
-        tools={"available_tools": [f"mcp:{SERWER}-{n}" for n in z["narzedzia"]] if serwery else []},
+        tools={
+            "available_tools": [f"mcp:{SERWER}-{n}" for n in z["narzedzia"]] if serwery else [],
+            "large_output": {"max_size_bytes": MAKS_WYNIK},
+        },
         events={"streaming": False, "on_event": tura.zdarzenie},
         mcp={"servers": serwery},
         enable_config_discovery=False,

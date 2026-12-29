@@ -23,3 +23,11 @@ export function pozycje(karty: readonly number[], rozmowy: readonly Rozmowa[]): 
   }
   return lista;
 }
+
+const slowa = (t: string) => t.toLowerCase().split(/[\s?!.,:;„”“"()]+/u).filter(Boolean);
+
+/** Czy opis karty mówi coś, czego nie ma w tytule. Kwota albo odbiorca, których tytuł nie podaje, zawsze zostają na karcie. */
+export function mowiWiecej(opis: string, tytul: string): boolean {
+  const znane = new Set(slowa(tytul));
+  return slowa(opis).some((s) => !znane.has(s));
+}

@@ -205,7 +205,10 @@ class ClaudeAdapter(ProviderAdapter):
         if t == "system":
             sub = j.get("subtype")
             if sub == "init":
-                return [Event("session", data={"session_id": sid, "model": j.get("model")}, session_id=sid)]
+                # Program sam mówi, jakie narzędzia ma model; bez tego rozstrzyga nasz serwer (narzedzia.wczytane).
+                kamila = any(str(n).startswith("mcp__kamil__") for n in j.get("tools") or ())
+                dane = {"session_id": sid, "model": j.get("model"), "narzedzia_kamila": kamila}
+                return [Event("session", data=dane, session_id=sid)]
             if sub == "api_retry":
                 cat = _ERR.get(str(j.get("error")), "other")
                 return [Event("limit", data={"category": cat, "attempt": j.get("attempt")}, session_id=sid)]

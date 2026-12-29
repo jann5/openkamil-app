@@ -121,7 +121,7 @@ export function PropozycjeWidok({ onZmiana }: { onZmiana?: () => void }) {
         </div>
       )}
       {pominiete.length > 0 && (
-        <UstGrupa tytul={P.pominiete} opis={P.pominieteOpis}>
+        <UstGrupa tytul={P.pominiete}>
           {pominiete.map((s) => (
             <UstWiersz
               key={s.id}

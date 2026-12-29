@@ -23,8 +23,8 @@ export const konta = {
   /** Własny serwer: model na innym komputerze w sieci właściciela (onboarding/ModelWSieci.tsx). */
   wSieci: {
     tytul: 'Mam własny model (Ollama albo LM Studio)',
-    opis: 'Kamil może pracować na modelu z innego komputera w Twojej sieci. Bez konta i bez limitu, ale zwykle słabiej i wolniej niż na Claude i ChatGPT.',
-    pole: 'Adres tego komputera',
+    opis: 'Zwykle słabszy i wolniejszy niż Claude i ChatGPT.',
+    pole: 'Adres komputera z modelem',
     przyklad: '192.168.1.20:11434',
     odlacz: 'Odłącz',
     odlaczNazwe: (program: string) => `Odłącz ${program}`,
@@ -32,11 +32,10 @@ export const konta = {
   /** Model na komputerze człowieka (Ollama, LM Studio): bez konta, logowania i limitu. */
   lokalny: {
     nazwa: 'Model na komputerze',
-    opis: 'Bez konta i bez limitu. Zwykle słabszy i wolniejszy niż Claude i ChatGPT, dobry na zapas.',
+    opis: 'Zwykle słabszy i wolniejszy niż Claude i ChatGPT, dobry na zapas.',
     uzyj: (program: string) => `Użyj modelu z programu ${program}`,
     pracuje: (program: string) => `Kamil pracuje teraz na modelu z programu ${program}.`,
     dodano: (program: string) => `Dodano: ${program}. Jako konto zapasowe ustawisz go w Ustawieniach › Komunikatory.`,
-    podpowiedz: 'Masz Ollamę albo LM Studio? Włącz ten program, a pokaże się tutaj.',
     dziala: 'działa na komputerze',
     wylaczony: 'program jest wyłączony, włącz go na komputerze',
     bezPlanu: 'bez planu',

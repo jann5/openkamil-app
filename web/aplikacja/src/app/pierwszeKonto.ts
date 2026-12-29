@@ -10,12 +10,12 @@ export const KROKI_APLIKACJI = ['ai', 'chat'] as const;
 /** Na Macu na koniec jeszcze zgody systemu (sterowanie, ekran, pliki…), żeby Kamil nie prosił o nie w środku zlecenia. */
 export const krokiAplikacji = (mac: boolean): ('ai' | 'chat' | 'dostep')[] => [...KROKI_APLIKACJI, ...(mac ? (['dostep'] as const) : [])];
 
-type Dostawca = 'claude' | 'chatgpt' | 'gemini' | 'copilot' | 'grok';
+type Dostawca = 'claude' | 'chatgpt' | 'gemini' | 'copilot' | 'cursor' | 'grok';
 type Konto = { id: string; kontoId?: string };
 type LokalneKonto = { dostawca: Dostawca; tozsamosc: string | null };
 
 /** Kolejność dostawców na ekranie powitania: Claude i ChatGPT na wierzchu, reszta niżej. */
-const KOLEJNOSC: Dostawca[] = ['claude', 'chatgpt', 'gemini', 'copilot', 'grok'];
+const KOLEJNOSC: Dostawca[] = ['claude', 'chatgpt', 'gemini', 'copilot', 'cursor', 'grok'];
 
 /** Dostawcy bez serwera Kamila (podgląd na stronie). Z serwerem lista przychodzi z GET /ai. */
 export const DOSTAWCY_PODGLADU: Dostawca[] = ['claude', 'chatgpt'];
@@ -27,9 +27,12 @@ export function dostawcyDoWyboru(zSerwera: { dostawca: string }[] | null): Dosta
   return [...new Set(zSerwera.map((k) => k.dostawca))].filter((d): d is Dostawca => znani.has(d));
 }
 
+/** Claude i ChatGPT pierwsze, bez względu na kolejność z serwera. */
+export const poKolei = (dostawcy: Dostawca[]): Dostawca[] => KOLEJNOSC.filter((d) => dostawcy.includes(d));
+
 /** Jeden przycisk na dostawcę: „Połącz Claude” używa konta z tego komputera, a gdy go nie ma, otwiera logowanie. */
 export function przyciskiKont<T extends LokalneKonto>(dostawcy: Dostawca[], lokalne: T[]): { dostawca: Dostawca; lokalne: T | null }[] {
-  return KOLEJNOSC.filter((d) => dostawcy.includes(d)).map((d) => ({ dostawca: d, lokalne: lokalne.find((k) => k.dostawca === d) ?? null }));
+  return poKolei(dostawcy).map((d) => ({ dostawca: d, lokalne: lokalne.find((k) => k.dostawca === d) ?? null }));
 }
 
 /** Program dostawcy skończył bez połączenia: minął jego czas (serwer kończy go po `limitS`) albo ktoś przerwał logowanie. */

@@ -10,26 +10,6 @@ export const udostepnione = {
     za_zgoda: 'Dostaniesz kartę: kto prosi, o co i po co. Nic nie wyjdzie bez „Zatwierdź”.',
     nigdy: 'Tego nikt nie dostanie i nikt o to nie zapyta.',
   },
-  /** Wyjaśnienie „Jak to działa”: pogrubiony początek akapitu i reszta. */
-  jak: [
-    {
-      mocno: 'Twój Kamil współpracuje z Kamilami zespołu.',
-      reszta:
-        'Gdy do zlecenia brakuje mu pliku albo danych, które ma ktoś inny w firmie, zapyta o nie Kamila tej osoby. Gdy ma je kilka osób, zapyta Cię, od kogo wziąć. Gdy nikt ich nie udostępnia, zapyta Cię, kto może je mieć.',
-    },
-    {
-      mocno: 'Udostępnione zespołowi',
-      reszta: 'to rzeczy, które Twój Kamil oddaje innym Kamilom od razu, bez pytania Cię. Sam wybierasz, co tu jest, i możesz to zmienić w każdej chwili.',
-    },
-    {
-      mocno: 'Wszystko inne zostaje prywatne.',
-      reszta: 'Gdy ktoś poprosi o coś spoza udostępnionych, dostaniesz kartę z dokładnym opisem: kto prosi, o co i po co. Nic nie wyjdzie, dopóki nie klikniesz „Zatwierdź”.',
-    },
-    {
-      mocno: 'Koledzy nie widzą Twoich udostępnionych rzeczy',
-      reszta: 'i nie mogą ich ściągnąć. Dostaje je tylko ich Kamil, gdy potrzebuje ich do zlecenia. Poniżej widzisz, co i kto wziął.',
-    },
-  ],
   zestawy: {
     nic: { nazwa: 'Nic bez pytania', opis: 'Wszystko za Twoją zgodą. Bezpieczny start.' },
     dokumenty: { nazwa: 'Dokumenty firmowe', opis: 'Wybrane foldery i pliki od Kamila bez pytania, wiedza zespołu za zgodą.' },
@@ -50,11 +30,9 @@ export const udostepnione = {
   wczytuje: 'Wczytuję udostępnione…',
   przezSlacka: 'Kamile zespołu łączą się przez Slacka. Dodaj Kamila do Slacka przyciskiem „Dodaj do Slacka”, a koledzy tak samo u siebie.',
   gotoweZestawy: 'Gotowe zestawy',
-  gotoweZestawyOpis: 'Jedno kliknięcie ustawia tryby wszystkich źródeł. Potem możesz każde zmienić.',
   ustawiono: (nazwa: string) => `Ustawiono: ${nazwa}.`,
   ustaw: 'Ustaw',
   zrodla: 'Źródła',
-  zrodlaOpis: 'Przy każdym źródle wybierz, czy Kamile zespołu dostają je od razu, za Twoją zgodą, czy wcale.',
   wPuli: (ile: number) => `· w puli: ${ile}`,
   tryb: (nazwa: string) => `Tryb: ${nazwa}`,
   usun: (nazwa: string) => `Usuń ${nazwa}`,
@@ -65,12 +43,12 @@ export const udostepnione = {
   przykladSciezki: '/Users/ty/Dokumenty/Oferty',
   sciezka: 'Ścieżka folderu',
   opisDlaInnych: 'Opis dla innych Kamili',
-  opisDlaInnychOpis: 'Jedno zdanie. Inne Kamile widzą tylko ten opis i to, co pasuje do ich pytania, nigdy całej listy.',
+  opisDlaInnychOpis: 'Inne Kamile widzą tylko ten opis i to, co pasuje do ich pytania, nigdy całej listy.',
   przykladOpisu: 'Np. Oferty i umowy z klientami, cennik 2026',
   opisPole: 'Opis udostępnionych',
   opisZapisany: 'Opis zapisany.',
   coZobacza: 'Co zobaczą Kamile zespołu',
-  coZobaczaOpis: 'Rzeczy, które są teraz w puli. Wyklucz pojedynczy plik bez zmiany całego folderu.',
+  coZobaczaOpis: 'Rzeczy, które są teraz w puli.',
   szukaj: 'Szukaj w udostępnionych',
   nicNiePasuje: 'Nic nie pasuje.',
   naRazieNic: 'Na razie nic. Dodaj folder albo zmień tryb źródła.',
@@ -79,7 +57,6 @@ export const udostepnione = {
   przywroc: 'Przywróć',
   wyklucz: 'Wyklucz',
   coWzieli: 'Co wzięły Kamile zespołu',
-  coWzieliOpis: 'Kto, co, kiedy i po co. Także to, co poszło bez pytania.',
   nikt: 'Jeszcze nikt nic nie wziął.',
   bezPytania: 'bez pytania',
   poZgodzie: 'po Twojej zgodzie',

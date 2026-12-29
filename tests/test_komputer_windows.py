@@ -520,9 +520,27 @@ def test_skrypt_powloki_ma_polskie_znaki_i_polecenia(tmp_path):
     assert "global:npm " in tekst and "global:npx " not in tekst and "O''Neil'" in tekst
     assert not re.search("@[A-Z]+@", tekst)
     assert tekst.index("PSModulePath =") < tekst.index("Import-Module") < tekst.index("Test-Path")
+    for n in ("Remove-Item", "Move-Item", "Rename-Item"):
+        assert tekst.count(f"function global:{n} {{") == 1 and f"Management\\{n} @c @b" in tekst
     assert "Set-Location sprawdza" in tekst and "$global:KamilOk = $?" in tekst
     for a, b in ("{}", "()", "[]"):
         assert tekst.count(a) == tekst.count(b)
+
+
+def test_sciezka_z_nazwa_dostawcy_zostaje_bez_zmian(tmp_path):
+    """Pliki z Get-ChildItem mają ścieżkę z dostawcą. Folder doklejony drugi raz oznaczał, że polecenie ich nie ruszało."""
+    w.skrypt_powloki("dir", tmp_path, tmp_path, {})
+    (wzor,) = re.findall(r"\$x -match '([^']+)'\) \{ return \$x \}", (tmp_path / "start.ps1").read_text("utf-8-sig"))
+    for x in (
+        r"Microsoft.PowerShell.Core\FileSystem::C:\k\c.log",
+        r"FileSystem::\\serwer\k\c.log",
+        r"HKCU:\Software",
+        "env:A",
+        "",
+    ):
+        assert re.search(wzor, x), x
+    for x in (r"C:\k\c.log", "c.log", r".\c.log", r"..\k\*.log", r"\\serwer\k\c.log", "~/c.log", "/c.log", "e [1].txt"):
+        assert not re.search(wzor, x), x
 
 
 @pytest.mark.parametrize("stan", [False, True])

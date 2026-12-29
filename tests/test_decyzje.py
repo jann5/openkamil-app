@@ -6,6 +6,7 @@ nie wykonuje i nic nie wychodzi."""
 from __future__ import annotations
 
 import json
+from dataclasses import replace
 from datetime import timedelta
 
 import pytest
@@ -294,6 +295,35 @@ def test_decyzja_innej_osoby_niczego_nie_zmienia():
 def test_miejsce_ktorego_nie_ustalono_nie_dziala_nigdzie():
     ustal(NIE_PYTAJ, WYSYLKA, decyzje.BEZ_MIEJSCA)
     assert tabela() == (set(), set())
+
+
+# --- dwa zapisy w tej samej chwili (gruby zegar) ----------------------------------------------------------------------
+def test_w_tej_samej_chwili_liczy_sie_kolejnosc_zapisu(monkeypatch):
+    chwila = zgody._teraz()
+    monkeypatch.setattr(zgody, "_teraz", lambda: chwila)
+    ustal(NIE_PYTAJ, WYSYLKA, SOCIAL)
+    ustal(PYTAJ, WYSYLKA, SOCIAL)
+    assert co_z("kawa na social") == "karta"
+    ustal(NIE_PYTAJ, WYSYLKA, SOCIAL)
+    assert co_z("kawa na social") == "sam"
+
+
+@pytest.mark.parametrize("dawna", [NIE_PYTAJ, PYTAJ])
+def test_w_tej_samej_chwili_dawny_i_nowy_zapis_daja_pytanie(dawna):
+    """Zapisy z dwóch tabel nie mają wspólnej numeracji, więc numer nie może rozstrzygać: Kamil pyta."""
+    chwila = zgody._teraz()
+    nowa = PYTAJ if dawna == NIE_PYTAJ else NIE_PYTAJ
+    wpisy = [
+        Wpis(KTO, WYSYLKA, SOCIAL, dawna, utworzono=chwila, zgoda=7),
+        Wpis(KTO, WYSYLKA, SOCIAL, nowa, utworzono=chwila, id=3),
+    ]
+    assert [w.dawny for w in wpisy] == [True, False]
+    for x in (wpisy, wpisy[::-1]):
+        assert co_z("kawa na social", wpisy=x) == "karta"
+    pozniej = chwila + timedelta(seconds=1)
+    for i, w in enumerate(wpisy):  # gdy czas się różni, dalej wygrywa późniejszy
+        x = [replace(w, utworzono=pozniej), wpisy[1 - i]]
+        assert co_z("kawa na social", wpisy=x) == ("sam" if w.decyzja == NIE_PYTAJ else "karta")
 
 
 # --- pomyłka i odwołanie ----------------------------------------------------------------------------------------------

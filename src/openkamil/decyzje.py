@@ -454,7 +454,10 @@ def _bije(x: tuple[Wpis, Ranga], y: tuple[Wpis, Ranga], k: Krok) -> bool:
     (w, rx), (v, ry) = x, y
     if w.decyzja == v.decyzja:
         return False
-    pozniej = (w.utworzono, w.id) > (v.utworzono, v.id)
+    if w.dawny == v.dawny:
+        pozniej = (w.utworzono, w.id) > (v.utworzono, v.id)
+    else:  # numery z dwóch tabel nic nie mówią o kolejności: przy tej samej chwili za późniejszą uchodzi ostrożniejsza
+        pozniej = (w.utworzono, w.decyzja != NIE_PYTAJ) > (v.utworzono, v.decyzja != NIE_PYTAJ)
     zgoda_z_prosba = w.decyzja == NIE_PYTAJ and v.decyzja == PYTAJ
     if w.skutek == POLECENIA and zgoda_z_prosba:  # zdejmuje pytanie o same polecenia, nie o to, co polecenie zrobi
         return pozniej and (o_poleceniach(v) or (v.skutek == WSZYSTKO and not v.temat))

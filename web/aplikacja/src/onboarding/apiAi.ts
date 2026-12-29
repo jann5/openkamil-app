@@ -15,7 +15,7 @@ import { komunikatBledu } from './bledyApi';
 import { T, naglowekJezyka, zrobToTam } from '../i18n';
 import { mostAplikacji, PORT_APLIKACJI } from './gdzie';
 
-export type ApiAi = 'claude' | 'chatgpt' | 'gemini' | 'lokalny' | 'copilot' | 'grok';
+export type ApiAi = 'claude' | 'chatgpt' | 'gemini' | 'lokalny' | 'copilot' | 'cursor' | 'grok';
 /** Dostawcy, u których człowiek się loguje. `lokalny` (Ollama, LM Studio) nie ma konta ani logowania. */
 export type DostawcaZLogowaniem = Exclude<ApiAi, 'lokalny'>;
 
@@ -46,6 +46,8 @@ export type KontoAi = {
   limit?: LimitKonta | null;
   /** Konto jest, ale teraz nie może pracować: co się stało i co zrobić (np. program Ollama jest wyłączony). */
   wskazowka?: string | null;
+  /** Na planie osobistym ta firma domyślnie uczy się na rozmowach; brak albo null: nic nie pokazujemy. */
+  nauka?: { firma: string; wylacznik: string | null } | null;
 };
 
 /** Program z modelem na innym komputerze w sieci właściciela (własny serwer). */

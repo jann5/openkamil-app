@@ -12,6 +12,7 @@ import { przelaczNa } from '../onboarding/okno';
 import { Spinner } from '../onboarding/PolaczKonto';
 import Rama from '../onboarding/Rama';
 import { useOferta } from '../onboarding/serweryApi';
+import { POBIERZ_OD_RAZU } from '../onboarding/prostyStart';
 import { PRZEKAZNIK } from '../onboarding/telefon';
 import { czytajAdres } from '../onboarding/urzadzeniaProtokol';
 import { bladLogowania, kodBledu, komputeryKonta, koniecDrogi, opisZmiany, polaczListy, toUrzadzenie } from './dane';
@@ -23,6 +24,8 @@ import { pilnujKonta } from './odswiezanie';
 import TwojeKonto from './TwojeKonto';
 import { naStart } from './drogaMaila';
 
+/** Tyle najwyżej czekamy na ofertę serwera. Bez niej zostaje sam komputer. */
+const CZEKAJ_NA_OFERTE_MS = 1500;
 const PROSBA_S = 600; // tyle samo czeka komputer
 
 export type WOknie = {
@@ -141,12 +144,20 @@ export default function WejscieMailem({ okno }: { okno?: WOknie }) {
   const komputery = komputeryKonta(konto?.komputery.filter((k) => k.adres && !(okno && (k.ten || k.serwer || k.id === okno.bez))) ?? []);
   const nieMaOCoPytac = !!okno?.tylkoGdySa && konto !== null && komputery.length === 0;
   const onTen = okno?.onTen;
+  // Serwer jest na liście pierwszy, więc nie może wskoczyć pod palec komuś, kto już sięga po komputer.
+  const [bezOferty, setBezOferty] = useState(false);
+  const czekaNaOferte = !okno && konto !== null && oferta === null && !bezOferty;
+  useEffect(() => {
+    if (!czekaNaOferte) return;
+    const t = window.setTimeout(() => setBezOferty(true), CZEKAJ_NA_OFERTE_MS);
+    return () => clearTimeout(t);
+  }, [czekaNaOferte]);
   useEffect(() => {
     if (nieMaOCoPytac) onTen?.();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [nieMaOCoPytac]);
   if (!zalogowany) return <LogowanieKonta droga={droga} telefon={telefon} onGotowe={() => setZalogowany(true)} onWstecz={wyjscie} onPozniej={okno && !okno.onWstecz ? okno.onTen : undefined} />;
-  if (!konto || nieMaOCoPytac)
+  if (!konto || nieMaOCoPytac || czekaNaOferte)
     return (
       <Rama ekran="konto/wczytuje" tytul={T.kontoKamila.gdzie.tytul} wstecz={wyjscie} komputer auto>
         {blad ? (
@@ -179,12 +190,12 @@ export default function WejscieMailem({ okno }: { okno?: WOknie }) {
       <GdziePracuje
         komputery={komputery}
         telefon={telefon}
-        okno={okno && { intro: komputery.length ? (okno.intro ?? T.kontoKamila.gdzie.introZnany) : T.kontoKamila.okno.introBrak, tutaj: okno.tutaj }}
-        sprzedaz={!okno && oferta !== null && oferta.sprzedaz !== 'wylaczona'}
+        okno={okno && { intro: komputery.length ? okno.intro : T.kontoKamila.okno.introBrak, tutaj: okno.tutaj }}
+        oferta={!okno && !bezOferty && oferta && oferta.sprzedaz !== 'wylaczona' ? oferta : null}
         blad={blad}
         konto={okno ? undefined : { mail: konto.mail, czeka: konto.zmiana ? opisZmiany(konto.zmiana).tytul : null, onOtworz: () => setMojeKonto(true) }}
         onKomputer={(id) => void popros(id)}
-        onTen={onTen ?? (() => location.assign('?sciezka=komputer'))}
+        onTen={onTen ?? (() => location.assign(komputery.length ? '?sciezka=komputer' : POBIERZ_OD_RAZU))}
         onZainstaluj={() => location.assign('?sciezka=komputer')}
         onSerwer={() => location.assign('?sciezka=serwer')}
         onWstecz={wyjscie}

@@ -18,6 +18,7 @@ import { CircleNotch } from '@phosphor-icons/react';
 import { apiAi, brakDostepu, brakKamila, naWierzch, przegladarkaLokalna, type DostawcaZLogowaniem, type KontoAi, type KontoZKomputera, type MetodaLogowania, type StartLogowania } from './apiAi';
 import { AI_NAME } from './data';
 import { KrokiLogowania } from './KrokiLogowania';
+import { NaukaNaRozmowach } from './NaukaNaRozmowach';
 import { naTelefonie, POBIERZ_MAC, POBIERZ_WINDOWS, UruchomKamila, WINDOWS_GOTOWY } from './kamilLokalnie';
 import { trescBledu, wJezykuOkna } from './bledyApi';
 import { pilotAktywny } from './telefon';
@@ -38,37 +39,7 @@ export function Spinner() {
   return <CircleNotch size={14} className="ok-spin" aria-hidden="true" />;
 }
 
-type PropsLogowania = Parameters<typeof KrokLogowania>[0];
-
-const USTAWIENIA_COPILOTA = 'https://github.com/settings/copilot/features';
-
-/** Logowanie u dostawcy razem z tym, co człowiek ma wiedzieć, zanim połączy konto (widoczne też, gdy czekamy na przeglądarkę). */
-export function Logowanie(p: PropsLogowania) {
-  const U = T.polaczKonto.uczenieCopilot;
-  return (
-    <>
-      <KrokLogowania {...p} />
-      {p.ai === 'copilot' && (
-        <p className="ok-more">
-          <small>
-            {U.przed}{' '}
-            <a href={USTAWIENIA_COPILOTA} target="_blank" rel="noopener noreferrer">
-              {U.link}
-            </a>{' '}
-            {U.po} <span lang="en">“Allow GitHub to use my data for AI model training”</span>.
-          </small>
-        </p>
-      )}
-      {p.ai === 'grok' && (
-        <p className="ok-more">
-          <small>{T.polaczKonto.uczenieGrok}</small>
-        </p>
-      )}
-    </>
-  );
-}
-
-function KrokLogowania({
+export function Logowanie({
   ai,
   konto,
   etykieta,
@@ -100,6 +71,7 @@ function KrokLogowania({
   // „Na tym komputerze”, a Kamil jeszcze tam nie działa: pokazujemy, jak go uruchomić, i co chwilę sprawdzamy, czy już wstał.
   const [nieMaKamila, setNieMaKamila] = useState(false);
   const [proba, setProba] = useState(0);
+  const [nauka, setNauka] = useState<KontoAi['nauka']>(null);
   // Aplikacja na komputer: oficjalny program dostawcy jeszcze się pobiera (serwer zaczyna, gdy człowiek wybierze dostawcę).
   const [pobieranie, setPobieranie] = useState(false);
   // Logowanie przez aplikację OpenKamil: czy aplikacja już odebrała bilet, czy pokazać „Pobierz aplikację”, czy bilet wygasł.
@@ -158,6 +130,7 @@ function KrokLogowania({
       .then((k) => {
         if (!zywy) return;
         setNieMaKamila(false);
+        setNauka(k.nauka);
         setPobieranie(k.instalacja === 'trwa' || k.instalacja === 'potrzebna');
         if (k.zalogowany) return gotowe(k);
         if (!k.dostepny) setNiedostepny(wJezykuOkna(k.powod) ?? T.polaczKonto.niedostepne);
@@ -394,6 +367,7 @@ function KrokLogowania({
           <p role="alert">{niedostepny}</p>
         ) : (
           <>
+            <NaukaNaRozmowach nauka={nauka} />
             {zKomputera && (
               <>
                 <p>{P.jestKonto(zKomputera.tozsamosc ? `${nazwa} (${zKomputera.tozsamosc})` : nazwa)}</p>
@@ -404,9 +378,6 @@ function KrokLogowania({
                   <small>{T.kreator.pierwsze.alboInne}</small>
                 </p>
               </>
-            )}
-            {!zKomputera && (
-              <p>{P.zalogujeszSie(nazwa)}</p>
             )}
             <button type="button" className={`ok-small${zKomputera ? '' : ' is-dark'}`} onClick={() => start()} disabled={busy}>
               {busy ? (
@@ -457,6 +428,7 @@ function KrokLogowania({
     const odnosnik = odnosnikAplikacji(info.bilet);
     return (
       <div className="ok-more">
+        <NaukaNaRozmowach nauka={nauka} />
         {odebrala ? (
           <p>
             <Spinner /> {P.aplikacjaOtworzyla(nazwa)}
@@ -520,6 +492,7 @@ function KrokLogowania({
   if (info?.przegladarka === 'zdalna') {
     return (
       <div className="ok-more">
+        <NaukaNaRozmowach nauka={nauka} />
         <KrokiLogowania nazwa={nazwa} info={info} val={val} setVal={setVal} busy={busy} onWyslij={wyslijTekst} onMetoda={zmienMetode} link={link} />
         <button type="button" className="ok-small" onClick={anuluj}>
           {T.wspolne.anuluj}
@@ -535,6 +508,7 @@ function KrokLogowania({
 
   return (
     <form className="ok-more" onSubmit={wyslij}>
+      <NaukaNaRozmowach nauka={nauka} />
       {info?.kod_urzadzenia ? (
         <p>{P.otworzylemKod(nazwa)} {link(P.kliknijTutaj)}. {P.wpiszKod}</p>
       ) : (

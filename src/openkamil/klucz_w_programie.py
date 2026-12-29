@@ -450,8 +450,7 @@ class Uslugi:
                     s.close()
                 except OSError:
                     pass
-                with p._blokada:
-                    p._otwarte.discard(s)
+                p._zapomnij(s)
             log.info("usługa %s: %s %s -> %s", u.id, metoda[:10], sciezka.split("?")[0][:300], kod)
 
     def _zapamietaj(self, u: Usluga, powod: str) -> None:
@@ -470,8 +469,9 @@ class Uslugi:
         cel.append(s)
         if firma is not None:
             p._tunel(s, firma, host, port)
-        cel.append(s := p._otwarte_gniazdo(ssl.create_default_context().wrap_socket(s, server_hostname=host)))
-        return s
+        szyfrowane = ssl.create_default_context().wrap_socket(s, server_hostname=host)
+        cel.append(szyfrowane)
+        return p._otwarte_gniazdo(szyfrowane, zamiast=s)
 
     def _wyslij(
         self,

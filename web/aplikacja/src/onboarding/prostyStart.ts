@@ -21,7 +21,7 @@ export type Wejscie = {
 };
 
 /** Prosty ekran wszędzie na stronie w internecie, poza prawdziwymi drogami: telefon z kodem QR, zaproszenie do zespołu,
- *  serwer w UE (lista oczekujących), własny serwer (gdy włączony). W aplikacji na komputer nigdy. Na localhost (programiści, testy) tylko z ?krok=start. */
+ *  serwer w UE, własny serwer (gdy włączony). W aplikacji na komputer nigdy. Na localhost (programiści, testy) tylko z ?krok=start. */
 export function pokazacProstyStart(w: Wejscie): boolean {
   if (w.wAplikacji) return false;
   const q = new URLSearchParams(w.szukaj);
@@ -31,3 +31,7 @@ export function pokazacProstyStart(w: Wejscie): boolean {
   if (q.get('sciezka') === 'serwer' || wlasnyZAdresu(w.szukaj)) return false;
   return true;
 }
+
+/** Kto właśnie wybrał „Na tym komputerze”, nie klika drugi raz „Pobierz”: na Macu pobieranie rusza samo (StartStrony.tsx). */
+export const POBIERZ_OD_RAZU = '?sciezka=komputer&pobierz=1';
+export const pobieraOdRazu = (szukaj: string): boolean => new URLSearchParams(szukaj).get('pobierz') === '1';

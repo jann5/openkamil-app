@@ -11,7 +11,7 @@ export const panele: Slownik['panele'] = {
   nowy: 'New dashboard',
   nowyTekst: 'Show me sales and overdue invoices every morning',
   pusto: 'See your numbers without asking',
-  pustoOpis: 'Tell Kamil what you want to keep an eye on. He builds a dashboard with numbers, charts and tables that refreshes itself.',
+  pustoOpis: 'Tell Kamil what you want to keep an eye on.',
   przyklady: [
     'Show me sales and overdue invoices every morning',
     'Make a dashboard of this week’s jobs: how many are new, how many are late and who runs them',

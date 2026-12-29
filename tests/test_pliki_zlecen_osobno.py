@@ -143,10 +143,10 @@ def test_to_co_zlecenie_zapisalo_zostaje_na_nastepne():
     pierwsze.zamknij()
     drugie = Zlecenie(OLA)
     assert "z-wczoraj" in drugie.powloka(SKRYPT("skrypty/r"))
-    drugie.powloka(f"rm do_usuniecia.txt; echo 'echo z-dzisiaj' > {plik}")
+    zmiana = drugie.powloka(f"rm do_usuniecia.txt; echo 'echo z-dzisiaj' > {plik}")
     drugie.zamknij()
     trzecie = Zlecenie()
-    assert "z-dzisiaj" in trzecie.powloka(SKRYPT("skrypty/r"))
+    assert "z-dzisiaj" in trzecie.powloka(SKRYPT("skrypty/r")), zmiana
     assert "do_usuniecia" not in trzecie.powloka("ls")
     trzecie.zamknij()
 
@@ -455,11 +455,11 @@ def test_cudze_zmiany_i_usuniecia_nie_ruszaja_plikow_w_trakcie_pracy():
     pierwsze.zamknij()
     ania, ola = Zlecenie(ANIA), Zlecenie(OLA)
     ania.powloka("echo ok")
-    ola.powloka("rm dane/a.txt; echo 22 > dane/b.txt; echo 3 > dane/c.txt")
+    zmiana = ola.powloka("rm dane/a.txt; echo 22 > dane/b.txt; echo 3 > dane/c.txt")
     ola.zamknij()
     assert ania.powloka(po("cat dane/a.txt dane/b.txt dane/c.txt", "cat dane/a.txt, dane/b.txt, dane/c.txt")).split()[
         -3:
-    ] == ["1", "1", "3"]  # nowy plik przychodzi
+    ] == ["1", "1", "3"], zmiana  # nowy plik przychodzi
     ania.zamknij()
     k = komputer.katalog("slack:T1") / "dane"
     assert {p.name: tresc(p) for p in k.iterdir()} == {"b.txt": "22\n", "c.txt": "3\n"}

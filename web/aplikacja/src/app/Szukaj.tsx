@@ -6,7 +6,7 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { ArrowsClockwise, FileText, GearSix, HardDrives, MagnifyingGlass, NotePencil, X } from '../ui/ikony';
 import type { PlikBiblioteki } from './kontekst';
 import { spisUst, type StronaUst } from './Ustawienia';
-import { nazwaWejscia, slowaWejscia } from './SerwerPodReka';
+import { nazwaWejscia, slowaWejscia, useWejscieSerwera } from './SerwerPodReka';
 import { WIEDZA_NAV } from './Wiedza';
 import { tloZamyka, useOkno } from '../onboarding/parts';
 import { miejsce, pasujeDo } from '../ui/szukanie';
@@ -52,6 +52,7 @@ export function Szukaj({
   const lista = useRef<HTMLDivElement>(null);
   const okno = useOkno(onClose);
   const szukam = q.trim();
+  const serwer = useWejscieSerwera();
 
   const trafienia = useMemo<Trafienie[]>(() => {
     const zaw = (t: string) => pasujeDo(t, szukam);
@@ -68,14 +69,14 @@ export function Szukaj({
         .flatMap((g) => g.pozycje)
         .filter((p) => zaw(`${p.nazwa} ${p.slowa}`))
         .forEach((p) => out.push({ id: `u-${p.id}`, grupa: S.grupy.ustawienia, tytul: p.nazwa, ikona: <GearSix size={18} />, idz: () => onUstawienia(p.id) }));
-      if (zaw(slowaWejscia())) out.push({ id: 'serwer', grupa: S.grupy.ustawienia, tytul: nazwaWejscia(), ikona: <HardDrives size={18} />, idz: onSerwer });
+      if (serwer && zaw(slowaWejscia())) out.push({ id: 'serwer', grupa: S.grupy.ustawienia, tytul: nazwaWejscia(), ikona: <HardDrives size={18} />, idz: onSerwer });
       // Strony Wiedzy: onUstawienia sam prowadzi do sekcji Wiedza (Aplikacja.tsx, stronaWiedzy).
       WIEDZA_NAV.filter((p) => zaw(`${p.nazwa} ${p.krotko} ${p.slowa}`)).forEach((p) =>
         out.push({ id: `w-${p.id}`, grupa: S.grupy.wiedza, tytul: p.nazwa, opis: p.krotko, ikona: p.ikona, idz: () => onUstawienia(p.id) }),
       );
     }
     return out;
-  }, [szukam, zlecenia, strony, rutyny, pliki, onStrona, onNowe, onZlecenie, onRutyna, onPlik, onUstawienia, onSerwer]);
+  }, [szukam, zlecenia, strony, rutyny, pliki, onStrona, onNowe, onZlecenie, onRutyna, onPlik, onUstawienia, onSerwer, serwer]);
 
   // Przy wpisanym tekście kursor stoi na pierwszym trafieniu, nie na „Nowe zlecenie”, więc Enter otwiera to, czego szukasz.
   const start = szukam && trafienia.length > 1 ? 1 : 0;

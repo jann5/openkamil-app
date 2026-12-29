@@ -5,6 +5,7 @@ Kodery H.264 są z systemu (Mac, Windows), więc na innych komputerach test zapi
 
 import gc
 import json
+import threading
 import time
 from dataclasses import replace
 from types import SimpleNamespace
@@ -137,6 +138,16 @@ def test_blad_szukania_hasel_zostawia_ostatnie_znane(tmp_path):
     sc.ruszaj(0.9)
     _, klatki = _film(nf.zapisz(n, tmp_path, "b")[0])
     assert all(_czarny(k.getpixel((70, 30))) for k in klatki)
+
+
+@pytest.mark.parametrize("ile", [1, 2, 3])
+def test_haslo_zaslonicte_gdy_zegar_stoi(ile):
+    """Zegar Windowsa bywa taki sam przez kilkanaście milisekund: klatka i kilka sprawdzeń mają wtedy jedną godzinę."""
+    pola = [(120.0, 70.0, 100.0, 20.0)]
+    n = SimpleNamespace(_zamek=threading.Lock(), _hasla=[nf._Hasla(5.0, 5.0, pola) for _ in range(ile)])
+    klatka = SimpleNamespace(kiedy=5.0)
+    assert set(nf.Nagranie._do_zasloniecia(n, klatka)) == set(pola)
+    assert set(nf.Nagranie._do_zasloniecia(n, klatka)) == set(pola)  # następna klatka z tej samej chwili
 
 
 def test_okno_ktore_zmienia_rozmiar_i_znika(tmp_path, monkeypatch):

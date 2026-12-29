@@ -61,7 +61,6 @@ export const naSerwerze: Nakladka = {
   wiedzaIDane: {
     tylkoWAplikacji: 'The server’s owner connects Notion, Confluence and databases here. If this is your server, connect this browser in “Your server”.',
     bazy: {
-      haslo: 'The password stays on your server, encrypted.',
       dodajOpis: 'PostgreSQL, Supabase, MySQL or MariaDB.',
     },
     formularz: { serwerPrzyklad: 'e.g. db.company.com (must be reachable from the internet)' },
@@ -73,12 +72,8 @@ export const naSerwerze: Nakladka = {
       dziala: 'runs in your network',
       wylaczony: 'not responding, check that it is running',
       odlaczyc: (nazwa) => `Disconnect “${nazwa}”? The model stays where it is, Kamil stops working on it.`,
-      uzycie: (program) => `${program} runs in your network and has no limit. How fast it works depends on the hardware it runs on.`,
+      uzycie: (program) => `${program} runs in your network and has no limit.`,
     },
-  },
-  zaplanowane: {
-    wAplikacjiOpisBezSlacka: 'An entry in tasks. Works without Slack.',
-    wAplikacjiOpis: 'An entry in tasks.',
   },
   komunikatory: {
     problem: {
@@ -96,13 +91,12 @@ export const naSerwerze: Nakladka = {
       slack: { inny_komputer: { tytul: 'Your messages to Kamil go somewhere else right now', opis: 'Slack sends them to the place where Kamil was added last. Click and allow in Slack, and they will come to your server.' } },
     },
     telegram: {
-      tokenPomoc: 'The code stays on your server, encrypted. Don’t show it to anyone: whoever has it controls the bot.',
+      tokenPomoc: 'Don’t show it to anyone: whoever has it controls the bot.',
       odlaczOpis: 'Kamil on your server will stop replying in Telegram. Tasks and memory stay. You delete the bot itself in @BotFather.',
     },
     discord: {
       krok3: 'Add Kamil to your team on Discord',
-      krok3Opis: 'The button opens Discord, where you pick your team’s server. That’s how Kamil knows you are the one connecting him.',
-      tokenPomoc: 'The code stays on your OpenKamil server, encrypted. Don’t show it to anyone: whoever has it controls the bot.',
+      tokenPomoc: 'Don’t show it to anyone: whoever has it controls the bot.',
       serwerTytul: 'Last step: add Kamil to a Discord server',
       dodajNaSerwer: 'Add to a Discord server',
       czekamNaSerwer: 'Waiting for Kamil to join the Discord server…',
@@ -111,8 +105,8 @@ export const naSerwerze: Nakladka = {
     teams: { odlaczono: 'Teams disconnected. Kamil stopped replying in Teams.' },
   },
   ustawienia: {
-    aplikacje: { prawieKazdaOpis: 'Your shop admin, CRM, invoicing system: Kamil opens them in his own browser, and you sign in there once.' },
-    kontaAi: { brakOpis: 'Click “Connect an AI account”. Without one, Kamil can’t do any tasks.', wygaslo: 'The connection expired. Click “Connect an AI account” so Kamil can work on it.' },
+    aplikacje: { },
+    kontaAi: { brakOpis: 'Without one, Kamil can’t do any tasks.', wygaslo: 'The connection expired. Click “Connect an AI account” so Kamil can work on it.' },
     zespol: { wAplikacji: 'You can’t invite your team from the server yet. Anyone who writes to Kamil in Slack will show up here.' },
   },
 };

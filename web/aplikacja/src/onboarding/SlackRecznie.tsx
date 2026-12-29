@@ -55,9 +55,6 @@ export function SlackRecznie({ onOk, onBack }: { onOk: (st: StanSlacka) => void;
           </div>
         </li>
       </ol>
-      <p>
-        <small>{T.kreator.slack.tokenyZostaja}</small>
-      </p>
       {blad && (
         <p role="alert" className="ok-err">
           {blad}

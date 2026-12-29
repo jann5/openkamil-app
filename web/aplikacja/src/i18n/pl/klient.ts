@@ -52,7 +52,7 @@ export const klient = {
   tylkoTy: 'tylko Ty',
   zdnia: (kiedy: string) => `zapisane ${kiedy}`,
   reszta: (n: number) => `Wszystkie na liście (${n})`,
-  malo: 'Kamil zna na razie samą nazwę. Karta uzupełnia się sama, gdy o tym kliencie rozmawiacie albo gdy pojawi się na liście.',
+  malo: 'Kamil zna na razie samą nazwę.',
   sprawdz: 'Sprawdź pocztę, komunikator i dysk',
   sprawdzTekst: (nazwa: string) => `Co z klientem ${nazwa}? Sprawdź też pocztę, komunikator i dysk, a ustalenia, których jeszcze nie masz zapisanych, zapisz.`,
   dopisz: (nazwa: string) => `Dopisz coś albo zapytaj: ${nazwa}`,

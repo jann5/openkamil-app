@@ -3,13 +3,13 @@ import type { Slownik } from '../pl/index.ts';
 export const start: Slownik['start'] = {
   tytulStrony: 'OpenKamil: download or open the app',
   tytul: 'Kamil in an app on your Mac',
-  wstep: 'Download the OpenKamil app, or open it if you already have it.',
   telefon: 'The app runs on a Mac. Open this page on your computer to download it.',
   pobierz: 'Download the app',
   wymagania: 'Mac with Apple Silicon (M1 or later), macOS 13 or later.',
   przyciskPobierz: 'Download for Mac',
+  samo: 'Not downloading? Click this button.',
   pierwszeOtwarcie: 'Opening it for the first time',
-  bezPodpisu: 'The test version isn’t signed by Apple yet, so the first time you open it you need to unblock it:',
+  bezPodpisu: 'This test version isn’t signed by Apple, so your Mac blocks it at first.',
   kroki: [
     'Open the downloaded file and drag OpenKamil into the Applications folder.',
     'Open OpenKamil from Applications. Your Mac warns that it can’t check the app. Close the warning, but don’t move the app to the Trash.',
@@ -17,9 +17,7 @@ export const start: Slownik['start'] = {
     'macOS asks for this computer’s administrator password. If you don’t have it, ask your IT person.',
   ],
   otworz: 'Open the app',
-  masz: 'Already have the app? Open OpenKamil from Launchpad or the Applications folder, or with this button.',
   przyciskOtworz: 'Open OpenKamil',
-  pytanie: 'If your browser asks whether to open OpenKamil, click “Open”.',
   windows: 'A Windows version comes later.',
   naWindows: {
     tytul: 'Kamil in an app on your computer',
@@ -35,10 +33,7 @@ export const start: Slownik['start'] = {
       'Windows 11 may have Smart App Control turned on. It stops apps without a signature, and it can’t allow just one of them. Leave it on: wait for the signed version on this computer, and use another one for now.',
       'On a work computer, the IT team usually decides which apps can run. Show them this page and ask them to allow OpenKamil.',
     ],
-    masz: 'Already have the app? Open OpenKamil from the Start menu, or with this button.',
   },
-  serwer: 'Prefer Kamil on a server in the EU?',
-  serwerLink: 'EU server coming soon: join the list',
   poLogowaniu: {
     trwa: { tytul: 'Connecting…', wstep: 'Handing the permission to Kamil on your server. Don’t close this tab yet.' },
     polaczono: (nazwa: string) => `Connected: ${nazwa}`,

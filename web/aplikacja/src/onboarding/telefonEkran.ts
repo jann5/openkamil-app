@@ -37,6 +37,5 @@ export const kolorPaska = (ciemny: boolean) => (ciemny ? '#212121' : '#ffffff');
 export function jakDodacDoEkranu(u: Urzadzenie, jestPrzycisk: boolean): string | null {
   if (u.zEkranu) return null;
   if (naIos(u)) return T.telefon.ekran.ios;
-  if (jestPrzycisk) return T.telefon.ekran.przycisk;
-  return T.telefon.ekran.menu;
+  return jestPrzycisk ? null : T.telefon.ekran.menu;
 }

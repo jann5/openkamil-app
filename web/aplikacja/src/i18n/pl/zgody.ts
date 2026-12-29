@@ -26,7 +26,6 @@ export const zgody = {
   zastapiona: 'Nic nie zrobiłem. Aktualna wersja jest na nowszej karcie.',
   wygasla: 'Zgoda wygasła. Nic nie zrobiłem. Napisz „przygotuj jeszcze raz”.',
   bezTego: 'Robię dalej bez tego.',
-  czekaNaZgode: 'Czeka na Twoją zgodę',
   /** Mała linijka na ekranie głównym: otwiera rozmowę, w której stoi karta. */
   czekaNaDecyzje: (n: number) => {
     const kilka = n % 10 >= 2 && n % 10 <= 4 && !(n % 100 >= 12 && n % 100 <= 14);
@@ -49,7 +48,7 @@ export const zgody = {
   nieCofnieto: 'Nie udało się cofnąć zgody.',
   swoboda: {
     tytul: 'Ile swobody ma Kamil',
-    opis: 'Domyślnie Kamil pyta kartą „Zatwierdź” przed każdą wysyłką. Tu pozwalasz mu wysyłać samemu. Zmianę cofniesz tym samym przyciskiem, a w liście niżej widać ją jako zgodę stałą.',
+    opis: 'Domyślnie Kamil pyta kartą „Zatwierdź” przed każdą wysyłką. Tu pozwalasz mu wysyłać samemu.',
     mail: { nazwa: 'Maile', opis: 'Kamil wysyła maile z Twoich skrzynek do każdego, bez karty.' },
     wiadomosci: { nazwa: 'Wiadomości prywatne', opis: 'Prywatne wiadomości w Slacku, Teams, Telegramie i Discordzie do każdego, bez karty.' },
     wpisy: { nazwa: 'Wpisy na kanałach', opis: 'Wpisy na kanałach Slacka i Teams, w grupach Telegrama i na serwerach Discorda, bez karty.' },
@@ -57,7 +56,7 @@ export const zgody = {
     sam: 'Bez pytania',
     zawszePyta: 'Usuwanie i płatności zawsze czekają na Twoje „Zatwierdź”. Oferta, umowa, zobowiązanie pieniężne albo dane osobowe w treści też dostają kartę, nawet gdy wysyłanie jest bez pytania.',
     zmianaNaKomputerze: 'Zmienisz to w aplikacji OpenKamil na komputerze.',
-    zapisano: 'Zapisano. Kamil działa według nowych ustawień od razu.',
+    zapisano: 'Zapisano.',
     nieZapisano: 'Nie udało się zapisać. Spróbuj jeszcze raz.',
   },
   stale: 'Zgody stałe',

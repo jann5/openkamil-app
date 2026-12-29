@@ -4,7 +4,7 @@ rozmawia prawdziwa oficjalna biblioteka, więc test sprawdza także nasz most. K
 Każde żądanie dopisuje do $COPILOT_HOME/zadania.jsonl. Zachowanie:
   zalogowany       = jest $COPILOT_HOME/config.json; `copilot login` kończy się, gdy pojawi się tam plik „zatwierdzone”
   $COPILOT_HOME/tryb.json {"firma": bool, "modele": [...], "limit": {...}}  odpowiedzi konta inne niż zwykłe
-  LIMIT, FIRMA, TRESC, BEZ_MODELU, WYLOGOWANY, OBCE, SLEEP, NARZEDZIE:<nazwa> w poleceniu  sterują jedną turą
+  LIMIT, FIRMA, BEZ_LICENCJI, TRESC, BEZ_MODELU, WYLOGOWANY, OBCE, SLEEP, NARZEDZIE:<nazwa> w poleceniu  sterują jedną turą
 """
 
 import json
@@ -110,6 +110,8 @@ def tura(sesja, polecenie):
         )
     if "FIRMA" in polecenie:
         return blad(sesja, "query", "Access denied by policy settings of your organization.", statusCode=403)
+    if "BEZ_LICENCJI" in polecenie:
+        return blad(sesja, "query", "You are not licensed to use Copilot.", statusCode=403)
     if "TRESC" in polecenie:
         opis = "The response was filtered due to the prompt triggering our content management policy."
         return blad(sesja, "query", opis, errorCode="content_filter", statusCode=400)

@@ -249,7 +249,6 @@ export function KrokiLogowania({
               </button>
             </form>
             </div>
-            <span>{K.poWklejeniu}</span>
           </Krok>
         </>
       )}

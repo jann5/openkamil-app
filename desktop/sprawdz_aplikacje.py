@@ -33,10 +33,14 @@ NA_WINDOWS = sys.platform == "win32"
 PRZEGLADARKI = ("msedge.exe", "chrome.exe", "firefox.exe", "brave.exe")
 OD_1601_S = 11_644_473_600  # Chromium liczy czas od 1601 roku
 ZAPIS_HISTORII_S = 12  # Chromium zapisuje historię na dysk co 10 s
-# Strony logowania dostawców (host adresu, który program dostawcy otwiera w przeglądarce). Inny dostawca: dowolna https.
+# Strony logowania dostawców (host adresu, który program dostawcy otwiera w przeglądarce).
+PODSTAWOWI = {"claude", "chatgpt"}  # ci muszą być wszędzie, pozostali tylko tam, gdzie aplikacja ich włącza
 LOGOWANIE = {
     "claude": ("claude.ai", "claude.com", "anthropic.com"),
     "chatgpt": ("auth.openai.com",),
+    "copilot": ("github.com",),
+    "gemini": ("accounts.google.com",),
+    "cursor": ("cursor.com",),
 }
 
 
@@ -93,7 +97,7 @@ def wlaczeni() -> list[str]:
     if kod != 200:
         sys.exit(f"BŁĄD  Kamil nie podaje listy kont AI (kod {kod})")
     kto = [k["dostawca"] for k in json.loads(cialo) if k["dostepny"]]
-    if brak := set(LOGOWANIE) - set(kto):
+    if brak := PODSTAWOWI - set(kto):
         sys.exit(f"BŁĄD  w Kamilu nie da się połączyć: {', '.join(sorted(brak))}")
     return kto
 
@@ -284,6 +288,7 @@ if __name__ == "__main__":
     if zapytanie("GET", "/ai/slack")[0] != 200:
         sys.exit("BŁĄD  /ai/slack nie działa (brak pliku w paczce?)")
     print("OK  Slack w aplikacji gotowy do podłączenia")
-    for d in wlaczeni():
+    # Dostawca bez wpisu w LOGOWANIE (Grok) nie jest sprawdzany.
+    for d in (d for d in wlaczeni() if d in LOGOWANIE):
         sprawdz_logowanie(d)
     print("Wszystko działa.")

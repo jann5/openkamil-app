@@ -152,23 +152,15 @@ def test_instalator_sprawdza_sume_i_wyciaga_program(monkeypatch, katalog):
         info.size = len(program)
         t.addfile(info, io.BytesIO(program))
     archiwum = bufor.getvalue()
+    odpowiedz = [archiwum]
+    monkeypatch.setattr(instalator, "_pobierz", lambda url, limit=0: odpowiedz[0])
     suma = hashlib.sha512(archiwum).hexdigest()
-    odpowiedzi = {
-        "manifest": b'{"url": "https://storage.googleapis.com/antigravity-public/agy.tar.gz", "sha512": "'
-        + suma.encode()
-        + b'"}',
-        "agy.tar.gz": archiwum,
-    }
-
-    def pobierz(url, limit=0):
-        return odpowiedzi["agy.tar.gz" if url.endswith("agy.tar.gz") else "manifest"]
-
-    monkeypatch.setattr(instalator, "_pobierz", pobierz)
+    monkeypatch.setitem(instalator.AGY_SUMY, ("darwin", "arm64"), ("darwin-arm/cli.tar.gz", suma))
     monkeypatch.setattr(instalator, "_system", lambda: ("darwin", "arm64"))
     cel = instalator.zainstaluj("gemini", "agy", katalog)
     assert cel.read_bytes() == program and os.access(cel, os.X_OK)
 
-    odpowiedzi["agy.tar.gz"] = archiwum + b"x"  # podmieniony plik
+    odpowiedz[0] = archiwum + b"x"  # podmieniony plik
     with pytest.raises(instalator.BladInstalacji, match="Suma kontrolna"):
         instalator.zainstaluj("gemini", "agy2", katalog)
     assert not (katalog / "bin" / "agy2").exists()
@@ -180,19 +172,20 @@ def test_tylko_https():
         instalator._pobierz("http://example.test/plik")
 
 
-def test_instalator_odrzuca_obcy_adres_programu(monkeypatch, katalog):
-    """Manifest wskazuje plik spoza oficjalnego magazynu dostawcy: nic nie pobieramy."""
-    pobrane = []
-
-    def pobierz(url, limit=0):
-        pobrane.append(url)
-        return b'{"url": "https://example.test/agy.tar.gz", "sha512": "' + b"0" * 128 + b'"}'
-
-    monkeypatch.setattr(instalator, "_pobierz", pobierz)
-    monkeypatch.setattr(instalator, "_system", lambda: ("darwin", "arm64"))
-    with pytest.raises(instalator.BladInstalacji):
-        instalator.zainstaluj("gemini", "agy", katalog)
-    assert len(pobrane) == 1  # tylko manifest
+def test_nowa_wersja_sprzata_stary_program(monkeypatch, katalog):
+    """Program ma ok. 350 MB, więc po zmianie wersji poprzedni nie zostaje na dysku. Cudzych plików nie ruszamy."""
+    dane = b"program"
+    monkeypatch.setattr(instalator, "_pobierz", lambda url, limit=0: dane)
+    monkeypatch.setattr(instalator, "_system", lambda: ("windows", "x64"))
+    monkeypatch.setitem(instalator.AGY_SUMY, ("windows", "x64"), ("agy.exe", hashlib.sha512(dane).hexdigest()))
+    monkeypatch.setitem(instalator.CURSOR_SUMY, ("windows", "x64"), ("c.exe", hashlib.sha256(dane).hexdigest()))
+    for dostawca, program in (("gemini", "agy"), ("cursor", "cursor")):
+        for stary in (f"{program}-0.9", program):
+            (katalog / "bin").mkdir(exist_ok=True)
+            (katalog / "bin" / stary).write_bytes(b"stary")
+        nowy = instalator.zainstaluj(dostawca, f"{program}-1.0", katalog)
+        assert nowy.exists() and (katalog / "bin" / program).exists()
+        assert not (katalog / "bin" / f"{program}-0.9").exists()
 
 
 def test_instalator_windows_bierze_exe(monkeypatch, katalog):

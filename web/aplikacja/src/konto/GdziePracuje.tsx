@@ -4,16 +4,26 @@
  */
 import { T } from '../i18n';
 import Rama from '../onboarding/Rama';
+import DwieDrogi, { cenaNaKarcie } from '../onboarding/DwieDrogi';
+import type { Oferta } from '../onboarding/serwery';
 import { Route } from '../onboarding/WyborMiejsca';
 import { Desktop, HardDrives, Laptop } from '../ui/ikony';
 import type { KomputerKonta } from './typy';
 import './konto.css';
 
-export default function GdziePracuje({ komputery, telefon, sprzedaz, onKomputer, onTen, onSerwer, onZainstaluj, blad, okno, konto, onWstecz }: { komputery: KomputerKonta[]; telefon?: boolean; sprzedaz: boolean; onKomputer: (id: string) => void; onTen: () => void; onSerwer: () => void; onZainstaluj: () => void; /** Prośba do wybranego komputera nie ruszyła. */ blad?: string | null; /** Aplikacja na komputerze: własny wstęp i opis „Na tym komputerze”. */ okno?: { intro: string; tutaj?: string }; /** Wejście samym mailem: konto da się stąd otworzyć, a zmianę, która na nim czeka, widać od razu. */ konto?: { mail: string; czeka: string | null; onOtworz: () => void }; onWstecz?: () => void }) {
+export default function GdziePracuje({ komputery, telefon, oferta, onKomputer, onTen, onSerwer, onZainstaluj, blad, okno, konto, onWstecz }: { komputery: KomputerKonta[]; telefon?: boolean; /** Oferta serwera, gdy da się go kupić. Inaczej null i o serwerze nie ma mowy. */ oferta: Oferta | null; onKomputer: (id: string) => void; onTen: () => void; onSerwer: () => void; onZainstaluj: () => void; /** Prośba do wybranego komputera nie ruszyła. */ blad?: string | null; /** Aplikacja na komputerze: własny wstęp i opis „Na tym komputerze”. */ okno?: { intro?: string; tutaj?: string }; /** Wejście samym mailem: konto da się stąd otworzyć, a zmianę, która na nim czeka, widać od razu. */ konto?: { mail: string; czeka: string | null; onOtworz: () => void }; onWstecz?: () => void }) {
   const G = T.kontoKamila.gdzie;
   const ma = komputery.length > 0;
-  const nowe = (
+  const nowySerwer = oferta && !komputery.some((k) => k.serwer) ? oferta : null;
+  const nowe = !ma && nowySerwer ? (
+    <DwieDrogi oferta={nowySerwer} telefon={telefon} onSerwer={onSerwer} onKomputer={telefon ? onZainstaluj : onTen} />
+  ) : (
     <ul className={`ok-routes${ma ? ' is-male' : ''}`} aria-labelledby={ma ? 'kn-nowe' : undefined} aria-label={ma ? undefined : G.tytul}>
+      {nowySerwer && (
+        <li>
+          <Route icon={<HardDrives size={23} />} title={T.serwer.wybor.serwer} detail={T.serwer.wybor.osobny(cenaNaKarcie(nowySerwer))} onClick={onSerwer} />
+        </li>
+      )}
       <li>
         {telefon ? (
           <Route icon={<Desktop size={23} />} title={G.zainstaluj} detail={G.zainstalujOpis} onClick={onZainstaluj} />
@@ -21,15 +31,10 @@ export default function GdziePracuje({ komputery, telefon, sprzedaz, onKomputer,
           <Route icon={<Laptop size={23} />} title={G.tenKomputer} detail={okno?.tutaj ?? (ma ? G.osobny : G.tenKomputerOpis)} onClick={onTen} main={!ma} />
         )}
       </li>
-      {sprzedaz && !komputery.some((k) => k.serwer) && (
-        <li>
-          <Route icon={<HardDrives size={23} />} title={T.serwer.wybor.serwer} detail={T.serwer.wybor.serwerOpis} onClick={onSerwer} />
-        </li>
-      )}
     </ul>
   );
   return (
-    <Rama ekran="konto/gdzie" tytul={G.tytul} intro={okno ? okno.intro : ma ? (telefon ? G.introTelefon : G.introZnany) : G.introNowy} wstecz={onWstecz} komputer auto>
+    <Rama ekran="konto/gdzie" tytul={G.tytul} intro={okno?.intro} wstecz={onWstecz} komputer auto>
       {blad && (
         <p role="alert" className="ok-err">
           {blad}
@@ -80,7 +85,6 @@ export default function GdziePracuje({ komputery, telefon, sprzedaz, onKomputer,
       {(!ma || !telefon) && nowe}
       {konto && (
         <p className="ok-sr-drobne">
-          {G.jako(konto.mail)}{' '}
           <button type="button" className="ok-link" onClick={konto.onOtworz}>
             {T.kontoKamila.ustawienia.twojeKonto}
           </button>

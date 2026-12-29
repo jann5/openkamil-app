@@ -34,9 +34,9 @@ def jeden_plik(tmp_path):
 
 
 def pliki(k: Path) -> dict[str, str]:
-    """Ścieżka tak, jak zapisał ją dysk -> treść."""
+    """Ścieżka z „/” i pisownią taką, jaką zapisał dysk -> treść."""
     return {
-        os.path.relpath(os.path.join(w, n), k): Path(w, n).read_text()
+        Path(os.path.relpath(os.path.join(w, n), k)).as_posix(): Path(w, n).read_text()
         for w, _, nazwy in os.walk(k)
         for n in nazwy
         if stanowiska.KATALOG not in os.path.relpath(w, k) and not Path(w, n).is_symlink()

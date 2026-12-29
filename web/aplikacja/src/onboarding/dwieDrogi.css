@@ -1,0 +1,117 @@
+/* Dwie karty „Gdzie ma pracować Kamil?”: ta sama wielkość, serwer wyróżniony ramką i pełnym przyciskiem. */
+.ok-drogi {
+  display: grid;
+  grid-auto-rows: 1fr;
+  gap: 14px;
+}
+
+.ok-drogi > li {
+  display: grid;
+}
+
+.ok-droga {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 18px;
+  background: var(--bg);
+  color: var(--ink);
+  text-align: start;
+  transition: border-color 160ms ease;
+}
+
+.ok-droga:hover {
+  border-color: var(--accent);
+}
+
+.ok-droga.is-main {
+  border-color: var(--accent);
+  box-shadow: inset 0 0 0 1px var(--accent);
+}
+
+.ok-droga-gora {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.ok-droga-gora strong {
+  flex: 1;
+  min-width: 0;
+  font-size: 18px;
+  font-weight: 600;
+  line-height: 24px;
+}
+
+.ok-droga-gora em {
+  flex: none;
+  border-radius: 999px;
+  padding: 3px 10px;
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-size: var(--text-sm);
+  font-style: normal;
+  font-weight: 600;
+}
+
+.ok-droga-opis {
+  display: grid;
+  gap: 6px;
+  color: var(--ink-2);
+  font-size: var(--text-md);
+  line-height: 21px;
+}
+
+.ok-droga-opis b {
+  margin-top: 4px;
+  color: var(--ink);
+  font-size: 22px;
+  font-weight: 600;
+  line-height: 28px;
+}
+
+.ok-droga-opis small {
+  color: var(--ink-3);
+  font-size: var(--text-sm);
+  line-height: 18px;
+}
+
+.ok-droga-dalej {
+  box-sizing: border-box;
+  min-height: 48px;
+  display: grid;
+  place-items: center;
+  margin-top: auto;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--r-sm);
+  padding: 8px 16px;
+  font-size: var(--text-lg);
+  font-weight: 600;
+  text-align: center;
+}
+
+.ok-droga.is-main .ok-droga-dalej {
+  border-color: var(--btn);
+  background: var(--btn);
+  color: var(--btn-ink);
+}
+
+@media (max-width: 620px) {
+  .ok-drogi {
+    grid-auto-rows: auto;
+  }
+
+  .ok-droga {
+    padding: 16px;
+  }
+}
+
+.ok-drogi-konto {
+  margin: 14px 0 0;
+  color: var(--ink-3);
+  font-size: var(--text-sm);
+  line-height: 18px;
+}

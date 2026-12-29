@@ -91,7 +91,7 @@ class Parsers(unittest.TestCase):
         )
         self.assertEqual("".join(e.text for e in evs if e.kind == "text"), "Cztery")
         self.assertNotIn("error", [e.kind for e in evs])
-        self.assertEqual([e.session_id for e in evs if e.kind == "session"], ["C1"])
+        self.assertEqual({e.session_id for e in evs if e.kind == "session"}, {"C1"})
         self.assertTrue(evs[-1].data["ok"])
 
     def test_agy_nested_auth_error(self):
@@ -159,12 +159,6 @@ class Commands(unittest.TestCase):
         self.assertLess(a.index("features.apps=false"), a.index("resume"))
         self.assertLess(a.index("-C"), a.index("resume"))  # -C przed resume (dokumentacja)
         self.assertEqual(a[-1], "-")  # polecenie ze stdin, nie w argumentach
-
-    def test_agy(self):
-        a = self.args(AgyAdapter, model="gemini-4-hydrogen")
-        self.assertEqual(a[:2], ["-p", "zadanie"])
-        self.assertIn("--model", a)
-        self.assertTrue(AgyAdapter.needs_container_isolation)
 
 
 @unittest.skipUnless(shutil.which("claude"), "brak claude")

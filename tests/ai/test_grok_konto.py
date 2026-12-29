@@ -7,7 +7,7 @@ from types import SimpleNamespace
 
 import pytest
 from helpers import atrapa_groka
-from test_copilot_konto import katalog, wybierz, zespol, zlecenie
+from test_copilot_konto import bez_konta_i_po_przerwanym_logowaniu, katalog, wybierz, zespol, zlecenie
 from test_wykonawca import H, srodowisko, zaloguj  # noqa: F401  (fikstura)
 
 from openkamil import konto_czeka, przerwanie
@@ -87,6 +87,10 @@ def test_przerwana_praca_mowi_co_dalej(grok, tekst, powod, slowa):
     assert not r.ok and r.przerwanie.powod == powod and slowa.lower() in r.tekst.lower()
     ang = po_angielsku(r.tekst)
     assert ang != r.tekst and "Grok" in ang
+
+
+def test_bez_konta_i_po_przerwanym_logowaniu_jest_droga_dalej(grok):
+    bez_konta_i_po_przerwanym_logowaniu(grok, "grok", "Grok")
 
 
 def test_prosba_kolegi_idzie_na_inne_polaczone_ai(grok):

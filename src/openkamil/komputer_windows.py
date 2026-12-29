@@ -994,6 +994,29 @@ if ($env:KAMIL_KONTENER) {
       if ($PassThru) { $sciezki.CurrentLocation }
     }
   }
+  # Remove-Item, Move-Item i Rename-Item sprawdzają, czy to nie bieżący folder, a do tego też czytają każdy folder od
+  # C:\ w dół. Ścieżki z nazwą dostawcy (takiej używa Get-ChildItem | Remove-Item) tak nie sprawdzają, więc tę podajemy.
+  function global:_kamil_sciezka([string]$x, [bool]$doslownie) {
+    $tu = $ExecutionContext.SessionState.Path.CurrentLocation
+    # Rejestr, env:, dysk założony przez polecenie albo ścieżka już z dostawcą: bez zmian.
+    if ($tu.Provider.Name -ne 'FileSystem' -or $x -match '^$|^[^:]*::|^[^\\/:]{2,}:|^.:(?![\\/])') { return $x }
+    $od = ''
+    if ($x -match '^~([\\/]|$)') { $od = $tu.Provider.Home; $x = $x.Substring(1) }
+    elseif ($x -match '^[\\/](?![\\/])') { $od = [IO.Path]::GetPathRoot($tu.ProviderPath) }
+    elseif ($x -notmatch '^([\\/]{2}|.:)') { $od = $tu.ProviderPath }
+    if ($od -and -not $doslownie) { $od = [Management.Automation.WildcardPattern]::Escape($od) }
+    if ($od) { $x = $od + '\' + $x }
+    $siec = $x -match '^[\\/]{2}'
+    $czesci = [Collections.Generic.List[string]]::new()
+    foreach ($y in $x -split '[\\/]+') {
+      if ($y -eq '..') { if ($czesci.Count -gt 1 + $siec) { $czesci.RemoveAt($czesci.Count - 1) } }
+      elseif ($y -ne '' -and $y -ne '.') { $czesci.Add($y) }
+    }
+    $x = $czesci -join '\'
+    if ($siec) { $x = '\\' + $x } elseif ($czesci.Count -eq 1) { $x += '\' }
+    'Microsoft.PowerShell.Core\FileSystem::' + $x
+  }
+@PLIKI@
 }
 # Nieznanego polecenia PowerShell szuka we wszystkich modułach komputera, co przy literówce trwa pół minuty. Sami
 # sprawdzamy tylko spisy poleceń modułów systemu: ułamek sekundy, a Compress-Archive i reszta dalej ładują się same.
@@ -1094,6 +1117,66 @@ exit 1
 """
 
 
+# Zastępcze polecenie na plikach w kontenerze: to samo co w PowerShellu, tylko ze ścieżką, której wolno mu użyć. Błąd
+# jednej ścieżki nie przerywa reszty polecenia.
+_PLIK_PS = r"""  function global:@NAZWA@ {
+    [CmdletBinding(DefaultParameterSetName = 'Path', SupportsShouldProcess = $true)]
+    param(
+      [Parameter(ParameterSetName = 'Path', Mandatory = $true, Position = 0, ValueFromPipeline = $true,
+        ValueFromPipelineByPropertyName = $true)][@TYP@]$Path,
+      [Parameter(ParameterSetName = 'LiteralPath', Mandatory = $true, ValueFromPipelineByPropertyName = $true)]
+      [Alias('PSPath')][@TYP@]$LiteralPath,
+      @POLA@
+    )
+    process {
+      $rodzaj = $PSCmdlet.ParameterSetName
+      $doslownie = $rodzaj -eq 'LiteralPath'
+      $b = @{}
+      foreach ($x in $PSBoundParameters.Keys) {
+        if ($x -notmatch '^(Path|LiteralPath|ErrorAction|OutBuffer|\w+Variable)$') { $b[$x] = $PSBoundParameters[$x] }
+      }
+      foreach ($x in 'NewName', 'Destination') { if ($b.ContainsKey($x)) { $b[$x] = [string](Get-Variable $x -ValueOnly) } }
+      $tu = $ExecutionContext.SessionState.Path.CurrentLocation.ProviderPath + '\'
+      foreach ($x in $(if ($doslownie) { $LiteralPath } else { $Path })) {
+        $c = @{ $rodzaj = (_kamil_sciezka $x $doslownie) }
+        $bledy = @()
+        if ($c[$rodzaj] -ne $x) {
+          # To samo pytanie, które zadaje PowerShell: folderu, w którym stoi, ani folderu nad nim nie rusza.
+          $zajety = ''
+          foreach ($r in @(Microsoft.PowerShell.Management\Resolve-Path @c -ErrorAction SilentlyContinue)) {
+            $pelna = $r.ProviderPath.TrimEnd('\')
+            $pominiety = @($b['Exclude'] | Where-Object { $_ -and [IO.Path]::GetFileName($pelna) -like $_ }).Count -gt 0
+            if (-not $pominiety -and $tu.StartsWith($pelna + '\', [StringComparison]::OrdinalIgnoreCase)) { $zajety = $pelna }
+          }
+          if ($zajety) {
+            $e = [InvalidOperationException]::new('W tym folderze teraz pracujesz, najpierw z niego wyjdź (cd): ' + $zajety)
+            $PSCmdlet.WriteError([Management.Automation.ErrorRecord]::new($e, 'FolderWUzyciu', 'InvalidOperation', $zajety))
+            continue
+          }
+        }
+        try {
+          Microsoft.PowerShell.Management\@NAZWA@ @c @b -ErrorAction SilentlyContinue -ErrorVariable bledy
+        } catch { $bledy = @($bledy) + $_ }
+        foreach ($e in $bledy) { if ($e -is [Management.Automation.ErrorRecord]) { $PSCmdlet.WriteError($e) } }
+      }
+    }
+  }"""
+_WYBOR_PS = "[string]$Filter, [string[]]$Include, [string[]]$Exclude, [switch]$Force"
+_CEL_PS = "[Parameter(@M@Position = 1, ValueFromPipelineByPropertyName = $true)][string]$"
+_PLIKI_PS = "\n".join(
+    _PLIK_PS.replace("@NAZWA@", nazwa).replace("@TYP@", typ).replace("@POLA@", pola)
+    for nazwa, typ, pola in (
+        ("Remove-Item", "string[]", f"{_WYBOR_PS}, [switch]$Recurse"),
+        ("Move-Item", "string[]", f"{_CEL_PS.replace('@M@', '')}Destination, {_WYBOR_PS}, [switch]$PassThru"),
+        (
+            "Rename-Item",
+            "string",
+            f"{_CEL_PS.replace('@M@', 'Mandatory = $true, ')}NewName, [switch]$Force, [switch]$PassThru",
+        ),
+    )
+)
+
+
 def _funkcja(nazwa: str, program: str, stale: list[str]) -> str:
     lista = ", ".join(_ps(x) for x in stale)
     return (
@@ -1134,6 +1217,7 @@ def skrypt_powloki(
     litery = dict.fromkeys(x.drive[:1].upper() for x in (praca, tmp, Path(_katalog_windows())) if x.drive)
     start = _START_PS
     for znak, wartosc in (
+        ("@PLIKI@", _PLIKI_PS),
         ("@DYSKI@", f"@({','.join(_ps(x) for x in litery)})"),
         ("@PRACA@", _ps(praca)),
         ("@TMP@", _ps(tmp)),

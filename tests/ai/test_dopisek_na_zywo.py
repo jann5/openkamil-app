@@ -141,7 +141,7 @@ def test_bez_dopiskow_jedno_polecenie_bez_powtarzania_wiadomosci(konto):
 
 @pytest.mark.parametrize("dostawca", ["codex", "gemini"])
 def test_inni_dostawcy_bez_wejscia_na_zywo(dostawca):
-    """Codex (`exec`) i agy (`-p`) nie przyjmują wiadomości w trakcie: dopisek idzie wynikiem narzędzia Kamila albo
+    """Codex (`exec`) i agy nie przyjmują wiadomości w trakcie: dopisek idzie wynikiem narzędzia Kamila albo
     dalszym ciągiem sesji, a polecenie jest takie samo jak bez dopisków."""
     store = new_store()
     ad = fake_adapter(dostawca, store)
@@ -149,7 +149,14 @@ def test_inni_dostawcy_bez_wejscia_na_zywo(dostawca):
     req = RunRequest(prompt="x", cwd=str(store.base), dopiski=Sterowanie())
     bez = RunRequest(prompt="x", cwd=str(store.base))
     acct = store.account(dostawca, "ania", owner="U_A")
-    assert ad.run_stdin(req) == ad.run_stdin(bez) and ad.run_args(req, acct) == ad.run_args(bez, acct)
+    assert ad.run_stdin(req) == ad.run_stdin(bez)
+    for r in (req, bez):
+        ad.prepare(r, acct)
+    # Nazwa pliku agenta Gemini jest losowa, bo w pliku jest token jednego zlecenia.
+    argumenty = [[a for a in ad.run_args(r, acct) if not a.startswith("kamil-")] for r in (req, bez)]
+    for r in (req, bez):
+        ad.cleanup(r, acct)
+    assert argumenty[0] == argumenty[1]
 
 
 def test_bez_potwierdzenia_cudzy_replay_nie_jest_dopiskiem():

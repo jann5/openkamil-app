@@ -159,6 +159,7 @@ from openkamil import (
     wplaty,
     wybor_plikow,
     wyciag,
+    wynik_w_czesciach,
     wysylka_pozniej,
     wzory_kolumn,
     zakres,
@@ -258,6 +259,8 @@ class Praca:
     uzyte: list[str] = field(default_factory=list)
     wywolania: set[int] = field(default_factory=set, repr=False)  # odciski różnych wywołań (postęp długiej pracy)
     w_narzedziu: list[str] = field(default_factory=list, repr=False)  # narzędzia działające w tej chwili
+    # Ile razy program AI połączył się z tym serwerem, poprosił o listę narzędzi, dostał ją i zawołał narzędzie.
+    slad_programu: list[int] = field(default_factory=lambda: [0, 0, 0, 0], init=False, repr=False)
     narzedzie_skonczone: float = field(default=0.0, repr=False)  # monotonic: kiedy skończyło się ostatnie
     szkice: list[int] = field(default_factory=list)  # szkice zapisane w tym zleceniu (karta do zgody pod odpowiedzią)
     powstaly: dict[int, datetime] = field(default_factory=dict, repr=False)  # kiedy powstała pozycja karty (jej numer)
@@ -309,6 +312,9 @@ class Praca:
     oddane_kiedy: dict[str, float] = field(default_factory=dict, init=False, repr=False)
     w_locie: set[str] = field(default_factory=set, init=False, repr=False)
     anulowane: set[str] = field(default_factory=set, init=False, repr=False)
+    # Długie wyniki podane w częściach programowi, który sam by je uciął (wynik_w_czesciach.py).
+    dlugie_wyniki: dict[str, list[str]] = field(default_factory=dict, init=False, repr=False)
+    numer_wyniku: int = field(default=0, init=False, repr=False)
     # Polecenia na Macu, na które przestaliśmy czekać, bo osoba coś napisała (id „mac-N”).
     polecenia_maca: dict[str, Any] = field(default_factory=dict, init=False, repr=False)
     plan: dict = field(default_factory=dict)  # plan długiego zadania (plan_zadania.py)
@@ -8590,8 +8596,32 @@ def dolacz(
     `tylko`: same narzędzia z tej listy (np. dla pomocnika)."""
     r.mcp_url, r.mcp_token = adres, token
     r.mcp_tools = tuple(n for n in bezposrednie(zapis=zapis) if tylko is None or n in tylko)
+    if adres and (limit := getattr(ad, "limit_wyniku", None)):
+        r.mcp_url = wynik_w_czesciach.adres(adres, limit)
+        r.mcp_tools += (wynik_w_czesciach.NAZWA,)
     if r.system and getattr(ad, "narzedzia_odroczone", False):
         r.system = "\n\n".join(x for x in (r.system, spis(token, r.mcp_tools, ad.naglowek_spisu)) if x)
+
+
+_POLACZENIA, _PROSBY, _LISTY, _WYWOLANIA = range(4)
+
+
+def slad_programu(token: str | None) -> tuple[int, ...] | None:
+    """Co program AI zrobił dotąd na tym serwerze w tym zleceniu; do porównania po przebiegu (`wczytane`)."""
+    p = _praca(token) if token else None
+    return tuple(p.slad_programu) if p is not None else None
+
+
+def wczytane(token: str | None, przed: tuple[int, ...] | None) -> bool:
+    """Czy w przebiegu, który ruszył przy śladzie `przed`, model miał narzędzia Kamila. Bez nich też potrafi napisać
+    „zrobione”, więc takiej odpowiedzi nie wolno oddać. Wystarczy jedno: program dostał listę, zawołał narzędzie albo
+    połączył się i o listę nie prosił, bo ma ją z wcześniejszego przebiegu tego zlecenia. Zlecenie bez narzędzi: nie ma
+    czego sprawdzać."""
+    teraz = slad_programu(token)
+    if przed is None or teraz is None:
+        return True
+    polaczyl, prosil, dostal, zawolal = (t > p for t, p in zip(teraz, przed, strict=True))
+    return dostal or zawolal or (polaczyl and not prosil and przed[_LISTY] > 0)
 
 
 # Po zerwanym połączeniu program dostawcy woła ten sam krok jeszcze raz, a pierwszy dalej pracuje. Wcześniej niż po tylu
@@ -8728,6 +8758,7 @@ async def _obsluz(m: Any, p: Praca, request: Request | None = None) -> dict | No
             p.anulowane.add(str(par.get("requestId")))  # program AI przestał czekać na ten wynik
         return None
     if metoda == "initialize":
+        p.slad_programu[_POLACZENIA] += 1
         chce = par.get("protocolVersion")
         return {
             "jsonrpc": "2.0",
@@ -8742,6 +8773,7 @@ async def _obsluz(m: Any, p: Praca, request: Request | None = None) -> dict | No
     if metoda == "ping":
         return {"jsonrpc": "2.0", "id": id_, "result": {}}
     if metoda == "tools/list":
+        p.slad_programu[_PROSBY] += 1
         lista = [
             {
                 "name": n.nazwa,
@@ -8751,14 +8783,20 @@ async def _obsluz(m: Any, p: Praca, request: Request | None = None) -> dict | No
             for n in _teraz(NARZEDZIA)
             if not n.w_katalogu and n.dostepne(p)
         ]
+        if wynik_w_czesciach.limit(request):
+            lista.append(wynik_w_czesciach.OPIS)
+        p.slad_programu[_LISTY] += 1  # dopiero gotowa lista: po błędzie wyżej program nic nie dostał
         return {"jsonrpc": "2.0", "id": id_, "result": {"tools": lista}}
     if metoda == "tools/call":
+        p.slad_programu[_WYWOLANIA] += 1
         nazwa, argumenty = str(par.get("name") or ""), par.get("arguments")
         klucz = json.dumps([nazwa, argumenty], sort_keys=True, default=str)
         od, zalegly = time.monotonic(), p.niedostarczone.pop(klucz, None)
         z_wczesniejszego = zalegly is not None and od - zalegly[0] <= NIEDOSTARCZONY_S
         if z_wczesniejszego:
             _, wynik, blad = zalegly
+        elif nazwa == wynik_w_czesciach.NAZWA:
+            wynik, blad = wynik_w_czesciach.oddaj(p, argumenty)
         else:
             zadanie = str(id_)
             p.w_locie.add(zadanie)
@@ -8794,6 +8832,8 @@ async def _obsluz(m: Any, p: Praca, request: Request | None = None) -> dict | No
             tresc.append({"type": "text", "text": dopisek})
         if przypomnienie := plan_zadania.przypomnienie(p):
             tresc.append({"type": "text", "text": przypomnienie})
+        if limit := wynik_w_czesciach.limit(request):
+            tresc = wynik_w_czesciach.podziel(p, tresc, limit, glowny=int(z_wczesniejszego))
         return {"jsonrpc": "2.0", "id": id_, "result": {"content": tresc, "isError": blad}}
     if metoda in ("resources/list", "prompts/list"):
         return {"jsonrpc": "2.0", "id": id_, "result": {metoda.split("/")[0]: []}}

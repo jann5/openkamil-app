@@ -36,25 +36,15 @@ def api():
     u.zamknij()
 
 
-def test_lista_dostawcow_bez_groka_i_bez_gemini(api):
+def test_dodatkowi_dostawcy_sa_domyslnie_niewidoczni(api):
     c, _, _ = api
     r = c.get("/ai")
     assert r.status_code == 200
     assert [x["dostawca"] for x in r.json()] == ["claude", "chatgpt"]
     assert all(x["dostepny"] and not x["zalogowany"] for x in r.json())
-    assert c.get("/ai/grok/status").status_code == 404
-
-
-def test_gemini_wylaczony_w_tym_wydaniu_mowi_co_zamiast(api):
-    """agy nie pozwala ograniczyć własnych narzędzi, więc Gemini nie działa; pytanie o niego dostaje jasną odpowiedź."""
-    c, _, _ = api
-    for r in (
-        c.get("/ai/gemini/status"),
-        c.post("/ai/gemini/logowanie", headers=H),
-        c.post("/ai/gemini/logowanie?metoda=aplikacja", headers=H),
-    ):
-        assert r.status_code == 400
-        assert "Gemini" in r.json()["detail"] and "Claude albo ChatGPT" in r.json()["detail"]
+    for d in ("copilot", "gemini", "cursor", "grok"):
+        assert c.get(f"/ai/{d}/status").status_code == 404
+        assert c.post(f"/ai/{d}/logowanie", headers=H).status_code == 404
 
 
 def test_claude_start_zly_kod_potem_dobry_i_wylogowanie(api):
@@ -706,7 +696,7 @@ def test_komputer_bledy_i_ograniczenia(api, komputer):
     c, _, _ = api
     _, zaloguj = komputer
     assert c.post("/ai/claude/komputer", headers=H).status_code == 409  # nikt nie jest zalogowany na tym komputerze
-    assert c.post("/ai/gemini/komputer", headers=H).status_code == 400
+    assert c.post("/ai/gemini/komputer", headers=H).status_code == 404
     assert c.post("/ai/grok/komputer", headers=H).status_code == 404
     zaloguj("claude")
     drugi = c.post("/ai/claude/komputer?konto=drugie", headers=H)
