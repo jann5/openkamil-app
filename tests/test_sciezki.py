@@ -167,6 +167,14 @@ def test_miejsce_zgody_zalezy_od_dysku_a_nie_od_podstawionego_systemu(win):
     assert decyzje.klucz_miejsca(f"plik:{FAKTURY}") in decyzje.nadrzedne(rf"plik:{FAKTURY}\2026\maj.pdf")
 
 
+@pytest.mark.parametrize("klasa", ["plik:", "notatka:"])
+def test_decyzja_o_wszystkich_plikach_obejmuje_kazdy_plik(win_zgody, klasa):
+    """„O pliki pytaj” i „plików nie ruszaj” nie mają ścieżki. Pusta zmieniała się w „.”, czyli w żaden prawdziwy plik."""
+    assert decyzje.klucz_miejsca(klasa) == klasa
+    for plik in (rf"{FAKTURY}\2026\maj.pdf", r"\\serwer\faktury\maj.pdf", "Klienci/Nowak"):
+        assert klasa in decyzje.nadrzedne(klasa + plik), plik
+
+
 @pytest.mark.parametrize("opis", [rf"pliki w {FAKTURY}", rf"pliki w „{FAKTURY}”", r"pliki w \\serwer\faktury"])
 def test_dawna_zgoda_z_folderem_w_opisie(win_zgody, opis):
     assert zakres_gdzie._sciezka_w(opis) == (FAKTURY if "serwer" not in opis else r"\\serwer\faktury")

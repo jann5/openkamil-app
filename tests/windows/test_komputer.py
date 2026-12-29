@@ -325,6 +325,120 @@ def test_powershell_po_nieudanym_usunieciu_robi_reszte(praca):
     assert "dalej" in linie and "nie-ma.txt" in "".join(wynik.wyjscie.split()) and wynik.kod_wyjscia == 1, wynik
 
 
+# Każdy sposób wskazania pliku, ten sam dla usuwania, przenoszenia, zmiany nazwy i kopiowania. {C} to polecenie razem z
+# celem. Trzecie pole: czy polecenie dostaje pliki potokiem (wtedy nową nazwę liczy się z tego, co przyszło).
+PLIKI_MACIERZY = ("a.txt", "b [1].txt", "b 1.txt", "c.log", "d.log", "głęb ę\\e.txt", "p [2]\\f.txt")
+SPOSOBY = {
+    "obiekty z potoku": ("Get-ChildItem *.log | {C}", ("c.log", "d.log"), True),
+    "obiekt z potoku": ("Get-Item a.txt | {C}", ("a.txt",), True),
+    "obiekt z nawiasami": ("Get-Item -LiteralPath 'b [1].txt' | {C}", ("b [1].txt",), True),
+    "wybrane obiekty": ("Get-ChildItem -File | Where-Object { $_.Name -like 'c*' } | {C}", ("c.log",), True),
+    "obiekt z głębszego folderu": ("Get-ChildItem 'głęb ę' -File | {C}", ("głęb ę\\e.txt",), True),
+    "obiekt z folderu z nawiasami": ("Get-ChildItem -LiteralPath 'p [2]' -File | {C}", ("p [2]\\f.txt",), True),
+    "tekst z potoku": ("'a.txt' | {C}", ("a.txt",), True),
+    "kilka tekstów z potoku": ("'c.log', 'd.log' | {C}", ("c.log", "d.log"), True),
+    "pełna ścieżka z potoku": ('"$baza\\a.txt" | {C}', ("a.txt",), True),
+    "nazwy z potoku": ("Get-ChildItem *.log -Name | {C}", ("c.log", "d.log"), True),
+    "LiteralPath": ("{C} -LiteralPath 'b [1].txt'", ("b [1].txt",), False),
+    "pełny LiteralPath": ('{C} -LiteralPath "$baza\\b [1].txt"', ("b [1].txt",), False),
+    "LiteralPath z PSPath": ("{C} -LiteralPath (Get-Item a.txt).PSPath", ("a.txt",), False),
+    "Path z PSPath": ("{C} -Path (Get-Item a.txt).PSPath", ("a.txt",), False),
+    "Path": ("{C} -Path a.txt", ("a.txt",), False),
+    "pełny Path": ('{C} -Path "$baza\\a.txt"', ("a.txt",), False),
+    "Path w głąb": ("{C} -Path 'głęb ę\\e.txt'", ("głęb ę\\e.txt",), False),
+    "Path z gwiazdką": ("{C} -Path *.log", ("c.log", "d.log"), False),
+    "pełny Path z gwiazdką": ('{C} -Path "$baza\\*.log"', ("c.log", "d.log"), False),
+    "Path z nawiasami jako wzór": ("{C} -Path 'b [1].txt'", ("b 1.txt",), False),
+    "z głębszego folderu": ("cd 'głęb ę'; {C} -Path e.txt", ("głęb ę\\e.txt",), False),
+    "z głębszego folderu, obiekt": ("cd 'głęb ę'; Get-ChildItem -File | {C}", ("głęb ę\\e.txt",), True),
+    "z głębszego folderu, wyżej": ("cd 'głęb ę'; {C} -Path ..\\a.txt", ("a.txt",), False),
+    "z głębszego folderu, wyżej, obiekty": ("cd 'głęb ę'; Get-ChildItem ..\\*.log | {C}", ("c.log", "d.log"), True),
+}
+POLECENIA_NA_PLIKACH = {
+    "Remove-Item": "Remove-Item",
+    "Move-Item": "Move-Item -Destination $cel",
+    "Copy-Item": "Copy-Item -Destination $cel",
+    "Rename-Item": "Rename-Item -NewName ",
+}
+MACIERZ = r"""
+$pliki = @PLIKI@
+function proba([string]$nr, [scriptblock]$co) {
+  $baza = "$env:USERPROFILE\macierz @KTORE@\$nr ą"
+  $cel = "$baza\cel ł"
+  foreach ($x in $cel, "$baza\głęb ę", "$baza\p [2]") { [void][IO.Directory]::CreateDirectory($x) }
+  foreach ($x in $pliki) { [IO.File]::WriteAllText("$baza\$x", $x) }
+  Set-Location -LiteralPath $baza
+  $bledy = @()
+  try { $bledy = @(. $co 2>&1 | Where-Object { $_ -is [Management.Automation.ErrorRecord] }) } catch { $bledy = @($_) }
+  Set-Location -LiteralPath $env:USERPROFILE
+  $stan = foreach ($x in [IO.Directory]::GetFiles($baza, '*', 'AllDirectories')) { $x.Substring($baza.Length + 1) + '=' + [IO.File]::ReadAllText($x) }
+  $bledy = ($bledy | ForEach-Object { "$_" -replace '\s+', ' ' }) -join ' / '
+  [Console]::Out.WriteLine("proba`t$nr`t" + ($stan -join '|') + "`t" + $bledy)  # zwykły wynik PowerShell łamie na wiersze
+}
+"""
+
+
+def _po_poleceniu(polecenie: str, ruszone: tuple[str, ...]) -> set[str]:
+    """Pliki po poleceniu jako „ścieżka=treść”. Treścią każdego jest jego pierwsza ścieżka, więc widać, który jest który."""
+    stan = {f"{p}={p}" for p in PLIKI_MACIERZY}
+    for p in ruszone:
+        folder, _, nazwa = p.rpartition("\\")
+        if polecenie != "Copy-Item":
+            stan.remove(f"{p}={p}")
+        if polecenie in ("Move-Item", "Copy-Item"):
+            stan.add(f"cel ł\\{nazwa}={p}")
+        if polecenie == "Rename-Item":
+            stan.add(f"{folder}\\n {nazwa}={p}" if folder else f"n {nazwa}={p}")
+    return stan
+
+
+@pytest.mark.parametrize("polecenie", list(POLECENIA_NA_PLIKACH))
+def test_powershell_kazdy_sposob_wskazania_pliku(praca, polecenie):
+    """Wszystkie sposoby w jednym uruchomieniu, a błąd pokazuje od razu wszystkie, które zawiodły."""
+    skrypt = MACIERZ.replace("@KTORE@", polecenie).replace("@PLIKI@", ", ".join(f"'{p}'" for p in PLIKI_MACIERZY))
+    sprawdzane = {}
+    for jak, (wzor, ruszone, z_potoku) in SPOSOBY.items():
+        c = POLECENIA_NA_PLIKACH[polecenie]
+        if polecenie == "Rename-Item":
+            if not z_potoku and ("*" in wzor or "wzór" in jak):
+                continue  # Rename-Item zmienia nazwę jednego pliku, wzorów z definicji nie przyjmuje
+            nazwa = ruszone[0].rpartition("\\")[2]
+            c += "{ 'n ' + [IO.Path]::GetFileName([string]$_) }" if z_potoku else f"'n {nazwa}'"
+        nr = str(len(sprawdzane))
+        sprawdzane[nr] = (jak, wzor.replace("{C}", c), _po_poleceniu(polecenie, ruszone))
+        skrypt += f"proba {nr} {{ {sprawdzane[nr][1]} }}\n"
+    wynik = ps(skrypt, praca)
+    wiersze = {x.split("\t")[1]: x.split("\t")[2:] for x in wynik.wyjscie.splitlines() if x.startswith("proba\t")}
+    zle = {}
+    for nr, (jak, tresc, chcemy) in sprawdzane.items():
+        stan, bledy = wiersze.get(nr, ("", "brak wiersza z wynikiem"))
+        jest = set(filter(None, stan.split("|")))
+        if jest != chcemy or bledy:
+            zle[jak] = {"polecenie": tresc, "brakuje": chcemy - jest, "za dużo": jest - chcemy, "błędy": bledy}
+    assert not zle, "\n".join(f"{jak}: {co}" for jak, co in zle.items()) + f"\n{'' if wiersze else wynik}"
+
+
+@pytest.mark.parametrize(
+    "polecenie",
+    [
+        "'nie-ma.txt' | Remove-Item",
+        "Get-Item a.txt | ForEach-Object { [IO.File]::Delete($_.FullName); $_ } | Remove-Item",
+        "Get-Item a.txt | ForEach-Object { [IO.File]::Delete($_.FullName); $_ } | Rename-Item -NewName n.txt",
+        "'nie-ma.txt' | Move-Item -Destination cel.txt",
+        "'nie-ma.txt' | Copy-Item -Destination cel.txt",
+    ],
+)
+def test_powershell_mowi_ze_pliku_z_potoku_nie_ruszyl(praca, polecenie):
+    """Nieudane polecenie na końcu daje kod błędu, więc Kamil i karta piszą „nieudane”. Gdy po nim jest następne, liczy
+    się ostatnie, tak samo jak po średniku w bash, ale komunikat o pliku zostaje w wyniku."""
+    wynik, dalej = (ps(f"{PLIKI_DO_ZMIAN}{polecenie}{x}", praca) for x in ("", "\n'koniec'"))
+    assert wynik.kod_wyjscia == 1, wynik
+    assert dalej.kod_wyjscia == 0 and "koniec" in dalej.wyjscie.splitlines(), dalej
+    for w_ in (wynik, dalej):
+        wyjscie = "".join(w_.wyjscie.split())  # PowerShell łamie długie komunikaty w dowolnym miejscu
+        assert "a.txt" in wyjscie, w_
+
+
 def test_powershell_polecenia_bez_sciezki(praca):
     wynik = ps(
         "New-Item -ItemType Directory -Force 'bez\\ą b\\c' | Out-Null; cd bez\n"

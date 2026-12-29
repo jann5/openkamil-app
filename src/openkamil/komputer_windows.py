@@ -999,7 +999,7 @@ if ($env:KAMIL_KONTENER) {
   function global:_kamil_sciezka([string]$x, [bool]$doslownie) {
     $tu = $ExecutionContext.SessionState.Path.CurrentLocation
     # Rejestr, env:, dysk założony przez polecenie albo ścieżka już z dostawcą: bez zmian.
-    if ($tu.Provider.Name -ne 'FileSystem' -or $x -match '^$|^[^\\/]*::|^[^\\/:]{2,}:|^.:(?![\\/])') { return $x }
+    if ($tu.Provider.Name -ne 'FileSystem' -or $x -match '^$|^[^:]*::|^[^\\/:]{2,}:|^.:(?![\\/])') { return $x }
     $od = ''
     if ($x -match '^~([\\/]|$)') { $od = $tu.Provider.Home; $x = $x.Substring(1) }
     elseif ($x -match '^[\\/](?![\\/])') { $od = [IO.Path]::GetPathRoot($tu.ProviderPath) }
