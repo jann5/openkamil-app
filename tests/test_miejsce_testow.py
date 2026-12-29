@@ -90,7 +90,9 @@ def test_po_ubitym_sprzata_nastepny_a_dzialajacego_i_cudzych_nie_rusza(przebieg)
         assert os.name == "nt" or _pid(folder_dzialajacego) == dziala.pid
         assert not folder_ubitego.exists()
         assert miejsce_testow.posprzataj_stare(gdzie) == []
-        assert {p.name.split("-")[1] for p in gdzie.iterdir()} == {str(_pid(folder_dzialajacego)), "abc", "notatki"}
+        # Obok bywa cudzy plik tymczasowy samego systemu, więc patrzymy na nasze foldery i na ten, który ma przetrwać.
+        assert {p.name for p in gdzie.glob("okt-*")} == {folder_dzialajacego.name, "okt-notatki"}
+        assert (gdzie / "wczesniejsze-abc").is_dir()
     finally:
         for p in (ubity, dziala):
             if p:

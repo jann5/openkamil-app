@@ -520,6 +520,8 @@ def test_skrypt_powloki_ma_polskie_znaki_i_polecenia(tmp_path):
     assert "global:npm " in tekst and "global:npx " not in tekst and "O''Neil'" in tekst
     assert not re.search("@[A-Z]+@", tekst)
     assert tekst.index("PSModulePath =") < tekst.index("Import-Module") < tekst.index("Test-Path")
+    for n in ("Remove-Item", "Move-Item", "Rename-Item"):
+        assert tekst.count(f"function global:{n} {{") == 1 and f"Management\\{n} @c @b" in tekst
     assert "Set-Location sprawdza" in tekst and "$global:KamilOk = $?" in tekst
     for a, b in ("{}", "()", "[]"):
         assert tekst.count(a) == tekst.count(b)

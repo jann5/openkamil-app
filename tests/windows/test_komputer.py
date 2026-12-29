@@ -265,6 +265,66 @@ def test_powershell_odklada_foldery_i_do_nich_wraca(praca):
     assert wynik.kod_wyjscia == 1, wynik
 
 
+PLIKI_DO_ZMIAN = (
+    "Set-Location ~; if (Test-Path zm) { Remove-Item zm -Recurse -Force }\n"
+    "New-Item -ItemType Directory -Force 'zm\\ą b\\c' | Out-Null; cd zm\n"
+    "foreach ($n in 'a.txt', 'b.txt', 'c.log', 'd.log', 'e [1].txt', 'e 1.txt', 'ą b\\f.txt', 'ą b\\c\\g.txt') "
+    '{ [IO.File]::WriteAllText("$PWD\\$n", $n) }\n'
+    "$sa = { (Get-ChildItem -Recurse -File | ForEach-Object { $_.FullName.Substring($PWD.Path.Length + 1) } | Sort-Object) -join '|' }\n"
+)
+ZMIANY_PLIKOW = {
+    "plik": ("rm a.txt, .\\b.txt", "a.txt|b.txt"),
+    "pełna ścieżka": ('Remove-Item "$PWD\\a.txt"; del $PWD/b.txt', "a.txt|b.txt"),
+    "wyżej": ("cd 'ą b'; rm ..\\a.txt; rm c\\..\\f.txt; cd ..", "a.txt|ą b\\f.txt"),
+    "gwiazdka": ("rm *.log", "c.log|d.log"),
+    "gwiazdka z wyjątkiem": ("rm * -Include *.log -Exclude d*", "c.log"),
+    "nawiasy dosłownie": ("rm -LiteralPath 'e [1].txt'", "e [1].txt"),
+    "nawiasy jako wzór": ("rm 'e [1].txt'", "e 1.txt"),
+    "folder": ("rm -r 'ą b'", "ą b\\c\\g.txt|ą b\\f.txt"),
+    "z listy": ("Get-ChildItem *.log | Remove-Item; 'a.txt' | Remove-Item", "a.txt|c.log|d.log"),
+    "domowy": ("rm ~\\zm\\a.txt", "a.txt"),
+    "bez zmian": ("rm a.txt -WhatIf | Out-Null", ""),
+}
+
+
+@pytest.mark.parametrize("jak", list(ZMIANY_PLIKOW))
+def test_powershell_usuwa_pliki(praca, jak):
+    polecenie, usuniete = ZMIANY_PLIKOW[jak]
+    wynik = ps(f"{PLIKI_DO_ZMIAN}'przed ' + (& $sa)\n{polecenie}\n\"stan $?\"\n'po ' + (& $sa)", praca)
+    linie = {x.split(" ")[0]: x.partition(" ")[2] for x in wynik.wyjscie.splitlines()}
+    assert wynik.kod_wyjscia == 0 and linie.get("stan") == "True", wynik
+    assert set(linie["przed"].split("|")) - set(linie["po"].split("|")) == set(filter(None, usuniete.split("|"))), wynik
+
+
+def test_powershell_przenosi_i_zmienia_nazwy(praca):
+    wynik = ps(
+        PLIKI_DO_ZMIAN + "mv a.txt 'ą b'; mv 'ą b\\f.txt' .\\f2.txt; Move-Item *.log 'ą b\\c'\n"
+        "ren b.txt B2.txt; Get-ChildItem e* | Rename-Item -NewName { $_.Name -replace 'e', 'ę' }\n"
+        "ren 'ą b' ż; (mv f2.txt f3.txt -PassThru).Name; $?; & $sa\n",
+        praca,
+    )
+    assert wynik.kod_wyjscia == 0, wynik
+    linie = wynik.wyjscie.splitlines()
+    assert linie[:2] == ["f3.txt", "True"], wynik
+    chcemy = {"B2.txt", "f3.txt", "ę 1.txt", "ę [1].txt", "ż\\a.txt", "ż\\c\\c.log", "ż\\c\\d.log", "ż\\c\\g.txt"}
+    assert set(linie[2].split("|")) == chcemy, wynik
+
+
+def test_powershell_po_nieudanym_usunieciu_robi_reszte(praca):
+    """Jak w zwykłym PowerShellu: brak pliku to błąd tego jednego polecenia, a folderu, w którym stoi, nie usuwa."""
+    wynik = ps(
+        PLIKI_DO_ZMIAN + "rm nie-ma.txt, a.txt -ErrorAction SilentlyContinue; $?; Test-Path a.txt\n"
+        "cd 'ą b'; rm -r . -ErrorAction SilentlyContinue; $?; rm -r ..\\* -ErrorAction SilentlyContinue; Test-Path f.txt\n"
+        "$env:PROBA = 'x'; Remove-Item env:PROBA; Test-Path env:PROBA\n"
+        "try { rm nie-ma.txt -ErrorAction Stop } catch { 'złapany' }\n"
+        "mv nie-ma.txt x.txt; 'dalej'; rm nie-ma.txt",
+        praca,
+    )
+    linie = wynik.wyjscie.splitlines()
+    assert linie[:6] == ["False", "False", "False", "True", "False", "złapany"], wynik
+    assert "dalej" in linie and "nie-ma.txt" in "".join(wynik.wyjscie.split()) and wynik.kod_wyjscia == 1, wynik
+
+
 def test_powershell_polecenia_bez_sciezki(praca):
     wynik = ps(
         "New-Item -ItemType Directory -Force 'bez\\ą b\\c' | Out-Null; cd bez\n"

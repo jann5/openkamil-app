@@ -112,18 +112,45 @@ def pulpit() -> Path:
     return Path(f)
 
 
-def _na_dysku(p: object, **zmiana: str) -> None:
+def _na_dysku(p: object, **zmiana: str) -> str:
+    """Zmiana na dysku tak, jak u człowieka: zlecony krok idzie od razu albo czeka na karcie, którą tu zatwierdzamy.
+    Zwraca, którą drogą poszedł. Czy naprawdę coś się stało, sprawdza dalej `pliki`."""
     from openkamil import narzedzia, szkice
 
     ile = len(p.szkice)
     wynik, blad = narzedzia.wywolaj(p, "narzedzia_wywolaj", {"nazwa": "dysk_zmien", "argumenty": zmiana})
-    musi(not blad and len(p.szkice) == ile + 1, f"{zmiana}: {_tekst(wynik)[:2000]}")
+    tekst = _tekst(wynik)
+    musi(not blad, f"{zmiana}: {tekst[:2000]}")
+    if len(p.szkice) == ile:
+        musi(tekst.startswith("Zrobione"), f"{zmiana}: ani zrobione, ani na karcie: {tekst[:2000]}")
+        return "od razu"
+    musi(len(p.szkice) == ile + 1, f"{zmiana}: kart {len(p.szkice) - ile}: {tekst[:2000]}")
     odp = szkice.zatwierdz(p.szkice[-1], p.kto)  # to samo, co kliknięcie „Zatwierdź” na karcie
     musi(odp.ok, f"{zmiana}: {odp.tekst}")
+    return "po karcie"
+
+
+def _obcy_folder_czeka(p: object) -> None:
+    """Jeden plik idzie do Kosza bez pytania, bo `dysk_cofnij` go oddaje. Cały folder, którego zlecenie nie nazwało, ma
+    czekać na człowieka: inaczej brak karty wyżej znaczyłby tylko, że Kamil przestał pytać."""
+    from openkamil import narzedzia
+
+    folder = pulpit() / f"Umowy Nowak {os.getpid()}"
+    umowa = folder / "umowa.txt"
+    folder.mkdir()
+    try:
+        umowa.write_text(TEKST, encoding="utf-8")
+        ile = len(p.szkice)
+        zmiana = {"akcja": "usun", "plik": str(folder)}
+        wynik, _ = narzedzia.wywolaj(p, "narzedzia_wywolaj", {"nazwa": "dysk_zmien", "argumenty": zmiana})
+        musi(umowa.is_file(), f"folder spoza zlecenia zniknął bez zgody: {_tekst(wynik)[:2000]}")
+        musi(len(p.szkice) == ile + 1, f"brak karty przy usuwaniu folderu spoza zlecenia: {_tekst(wynik)[:2000]}")
+    finally:
+        shutil.rmtree(folder, ignore_errors=True)
 
 
 def pliki(p: object) -> str:
-    """Plik ze zlecenia na Pulpit, do Kosza i z powrotem."""
+    """Plik ze zlecenia na Pulpit, do Kosza i z powrotem; folder spoza zlecenia czeka na zgodę."""
     from openkamil import narzedzia
 
     zrodlo = p.katalog_wynikow() / "Oferta dla Żak.txt"
@@ -131,16 +158,17 @@ def pliki(p: object) -> str:
     p.pliki.append(zrodlo)
     cel = pulpit() / f"Oferta dla Żak {os.getpid()}.txt"
     try:
-        _na_dysku(p, akcja="zapisz", plik=zrodlo.name, cel=str(cel))
+        zapis = _na_dysku(p, akcja="zapisz", plik=zrodlo.name, cel=str(cel))
         musi(cel.is_file() and cel.read_text(encoding="utf-8") == TEKST, f"nie ma pliku {cel}")
-        _na_dysku(p, akcja="usun", plik=str(cel))
+        kosz = _na_dysku(p, akcja="usun", plik=str(cel))
         musi(not cel.exists(), f"plik został na Pulpicie: {cel}")
         wynik, blad = narzedzia.wywolaj(p, "narzedzia_wywolaj", {"nazwa": "dysk_cofnij", "argumenty": {}})
         musi(not blad and cel.is_file(), f"nie wrócił z Kosza: {_tekst(wynik)[:2000]}")
         musi(cel.read_text(encoding="utf-8") == TEKST, "wrócił z inną treścią")
     finally:
         cel.unlink(missing_ok=True)
-    return f"zapis, Kosz i cofnięcie w {cel.parent}"
+    _obcy_folder_czeka(p)
+    return f"zapis ({zapis}), Kosz ({kosz}), cofnięcie i pytanie o obcy folder w {cel.parent}"
 
 
 def notatnik(_p: object) -> str:

@@ -20,6 +20,7 @@ from pathlib import Path
 
 import pytest
 
+from openkamil.dwa_teksty import BladDzialania
 from openkamil.ekran import odczyt_windows, windows_skrypty
 from openkamil.ekran import windows_apki as wa
 from openkamil.pamiec import BladPamieci
@@ -59,6 +60,13 @@ def ok(skrypt: str, dane: dict | None = None, **a) -> str:
     with raport(w):
         assert w.ok, wa.co_dalej(w)
     return w.wyjscie
+
+
+def nie_wyszlo(skrypt: str) -> str:
+    """Tekst dla modelu z nieudanego polecenia; to błąd, nie wynik, więc karta nie mówi „Zrobione”."""
+    with raport(), pytest.raises(BladDzialania) as e:
+        wa.polecenie(None, {"polecenie": skrypt, "co": "x"})
+    return e.value.dla_modelu
 
 
 @pytest.fixture
@@ -101,12 +109,21 @@ def test_tabela_polecenie_i_kod_programu():
     t = wa.polecenie(None, {"polecenie": "Get-Process -Id $PID | Select-Object Name, Id", "co": "x"})
     with raport():
         assert "Polecenie wykonane." in t and "powershell" in t, t
-    t = wa.polecenie(None, {"polecenie": "cmd /c exit 3", "co": "x"})
+    t = nie_wyszlo("cmd /c exit 3")
     with raport():
         assert "zwrócił błąd (kod 3)" in t, t
     t = wa.polecenie(None, {"polecenie": "cmd /c \"echo na-bledy 1>&2\"; 'dalej'", "co": "x"})
     with raport():
         assert "Polecenie wykonane." in t and "dalej" in t and "na-bledy" in t, t
+
+
+def test_robocopy_po_skopiowaniu_to_nie_blad(tmp_path):
+    a, b = tmp_path / "a", tmp_path / "b"
+    a.mkdir()
+    (a / "umowa.txt").write_text("x", encoding="utf-8")
+    t = wa.polecenie(None, {"polecenie": f"robocopy '{a}' '{b}' /E", "co": "x"})
+    with raport():
+        assert "Polecenie wykonane." in t and (b / "umowa.txt").is_file(), t
 
 
 def test_bledy_z_droga_dalej():
@@ -119,7 +136,7 @@ def test_bledy_z_droga_dalej():
         ("Polacz-Program Zupa", ("Nie znam programu",)),
     ):
         w = wa.uruchom(skrypt)
-        t = wa.polecenie(None, {"polecenie": skrypt, "co": "x"})
+        t = nie_wyszlo(skrypt)
         with raport(w):
             assert "Polecenie nie wyszło." in t and all(s in t for s in slowa), t
 
@@ -361,7 +378,7 @@ def test_bez_office_mowi_co_dalej():
     for program, klasa in (("Excel", "Excel.Application"), ("Word", "Word.Application")):
         if _jest(klasa):
             continue
-        t = wa.polecenie(None, {"polecenie": f"$x = Polacz-Program '{program}'; $x.Name", "co": "x"})
+        t = nie_wyszlo(f"$x = Polacz-Program '{program}'; $x.Name")
         with raport():
             assert f"{program} nie jest zainstalowany" in t and "dokumenty" in t, t
         sprawdzone += 1

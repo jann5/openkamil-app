@@ -102,7 +102,11 @@ def _sciezka_w(t: str) -> str:
     m = re.search(r"(?:^|(?<=[\s:„\"(]))~?/.*", t)
     if m is None and sciezki.windows():
         m = re.search(r"(?:^|(?<=[\s:„\"(]))(?:~\\|[A-Za-z]:[\\/]|\\\\).*", t)
-    return str(Path(m[0].strip(" „”\"')").rstrip("/")).expanduser()) if m else ""
+    if m is None:
+        return ""
+    s = str(Path(m[0].strip(" „”\"')").rstrip("/")).expanduser())
+    # Folder udostępniony na serwerze pathlib oddaje z ukośnikiem na końcu, jak dysk. Dysk ma go zachować.
+    return s.rstrip("\\") if s.startswith("\\\\") and sciezki.windows() else s
 
 
 def zapisane(z: Zakres) -> tuple[str, ...]:
