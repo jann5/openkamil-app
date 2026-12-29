@@ -14,6 +14,9 @@ import re
 from openkamil import zgody
 from openkamil.jezyk_okna import dwa, polacz, z_przekladem
 from openkamil.przegladarka import zakup, zaplata
+from openkamil.przegladarka.do_pdf_strony import DRUK
+from openkamil.przegladarka.ruch_strony import RUCH
+from openkamil.przegladarka.widok_strony import WIDOK
 from openkamil.przegladarka.zakup import KWOTA
 
 ATRYBUT = "data-kamil"  # numer elementu z ostatniego odczytu: "<znacznik odczytu>:<nr>"
@@ -27,7 +30,7 @@ POMOCNIK = r"""
   const ATR = "data-kamil";
   const SEL = 'a[href],button,input,select,textarea,summary,[role=button],[role=link],[role=tab],[role=menuitem],' +
     '[role=checkbox],[role=textbox],[role=combobox],[role=searchbox],[role=radio],[role=switch],[role=option],' +
-    '[contenteditable=""],[contenteditable=true]';
+    '[role=slider],[contenteditable=""],[contenteditable=true]';
   const czysc = (s) => (s || "").replace(/\s+/g, " ").trim();
   const widoczny = (el) => {
     const r = el.getBoundingClientRect();
@@ -184,6 +187,9 @@ POMOCNIK = r"""
   };
   const kodowe = (el) => /one-time-code/.test((el.getAttribute("autocomplete") || "").toLowerCase());
   const pole = (el) => ["INPUT", "TEXTAREA", "SELECT"].includes(el.tagName) || el.isContentEditable;
+  // Pola z własnym wybierakiem przeglądarki: tekst wpisany klawiszami do nich nie trafia, wartość wstawia „ustaw”.
+  const USTAWIANE = ["date", "time", "datetime-local", "month", "week", "range", "color"];
+  const ustawiane = (el) => el.tagName === "INPUT" && USTAWIANE.includes(typ(el)) ? typ(el) : "";
   // Klikalny wiersz albo kafelek: jego nazwa to treść bez napisów przycisków, które są w środku.
   const kawalki = (el) => teksty(el).filter((t) => {
     const e = t.parentElement, c = e && blisko(e, SEL);
@@ -215,6 +221,7 @@ POMOCNIK = r"""
     if (el.tagName === "SELECT") return czysc(el.selectedOptions[0] ? el.selectedOptions[0].text : "");
     if (el.tagName === "INPUT" || el.tagName === "TEXTAREA") return (el.value || "").slice(0, 300);
     if (el.isContentEditable) return czysc(el.innerText).slice(0, 300);
+    if (r === "slider") return czysc(el.getAttribute("aria-valuetext") || el.getAttribute("aria-valuenow"));
     return "";
   };
   const wyszukiwarka = (el) => {
@@ -246,12 +253,18 @@ POMOCNIK = r"""
       [...f.elements].some((p) => p.tagName.includes("-") && !w_srodku.has(p));  // pole, do którego nie da się zajrzeć
     return !(metoda === "get" && !tresc);
   };
+  // Dokąd idzie link albo formularz tego elementu; pusto: donikąd, decyduje skrypt strony.
+  const dokad = (el) => {
+    const l = blisko(el, "a[href]"), f = el.form || blisko(el, "form");
+    try { return l ? l.href : f ? new URL(el.getAttribute("formaction") || f.getAttribute("action") || "", f.baseURI).href : ""; }
+    catch (e) { return "?"; }
+  };
   const info = (el) => {
     const p = ukryte_pole(el) || el;
     return {
       rola: rola(el), nazwa: nazwa(el), wartosc: wartosc(el), haslo: tajne(p), kod: kodowe(p), szukaj: wyszukiwarka(el),
       wysyla: wysyla(el), pole: pole(p), wylaczony: !!(p.disabled || el.getAttribute("aria-disabled") === "true"),
-      tylko_odczyt: !!p.readOnly,
+      tylko_odczyt: !!p.readOnly, ustawiane: ustawiane(p) || undefined, dokad: dokad(el), przeciagalny: przeciagalny(el) || undefined,
       kawalki: rola(el) === "generic" ? kawalki(el).map((x) => x.slice(0, 200)).slice(0, 60) : undefined,
     };
   };
@@ -424,13 +437,17 @@ POMOCNIK = r"""
   };
   // Do klikania jest też to, co wygląda i działa jak przycisk, choć strona go tak nie nazwała: kafelek, wiersz listy albo
   // własny przycisk z <div>. Poznajemy je po obsłudze kliknięcia i po kursorze z łapką (tylko tam, gdzie się zaczyna).
+  // Rzeczy do przeciągania (karta na tablicy, wiersz listy): strona oznacza je atrybutem, opisem albo kursorem.
+  const przeciagalny = (el) => el.getAttribute("draggable") === "true" || el.hasAttribute("data-rbd-draggable-id") ||
+    el.hasAttribute(ATR + "-ruch") || /sortable|draggable|przeci/i.test(el.getAttribute("aria-roledescription") || "") ||
+    (getComputedStyle(el).cursor === "grab" && !!rodzic(el) && getComputedStyle(rodzic(el)).cursor !== "grab");
   const lapka = (el) => getComputedStyle(el).cursor === "pointer";
   const klikalny = (el) => {
     if (ukryte_pole(el)) return widoczny(el);
     if (/^(HTML|BODY|LABEL|IFRAME|FRAME|OPTION|SCRIPT|STYLE)$/.test(el.tagName) || el.namespaceURI !== document.body.namespaceURI)
       return false;
     const g = rodzic(el);
-    if (!el.onclick && !el.hasAttribute("onclick") && !(lapka(el) && g && !lapka(g))) return false;
+    if (!el.onclick && !el.hasAttribute("onclick") && !(lapka(el) && g && !lapka(g)) && !przeciagalny(el)) return false;
     if (!widoczny(el) || w_srodku.has(el) || blisko(el, SEL + ",label")) return false;
     const r = el.getBoundingClientRect();
     if (r.width * r.height > innerWidth * innerHeight / 2 && qs(el, SEL).length) return false;  // cała strona, nie przycisk
@@ -785,6 +802,74 @@ POMOCNIK = r"""
     el.dispatchEvent(new Event("change", { bubbles: true }));
     return { wybrano: czysc(o.text) };
   }
+  if (op === "karta_zgody") {
+    // Czy ten element leży na karcie zgody samego Kamila: w najbliższym otoczeniu stoi jej tytuł razem z nagłówkiem albo
+    // przyciskiem. Pole do pisania i dłuższy tekst kończą szukanie, więc „Wyślij” pod kartą dalej działa.
+    const litery = (t) => (t || "").normalize("NFKC").toLowerCase().replace(/[^\p{L}\p{N}]/gu, "");
+    let el = a.nr ? po_nr() : a.x !== undefined ? w_punkcie(a.x, a.y) : z_kursorem();
+    if (!el) return false;
+    const napis = litery(nazwa(el) || tekst(el)), POLE = "textarea,[contenteditable=true],[contenteditable=''],[role=textbox]";
+    // Cała karta, z tytułem i swoim przyciskiem, stoi obok: ten element na niej nie leży.
+    const cala = (w, k) => k.tytuly.some((x) => litery(tekst(w)).includes(x)) &&
+      qs(w, "button,[role=button]").some((b) => k.przyciski.includes(litery(nazwa(b) || tekst(b))));
+    let obok = [], skad = null;
+    for (; el && el !== el.ownerDocument.documentElement; skad = el, el = rodzic(el)) {
+      const t = litery(tekst(el));
+      obok = [...obok, ...a.karty.filter((k) => !obok.includes(k) && t.length <= k.ile && k.tytuly.some((x) => t.includes(x)) &&
+        [...el.children].some((w) => skad && !w.contains(skad) && cala(w, k)))];
+      const zostaly = a.karty.filter((k) => t.length <= k.ile && !obok.includes(k));
+      if (!zostaly.length) return false;
+      if (zostaly.some((k) => k.tytuly.some((x) => t.includes(x)) && k.znaki.some((x) => t.includes(x)))) return true;
+      if (!zostaly.some((k) => k.przyciski.includes(napis)) && (el.matches(POLE) || qs(el, POLE).length)) return false;
+    }
+    return false;
+  }
+  if (op === "ustaw") {
+    // Data, godzina, suwak, kolor: wartość jak z wybieraka, razem ze zdarzeniami, na które czeka strona.
+    const el = po_nr();
+    if (!el || !ustawiane(el)) return null;
+    el.focus();
+    Object.getOwnPropertyDescriptor(el.ownerDocument.defaultView.HTMLInputElement.prototype, "value").set.call(el, a.tekst);
+    el.dispatchEvent(new Event("input", { bubbles: true }));
+    el.dispatchEvent(new Event("change", { bubbles: true }));
+    return { wartosc: el.value, od: el.min, do: el.max, co: el.step };
+  }
+  if (op === "odszukaj") {
+    // Element po nazwie (kroki.py): strona pokazała go dopiero po wcześniejszym kroku albo narysowała od nowa. Dostaje
+    // wolny numer w tym samym odczycie, więc dalej idzie tą samą drogą co element z odczytu. Kilka pasujących: żaden.
+    const norm = (s) => czysc(s).toLowerCase().replace(/[\s:*]+/g, " ").trim(), n = norm(a.nazwa), m = modalne();
+    const do_zaznaczania = ["checkbox", "radio", "switch"];
+    const dobra = (el) => a.rodzaj === "zaznacz" ? do_zaznaczania.includes(rola(el)) : a.rodzaj !== "wpisz" ||
+      ["textbox", "searchbox", "combobox", "select"].includes(rola(el)) || !!ustawiane(el);
+    let pasuje = (a.rola ? pasujace(a.rola, a.nazwa) : wszystkie().filter(dobra)).filter((el) => !pod_okienkiem(el, m));
+    if (!a.rola) {
+      const nazwy = new Map(pasuje.map((el) => [el, [nazwa(el), grupa(el) + " " + nazwa(el)].map(norm)]));
+      const proby = [(x) => x === n, (x) => x.startsWith(n), (x) => x.includes(n)];
+      const trafione = proby.map((t) => pasuje.filter((el) => nazwy.get(el).some(t))).find((x) => x.length);
+      pasuje = trafione || [];
+      pasuje = pasuje.filter((el) => !pasuje.some((x) => x !== el && zawiera(el, x)));  // wiersz i przycisk w nim: przycisk
+    }
+    if (pasuje.length !== 1)
+      return { ile: pasuje.length, takie: pasuje.slice(0, 6).map((el) => Object.assign(info(el), { nr: nr_odczytu(el), obok: kontekst(el, pasuje) })) };
+    const el = pasuje[0];
+    let nr = nr_odczytu(el);
+    if (!nr) {
+      nr = a.nr || a.wolny;
+      el.setAttribute(ATR, a.znacznik + ":" + nr);
+    }
+    return Object.assign({ ile: 1, nr }, info(el));
+  }
+  if (op === "braki") {
+    // Pola, których strona jeszcze nie przyjmie: wymagane i puste albo ze złą treścią. Z powodem od przeglądarki.
+    const grupy = new Set();
+    return qs(document, "input,select,textarea,[aria-invalid=true]").filter((el) => {
+      const zle = el.getAttribute("aria-invalid") === "true" || (el.willValidate && !el.validity.valid);
+      if (!zle || !(widoczny(el) || [...(el.labels || [])].some(widoczny))) return false;
+      if (typ(el) !== "radio" || !el.name) return true;
+      return !grupy.has(el.name) && !!grupy.add(el.name);
+    }).slice(0, 15).map((el) => ({ nr: nr_odczytu(el) || [...(el.labels || [])].map(nr_odczytu).find(Boolean) || null,
+      nazwa: (typ(el) === "radio" && grupa(el)) || nazwa(el), powod: czysc(el.validationMessage).slice(0, 160) }));
+  }
   if (op === "aktywny") {
     const el = z_kursorem();
     if (!el || (el === el.ownerDocument.body && !el.isContentEditable) || el === el.ownerDocument.documentElement)
@@ -893,7 +978,37 @@ POMOCNIK = r"""
     ];
     return [...new Set(teksty.flatMap((t) => t.match(wzor) || []))].slice(0, 10);
   }
-  if (op === "stan") return { tytul: document.title, adres: location.href, gotowe: document.readyState };
+  if (op === "czekanie") {
+    // Jedno spojrzenie dla czekania (czekanie.py). Tekst bez odstępów, bo strona dzieli słowa na kawałki; nazwy osobno,
+    // bo przycisk z samą ikoną ma tylko nazwę. Wpisane treści się nie liczą. Odcisk obejmuje też obrazy, dźwięk i film.
+    const scisk = (s) => (s || "").toLowerCase().replace(/\s+/g, "");
+    const caly = document.body ? tekst_strony(document.body) : "", elementy = wszystkie();
+    const nazwy = elementy.map((el) => nazwa(el) + (info(el).wylaczony ? "\u0001" : ""));
+    const gdzie = [caly, ...nazwy].map(scisk).join("\u0000"), jest = (s) => gdzie.includes(scisk(s));
+    const znajdz_element = (e) => {
+      a.znacznik = e.znacznik; a.nr = e.nr;
+      const el = po_nr();
+      return el && widoczny(el) ? el : e.nazwa ? elementy.find((x) => rola(x) === e.rola && nazwa(x) === e.nazwa) || null : null;
+    };
+    const w = a.wlacza ? znajdz_element(a.wlacza) : null;
+    const media = qs(document, "img,video,audio,source").map((m) => m.currentSrc || m.src || "").join("\u0000");
+    let odcisk = 0;
+    for (const z of gdzie + media) odcisk = (odcisk * 31 + z.codePointAt(0)) | 0;
+    return { tytul: document.title, adres: location.href, teksty: a.teksty.map(jest), odcisk, koniec: caly.slice(-500),
+      jest: a.znika ? !!znajdz_element(a.znika) : a.zniknie ? jest(a.zniknie) : null, wlaczony: w ? !info(w).wylaczony : null };
+  }
+  if (op === "stan") {
+    // `siec`: czy strona się wczytała i co odpowiedział serwer (po_kliknieciu.py).
+    const n = performance.getEntriesByType("navigation")[0] || {}, blad = location.protocol === "chrome-error:";
+    const siec = {
+      adres: location.href, dokument: performance.timeOrigin, czas: performance.now(), odpowiedz: n.responseStatus || 0,
+      kod_bledu: blad ? ((document.body?.innerText || "").match(/\bERR_[A-Z0-9_]+|\bHTTP ERROR \d+/) || [""])[0] : "",
+      prosby: performance.getEntriesByType("resource").filter((r) => /^(fetch|xmlhttprequest)$/.test(r.initiatorType)).slice(-40)
+        .map((r) => ({ adres: r.name.slice(0, 300), od: r.startTime, odpowiedz: r.responseStatus || 0, swoj: r.name.startsWith(location.origin + "/") })),
+      pliki: qs(document, "input[type=file]").flatMap((e) => [...e.files].map((f) => f.name)),
+    };
+    return { tytul: document.title, adres: location.href, gotowe: document.readyState, siec };
+  }
   if (op === "link") {
     const el = po_nr();
     if (!el) return null;
@@ -917,12 +1032,39 @@ POMOCNIK = r"""
     st.on = true;
     return true;
   }
+  if (op === "media") {
+    // Większe obrazy, nagrania, filmy i rysunki (canvas) na stronie; z `rysunek` treść jednego rysunku jako PNG.
+    const rysunki = qs(document, "canvas");
+    if (a.rysunek !== undefined) {
+      try { return rysunki[a.rysunek].toDataURL("image/png"); } catch (e) { return ""; }
+    }
+    const wynik = [], byly = new Set();
+    for (const el of qs(document, "img,video,audio,canvas")) {
+      const t = el.tagName, obraz = t === "IMG";
+      if (t !== "AUDIO" && !widoczny(el)) continue;
+      const szer = el.naturalWidth || el.videoWidth || (t === "CANVAS" ? el.width : 0) || 0;
+      const wys = el.naturalHeight || el.videoHeight || (t === "CANVAS" ? el.height : 0) || 0;
+      if ((obraz || t === "CANVAS") && (szer < 200 || wys < 200)) continue;  // ikony i awatary
+      const zrodlo = el.querySelector("source[src]");
+      const adres = t === "CANVAS" ? "" : el.currentSrc || el.src || (zrodlo ? zrodlo.src : "");
+      if (t !== "CANVAS" && (!adres || byly.has(adres))) continue;
+      byly.add(adres);
+      const s = Number.isFinite(el.duration) ? Math.round(el.duration * 10) / 10 : 0;
+      wynik.push({
+        rodzaj: obraz ? "obraz" : t === "VIDEO" ? "film" : t === "AUDIO" ? "dzwiek" : "rysunek", adres, szer, wys,
+        sekund: s, opis: czysc(el.getAttribute("alt") || el.getAttribute("aria-label") || el.title).slice(0, 120),
+        ktory: rysunki.indexOf(el),
+      });
+    }
+    return wynik.slice(0, 60);
+  }
   if (op === "pole_pliku") {
     // Zwraca element, nie dane: pole o numerze z odczytu (także ukryte pod etykietą) albo ostatnie na stronie.
     if (!a.nr) return qs(document, "input[type=file]").filter((e) => !e.disabled).pop() || null;
     const el = po_nr(), p = el && (ukryte_pole(el) || el);
     return p && p.tagName === "INPUT" && typ(p) === "file" ? p : null;
   }
+  /* tu dochodzą operacje ruch_* z ruch_strony.py */
   return null;
 }
 """
@@ -935,11 +1077,21 @@ POLE_Z_PULAPKI = (
 
 
 # Operacje, które coś na stronie ruszają (przewijają, przenoszą kursor, zmieniają pole). Reszta tylko czyta.
-RUSZA = frozenset({"przewin", "pokaz_tekst", "cel", "wskaz", "znajdz", "fokus", "lista", "wybierz"})
+RUSZA = frozenset(
+    {"przewin", "pokaz_tekst", "cel", "wskaz", "znajdz", "fokus", "lista", "wybierz", "ustaw"}
+    | {"ruch_od", "ruch_cel", "ruch_lap", "ruch_nad", "ruch_upusc", "ruch_plik", "ruch_fokus"}
+    | {"druk_przewin", "druk_rozwin", "druk_cofnij"}
+)
+
+
+DODATKI = {"ruch_": RUCH, "widok_": WIDOK, "druk_": DRUK}
+MIEJSCE_NA_RUCH = "  /* tu dochodzą operacje ruch_* z ruch_strony.py */\n"
 
 
 def wyrazenie(op: str, **argumenty: object) -> str:
-    return f"({POMOCNIK})({json.dumps(op)}, {json.dumps(argumenty, ensure_ascii=False)})"
+    dodatek = next((d for poczatek, d in DODATKI.items() if op.startswith(poczatek)), "")
+    pomocnik = POMOCNIK.replace(MIEJSCE_NA_RUCH, dodatek) if dodatek else POMOCNIK
+    return f"({pomocnik})({json.dumps(op)}, {json.dumps(argumenty, ensure_ascii=False)})"
 
 
 POLE_NA_STRONIE = wyrazenie("pole_pliku")
@@ -966,9 +1118,53 @@ ROLE = {
     "option": "opcja",
     "file": "wybór pliku",
     "range": "suwak",
+    "slider": "suwak",
     "color": "wybór koloru",
     "generic": "do kliknięcia",
 }
+
+
+# Pola z wybierakiem przeglądarki: nazwa dla modelu i postać, w jakiej przyjmują wartość.
+USTAWIANE = {
+    "date": "pole daty",
+    "time": "pole godziny",
+    "datetime-local": "pole daty i godziny",
+    "month": "pole miesiąca",
+    "week": "pole tygodnia",
+}
+POSTAC = {
+    "date": "RRRR-MM-DD",
+    "time": "GG:MM",
+    "datetime-local": "RRRR-MM-DD GG:MM",
+    "month": "RRRR-MM",
+    "week": "RRRR-Wnn",
+    "range": "liczba",
+    "color": "#rrggbb",
+}
+_DATA_PL = re.compile(r"\b(\d{1,2})[./-](\d{1,2})[./-](\d{4})\b")
+_MIESIAC_PL = re.compile(r"\b(\d{1,2})[./-](\d{4})\b")
+_GODZINA = re.compile(r"\b(\d{1,2})[:.](\d{2})\b")
+
+
+def do_wybieraka(rodzaj: str, tekst: str) -> str:
+    """Wartość w postaci, jaką przyjmuje pole z wybierakiem: „5.01.2027” to dla niego 2027-01-05."""
+    t = tekst.strip()
+    if rodzaj in ("date", "datetime-local"):
+        t = _DATA_PL.sub(lambda m: f"{m[3]}-{int(m[2]):02}-{int(m[1]):02}", t)
+    if rodzaj == "month":
+        t = _MIESIAC_PL.sub(lambda m: f"{m[2]}-{int(m[1]):02}", t)
+    if rodzaj == "time":
+        t = _GODZINA.sub(lambda m: f"{int(m[1]):02}:{m[2]}", t) if _GODZINA.search(t) else f"{t.zfill(2)}:00"
+    if rodzaj == "datetime-local" and " " in t:
+        dzien, _, godzina = t.partition(" ")
+        t = f"{dzien}T{do_wybieraka('time', godzina.replace('godz.', ''))}"
+    return (
+        t.replace(",", ".").replace("%", "").replace(" ", "")
+        if rodzaj == "range"
+        else t.lower()
+        if rodzaj == "color"
+        else t
+    )
 
 
 def wartosc_jawna(el: dict) -> str:
@@ -982,14 +1178,17 @@ def opis_elementu(el: dict) -> str:
     rola = ROLE.get(el.get("rola") or "", el.get("rola") or "element")
     if el.get("haslo"):
         rola = "pole kodu" if el.get("kod") else "pole hasła"
+    rola = USTAWIANE.get(el.get("ustawiane") or "", rola)
     tekst = f"{rola} „{el.get('nazwa') or ''}”"
     w = wartosc_jawna(el)
-    if el.get("pole") and w:
+    if (el.get("pole") or el.get("rola") == "slider") and w:
         tekst += f" = „{w}”"
-    if el.get("haslo"):
+    if el.get("haslo") and not el.get("swoje"):
         tekst += " (wpisuje tylko człowiek)"
     if el.get("wylaczony"):
         tekst += " (nieaktywny)"
+    if el.get("przeciagalny"):
+        tekst += " (da się przeciągnąć)"
     return tekst
 
 
@@ -1131,7 +1330,7 @@ USUWA = _slowa(
     r"rezygnuję\s+z|cancel|close|deactivate|disable|terminate|end|revoke)\s+((swoje|swoją|moje|moją|to|tę|te|my|your|the|"
     r"this)\s+){0,2}(kont[oa]|umow|umów|subskrypcj|abonament|członkostw|zamówien|zamowien|rezerwacj|wizyt|spotkani|account|"
     r"subscription|membership|contract|agreement|order|booking|reservation|appointment|meeting)\w*(?!\s+menu)",
-    r"(opróżnij|oproznij|empty)\s+(the\s+)?(kosz|trash|bin)",
+    r"(opróżnij|oproznij|empty)\s+(the\s+|this\s+|ten\s+)?(kosz|folder|spam|trash|bin|junk)",
 )
 # Wysłanie, publikacja i zgłoszenie: z samej nazwy wiadomo, co się stanie z tym, co jest wpisane.
 WYSYLA = _slowa(
@@ -1516,8 +1715,9 @@ def przyciski_okienka(okienko: dict) -> dict[int, dict]:
     return el
 
 
-def tekst_okienka(okienko: dict, po_zgodzie: bool = False) -> str:
-    """Odczyt karty, na której strona pyta w okienku. `po_zgodzie`: otworzyło je kliknięcie zatwierdzone przez człowieka."""
+def tekst_okienka(okienko: dict, po_zgodzie: bool = False, swoja: bool = False) -> str:
+    """Odczyt karty, na której strona pyta w okienku. `po_zgodzie`: otworzyło je kliknięcie zatwierdzone przez człowieka.
+    `swoja`: to strona, którą Kamil robi sam."""
     wyjscie = okienko.get("typ") == "wyjscie"
     tresc = okienko.get("tekst") or ("Na stronie są niezapisane zmiany. Opuścić ją?" if wyjscie else "(bez treści)")
     linie = [
@@ -1541,7 +1741,7 @@ def tekst_okienka(okienko: dict, po_zgodzie: bool = False) -> str:
             "kliknij [1] przez przegladarka_kliknij, bez drugiej zgody. Gdy pyta o coś innego albo o więcej, kliknij [2] "
             "i zapytaj go."
         )
-    elif okienko_wymaga_zgody(okienko):
+    elif okienko_wymaga_zgody(okienko) and not swoja:
         linie.append(
             "Odmowę klikasz od razu ([2], przegladarka_kliknij). Zgodę ([1]) klikasz przez przegladarka_zatwierdz_klik."
         )

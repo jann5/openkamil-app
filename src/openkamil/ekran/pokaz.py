@@ -50,6 +50,12 @@ OPISY = {
     "ekran_zatwierdz_krok": "proszę o zgodę na ostatni krok",
     "ekran_otworz_program": "otwieram program",
     "ekran_popros_o_zgode": "proszę o zgodę macOS",
+    "ekran_okna": "sprawdzam okna",
+    "ekran_okno": "układam okno",
+    "ekran_menu": "wybieram z menu",
+    "ekran_przeciagnij": "przeciągam",
+    "ekran_kroki": "robię kilka kroków",
+    "ekran_nagraj": "nagrywam ekran",
 }
 
 

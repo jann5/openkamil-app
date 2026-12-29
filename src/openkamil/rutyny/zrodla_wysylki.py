@@ -38,7 +38,7 @@ ZAWSZE, TERAZ = "zawsze", "teraz"
 # chyba że działanie ma innego odbiorcę (np. zaproszenie na spotkanie).
 _U_SIEBIE = re.compile(
     r"(?:dysk_|obsidian_|mac_|wiedza_|aplikacja_|przegladarki_|baza_)|"
-    r"(?:poczta_porzadkuj|poczta_podpis|konto_ai_zgoda|zadanie_zrodla|powloka_zezwol_adres|wpis_usun|ekran_zatwierdz_i_zapisz|kanal_wiedza_wlacz)$"
+    r"(?:poczta_porzadkuj|poczta_podpis|konto_ai_zgoda|zadanie_zrodla|zadanie_zgoda_karta|polecenie_zgoda|powloka_zezwol_adres|wpis_usun|ekran_zatwierdz_i_zapisz|kanal_wiedza_wlacz)$"
 )
 _ZE_ZGODY = "narzedzie:"  # odbiorca w zgodzie na źródło dla całego narzędzia (zadanie ma już zgodę na całość)
 
@@ -124,6 +124,10 @@ def sprawdz(
         return d, None
     opis = d if d is not None or n.dzialanie is None else narzedzia._dzialanie(p, n, a)
     w = replace(d, rutyna=nr) if d is not None else None
+    if opis is not None and opis.skutek is not None:
+        if zgody.R_LUDZIE not in opis.skutek.ryzyko:
+            return w, None  # nic nie idzie do ludzi, więc źródło treści niczego nie zmienia
+        opis = None if opis.rodzaj == zgody.ZMIANA else replace(opis, skutek=None)  # tu liczy się tylko źródło
     if not _wychodzi(p, n, a, opis):
         return w, None
     rodzaj = opis.rodzaj if opis is not None else ""
@@ -138,7 +142,7 @@ def sprawdz(
     ogolne = _dla_narzedzia(p, n, nr, nowe)
     if not (nowe := zgody.ocen(ogolne).zrodla):
         return w, None
-    decyzja = zgody.ocen(replace(opis if opis is not None else ogolne, rutyna=nr, zrodla=nowe))
+    decyzja = zgody.ocen(replace(opis if opis is not None else ogolne, rutyna=nr, zrodla=nowe, postanowione=None))
     if not decyzja.zrodla:
         return w, None
     seria = karta_zbiorcza.KLUCZ in a

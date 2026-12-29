@@ -103,6 +103,10 @@ def test_dziennik_dostepu_bez_kodow_z_adresu():
     assert BezSekretowWAdresie().filter(r) and "tajny123" not in r.getMessage() and "kod=***" in r.getMessage()
     k = konfiguracja_uvicorna()
     assert k["loggers"]["uvicorn.access"]["filters"] == ["bez_sekretow"]
+    # Pytanie aplikacji co dwie sekundy nie zapełnia dziennika, ale błąd w nim widać.
+    for status, widac in ((200, False), (500, True)):
+        r.args = ("127.0.0.1:1", "GET", "/ai/drugi-komputer/pasek", "1.1", status)
+        assert BezSekretowWAdresie().filter(r) is widac
 
 
 def test_ostrzezenie_kamila_ma_w_dzienniku_date_i_modul():

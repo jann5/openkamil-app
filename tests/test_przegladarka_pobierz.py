@@ -114,6 +114,9 @@ def test_okno_aplikacji_pobiera_samo_takze_blob(praca, monkeypatch):
         def karta(self):
             return "k1"
 
+        def karty(self):
+            return [{"id": "k1", "tytul": "Faktury", "adres": "https://example.com/"}]
+
         def js(self, karta, op, *_a, **_k):  # noqa: ARG002
             return {"adres": "https://example.com/", "tytul": "Faktury"}
 
@@ -129,7 +132,7 @@ def test_okno_aplikacji_pobiera_samo_takze_blob(praca, monkeypatch):
     wynik, blad = pobierz(praca, adres="blob:https://example.com/0f1e2d")
     assert not blad and "do plików zlecenia" in wynik
     assert okno.pobrane == [("k1", "https://example.com/a.pdf"), ("k1", "blob:https://example.com/0f1e2d")]
-    assert na_dysku(praca) == ["0f1e2d.pdf", "a.pdf"] == pliki.lista([praca.katalog_wynikow()])
+    assert na_dysku(praca) == ["a.pdf", "plik ze strony.pdf"] == pliki.lista([praca.katalog_wynikow()])
 
 
 @pytest.mark.parametrize(

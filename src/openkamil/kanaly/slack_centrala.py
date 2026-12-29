@@ -15,6 +15,8 @@ Jak to działa:
   wyłączonym komputerze przekaźnik odpisał raz w wątku „Kamil jest teraz wyłączony…”. „Odłącz” każe go zapomnieć.
 - Wiadomości, które czekały w przekaźniku dłużej niż chwilę, dostają w odpowiedzi dopisek „Odpowiedź spóźniona…”
   (rozmowa/spoznienie.py).
+- O usunięciach i edycjach w Slacku z czasu, gdy komputer był wyłączony, przekaźnik daje znać zaraz po połączeniu
+  (`slack_zmiany`: same numery wiadomości, bez treści). Trzyma je, aż komputer potwierdzi, że je przerobił.
 """
 
 from __future__ import annotations
@@ -32,10 +34,11 @@ from pathlib import Path
 
 from slack_sdk.errors import SlackApiError
 
-from openkamil import klucz_serwera
+from openkamil import klucz_serwera, przeczytane
 from openkamil.config import Ustawienia
 from openkamil.czuwanie import Czuwanie, czekaj, przerwa_po
 from openkamil.jezyk_okna import dwa
+from openkamil.kanaly import slack_odebrane, slack_uprawnienia
 from openkamil.rozmowa import spoznienie
 from openkamil.rozmowa.obsluga import Rozmowa, Wykonawca, wykonawca_tymczasowy
 from openkamil.zespol import PROSBY_WAZNE_S
@@ -48,6 +51,7 @@ BEZ_PRZEKAZNIKA_S = 60  # tyle bez połączenia z przekaźnikiem to już problem
 # Tyle co skrzynka przekaźnika (3 dni): przekaźnik obiecuje „Odpowie, gdy jego komputer się włączy”, więc po nocy
 # czy weekendzie Kamil odpisuje z dopiskiem o spóźnieniu, a nie gubi wiadomości.
 STARE_ZDARZENIE_S = 3 * 24 * 3600
+INNI_CO_S = 600.0  # co tyle pytamy przekaźnik, czy ktoś z zespołu ma Kamila na własnym komputerze
 # Kamil pisze pierwszy zaraz po „Zezwól”. Slack bywa wtedy chwilę niedostępny (sieć, limit), więc próbujemy dalej.
 PROBY_POWITANIA_S = (0, 5, 30, 120)
 NIE_MA_WATKU = ("channel_not_found", "not_in_channel", "thread_not_found", "message_not_found", "is_archived")
@@ -85,6 +89,8 @@ class SlackPrzezCentrale:
         self._watek: threading.Thread | None = None
         self._katalogi: dict[str, tuple[threading.Event, list]] = {}  # zapytania o katalog Kamili zespołu
         self._stop = threading.Event()
+        self._innych_sprawdzono = 0.0
+        self._zna_zmiany = False  # czy ten przekaźnik mówi, co usunięto i zmieniono w Slacku przy wyłączonym komputerze
         # Inne kanały na tym samym połączeniu (Teams): przekaźnik przyjmuje jedno połączenie komputera na pokój.
         self._dolaczone: dict[str, tuple[Callable[[dict], None], Callable[[], bool]]] = {}
 
@@ -179,7 +185,7 @@ class SlackPrzezCentrale:
     def klient(self):
         """Klient Slack Web API bota (imiona osób w Ustawieniach › Zespół) albo None, gdy Slack nie działa."""
         app = self._app
-        return app.client if app is not None else None
+        return slack_odebrane.z_pamiecia(app.client, self.zespol()) if app is not None else None
 
     def odlacz(self) -> None:
         """Zapomina Slacka na tym komputerze (aplikację z workspace'u usuwa się w Slacku)."""
@@ -190,6 +196,8 @@ class SlackPrzezCentrale:
             self._trasa = None
             self._przerwane = None
             self._zapisz()
+        slack_odebrane.zapomnij()
+        przeczytane.zapomnij_slacka()
         self._wyslij_ws({"typ": "slack_token", "dane": ""})  # przekaźnik zapomina token bota tego komputera
         self._kamile(None)
         if not self._potrzebne_innym():
@@ -221,7 +229,9 @@ class SlackPrzezCentrale:
         """Przy starcie serwera: bot z zapisanej instalacji i połączenie z przekaźnikiem. Zwraca, czy Slack działa."""
         with self._lock:
             i = self._instalacja()
+            slack_odebrane.na_start(i is not None)
             if i is not None:
+                slack_odebrane.niepewne(i["zespol"])
                 try:
                     self._app = self._bot(i["token_bota"])
                 except Exception:  # noqa: BLE001  (serwer działa dalej bez Slacka; przyczyna w logu)
@@ -272,13 +282,15 @@ class SlackPrzezCentrale:
         przerwa = 1.0
         while not self._stop.is_set():
             adres = f"{self.przekaznik}/{self._dane['pokoj']}?rola=komputer&token={self._dane['token']}"
-            adres += "&umie=polecenia"  # zna `/kamil`, menu i skrót (starsza ich nie dostaje)
+            # Zna `/kamil`, menu i skrót oraz znaczniki zmian w Slacku (starsza ich nie dostaje).
+            adres += "&umie=polecenia,zmiany"
             if not spoznienie.na_komputerze():
                 adres += "&serwer=1"  # przekaźnik radzi wtedy, kogo zawiadomić, zamiast co zrobić na komputerze
             try:
                 with connect(adres, open_timeout=15, ping_interval=None, max_size=512 * 1024) as ws:
                     self._ws, self._polaczony, przerwa = ws, True, 1.0
                     self._trasa = None  # przekaźnik odpowie na token nową trasą
+                    self._zna_zmiany = False
                     log.info("slack-centrala: połączono z przekaźnikiem")
                     self._daj_token_przekaznikowi()
                     threading.Thread(target=self.oglos_pule, daemon=True).start()
@@ -286,20 +298,48 @@ class SlackPrzezCentrale:
                     with Czuwanie(ws, "slack-centrala", **self._czuwanie) as czuwanie:
                         for wiadomosc in ws:
                             with czuwanie.praca():
+                                self._slychac()
                                 if isinstance(wiadomosc, str) and wiadomosc != "pong":
                                     self._odbierz(wiadomosc)
+                                elif (z := self.zespol()) and slack_odebrane.trzeba_uzgodnic(z):
+                                    self._wyslij_ws({"typ": "slack_zmiany"})  # po śnie na tym samym połączeniu
             except Exception as e:  # noqa: BLE001  (sieć, uśpienie komputera: próbujemy dalej)
                 log.info("slack-centrala: brak połączenia z przekaźnikiem (%s)", type(e).__name__)
             finally:
                 if self._polaczony:
                     self._rozlaczony_od = time.monotonic()
+                    if (zespol := self.zespol()) is not None:
+                        slack_odebrane.ucichl(zespol)
                 self._ws, self._polaczony = None, False
+                self._innych_sprawdzono = 0.0
             if czekaj(self._stop, przerwa):
                 return
             przerwa = przerwa_po(przerwa)
             with self._lock:
                 if self._instalacja() is None and not self._czeka() and not self._potrzebne_innym():
                     return  # nie ma na co czekać
+
+    def _slychac(self) -> None:
+        """Przekaźnik żyje. slack_odebrane liczy z tego, od kiedy do kiedy mamy wszystkie zdarzenia ze Slacka."""
+        if (zespol := self.zespol()) is None:
+            return
+        slack_odebrane.wlacz(zespol)
+        slack_odebrane.zyje(zespol)
+        if self._zna_zmiany:
+            slack_odebrane.zna_zmiany(zespol)
+        if (self._trasa or {}).get("tutaj") and time.time() - self._innych_sprawdzono > INNI_CO_S:
+            self._innych_sprawdzono = time.time()
+            threading.Thread(target=self._czy_wszystko_tutaj, args=(zespol,), daemon=True).start()
+
+    def _czy_wszystko_tutaj(self, zespol: str) -> None:
+        """Wiadomości osoby, która ma Kamila na własnym komputerze, przekaźnik daje tylko tamtemu komputerowi."""
+        inni = self.katalog()
+        if inni:
+            slack_odebrane.nie_wszystko(zespol)
+        elif inni is not None and (self._trasa or {}).get("tutaj") and self._polaczony:
+            slack_odebrane.slyszy(zespol)
+        if isinstance(k := self.klient(), slack_odebrane.Klient):
+            k.sprawdz_rozmowy(self._stop.wait)
 
     def _daj_token_przekaznikowi(self) -> None:
         """Token bota do własnego pokoju w przekaźniku: przy wyłączonym komputerze odpisze nim „Kamil jest teraz
@@ -324,6 +364,14 @@ class SlackPrzezCentrale:
             if i is None or m.get("zespol") != i.get("zespol"):
                 return
             poprzednia, self._trasa = self._trasa, {"tutaj": m.get("tutaj") is True}
+        self._innych_sprawdzono = 0.0
+        if not self._zna_zmiany:  # lista zmian przychodzi przed trasą, więc to starszy przekaźnik
+            slack_odebrane.zna_zmiany(i["zespol"], False)
+        if m.get("tutaj") is not True:
+            slack_odebrane.ucichl(i["zespol"])
+        if m.get("tutaj") is not True or m.get("przejeto"):
+            slack_odebrane.zapomnij_zespol(i["zespol"])
+            przeczytane.niepewne()  # o zmianach z tego czasu wiedział inny komputer
         if m.get("przejeto"):
             log.info("slack-centrala: wiadomości ze Slacka znów trafiają na ten komputer")
         if m.get("tutaj") is not True and (poprzednia is None or poprzednia.get("tutaj")):
@@ -331,12 +379,50 @@ class SlackPrzezCentrale:
                 "slack-centrala: Slack kieruje wiadomości do innego komputera; Slack › „Odbieraj na tym komputerze”"
             )
 
+    def _zmiany_przyszly(self, m: dict) -> None:
+        """Co w Slacku usunięto i zmieniono, także przy wyłączonym komputerze. Nic z tego nie idzie do ludzi."""
+        i = self._instalacja()
+        lista = m.get("zmiany") or []
+        if i is not None and not slack_odebrane.zmiany(i["zespol"], lista, bool(m.get("wszystkie"))):
+            return  # przekaźnik ma to pamiętać dalej, a my czytamy tymczasem prosto ze Slacka
+        self._zna_zmiany = True
+        if m.get("do"):
+            self._wyslij_ws({"typ": "slack_zmiany", "do": m["do"]})
+        if i is not None and any(x[0] == "koniec" and x[1] == i["zespol"] for x in lista):
+            threading.Thread(target=self._czy_zgoda_trwa, args=(i,), daemon=True).start()
+
+    def _czy_zgoda_trwa(self, i: dict) -> None:
+        """Zdarzenie o cofniętej zgodzie mogło przepaść przy wyłączonym komputerze: pytamy Slacka o nasz token."""
+        from slack_sdk import WebClient
+
+        try:
+            WebClient(token=i["token_bota"], **({"base_url": self._adres_api} if self._adres_api else {})).auth_test()
+        except SlackApiError as e:
+            if e.response.get("error") in slack_odebrane.ZGODA_COFNIETA:
+                self._zgoda_cofnieta(i)
+        except Exception:  # noqa: BLE001  (sieć: cofnięty token wyjdzie na jaw przy pierwszym pytaniu do Slacka)
+            log.info("slack-centrala: nie udało się sprawdzić zgody", exc_info=True)
+
+    def _zgoda_cofnieta(self, i: dict) -> None:
+        with self._lock:
+            if self._instalacja() is not i:
+                return  # w tym czasie dodano Kamila od nowa
+            log.info("slack-centrala: Kamil usunięty ze Slacka %s albo zgoda cofnięta", i["zespol"])
+            self._dane.pop("instalacja", None)
+            self._app = None
+            self._zapisz()
+        slack_odebrane.zapomnij()
+        przeczytane.zapomnij_slacka()
+
     # --- wiadomości z centrali ----------------------------------------------------------------------
     def _odbierz(self, surowa: str) -> None:
         try:
             m = json.loads(surowa)
             if m.get("typ") == "slack_trasa":
                 self._trasa_przyszla(m)
+                return
+            if m.get("typ") == "slack_zmiany":
+                self._zmiany_przyszly(m)
                 return
             nazwa = m.get("od") if m.get("typ") == "wiadomosc" else str(m.get("typ") or "").split("_")[0]
             if isinstance(nazwa, str) and nazwa in self._dolaczone:
@@ -409,6 +495,9 @@ class SlackPrzezCentrale:
             self._przerwane = None
             self._zapisz()
             self._app = app
+        slack_uprawnienia.nowe_polaczenie(zespol, app.client)
+        slack_odebrane.zapomnij()  # nowa zgoda, może inny Slack i inne kanały
+        przeczytane.zapomnij_slacka()
         self._kamile(instalacja)
         self._daj_token_przekaznikowi()
         threading.Thread(target=self.oglos_pule, daemon=True).start()
@@ -546,7 +635,7 @@ class SlackPrzezCentrale:
             raise RuntimeError("Slack nie jest podłączony")
         m = Miejsce("slack", i["zespol"], prosby["rozmowa"], prosby["watek"])
         try:
-            watek = wiadomosci_watku(app.client, m)
+            watek = wiadomosci_watku(slack_odebrane.z_pamiecia(app.client, i["zespol"]), m)
         except SlackApiError as e:
             if e.response.get("error") in NIE_MA_WATKU:
                 return  # wątek usunięty albo Kamila już tam nie ma
@@ -562,7 +651,7 @@ class SlackPrzezCentrale:
         if not moje or not (prywatna or any(f"<@{i['bot']}>" in (w.get("text") or "") for w in watek)):
             return
         tekst = "\n\n".join(_tekst(w.get("text"), i["bot"]) for w in moje)
-        Rozmowa(SlackKanal(app.client), self.wykonawca).wznow(
+        Rozmowa(SlackKanal(self.klient()), self.wykonawca).wznow(
             m,
             i["wlasciciel"],
             dwa("Pracuję już na Twoim koncie AI, więc biorę się za Twoją prośbę."),
@@ -704,13 +793,14 @@ class SlackPrzezCentrale:
             )
         polecenie += f".]\n\nZlecenie: {k.get('zadanie') or ''}"
         m = Miejsce("slack", k["zespol"], k["rozmowa"], k["watek"])
-        Rozmowa(SlackKanal(app.client), self.wykonawca).wznow(
+        Rozmowa(SlackKanal(self.klient()), self.wykonawca).wznow(
             m,
             str(k.get("zlecajacy") or ""),
             nota,
             polecenie,
             bool(k.get("prywatna")),
             zalaczniki=w.katalog,
+            od_innej=k.get("od_innej"),
             slowa=str(k.get("slowa") or ""),  # dane od drugiego Kamila to nie słowa osoby, która zleca
         )
 
@@ -722,7 +812,7 @@ class SlackPrzezCentrale:
         app, i = self._app, self._instalacja()
         kontekst: dict = {}
         cialo, typ = d.get("cialo"), str(d.get("typ_tresci") or "application/json")
-        if app is None or i is None or not isinstance(cialo, str):
+        if i is None or not isinstance(cialo, str):
             return
         if typ.startswith("application/json"):
             try:
@@ -736,13 +826,17 @@ class SlackPrzezCentrale:
                 return
             if od := spoznienie.spoznione_od(_czas_zdarzenia(body), wylaczony_od):
                 kontekst[spoznienie.KONTEKST] = od  # slack.py dokłada to do wiadomości (dopisek w odpowiedzi)
-            if (body.get("event") or {}).get("type") == "app_uninstalled":
-                log.info("slack-centrala: Kamil usunięty ze Slacka %s", i["zespol"])
-                with self._lock:
-                    self._dane.pop("instalacja", None)
-                    self._app = None
-                    self._zapisz()
+            if _koniec_zgody(body.get("event"), str(i.get("bot") or "")):
+                self._zgoda_cofnieta(i)
                 return
+            if app is None:  # bot nie wstał; cofniętą zgodę i tak trzeba było przyjąć
+                return
+            if isinstance(body.get("event"), dict):
+                if slack_odebrane.wyszedl(i["zespol"], body["event"], str(i.get("bot") or "")):
+                    return
+                slack_odebrane.zdarzenie(i["zespol"], body["event"], str(i.get("bot") or ""))
+        if app is None:
+            return
         try:
             app.dispatch(BoltRequest(body=cialo, headers={"content-type": [typ]}, context=kontekst))
         except Exception:  # noqa: BLE001
@@ -760,6 +854,13 @@ class _Lacze:
 
     def katalog(self, czas: float = 5.0) -> list[dict] | None:
         return self.c.katalog(czas)
+
+
+def _koniec_zgody(event: object, bot: str) -> bool:
+    """Kamila usunięto ze Slacka albo cofnięto token jego bota. Cofnięty token samej osoby niczego tu nie kończy."""
+    e = event if isinstance(event, dict) else {}
+    boty = (e.get("tokens") or {}).get("bot") or [] if e.get("type") == "tokens_revoked" else []
+    return e.get("type") == "app_uninstalled" or (bool(boty) and (not bot or bot in boty))
 
 
 def _czas_zdarzenia(body: dict) -> float | None:

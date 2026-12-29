@@ -239,6 +239,7 @@ def test_platnosc_pyta_mimo_zgody_na_to_samo_narzedzie():
         narzedzia.NARZEDZIA.remove(n)
 
 
+@pytest.mark.usefixtures("najpierw_karta")
 def test_usuwanie_plikow_z_maca_na_wspolnej_karcie_nie_dostaje_zgody_na_stale():
     d = dysk.Path.home() / "Desktop"
     (d / "a.txt").write_text("a")
@@ -253,24 +254,15 @@ def test_usuwanie_plikow_z_maca_na_wspolnej_karcie_nie_dostaje_zgody_na_stale():
     assert not karta(p).wybory
 
 
-def test_kopiowanie_do_tego_samego_folderu_idzie_dalej_a_do_innego_pyta():
+def test_kopiowanie_w_stalym_zadaniu_nie_czeka_na_nikogo():
+    """Kopia niczego nie kasuje i nie wychodzi do ludzi, więc nocą nie ma o co pytać."""
     d = dysk.Path.home() / "Desktop"
-    for x in "abc":
-        (d / f"{x}.txt").write_text(x)
-    id_ = rutyna()
-
-    def kopiuj(x: str, folder: str) -> narzedzia.Praca:
-        p = dzien(id_)
-        cel = str(d / folder / f"{x}.txt")
-        zrob(p, "dysk_zmien", zmiany=[{"akcja": "kopiuj", "plik": str(d / f"{x}.txt"), "cel": cel}])
-        return p
-
-    p = kopiuj("a", "Kopie")
-    assert karta(p).wybory
-    klik(p)
-    assert (d / "Kopie" / "a.txt").exists()
-    assert kopiuj("b", "Kopie").szkice == [] and (d / "Kopie" / "b.txt").exists()
-    assert kopiuj("c", "Inne").szkice and not (d / "Inne" / "c.txt").exists()
+    (d / "a.txt").write_text("a")
+    p = dzien(rutyna())
+    for folder in ("Kopie", "Inne"):
+        cel = str(d / folder / "a.txt")
+        zrob(p, "dysk_zmien", zmiany=[{"akcja": "kopiuj", "plik": str(d / "a.txt"), "cel": cel}])
+        assert not p.szkice and (d / folder / "a.txt").exists()
 
 
 def test_wspolna_karta_zgadza_sie_na_wszystkie_swoje_pozycje(poczta):

@@ -425,11 +425,15 @@ function WierszFaktu({ f, zrob }: { f: FaktApi; zrob: Zrob }) {
     }
   };
 
+  const przypnij = (tak: boolean) => void zrob(() => apiAi.przypnijFakt(f.id, tak), tak ? t.fakt.przypieto : t.fakt.odpieto, () => apiAi.przypnijFakt(f.id, !tak));
+
   const opis = [
+    f.przypiety ? t.fakt.przypiety : null,
     f.rodzaj === 'ustalenie' && f.kto_obiecal ? t.fakt.obiecal(f.kto_obiecal) : null,
     f.rodzaj === 'ustalenie' && f.termin ? t.fakt.termin(new Date(f.termin).toLocaleDateString(LOKALIZACJA)) : null,
     ZAKRES[f.zakres],
     aktualny ? kiedy(f.zmieniono) : t.stanFaktu(f.stan),
+    aktualny && f.o_pytaniu ? t.fakt.oPytaniu(f.o_pytaniu) : null,
   ]
     .filter(Boolean)
     .join(' · ');
@@ -499,8 +503,9 @@ function WierszFaktu({ f, zrob }: { f: FaktApi; zrob: Zrob }) {
             pozycje={() =>
               zIkonami(
                 menuFaktu(
-                  { aktualny, zakres: f.zakres, lekcja: f.rodzaj === 'lekcja' },
+                  { aktualny, zakres: f.zakres, lekcja: f.rodzaj === 'lekcja', przypiety: f.przypiety },
                   {
+                    przypnij: () => przypnij(!f.przypiety),
                     popraw: () => setEdycja(f.tekst),
                     przenies: (gdzie) => void zrob(() => apiAi.przeniesFakt(f.id, gdzie), gdzie === 'zespol' ? t.fakt.widziZespol : t.fakt.widzisz, () => apiAi.cofnijFakt(f.id)),
                     historia: () => void (otwarta || pokazHistorie()),

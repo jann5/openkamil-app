@@ -1,6 +1,8 @@
 """Załącznik do maila w przeglądarce Kamila: plik z tego zlecenia trafia do pola wyboru pliku na stronie, bez okna
 wyboru pliku. Pliki spoza zlecenia (reszta dysku, dowiązania) nie wychodzą."""
 
+from pathlib import Path
+
 import pytest
 
 from openkamil import narzedzia, zachowanie
@@ -63,7 +65,9 @@ def test_plik_z_watku_trafia_do_maila_przez_przycisk_zalacz(poczta, praca):
     assert poczta.pulapki == 1 and poczta.klikniete == ["10,20"]  # klik w „Załącz” bez okna wyboru pliku
     ((wyrazenie, sciezki),) = poczta.wstawione
     assert wyrazenie == POLE_Z_PULAPKI
-    assert sciezki == [str((praca.wejscie / "oferta.pdf").resolve())]
+    kopia = Path(sciezki[0])  # folder zlecenia znika po nim, a strona sięga po plik dopiero po „Zatwierdź”
+    assert kopia.name == "oferta.pdf" and praca.wejscie not in kopia.parents
+    assert kopia.read_bytes() == (praca.wejscie / "oferta.pdf").read_bytes()
 
 
 def test_plik_zrobiony_w_zleceniu_i_pole_pliku_wprost(poczta, praca):
@@ -159,7 +163,7 @@ def ekran(monkeypatch):
     from openkamil.ekran import narzedzia_ekranu as ne
 
     monkeypatch.setattr(ne, "wlaczone", lambda: True)
-    monkeypatch.setattr(ne, "_zgoda", lambda _z: True)  # zgoda macOS Dostępność: na CI jej nie ma
+    monkeypatch.setattr(ne.zm, "stan", lambda _z: True)  # zgoda macOS Dostępność: na CI jej nie ma
     monkeypatch.setattr(ne.time, "sleep", lambda _s: None)
 
     def z_mac(przyciski):

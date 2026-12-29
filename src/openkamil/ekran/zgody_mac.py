@@ -11,19 +11,26 @@ from __future__ import annotations
 
 import ctypes
 import difflib
+import errno
 import functools
+import os
 import re
 import subprocess  # noqa: S404 - /usr/bin/open i /usr/bin/osascript ze stałymi skryptami
 import sys
 import threading
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
+
+from openkamil.config import ustawienia
 
 DOSTEPNOSC = "dostepnosc"
 NAGRYWANIE = "nagrywanie"
 KALENDARZ = "kalendarz"
 KONTAKTY = "kontakty"
 ZAPROSZENIA = "zaproszenia"  # Automatyzacja: OpenKamil steruje programem Kalendarz (dodaje zaproszonych)
+PLIKI = "pliki"
+DYSK = "dysk"
+AUTOMATYZACJA = "automatyzacja"  # sterowanie dowolnym programem, o którym mowa w odmowie macOS
 KALENDARZ_APLIKACJA = "com.apple.iCal"
 
 
@@ -33,10 +40,16 @@ class Zgoda:
     po_co: str
     adres: str  # otwiera właściwą listę w Ustawieniach systemowych
     en: tuple[str, str, str]  # nazwa, po co i jak po angielsku, dla osoby, która tak pisze
-    jak: str = "włącz tam OpenKamil (gdy go nie ma na liście: przycisk +, Programy, OpenKamil)"
+    jak: str = (
+        "włącz tam OpenKamil (gdy go nie ma na liście: przycisk +, Programy, OpenKamil, a gdy jest włączony, choć nie "
+        "działa: najpierw usuń go przyciskiem −)"
+    )
 
 
-WLACZ_EN = "turn on OpenKamil there (if it isn’t on the list: the + button, Applications, OpenKamil)"
+WLACZ_EN = (
+    "turn on OpenKamil there (if it isn’t on the list: the + button, Applications, OpenKamil; if it’s on but doesn’t "
+    "work: remove it with the − button first)"
+)
 ZGODY = {
     DOSTEPNOSC: Zgoda(
         "Dostępność",
@@ -83,7 +96,55 @@ ZGODY = {
         ),
         "rozwiń OpenKamil i włącz „Kalendarz” (gdy macOS pyta w okienku: „Pozwól”)",
     ),
+    AUTOMATYZACJA: Zgoda(
+        "Automatyzacja",
+        "sterować innym programem",
+        "x-apple.systempreferences:com.apple.preference.security?Privacy_Automation",
+        (
+            "Automation",
+            "control another app",
+            "expand OpenKamil and turn on the app in question (if macOS asks in a window: “Allow”)",
+        ),
+        "rozwiń OpenKamil i włącz program, o który chodzi (gdy macOS pyta w okienku: „Pozwól”)",
+    ),
+    PLIKI: Zgoda(
+        "Pliki i foldery",
+        "czytać i zapisywać pliki na Biurku, w Dokumentach i Pobranych",
+        "x-apple.systempreferences:com.apple.preference.security?Privacy_FilesAndFolders",
+        (
+            "Files & Folders",
+            "read and save files on the Desktop, in Documents and Downloads",
+            "expand OpenKamil and turn on the folders in question",
+        ),
+        "rozwiń OpenKamil i włącz foldery, o które chodzi",
+    ),
+    DYSK: Zgoda(
+        "Pełny dostęp do dysku",
+        "otworzyć pliki, które macOS chroni osobno, np. dane innych programów i Kosz",
+        "x-apple.systempreferences:com.apple.preference.security?Privacy_AllFiles",
+        ("Full Disk Access", "open files macOS protects separately, such as other apps’ data and the Trash", WLACZ_EN),
+    ),
 }
+
+# Zgody, które włącza się tylko na liście w Ustawieniach. W aplikacji na Maca prowadzi przez nie okienko
+# z podpowiedzią (desktop/zgody-maca.js), otwierane linkiem openkamil://zgoda.
+NA_LISCIE = (DOSTEPNOSC, NAGRYWANIE)
+Z_PLUSEM = (*NA_LISCIE, DYSK)  # lista ma przyciski + i −, więc stary wpis zastępuje się nowym
+CHRONIONE = ("Desktop", "Documents", "Downloads")
+_odmowily: set[Path] = set()  # foldery z CHRONIONE, do których macOS już raz nie wpuścił w tym uruchomieniu
+JAK_W_OKIENKU = "zrób to, co pokazuje małe okienko OpenKamil obok tej listy"
+JAK_W_OKIENKU_EN = "do what the small OpenKamil window next to that list shows"
+
+
+def w_aplikacji(zgoda: str) -> bool:
+    return zgoda in NA_LISCIE and ustawienia().zgody_w_aplikacji
+
+
+def opis_zgody(zgoda: str) -> Zgoda:
+    """Zgoda z instrukcją taką, jaką człowiek zobaczy na swoim Macu."""
+    z = ZGODY[zgoda]
+    return replace(z, jak=JAK_W_OKIENKU, en=(*z.en[:2], JAK_W_OKIENKU_EN)) if w_aplikacji(zgoda) else z
+
 
 # Stan zgody dla procesu, który uruchomił skrypt (EKAuthorizationStatus i CNAuthorizationStatus): 3 pełny dostęp,
 # 4 tylko zapis (kalendarz) albo wybrane osoby (kontakty), 0 jeszcze nie pytano, 1 i 2 zablokowane. JXA oddaje liczby
@@ -102,7 +163,12 @@ _JXA_PROSBA = {
         "s.requestAccessForEntityTypeCompletionHandler(0, function () { k = true; });"
     ),
 }
+# Ciche sprawdzenie zgód z listy. Dostępność czytamy funkcją od wysyłania kliknięć: odpowiada z tej samej zgody, a
+# AXIsProcessTrusted bez zgody pokazuje okno macOS „chce sterować tym Makiem” przy każdym sprawdzeniu.
+_SPRAWDZ = {DOSTEPNOSC: "CGPreflightPostEventAccess", NAGRYWANIE: "CGPreflightScreenCaptureAccess"}
+_JXA_SPRAWDZ = 'ObjC.import("CoreGraphics"); ObjC.bindFunction("{0}", ["bool", []]); Boolean($.{0}())'
 _CZEKAJ_JXA = "var t = 0; while (!k && t++ < 1200) $.NSRunLoop.currentRunLoop.runUntilDate($.NSDate.dateWithTimeIntervalSinceNow(0.1));"
+_AE_ODMOWA, _AE_NIE_PYTANO = -1743, -1744
 _AE = "/System/Library/Frameworks/CoreServices.framework/CoreServices"
 
 
@@ -130,22 +196,58 @@ def _funkcja(biblioteka: str, nazwa: str, wynik=ctypes.c_bool, argumenty: tuple 
     return f
 
 
-def jest(zgoda: str) -> bool:
-    """Czy proces OpenKamil ma tę zgodę macOS teraz (sprawdzenie bez okienka)."""
+def stan(zgoda: str) -> bool | None:
+    """Czy proces OpenKamil ma tę zgodę macOS teraz (sprawdzenie bez okienka). None: macOS nie odpowiedział, więc nie
+    wiadomo. To nie jest brak: o zgodę, która może być dana, nie prosimy drugi raz."""
     if sys.platform != "darwin":
         return False
     try:
-        if zgoda == DOSTEPNOSC:
-            return bool(_funkcja(_AS, "AXIsProcessTrusted")())
-        if zgoda == NAGRYWANIE:
-            return bool(_funkcja(_CG, "CGPreflightScreenCaptureAccess")())
+        if zgoda in _SPRAWDZ:
+            if _funkcja(_CG, _SPRAWDZ[zgoda])():
+                return True
+            # Działający proces dostaje od macOS odpowiedź sprzed włączenia zgody, świeży już właściwą. Zrzut też robi
+            # osobny program (screencapture), więc liczy się ta druga.
+            return {"true": True, "false": False}.get(jxa(_JXA_SPRAWDZ.format(_SPRAWDZ[zgoda]), czas=15))
         if zgoda in _JXA_STAN:
-            return stan_jxa(zgoda) == 3 or (zgoda == KONTAKTY and stan_jxa(zgoda) == 4)
+            return stan_jxa(zgoda) in ((3, 4) if zgoda == KONTAKTY else (3,))
         if zgoda == ZAPROSZENIA:
-            return automatyzacja(KALENDARZ_APLIKACJA) == 0
-    except (OSError, AttributeError, ValueError, subprocess.SubprocessError):
-        return False
+            return {0: True, _AE_ODMOWA: False, _AE_NIE_PYTANO: False}.get(automatyzacja(KALENDARZ_APLIKACJA))
+        if zgoda == AUTOMATYZACJA:
+            return None  # osobna dla każdego programu: powie dopiero próba
+        if zgoda == PLIKI:
+            # Zajrzenie do folderu, o który macOS jeszcze nie pytał, pokazuje jego okno i czeka na odpowiedź człowieka.
+            # Po odmowie odpowiada od razu, więc sprawdzamy tylko te foldery. Bez żadnej odmowy nie wiadomo: powie próba.
+            wpuszcza = [_wpuszcza(f) for f in sorted(_odmowily)]
+            return False if False in wpuszcza else True if True in wpuszcza else None
+        if zgoda == DYSK:
+            return _wpuszcza(Path.home() / "Library" / "Safari")  # jest na każdym Macu i zawsze chroniony
+    except (OSError, AttributeError, ValueError, RuntimeError, subprocess.SubprocessError):
+        return None
     return False
+
+
+def folder_chroniony(plik: Path) -> Path | None:
+    """Folder, o który macOS pyta osobno (Biurko, Dokumenty, Pobrane), gdy w nim leży ten plik."""
+    return next((f for k in CHRONIONE if plik.is_relative_to(f := Path.home() / k)), None)
+
+
+def odmowil(folder: Path) -> None:
+    """macOS właśnie nie wpuścił do tego folderu: od teraz wolno do niego zajrzeć, żeby zobaczyć, czy już wpuszcza."""
+    _odmowily.add(folder)
+
+
+def _wpuszcza(folder: Path) -> bool | None:
+    """Czy macOS wpuszcza do folderu. None: folderu nie ma albo nie wpuszczają zwykłe prawa pliku (EACCES)."""
+    try:
+        with os.scandir(folder) as wpisy:
+            next(wpisy, None)
+    except OSError as e:
+        return False if e.errno == errno.EPERM else None
+    return True
+
+
+def jest(zgoda: str) -> bool:
+    return stan(zgoda) is True
 
 
 def jxa(skrypt: str, *argumenty: str, czas: float = 30) -> str:
@@ -200,14 +302,10 @@ def automatyzacja(bundle: str, *, zapytaj: bool = False) -> int:
         _funkcja(_AE, "AEDisposeDesc", ctypes.c_int16, (ctypes.c_void_p,))(ctypes.byref(d))
 
 
-def zgody() -> dict[str, bool]:
-    return {z: jest(z) for z in ZGODY}
-
-
 def popros_systemowo(zgoda: str) -> None:
     """Okienko macOS z prośbą o zgodę; przy okazji OpenKamil pojawia się na liście w Ustawieniach (do włączenia).
     macOS pokazuje je tylko za pierwszym razem, dlatego obok zawsze otwieramy też Ustawienia (otworz_ustawienia)."""
-    if sys.platform != "darwin":
+    if sys.platform != "darwin" or w_aplikacji(zgoda):  # okienko macOS zasłoniłoby to z ikoną do przeciągnięcia
         return
     try:
         if zgoda == NAGRYWANIE:
@@ -253,8 +351,20 @@ def popros_systemowo(zgoda: str) -> None:
         return
 
 
-def otworz_ustawienia(zgoda: str) -> None:
-    """Ustawienia systemowe › Prywatność i ochrona › lista tej zgody, na ekranie Maca."""
+def pokaz_w_aplikacji(zgoda: str) -> None:
+    """Okno aplikacji z krokiem, który trzeba zrobić przed tą zgodą (z_obrazu_dysku.py)."""
+    link = ["/usr/bin/open", f"openkamil://zgoda?co={zgoda}"]
+    subprocess.run(link, check=True, timeout=15, capture_output=True)  # noqa: S603
+
+
+def otworz_ustawienia(zgoda: str, naprawa: bool = False) -> None:
+    """Ustawienia systemowe › Prywatność i ochrona › lista tej zgody, na ekranie Maca. W aplikacji razem z okienkiem,
+    z którego przeciąga się ikonę na listę; gdy aplikacja nie odpowie, zostają same Ustawienia. `naprawa`: zgoda jest
+    włączona, a macOS odmawia. Aplikacja pyta wtedy człowieka i usuwa stary wpis z listy, zanim ją otworzy."""
+    if w_aplikacji(zgoda):
+        link = ["/usr/bin/open", f"openkamil://zgoda?co={zgoda}" + ("&naprawa=1" if naprawa else "")]
+        if subprocess.run(link, check=False, timeout=15, capture_output=True).returncode == 0:  # noqa: S603
+            return
     subprocess.run(["/usr/bin/open", ZGODY[zgoda].adres], check=True, timeout=15, capture_output=True)  # noqa: S603
 
 
@@ -301,11 +411,14 @@ def podobne(nazwa: str, wszystkie: list[str] | None = None, ile: int = 8) -> lis
     return list(dict.fromkeys(wynik))[:ile]
 
 
-def otworz_program(nazwa: str) -> None:
-    """Uruchamia program (albo wyciąga go na przód) jak kliknięcie w Docku. Brak programu: CalledProcessError."""
-    subprocess.run(["/usr/bin/open", "-a", nazwa], check=True, timeout=30, capture_output=True)  # noqa: S603
+def otworz_program(nazwa: str, w_tle: bool = False) -> None:
+    """Uruchamia program (albo wyciąga go na przód) jak kliknięcie w Docku. Brak programu: CalledProcessError.
+    `w_tle`: okno programu nie wychodzi przed to, w czym człowiek pracuje."""
+    cmd = ["/usr/bin/open", *(["-g"] if w_tle else []), "-a", nazwa]
+    subprocess.run(cmd, check=True, timeout=30, capture_output=True)  # noqa: S603
 
 
-def otworz_plik(sciezka: str | Path, aplikacja: str | None = None) -> None:
-    cmd = ["/usr/bin/open"] + (["-a", aplikacja] if aplikacja else []) + ["--", str(sciezka)]
+def otworz_plik(sciezka: str | Path, aplikacja: str | None = None, w_tle: bool = False) -> None:
+    cmd = ["/usr/bin/open"] + (["-g"] if w_tle else []) + (["-a", aplikacja] if aplikacja else [])
+    cmd += ["--", str(sciezka)]
     subprocess.run(cmd, check=True, timeout=30, capture_output=True)  # noqa: S603

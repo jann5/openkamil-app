@@ -1,4 +1,5 @@
-"""Ustawienia Kamila w Slacku: `/kamil ustawienia`, `/kamil model opus 5.6` i to samo okno z zakładki Biurko.
+"""Ustawienia Kamila w Slacku: `/kamil ustawienia`, `/kamil model opus 5.6` (albo `/model opus 5.6`) i to samo okno z
+zakładki Biurko, a obok nich zużycie limitów AI (`/usage`).
 
 Komenda z wartością zmienia od razu. Sama nazwa, wartość niepełna albo nieznana otwiera okno z listą. Co da się ustawić
 i kto może to zrobić, mówi spis (ustawienia_osoby.py); tu jest tylko okno Slacka. Odpowiedź widzi tylko ta osoba.
@@ -13,6 +14,7 @@ import html
 import json
 import logging
 import time
+from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from concurrent.futures import TimeoutError as ZaDlugo
 from dataclasses import dataclass, replace
@@ -48,6 +50,11 @@ MAX_GUZIKA = 1900
 TYTUL = _z("Ustawienia Kamila", "Kamil settings")
 ZAPISZ, ZAMKNIJ, ANULUJ = _z("Zapisz", "Save"), _z("Zamknij", "Close"), _z("Anuluj", "Cancel")
 SPRAWDZAM = _z("Sprawdzam, co masz do wyboru…", "Checking what you can choose from…")
+SPRAWDZAM_ZUZYCIE = _z("Sprawdzam zużycie limitów…", "Checking your usage…")
+BEZ_ZUZYCIA = _z(
+    "Nie udało mi się teraz sprawdzić zużycia limitów. Spróbuj jeszcze raz za chwilę.",
+    "I couldn’t check your usage right now. Try again in a moment.",
+)
 WIDAC = _z("Teraz: {}.", "Now: {}.")
 KTORE = _z(
     "Do „{}” pasuje więcej niż jedna pozycja. Wybierz ją z listy.",
@@ -287,20 +294,42 @@ def z_komendy(rozmowa: Rozmowa, client: WebClient, p: Prosba, wpis: Wpis, trigge
     _pokaz(rozmowa, client, p, sk, trigger_id, lambda: _policz(p, wpis, sk, p.tekst))
 
 
+def zuzycie_z_komendy(rozmowa: Rozmowa, client: WebClient, p: Prosba, trigger_id: str) -> None:
+    """`/usage`. Dostawca odpowiada czasem dopiero po kilkunastu sekundach: wtedy wynik wchodzi do okna."""
+    sk = Skad(skad=p.skad, adres=p.adres, en=slack_zlec.po_angielsku(rozmowa, p))
+
+    def policz() -> _Odpowiedz:
+        s = ustawienia_osoby.stan(KANAL, p.zespol, p.osoba)
+        return _Odpowiedz(tekst=str(wersja(ustawienia_osoby.zuzycie(s, lambda t: slack_zlec._data(t, "")), sk.en)))
+
+    _pokaz(rozmowa, client, p, sk, trigger_id, policz, czekaj=SPRAWDZAM_ZUZYCIE, blad=BEZ_ZUZYCIA)
+
+
 def z_biurka(rozmowa: Rozmowa, client: WebClient, zespol: str, osoba: str, trigger_id: str) -> None:
     p = Prosba(zespol, osoba)
     sk = Skad(biurko=True, en=slack_zlec.po_angielsku(rozmowa, p))
     _pokaz(rozmowa, client, p, sk, trigger_id, lambda: _policz(p, Wpis(None), sk, ""))
 
 
-def _pokaz(rozmowa: Rozmowa, client: WebClient, p: Prosba, sk: Skad, trigger_id: str, policz) -> None:  # noqa: ANN001
+def _pokaz(
+    rozmowa: Rozmowa,
+    client: WebClient,
+    p: Prosba,
+    sk: Skad,
+    trigger_id: str,
+    policz: Callable[[], _Odpowiedz],
+    *,
+    czekaj: str = SPRAWDZAM,
+    blad: str | None = None,
+) -> None:
+    """`blad`: zdanie, gdy się nie uda; puste: o ustawieniach."""
     liczy = _pula.submit(policz)
     otwarte = ""
     try:
         try:
             o = liczy.result(timeout=NA_OKNO_S)
         except ZaDlugo:
-            r = client.views_open(trigger_id=trigger_id, view=_okno([_tekst(wersja(SPRAWDZAM, sk.en))], sk))
+            r = client.views_open(trigger_id=trigger_id, view=_okno([_tekst(wersja(czekaj, sk.en))], sk))
             otwarte = str((r.get("view") or {}).get("id") or "")
             o = liczy.result(timeout=NA_DANE_S)
         if o.okno is None and not otwarte:
@@ -313,7 +342,9 @@ def _pokaz(rozmowa: Rozmowa, client: WebClient, p: Prosba, sk: Skad, trigger_id:
             client.views_open(trigger_id=trigger_id, view=widok)
     except Exception:  # noqa: BLE001  (Slack albo program dostawcy nie odpowiada: człowiek nie zostaje bez słowa)
         log.warning("okno ustawień", exc_info=True)
-        if otwarte or (liczy.done() and liczy.exception() is not None):
+        if blad is not None:
+            co = blad
+        elif otwarte or (liczy.done() and liczy.exception() is not None):
             co = ustawienia_osoby.NIE_SPRAWDZONE
         else:
             co = BEZ_OKNA_Z_BIURKA if sk.biurko else BEZ_OKNA

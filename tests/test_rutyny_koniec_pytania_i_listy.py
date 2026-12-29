@@ -97,6 +97,7 @@ def test_przypomnienia_z_listy_z_koncem_nic_nie_zapisuja(targi):
     assert not [s for s in szkice.czekajace(SZEF) if s.narzedzie == pn.PRZYPOMINAJ]
 
 
+@pytest.mark.usefixtures("najpierw_karta")
 def test_przypomnienia_z_listy_bez_konca_po_zgodzie(targi):
     p = praca("D_U_SZEF")
     p.slowa = ("przypominaj z listy Targi codziennie o 8 przez dwa tygodnie",)

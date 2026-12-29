@@ -2,9 +2,9 @@
  * Pliki: wszystko, co Kamil oddał w zleceniach, i to, co do niego wysłałeś. Wzór: Biblioteka w ChatGPT.
  * Panel ma filtry, główna część listę z rodzajem pliku, zleceniem i datą. Kliknięcie pokazuje plik (PodgladPliku.tsx).
  */
-import { ArrowUp, Biblioteka, Check, Clock, DownloadSimple, File as FileIcon, FilePdf, FileText, FileXls, FolderOpen, MagnifyingGlass, Obraz, Osoba, Przywroc, Trash } from '../ui/ikony';
+import { ArrowUp, Biblioteka, Check, Clock, DownloadSimple, File as FileIcon, FilePdf, FileText, FileXls, Folder, FolderOpen, MagnifyingGlass, Obraz, Osoba, Przywroc, Trash } from '../ui/ikony';
 import { apiAi, type UsunietyPlik } from '../onboarding/apiAi';
-import { PUSTE_PLIKI, dniDo, kiedy, pasujeDoFiltra as pasuje, poKliknieciu, widoczneFiltry, type FiltrPlikow } from './plikiZlecenia';
+import { PUSTE_PLIKI, dniDo, folderFiltra, folderyPlikow, kiedy, pasujeDoFiltra as pasuje, poKliknieciu, widoczneFiltry, type FiltrPlikow } from './plikiZlecenia';
 import { Tile } from '../ui/Logo';
 import { useContext, useEffect, useRef, useState, type MouseEvent, type ReactNode } from 'react';
 import { Kontekst, type PlikBiblioteki } from './kontekst';
@@ -13,6 +13,7 @@ import { MenuElementu } from './MenuElementu';
 import { menuPliku } from './menuElementow';
 import { pobierz, zIkonami } from './ikonyMenu';
 import { Miniatura } from './Miniatura';
+import { OknoFolderu } from './FolderyPlikow';
 import { UsunNaZawsze } from './WiedzaKamila';
 import { AkcjePlikuZKomputera } from './plikZKomputera';
 import { pilotAktywny } from '../onboarding/telefon';
@@ -39,6 +40,7 @@ const FILTRY: { id: FiltrPlikow; nazwa: string; ikona: React.ReactNode }[] = [
 const ext = (n: string) => n.split('.').pop()?.toLowerCase() ?? '';
 
 export function PanelPlikow({ filtr, onFiltr, pliki, usunietych }: { filtr: FiltrPlikow; onFiltr: (f: FiltrPlikow) => void; pliki: PlikBiblioteki[]; usunietych?: number }) {
+  const foldery = folderyPlikow(pliki, LOKALIZACJA);
   return (
     <div className="ka-side-scroll">
       <ul>
@@ -55,6 +57,24 @@ export function PanelPlikow({ filtr, onFiltr, pliki, usunietych }: { filtr: Filt
           );
         })}
       </ul>
+      {foldery.length > 0 && (
+        <section className="ka-sec">
+          <h2>{T.pliki.foldery.naglowek}</h2>
+          <ul>
+            {foldery.map((f) => (
+              <li key={f.nazwa}>
+                <button type="button" className={`ka-chat${folderFiltra(filtr) === f.nazwa ? ' is-on' : ''}`} onClick={() => onFiltr(`folder:${f.nazwa}`)}>
+                  <span className="ka-chat-st">
+                    <Folder size={17} />
+                  </span>
+                  <span>{f.nazwa}</span>
+                  <small className="ka-count">{f.ile}</small>
+                </button>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
     </div>
   );
 }
@@ -190,20 +210,39 @@ const Kratka = ({ tak }: { tak: boolean }) => (
   </span>
 );
 
-export function PlikiWidok({ filtr, pliki, onPlik, onBlad, onUsun, onZachowaj, onPdf }: { onPdf?: (klucz: string) => void; filtr: FiltrPlikow; pliki: PlikBiblioteki[]; onPlik: (p: PlikBiblioteki) => void; onBlad?: (tekst: string) => void; onUsun?: (klucze: string[]) => void; onZachowaj?: (klucze: string[], tak: boolean) => void }) {
+export function PlikiWidok({ filtr, pliki, onPlik, onBlad, onUsun, onZachowaj, onPrzenies, onPdf }: { onPrzenies?: (klucze: string[], folder: string, zFolderu?: string) => void; onPdf?: (klucz: string) => void; filtr: FiltrPlikow; pliki: PlikBiblioteki[]; onPlik: (p: PlikBiblioteki) => void; onBlad?: (tekst: string) => void; onUsun?: (klucze: string[]) => void; onZachowaj?: (klucze: string[], tak: boolean) => void }) {
   const [q, setQ] = useState('');
   const dajPlik = useContext(Kontekst)?.dajPlik;
-  const lista = pliki.filter((p) => pasuje(p, filtr) && pasujeDo(`${p.nazwa} ${p.skad}`, q));
+  const lista = pliki.filter((p) => pasuje(p, filtr) && pasujeDo(`${p.nazwa} ${p.skad} ${p.folder ?? ''}`, q));
   const zKluczem = lista.flatMap((p) => (p.klucz ? [p.klucz] : []));
   const z = useZaznaczanie(zKluczem);
   // „Zachowaj” bierze tylko pliki jeszcze niezachowane, żeby „Cofnij” nie ruszyło tych, które już były zachowane.
   const doZachowania = z.zaznaczone.filter((k) => !lista.find((p) => p.klucz === k)?.zachowany);
+  // „Przenieś do folderu”: dla zaznaczonych albo dla jednego z menu. „Zmień nazwę” i „Rozwiąż” biorą cały folder, nie tylko to, co widać po szukaniu.
+  const folder = folderFiltra(filtr);
+  const [przenoszone, setPrzenoszone] = useState<{ klucze: string[]; nazwa?: boolean } | null>(null);
+  const caly = pliki.flatMap((p) => (folder && p.folder === folder && p.klucz ? [p.klucz] : []));
+  const wybrane = przenoszone ? pliki.filter((p) => p.klucz && przenoszone.klucze.includes(p.klucz)) : [];
   return (
-    <UstStrona tytul={FILTRY.find((f) => f.id === filtr)!.nazwa} opis={onZachowaj ? `${T.pliki.opis} ${T.pliki.zachowywanie.opis}` : T.pliki.opis}>
-      <PasekPlikow q={q} setQ={setQ} z={onUsun ? z : undefined} ile={zKluczem.length}>
+    <UstStrona tytul={folder || FILTRY.find((f) => f.id === filtr)!.nazwa} opis={folder ? T.pliki.foldery.opis : onZachowaj ? `${T.pliki.opis} ${T.pliki.zachowywanie.opis}` : T.pliki.opis}>
+      <PasekPlikow q={q} setQ={setQ} z={onUsun ? z : undefined} ile={zKluczem.length} obok={folder && onPrzenies && (
+        <>
+          <button type="button" className="ka-pill is-ghost" onClick={() => setPrzenoszone({ klucze: caly, nazwa: true })}>
+            {T.pliki.foldery.zmienNazwe}
+          </button>
+          <button type="button" className="ka-pill is-ghost kf-rozwiaz" title={T.pliki.foldery.rozwiazOpis} onClick={() => onPrzenies(caly, '', folder)}>
+            {T.pliki.foldery.rozwiaz}
+          </button>
+        </>
+      )}>
         {dajPlik && (
           <button type="button" className="ka-pill is-ghost is-sm" onClick={() => lista.forEach((p) => p.klucz && z.zaznaczone.includes(p.klucz) && dajPlik({ klucz: p.klucz, nazwa: p.nazwa, rozmiar: p.rozmiar }))}>
             <ArrowUp size={16} /> {T.pliki.dajKamilowi}
+          </button>
+        )}
+        {onPrzenies && (
+          <button type="button" className="ka-pill is-ghost is-sm" onClick={() => setPrzenoszone({ klucze: z.zaznaczone })}>
+            <Folder size={16} /> {T.pliki.foldery.doFolderu}
           </button>
         )}
         {onZachowaj && (
@@ -242,7 +281,7 @@ export function PlikiWidok({ filtr, pliki, onPlik, onBlad, onUsun, onZachowaj, o
               <Miniatura p={pilotAktywny() ? { nazwa: p.nazwa } : p} className="kf-mini" zamiast={<IkonaRodzaju nazwa={p.nazwa} />} />
               <span className="kf-name">
                 <b>{p.nazwa}</b>
-                <small>{[p.znika !== undefined && U.zniknie(p.znika), p.zachowany && T.pliki.zachowywanie.zachowany, p.skad].filter(Boolean).join(' · ')}</small>
+                <small>{[p.znika !== undefined && U.zniknie(p.znika), p.zachowany && T.pliki.zachowywanie.zachowany, !folder && p.folder, p.skad].filter(Boolean).join(' · ')}</small>
               </span>
               <span className="kf-meta">{p.od === 'kamil' ? T.pliki.odKamila : T.pliki.odCiebie}</span>
               <span className="kf-meta">{p.kiedy}</span>
@@ -300,6 +339,7 @@ export function PlikiWidok({ filtr, pliki, onPlik, onBlad, onUsun, onZachowaj, o
                         daj: dajPlik && ((zdanie) => dajPlik({ klucz: p.klucz!, nazwa: p.nazwa, rozmiar: p.rozmiar }, zdanie)),
                         pdf: onPdf && (() => onPdf(p.klucz!)),
                         pobierz: () => pobierz(apiAi.adresPobrania(p.klucz!), p.nazwa),
+                        folder: onPrzenies && (() => setPrzenoszone({ klucze: [p.klucz!] })),
                         zachowaj: onZachowaj && ((tak) => onZachowaj([p.klucz!], tak)),
                         usun: onUsun && (() => onUsun([p.klucz!])),
                       }),
@@ -312,6 +352,19 @@ export function PlikiWidok({ filtr, pliki, onPlik, onBlad, onUsun, onZachowaj, o
         ))}
       </ul>
       {lista.length === 0 && <p className="ka-none">{q.trim() ? T.pliki.nicNiePasuje(q.trim()) : pliki.length ? filtr === 'znikna' ? T.pliki.zachowywanie.nicNieZniknie : T.pliki.brakRodzaju : PUSTE_PLIKI}</p>}
+      {przenoszone && onPrzenies && wybrane.length > 0 && (
+        <OknoFolderu
+          co={przenoszone.nazwa ? folder : wybrane.length > 1 ? T.pliki.foldery.ile(wybrane.length) : wybrane[0].nazwa}
+          foldery={folderyPlikow(pliki, LOKALIZACJA)}
+          teraz={wybrane.every((p) => p.folder === wybrane[0].folder) ? wybrane[0].folder ?? '' : ''}
+          zmienNazwe={przenoszone.nazwa}
+          onWybierz={(f) => {
+            onPrzenies(przenoszone.klucze, f, przenoszone.nazwa ? folder : undefined);
+            z.zakoncz();
+          }}
+          onClose={() => setPrzenoszone(null)}
+        />
+      )}
     </UstStrona>
   );
 }

@@ -101,6 +101,7 @@ def test_kiedy_kosz_jest_cofalny(monkeypatch, rodzaj, ustawienia, rozmiar, wynik
     assert dysk_windows.ma_kosz(Path("/x/raport.txt")) == wynik
 
 
+@pytest.mark.usefixtures("najpierw_karta")
 def test_bez_kosza_plik_trafia_do_folderu_i_da_sie_cofnac(windows):
     root, p, _ = windows
     f = root / "Rok" / "Faktura.csv"
@@ -115,6 +116,7 @@ def test_bez_kosza_plik_trafia_do_folderu_i_da_sie_cofnac(windows):
     assert (root / dysk.ODLOZONE / "Faktura.csv").read_text() == "koszt;kwota\nTaxi;45"
 
 
+@pytest.mark.usefixtures("najpierw_karta")
 def test_plik_otwarty_w_innym_programie(windows):
     root, p, zajete = windows
     f, nowy = root / "Rok" / "Faktura.csv", root / "nowy.csv"

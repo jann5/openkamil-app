@@ -18,7 +18,12 @@ DZIS_15, DZIS_12, PIATEK_15 = "16.12 15:00", "16.12 12:00", "18.12 15:00"
 
 
 def ustaw(p, kiedy=None) -> tuple[str, bool]:
-    return wywolaj(p, "przypomnienie_ustaw", tekst="sprawa", **({"kiedy": kiedy} if kiedy else {}))
+    a = {"tekst": "sprawa", **({"kiedy": kiedy} if kiedy else {})}
+    wynik, blad = wywolaj(p, "przypomnienie_ustaw", **a)
+    if "Nic jeszcze nie zrobiono" in wynik:  # „ask me at 3” brzmi jak prośba o pytanie, więc najpierw rozstrzyga model
+        assert not wywolaj(p, "zgoda_zapisz", nic=True)[1]
+        wynik, blad = wywolaj(p, "przypomnienie_ustaw", **a)
+    return wynik, blad
 
 
 @pytest.mark.parametrize(

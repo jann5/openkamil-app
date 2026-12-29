@@ -19,6 +19,12 @@ CZEKA = "zaplanowała wcześniej"
 OLA = "slack:T1:U0OLA4567"
 
 
+def bez_kart(nota: str) -> bool:
+    """Po cofnięciu nie ma nic o kartach: zostaje najwyżej zdanie o zapisanej prośbie, żeby pytać."""
+    reszta = nota.split("co cofnięto.")[1]
+    return reszta == "]" or (CZEKA not in reszta and "zapisane jako prośba" in reszta)
+
+
 def zgoda(kto: str = JA, rodzaj: str = zgody.MAIL, do: str = "mail:ali@test.local") -> zgody.Zgoda:
     return zgody.udziel(zgody.Dzialanie(kto, rodzaj, (do,), "Dzień dobry"), zgody.Przycisk(kto))
 
@@ -73,14 +79,14 @@ def test_nic_nie_czeka_odpowiedz_jak_dotad(biuro):  # noqa: F811
     nr = umow_w(SAM)
     rutyny.wstrzymaj(nr)  # wstrzymana sama nie wyjdzie
     p = napisz(COFNIJ)
-    assert "cofnęła zgodę stałą" in p.nota_zgod and p.nota_zgod.endswith("co cofnięto.]")
+    assert "cofnęła zgodę stałą" in p.nota_zgod and bez_kart(p.nota_zgod)
 
 
 def test_wyslana_juz_nie_czeka(biuro, wyslane):  # noqa: F811
     zgoda()
     umow_w(SAM)
     biuro.o(JUTRO_8)
-    assert len(wyslane) == 1 and napisz(COFNIJ).nota_zgod.endswith("co cofnięto.]")
+    assert len(wyslane) == 1 and bez_kart(napisz(COFNIJ).nota_zgod)
 
 
 def test_wysylka_ktorej_zgoda_nie_dotyczy_nie_jest_wymieniana(biuro):  # noqa: F811
@@ -215,4 +221,14 @@ def test_blad_sprawdzania_nie_psuje_cofniecia(biuro, monkeypatch):  # noqa: F811
     umow_w(SAM)
     monkeypatch.setattr(wysylka_pozniej, "z_rutyny", lambda _r: 1 / 0)
     p = napisz(COFNIJ)
-    assert zgody.lista(JA) == [] and p.nota_zgod.endswith("co cofnięto.]")
+    assert zgody.lista(JA) == [] and bez_kart(p.nota_zgod)
+
+
+@pytest.mark.parametrize(("adres", "czeka"), [("ali@test.local", True), ("bob@test.local", False)])
+def test_decyzja_zapisana_przez_model_tez_mowi_co_wyjdzie(biuro, adres, czeka):  # noqa: F811
+    nr = umow_w(SAM)
+    p = napisz(f"Zapisz sobie: maile do {adres} zawsze najpierw mi pokaż")
+    co = {"decyzja": "pytaj", "skutek": "wysylka", "gdzie": [{"rodzaj": "mail", "nazwa": adres}]}
+    co |= {"jak_dlugo": "na_stale", "cytat": f"maile do {adres} zawsze najpierw mi pokaż"}
+    wynik, blad = narzedzia.wywolaj(p, "zgoda_zapisz", {"decyzje": [co]})
+    assert not blad and (f"nr {nr}: " in wynik) == czeka, wynik

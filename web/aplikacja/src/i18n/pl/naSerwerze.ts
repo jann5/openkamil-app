@@ -71,6 +71,15 @@ export const naSerwerze: Nakladka = {
     formularz: { serwerPrzyklad: 'np. baza.firma.pl (musi być widoczna z internetu)' },
   },
   zgody: { swoboda: { zmianaNaKomputerze: 'Zmienia to właściciel serwera.' } },
+  konta: {
+    lokalny: {
+      nazwa: 'Model w Twojej sieci',
+      dziala: 'działa w Twojej sieci',
+      wylaczony: 'nie odpowiada, sprawdź, czy jest włączony',
+      odlaczyc: (nazwa) => `Odłączyć „${nazwa}”? Sam model zostaje na miejscu, Kamil przestaje na nim pracować.`,
+      uzycie: (program) => `${program} działa w Twojej sieci i nie ma limitu. Tempo pracy zależy od sprzętu, na którym stoi.`,
+    },
+  },
   zaplanowane: {
     wAplikacjiOpisBezSlacka: 'Wpis w zleceniach. Działa bez Slacka.',
     wAplikacjiOpis: 'Wpis w zleceniach.',

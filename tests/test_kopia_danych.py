@@ -17,7 +17,7 @@ from datetime import UTC, datetime, timedelta
 import pytest
 from sqlalchemy import func, select
 
-from openkamil import jezyk_okna, kolejka, pamiec, pamiec_md, powtorki, szkice
+from openkamil import decyzje, jezyk_okna, kolejka, pamiec, pamiec_md, powtorki, szkice
 from openkamil import kopia_danych as kd
 from openkamil.__main__ import migruj
 from openkamil.config import ustawienia
@@ -251,6 +251,12 @@ def test_nic_nie_rusza_drugi_raz_i_zgody_wracaja_do_pytania():
     karta, wykonany = _szkic(), _szkic("wykonany")
     with sesja() as s:
         s.add(ZgodaStala(kto="wlasciciel", rodzaj="mail", odbiorcy="[]", opis="maile", zrodlo="slowa", udzielil="ja"))
+    for decyzja, miejsce in (
+        ("nie_pytaj", "mail:ala@firma.pl"),
+        ("pytaj", "mail:ola@inna.pl"),
+        ("zakaz", "slack:T1:C1"),
+    ):
+        decyzje.zapisz(decyzje.Wpis("wlasciciel", decyzje.WYSYLKA, miejsce, decyzja, udzielil="wlasciciel"))
     wczoraj = TERAZ - timedelta(hours=5)
     _rutyna("Raport", {"rodzaj": "codziennie", "godzina": 9}, wczoraj)
     _rutyna(
@@ -268,6 +274,7 @@ def test_nic_nie_rusza_drugi_raz_i_zgody_wracaja_do_pytania():
         assert stany[czeka] == stany[pracuje] == stany[oddaje] == ("przerwane", False) and stany[gotowe][0] == "gotowe"
         assert s.get(Szkic, karta).stan == "odrzucony" and s.get(Szkic, wykonany).stan == "wykonany"
         assert s.scalars(select(ZgodaStala).where(ZgodaStala.cofnieto.is_(None))).all() == []
+        assert [w.decyzja for w in decyzje.czynne()] == ["pytaj", "zakaz"]  # kopia nie wie, co odwołano po niej
         r = {x.nazwa: x for x in s.scalars(select(Rutyna))}
         assert r["Raport"].aktywna and r["Raport"].nastepna.replace(tzinfo=UTC) > TERAZ
         assert not r["Oferta dla Demo"].aktywna and r["Na później"].aktywna

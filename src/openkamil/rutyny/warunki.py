@@ -20,7 +20,9 @@ from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any
 
+from openkamil import czekanie_na_system
 from openkamil.jezyk_okna import dwa, z_bledu
+from openkamil.pamiec import BladPamieci
 from openkamil.zdania_serwera import tu
 
 log = logging.getLogger(__name__)
@@ -120,6 +122,10 @@ def _odcisk_pliku(w: dict) -> str:
     """Rozmiar i czas zmiany pliku albo wpisów folderu. Stan zostaje na dysku, żeby po zmianie dało się powiedzieć,
     co się zmieniło."""
     p = Path(str(w.get("sciezka") or "")).expanduser()
+    try:
+        czekanie_na_system.wejdz(p, odmowa=False)
+    except BladPamieci as e:
+        raise BladWarunku(z_bledu(e)) from e
     try:
         if p.is_dir():
             wpisy = json.dumps(_wpisy(p))
@@ -513,9 +519,17 @@ def nowe_sygnaly(rutyna_id: int, w: dict, przed: str | None, teraz: str) -> Path
     return _z_plikami(cel)
 
 
+def zapis_sygnalu(w: dict | None) -> dict | None:
+    """Zapis z kluczem sygnału: warunek rutyny ruszanej sygnałem albo zdarzenie, na które czeka czekanie."""
+    for zapis in (w, (w or {}).get("co")):
+        if isinstance(zapis, dict) and zapis.get("rodzaj") == "sygnal":
+            return zapis
+    return None
+
+
 def usun_sygnaly(w: dict | None) -> None:
-    if (w or {}).get("rodzaj") == "sygnal":
-        shutil.rmtree(_sygnaly(w), ignore_errors=True)
+    if zapis := zapis_sygnalu(w):
+        shutil.rmtree(_sygnaly(zapis), ignore_errors=True)
 
 
 zarejestruj("sygnal", _odcisk_sygnalu, lambda w: "tylko gdy inny program wyśle sygnał (webhook)")

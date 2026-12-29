@@ -8,7 +8,7 @@ import pytest
 
 from openkamil import narzedzia, rutyny_api, szkice
 from openkamil.aplikacje import narzedzia_aplikacji as na
-from openkamil.aplikacje import rdzen, rest
+from openkamil.aplikacje import rdzen, rest, skutki
 from openkamil.config import ustawienia
 from openkamil.wiedza import mcp
 from tests.test_aplikacje import call, klient_api, obcy, praca  # noqa: F401
@@ -96,6 +96,7 @@ def test_odczyt_od_razu_klucz_poza_modelem_i_plikiem(api, praca):  # noqa: F811
     assert "Ada" not in call(obcy(), "crm__pobierz", sciezka="/me")[0] and len(api.zadania) == ile
 
 
+@pytest.mark.usefixtures("najpierw_karta")
 def test_zmiana_i_usuwanie_tylko_przez_karte(api, praca):  # noqa: F811
     dodaj(api)
     ile = len(api.zadania)
@@ -106,7 +107,7 @@ def test_zmiana_i_usuwanie_tylko_przez_karte(api, praca):  # noqa: F811
     assert szkice.zatwierdz(sz.id, "slack:T:U").ok
     assert api.zadania[-1][:2] == ("POST", "/v1/klienci") and "Ola" in api.zadania[-1][2]
     narz = {n.nazwa: n for n in na.dynamiczne()}
-    assert narz["crm__usun"].tylko_karta and not narz["crm__wyslij"].tylko_karta
+    assert not narz["crm__usun"].tylko_karta and not narz["crm__wyslij"].tylko_karta
     # Zły argument wraca do Kamila od razu, bez karty.
     wynik, blad = call(praca, "crm__wyslij", metoda="GET", sciezka="/klienci")
     assert blad and "pobierz" in wynik
@@ -242,7 +243,7 @@ def test_get_ktory_cos_robi_idzie_przez_karte(api, praca):  # noqa: F811
     assert api.zadania[-1][:2] == ("GET", "/v1/chat.postMessage?text=x")
 
 
-# --- usunięcie i pieniądze: tylko przycisk ----------------------------------------------------------------------------------
+# --- usunięcie i pieniądze: skutek z adresu i pól ----------------------------------------------------------------------------------
 @pytest.mark.parametrize(
     ("sciezka", "tresc", "karta"),
     [
@@ -259,9 +260,9 @@ def test_get_ktory_cos_robi_idzie_przez_karte(api, praca):  # noqa: F811
         ("/graphql", {"query": "mutation { addUser(name: 1) { id } }"}, False),
     ],
 )
-def test_usuniecie_i_pieniadze_zawsze_na_karcie(sciezka, tresc, karta):
+def test_usuniecie_i_pieniadze_to_ryzyko(sciezka, tresc, karta):
     adres = rest.pelny_adres("https://a.example/v1", sciezka)
-    assert rest.zawsze_karta("wyslij", adres, tresc) is karta
+    assert bool(skutki.skutek("wyslij", {"tresc": tresc}, adres=adres).ryzyko) is karta
 
 
 def test_zgoda_slowami_nie_zwraca_pieniedzy(api, praca):  # noqa: F811
@@ -282,6 +283,7 @@ def test_zgoda_slowami_nie_zwraca_pieniedzy(api, praca):  # noqa: F811
     assert szkice.zatwierdz(p.szkice[0], "slack:T:U").ok and api.zadania[-1][:2] == ("POST", "/v1/refunds")
 
 
+@pytest.mark.usefixtures("najpierw_karta")
 @pytest.mark.parametrize("sciezka", ["/cisza", "/awaria"])
 def test_po_zmianie_bez_odpowiedzi_najpierw_sprawdzenie(api, praca, sciezka):  # noqa: F811
     dodaj(api)

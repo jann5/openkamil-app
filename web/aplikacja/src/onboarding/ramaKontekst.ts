@@ -6,7 +6,8 @@ import { createContext, useContext, useSyncExternalStore } from 'react';
 
 export type Nad = {
   ciemny: boolean;
-  zamknij: () => void;
+  /** null: z tego ekranu nie ma dokąd wrócić, więc nie ma też strzałki. */
+  zamknij: (() => void) | null;
   /** Ostatni pokazany ekran: po zmianie fokus idzie na tytuł. */
   ekran: { current: string | null };
 };

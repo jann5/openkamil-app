@@ -1,18 +1,19 @@
 /**
- * Zgoda w aplikacji (A1): lista „Czeka na Twoją zgodę” i karta szkicu z tymi samymi trzema akcjami co w Slacku.
+ * Zgoda w aplikacji (A1): karta szkicu z tymi samymi trzema akcjami co w Slacku i mała linijka na ekranie głównym.
  * Zatwierdź wykonuje dokładnie raz (pilnuje serwer), Odrzuć niczego nie robi, Popraw = odrzuć z uwagą i nowe zadanie.
  * Po decyzji karta pokazuje wynik bez przycisków, także gdy szkic rozstrzygnięto w Slacku.
  */
 import { createContext, useContext, useEffect, useId, useState, useSyncExternalStore } from 'react';
-import { Check, CircleNotch, EnvelopeSimple, PencilSimple, X } from '../ui/ikony';
+import { CaretDown, CaretUp, Check, CircleNotch, EnvelopeSimple, PencilSimple, X } from '../ui/ikony';
 import { BrandColor } from '../ui/Brand';
 import { apiAi, wAplikacji, type SzkicApi } from '../onboarding/apiAi';
 import { trescBledu, wJezykuOkna } from '../onboarding/bledyApi';
 import { pilot, pilotAktywny } from '../onboarding/telefon';
-import { T } from '../i18n';
+import { jezyk, slownik, T } from '../i18n';
 import { useTrwaDyktowanie } from './Dyktowanie';
 import { OtworzEkran, useEkranZTekstu } from './OtworzEkran';
 import { PoleGlosem } from './PoleGlosem';
+import { pozycje, tylkoWAplikacji, type Pozycja, type Rozmowa } from './czekaWAplikacji';
 
 const Z = T.zgody;
 
@@ -21,7 +22,7 @@ const Z = T.zgody;
 const zrodlo = () => (pilotAktywny() ? pilot : apiAi);
 const sa = () => wAplikacji() || pilotAktywny();
 
-/* ---------- wspólny stan szkiców (lista na pulpicie i karty w wątkach widzą to samo) ---------- */
+/* ---------- wspólny stan szkiców (linijka na pulpicie i karty w wątkach widzą to samo) ---------- */
 
 const szkice = new Map<number, SzkicApi>();
 let czekajace: number[] = [];
@@ -108,7 +109,8 @@ export const ZgodaKontekst = createContext<{ popraw: Poprawka } | null>(null);
 
 /* ---------- karta szkicu ---------- */
 
-const ODZNAKA: Record<SzkicApi['stan'], string | null> = { czeka: null, ...Z.odznaki };
+/** Słowa ramki karty: w języku samej karty, żeby nigdy nie była pół na pół. */
+const slowaKarty = (sz: SzkicApi | undefined) => (sz?.jezyk && sz.jezyk !== jezyk ? slownik(sz.jezyk) : T);
 
 export function KartaSzkicu({ id }: { id: number }) {
   const { szkice: wszystkie } = useSzkice();
@@ -131,9 +133,11 @@ export function KartaSzkicu({ id }: { id: number }) {
     if (!brak) setKomunikat(undefined);
   }, [brak]);
   const powod = komunikat ?? brak ?? undefined;
-  const ekran = useEkranZTekstu(powod ?? (sz?.stan === 'blad' ? sz.wynik : null));
+  const S = slowaKarty(sz);
+  const ekran = useEkranZTekstu(powod ?? (sz?.stan === 'blad' ? sz.wynik : null), S);
   if (!sz) return null;
 
+  const Z = S.zgody;
   const otwarty = sz.stan === 'czeka';
   const wybory = sz.wybory ?? [];
   const decyzja = async (jak: 'zatwierdz' | 'odrzuc', wybor?: string) => {
@@ -169,7 +173,7 @@ export function KartaSzkicu({ id }: { id: number }) {
   };
 
   const stanKarty = sz.stan === 'wykonany' ? 'tak' : sz.stan === 'czeka' ? (trwa ? 'trwa' : 'czeka') : 'nie';
-  const odznaka = sz.wycofana ? Z.wycofane : ODZNAKA[sz.stan];
+  const odznaka = sz.wycofana ? Z.wycofane : sz.stan === 'czeka' ? null : Z.odznaki[sz.stan];
   const pokazCo = sz.co !== sz.tytul; // zwykle to samo zdanie co nagłówek: drugi raz nic nie mówi
   return (
     <section className={`ka-ask is-${stanKarty}`} aria-labelledby={tid}>
@@ -238,7 +242,7 @@ export function KartaSzkicu({ id }: { id: number }) {
       {otwarty && !poprawiam && powod && ekran && (
         <div className="ka-ask-brak" role="status">
           <span>{powod}</span>
-          <OtworzEkran ekran={ekran} glowny />
+          <OtworzEkran ekran={ekran} slowa={S} glowny />
         </div>
       )}
 
@@ -248,7 +252,7 @@ export function KartaSzkicu({ id }: { id: number }) {
             <>
               <button type="button" className="ka-tool-btn" onClick={() => setPoprawiam(false)} disabled={!!trwa}>
                 <X size={15} />
-                {T.wspolne.anuluj}
+                {S.wspolne.anuluj}
               </button>
               <span className="ka-ask-q" />
               <button type="button" className="ka-pill" onClick={() => void wyslijUwage()} disabled={!!trwa || dyktuje || !uwaga.trim()}>
@@ -306,7 +310,7 @@ export function KartaSzkicu({ id }: { id: number }) {
             {ekran && (
               <>
                 <span className="ka-ask-q" />
-                <OtworzEkran ekran={ekran} />
+                <OtworzEkran ekran={ekran} slowa={S} />
               </>
             )}
           </>
@@ -321,66 +325,60 @@ export function KartaSzkicu({ id }: { id: number }) {
   );
 }
 
-/* ---------- lista „Czeka na Twoją zgodę” ---------- */
+/* ---------- ekran główny: jedna mała linijka ---------- */
 
-export function CzekaNaZgode() {
-  const { czekajace: lista } = useSzkice();
-  // Karta zostaje na liście do końca tej wizyty na pulpicie, żeby było widać wynik decyzji.
-  const [widziane, setWidziane] = useState<number[]>([]);
-  useEffect(() => {
-    setWidziane((w) => [...w, ...lista.filter((id) => !w.includes(id))]);
-  }, [lista]);
-  const [hurt, setHurt] = useState<'pytam' | 'trwa' | null>(null);
-  const [hurtWynik, setHurtWynik] = useState<string>();
-  useEffect(() => {
-    if (hurt !== 'pytam') return;
-    const t = window.setTimeout(() => setHurt(null), 5000);
-    return () => window.clearTimeout(t);
-  }, [hurt]);
-  if (!sa() || widziane.length === 0) return null;
+/** Karty, które człowiek ma tylko w aplikacji (nie ma ich w komunikatorze). */
+export function useKartyWAplikacji(): number[] {
+  const { szkice: wszystkie, czekajace: lista } = useSzkice();
+  return tylkoWAplikacji(lista.map((id) => wszystkie.get(id) ?? { id })).map((k) => k.id);
+}
 
-  // Wszystkie czekające po kolei, jak kliknięcie „Zatwierdź” na każdej karcie (najstarsze pierwsze).
-  const zatwierdzWszystkie = async () => {
-    if (hurt !== 'pytam') return setHurt('pytam');
-    setHurt('trwa');
-    setHurtWynik(undefined);
-    let udane = 0;
-    const doZrobienia = [...lista];
-    for (const id of doZrobienia) {
-      try {
-        const r = await zrodlo().zatwierdzSzkic(id);
-        zapiszSzkice([r.szkic]);
-        if (r.ok) udane += 1;
-      } catch {
-        /* karta pokaże stan po odświeżeniu */
-      }
-    }
-    void odswiezSzkice();
-    setHurt(null);
-    setHurtWynik(Z.zatwierdzone(udane, doZrobienia.length));
-  };
+export function CzekaNaDecyzje({ rozmowy, onOpen }: { rozmowy: (Rozmowa & { tytul: string })[]; onOpen: (id: string) => void }) {
+  const { szkice: wszystkie } = useSzkice();
+  const karty = useKartyWAplikacji();
+  const [rozwiniete, setRozwiniete] = useState(false);
+  // Karta bez rozmowy otwarta tutaj zostaje do końca tej wizyty, żeby było widać wynik decyzji.
+  const [otwarte, setOtwarte] = useState<number[]>([]);
+  const lista = pozycje(karty, rozmowy);
+  if (!sa() || (lista.length === 0 && otwarte.length === 0)) return null;
+
+  const pokaz = (p: Pozycja) =>
+    p.rozmowa ? onOpen(p.rozmowa) : setOtwarte((o) => (p.karty.some((id) => o.includes(id)) ? o.filter((id) => !p.karty.includes(id)) : [...o, ...p.karty]));
+  const jedna = lista.length === 1 ? lista[0] : undefined;
+  const otwarta = (p: Pozycja) => (p.rozmowa ? undefined : p.karty.some((id) => otwarte.includes(id)));
 
   return (
-    <section className="ka-inbox" aria-label={Z.czekaNaZgode}>
-      <div className="ka-inbox-head">
-        <h2>{Z.czekaNaZgode}</h2>
-        {(lista.length > 1 || hurt === 'trwa') && (
-          <button type="button" className="ka-pill" onClick={() => void zatwierdzWszystkie()} disabled={hurt === 'trwa'}>
-            {hurt === 'trwa' ? <CircleNotch size={14} className="ka-spin" /> : <Check size={14} />}
-            {hurt === 'trwa' ? Z.zatwierdzam : hurt === 'pytam' ? Z.naPewno(lista.length) : Z.zatwierdzWszystkie(lista.length)}
-          </button>
-        )}
-      </div>
-      {hurtWynik && (
-        <p className="ka-ask-hint" role="status">
-          {hurtWynik}
-        </p>
+    <section className="ka-inbox ka-decyzje" aria-label={Z.czekaNaDecyzje(karty.length)}>
+      {lista.length > 0 && (
+        <button type="button" className="ka-inbox-row" aria-expanded={jedna ? otwarta(jedna) : rozwiniete} onClick={() => (jedna ? pokaz(jedna) : setRozwiniete((r) => !r))}>
+          <span className="ka-inbox-st">
+            <i className="ka-dot" aria-hidden="true" />
+          </span>
+          <span className="ka-inbox-text">
+            <b>{Z.czekaNaDecyzje(karty.length)}</b>
+          </span>
+          <span className="ka-inbox-go">{jedna ? T.aplikacja.pulpit.otworz : rozwiniete ? <CaretUp size={14} /> : <CaretDown size={14} />}</span>
+        </button>
       )}
-      <div style={{ display: 'grid', gap: 12 }}>
-        {widziane.map((id) => (
-          <KartaSzkicu key={id} id={id} />
-        ))}
-      </div>
+      {!jedna && rozwiniete && (
+        <ul>
+          {lista.map((p) => (
+            <li key={p.karty[0]}>
+              <button type="button" className="ka-inbox-row" aria-expanded={otwarta(p)} onClick={() => pokaz(p)}>
+                <span className="ka-inbox-st" />
+                <span className="ka-inbox-text">
+                  <b>{wszystkie.get(p.karty[0])?.co}</b>
+                  {p.rozmowa && <small>{rozmowy.find((r) => r.id === p.rozmowa)?.tytul}</small>}
+                </span>
+                <span className="ka-inbox-go">{T.aplikacja.pulpit.otworz}</span>
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+      {otwarte.map((id) => (
+        <KartaSzkicu key={id} id={id} />
+      ))}
     </section>
   );
 }

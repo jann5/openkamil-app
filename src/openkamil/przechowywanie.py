@@ -9,6 +9,7 @@ nigdy. Usuwa ją tylko człowiek. Wygasają wyłącznie surowe zapisy (domyślne
   przebiegu, więc wiedza nie przepada po cichu;
 - historia rozmów Teams (to, co Teams przysłał Kamilowi, `kanaly/teams_historia.py`): każda wiadomość po
   `przechowuj_rozmowy_dni` od wysłania;
+- historia pracy Kamila (kroki zleceń i uruchomienia stałych zadań, historia_pracy.py): po `przechowuj_rozmowy_dni`;
 - zakończone zlecenia z kolejki (stan, historia i treść rozmowy z aplikacji): po `przechowuj_zlecenia_dni` od końca.
   Wiedzę z nich Kamil zapisuje już po każdym zleceniu. Tak samo wynik zadania innej osoby, który czeka, aż będzie
   można do niej pisać prywatnie (od założenia zlecenia);
@@ -22,7 +23,7 @@ nigdy. Usuwa ją tylko człowiek. Wygasają wyłącznie surowe zapisy (domyślne
 - pliki usunięte na ekranie „Pliki”: po 30 dniach od usunięcia (pliki_usuniete.py);
 - prośby „Połącz…” z okna aplikacji, ze słowami osoby: po 7 dniach albo z usuniętą rozmową (karty_po_restarcie.py);
 - usunięte listy i zmiany list zapamiętane do cofnięcia: po 30 dniach (listy.py). Same listy nie wygasają. Tak samo
-  specjaliści (specjalisci.py), a wątek, w którym od 90 dni nikt nie pisał, wraca do Kamila bez specjalizacji.
+  panele (panele.py) i specjaliści (specjalisci.py), a wątek, w którym od 90 dni nikt nie pisał, wraca do Kamila bez specjalizacji.
 
 Nie wygasają: pamięć, stałe zadania, zgody, połączenia i konta AI (żyją, dopóki człowiek ich nie usunie) oraz dziennik
 działań bez pytania (kto, co i kiedy zrobił w czyim imieniu). Porządki robi wątek w tle raz na dobę. Po nich powstaje
@@ -42,7 +43,7 @@ from pathlib import Path
 
 from sqlalchemy import delete, func, select
 
-from openkamil import kopia_danych, listy, pliki_usuniete, pliki_zachowane, specjalisci, wysylka_pozniej
+from openkamil import kopia_danych, listy, panele, pliki_usuniete, pliki_zachowane, specjalisci, wysylka_pozniej
 from openkamil.config import ustawienia
 from openkamil.db.modele import ProwadzonyWatek, WiadomoscAplikacji, ZdarzenieRozmowy, ZlecenieWKolejce
 from openkamil.db.polaczenie import sesja
@@ -51,9 +52,10 @@ from openkamil.rozmowa.model import Miejsce
 
 log = logging.getLogger(__name__)
 
-KATALOGI_PLIKOW = ("pliki", "zlecenia-aplikacji", "eksport", "proba", "niedokonczone", "pliki-rozmow")
-# Kopie, które czekają na kliknięcie człowieka: załączniki maili, pliki do Teams i do wpisu stałego zadania.
-CZEKAJACE_NA_ZGODE = ("poczta/wychodzace", "teams-pliki", "rutyny-wpisy")
+KATALOGI_PLIKOW = ("pliki", "zlecenia-aplikacji", "eksport", "proba", "niedokonczone", "pliki-rozmow", "czytane")
+# Kopie, które czekają na kliknięcie człowieka: załączniki maili, pliki do Teams, do wpisu stałego zadania, dla Kamila
+# innej osoby i dołączone na stronie w przeglądarce.
+CZEKAJACE_NA_ZGODE = ("poczta/wychodzace", "teams-pliki", "rutyny-wpisy", "kamile-do-oddania", "strona-pliki")
 # „czeka_na_osobe”: wynik, który nie doczekał się osoby, to taki sam surowy zapis jak skończone zlecenie.
 STANY_KONCOWE = ("gotowe", "blad", "przerwane", "zatrzymane", "czeka_na_osobe")
 MAX_WATKOW = 20  # tyle wątków na jeden przebieg: przeniesienie wiedzy zużywa limit konta AI
@@ -228,16 +230,24 @@ def porzadki(
         w.pliki = _stare_pliki(g, teraz)
     pliki_usuniete.porzadki(teraz.timestamp())
     usun_stare_zapisy(teraz.timestamp())
-    from openkamil import karty_po_restarcie, uwaga
-    from openkamil.kanaly import pamiec_plikow
+    from openkamil import historia_pracy, karty_po_restarcie, przeczytane, uwaga
+    from openkamil.kanaly import pamiec_plikow, slack_odebrane
+    from openkamil.projekty import przywracanie
+    from openkamil.przegladarka import dolaczone
 
+    dolaczone.posprzataj()
     uwaga.porzadki()
     karty_po_restarcie.porzadki_okna(teraz.timestamp())
 
     pamiec_plikow.posprzataj()
+    slack_odebrane.porzadki(teraz.timestamp(), o.rozmowy_dni)
+    przeczytane.porzadki(teraz.timestamp(), o.rozmowy_dni)
+    historia_pracy.porzadki(teraz.timestamp(), o.rozmowy_dni)
 
     listy.porzadki(teraz)
+    panele.porzadki(teraz)
     specjalisci.porzadki(teraz)
+    przywracanie.porzadki(teraz.timestamp())
 
     if w.watki_czekaja:
         log.warning(

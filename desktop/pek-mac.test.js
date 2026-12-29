@@ -1,5 +1,6 @@
 'use strict';
 // Bez prawdziwego pęku kluczy: /usr/bin/security udaje mapa w pamięci (testy nie budzą pęku kluczy systemu).
+require('./miejsce-testow');
 const test = require('node:test');
 const assert = require('node:assert');
 const fs = require('node:fs');

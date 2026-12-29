@@ -57,9 +57,12 @@ def _zalaczniki(msgs: Iterable[dict[str, Any]]) -> dict[str, str]:
 
 
 def _prosby(dane: dict[str, Any]) -> set[str]:
-    """Numery próśb „Połącz…”, których kafelki stoją w rozmowie."""
+    """Numery próśb „Połącz…” i formularzy, których kafelki stoją w rozmowie."""
     listy = [x for m in _msgs(dane) if isinstance(x := m.get("prosby"), list)]
-    return {id_ for lista in listy for p in lista if isinstance(p, dict) and isinstance(id_ := p.get("id"), str)}
+    formularze = {i for m in _msgs(dane) if isinstance(x := m.get("formularze"), list) for i in x if isinstance(i, str)}
+    return formularze | {
+        id_ for lista in listy for p in lista if isinstance(p, dict) and isinstance(id_ := p.get("id"), str)
+    }
 
 
 def _odloz_pliki(zid: str, nazwy: Iterable[str]) -> None:

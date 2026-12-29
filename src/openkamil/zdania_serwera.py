@@ -176,6 +176,13 @@ ZDANIA_SERWERA: dict[str, tuple[str, str]] = {
         "Note: I couldn’t send the file to the thread ({powod}). You can download {nazwy} in Kamil’s panel, on the Files "
         "screen.",
     ),
+    "Uwaga: załącznika tu nie ma, bo plik nie doszedł ({powod}). Jest w OpenKamil na komputerze, na którym pracuję, na "
+    "ekranie Pliki: {nazwy}.": (
+        "Uwaga: załącznika tu nie ma, bo plik nie doszedł ({powod}). Pobierzesz go w panelu Kamila, na ekranie Pliki: "
+        "{nazwy}.",
+        "Note: the attachment isn’t here because the file didn’t get through ({powod}). You can download it in Kamil’s "
+        "panel, on the Files screen: {nazwy}.",
+    ),
     # --- karta „Kamil potrzebuje pomocy” na Slacku, w Teams i w mailu
     "Kliknij na komputerze, na którym działa Kamil. Gdy podłączysz, sam dokończę zadanie.": (
         "Przycisk otworzy panel Kamila w przeglądarce. Gdy podłączysz, sam dokończę zadanie.",
@@ -292,6 +299,14 @@ ZDANIA_SERWERA: dict[str, tuple[str, str]] = {
         _NO_PASSWORDS + "open the sign-in page and use the same tool with co=logowanie: the person signs in themselves "
         "with the “Take over the browser” button, and stays signed in",
     ),
+    "Haseł Kamila nie ma na tym serwerze, są w aplikacji na komputerze. Otwórz stronę logowania i użyj "
+    "przegladarka_pokaz_czlowiekowi (co=logowanie): człowiek zaloguje się sam. Pozostałe pola możesz zadać formularzem": (
+        _BRAK_HASEL + "otwórz stronę logowania i użyj przegladarka_pokaz_czlowiekowi (co=logowanie): człowiek zaloguje "
+        "się sam. Pozostałe pola możesz zadać formularzem",
+        _NO_PASSWORDS
+        + "open the sign-in page and use przegladarka_pokaz_czlowiekowi (co=logowanie): the person signs in "
+        "themselves. You can ask for the other fields with a form",
+    ),
     "Hasła Kamila są tylko w aplikacji OpenKamil; tu człowiek loguje się sam w oknie Kamila": (
         _BRAK_HASEL + "człowiek loguje się sam przyciskiem „Przejmij przeglądarkę”",
         _NO_PASSWORDS + "the person signs in themselves with the “Take over the browser” button",
@@ -401,6 +416,20 @@ ZDANIA_SERWERA: dict[str, tuple[str, str]] = {
         "Kamil na serwerze nie odpowiedział. Spróbuj jeszcze raz za chwilę.",
         "Kamil on the server didn’t respond. Try again in a moment.",
     ),
+    # --- model w sieci właściciela (tylko własny serwer, providers/adres_modelu.py)
+    "Model na tym komputerze": ("Model w Twojej sieci", "Model on your network"),
+    "model na tym komputerze nie odpowiada": (
+        "model w Twojej sieci nie odpowiada",
+        "the model on your network isn’t responding",
+    ),
+    "Model na tym komputerze nie odpowiada.": (
+        "Model w Twojej sieci nie odpowiada.",
+        "The model on your network isn’t responding.",
+    ),
+    "Model na tym komputerze nie wymaga logowania. Wybierz go w Ustawieniach › Konta AI.": (
+        "Model w Twojej sieci nie wymaga logowania. Podaj jego adres pod „Połącz konto AI”.",
+        "A model on your network needs no sign-in. Enter its address under “Connect an AI account”.",
+    ),
     # --- stałe zadania i zespół
     "na koncie próbnym w przeglądarce nie ma adresów dla sygnałów; działają w aplikacji OpenKamil na komputerze i na "
     "serwerze": (
@@ -422,12 +451,36 @@ _WYPELNIONE = tuple(
 )
 
 
+# Ekran „Twój serwer” jest na stronie tylko dla serwerów od nas. Na własnym serwerze to samo robi polecenie na maszynie.
+_OD_NOWA_U_SIEBIE = "„sudo openkamil restart” albo „docker compose restart”"
+_OD_NOWA_U_SIEBIE_EN = "“sudo openkamil restart” or “docker compose restart”"
+U_SIEBIE: tuple[tuple[str, str], ...] = (
+    (
+        "twórz „Twój serwer” i kliknij „Uruchom ponownie”",
+        f"twórz terminal na swoim serwerze i wpisz {_OD_NOWA_U_SIEBIE}",
+    ),
+    ("pomoże „Uruchom ponownie” na ekranie „Twój serwer”", f"pomoże {_OD_NOWA_U_SIEBIE} w terminalu serwera"),
+    (
+        "pen “Your server” and click “Restart”",
+        f"pen a terminal on your server and type {_OD_NOWA_U_SIEBIE_EN}",
+    ),
+    ("“Restart” on the “Your server” screen will help", f"{_OD_NOWA_U_SIEBIE_EN} in the server’s terminal will help"),
+)
+
+
+def _u_siebie(t: str) -> str:
+    if ustawienia().wlasny_serwer:
+        for skad, nowe in U_SIEBIE:
+            t = t.replace(skad, nowe)
+    return t
+
+
 def _w_calosci(tekst: str) -> tuple[str, str] | None:
     if (para := ZDANIA_SERWERA.get(tekst)) is not None:
-        return para
+        return _u_siebie(para[0]), _u_siebie(para[1])
     for wzor, para in _WYPELNIONE:
         if m := wzor.fullmatch(tekst):
-            return para[0].format(*m.groups()), para[1].format(*m.groups())
+            return _u_siebie(para[0]).format(*m.groups()), _u_siebie(para[1]).format(*m.groups())
     return None
 
 

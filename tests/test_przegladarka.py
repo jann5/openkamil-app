@@ -68,6 +68,10 @@ class Atrapa:
     def przelacz(self, karta):
         self.aktywna = karta
 
+    def nowa_karta(self, adres):
+        self.adres = adres
+        return self.aktywna
+
     def nawiguj(self, karta, adres):  # noqa: ARG002
         self.adres = adres
 
@@ -182,6 +186,8 @@ class Atrapa:
             return self._info(self.fokus) | self._miejsce(self.fokus) if self.fokus else {"rola": "brak"}
         if op == "stan":
             return {"tytul": self.tytul, "adres": self.adres, "gotowe": "complete"}
+        if op == "karta_zgody":
+            return None
         if op == "okienka":  # okienka narysowane na stronie; tu żadne się nie otwiera
             return []
         raise AssertionError(op)
@@ -383,6 +389,9 @@ def test_przycisk_wysylajacy_formularz_tylko_po_zgodzie(monkeypatch, praca, nazw
         "Anuluj subskrypcję",
         "Cancel my subscription",
         "Opróżnij kosz",
+        "Opróżnij folder",
+        "Empty folder",
+        "Empty spam now",
         "Konto löschen",
         "Supprimer",
         "Видалити",
@@ -572,7 +581,7 @@ def _nr_w_okienku(odczyt: str) -> int:
     return max(int(x[1 : x.index("]")]) for x in odczyt.splitlines() if "„Delete Project”" in x and x.startswith("["))
 
 
-def test_trwale_usuniecie_mimo_slow_czeka_na_karte(usun):
+def test_trwale_usuniecie_bez_nazwy_czeka_na_karte(usun):
     p = narzedzia.Praca(GDZIE, kto=ANIA, miejsce=WATEK, slowa=("usuń wszystkie, masz je usunąć sam",))
     odczyt, _ = wywolaj(p, "przegladarka_odczyt")
     tekst, blad = wywolaj(
@@ -582,7 +591,7 @@ def test_trwale_usuniecie_mimo_slow_czeka_na_karte(usun):
         co="usunę projekt demo",
         **{narzedzia.ZGODA: "masz je usunąć sam"},
     )
-    assert not blad and "czeka na zgodę" in tekst and "zawsze czekają" in tekst, tekst
+    assert not blad and "czeka na zgodę" in tekst, tekst  # nie wiadomo, co ma zniknąć
     assert usun.klikniete == []
     assert szkice.zatwierdz(p.szkice[-1], ANIA).ok
     assert usun.klikniete == ["Delete Project"]  # jedno kliknięcie, ten z okienka
@@ -628,6 +637,7 @@ def test_wiersze_tabeli_rozpoznane_po_tekscie_obok(monkeypatch, praca):
     assert a._cel["kontekst"] == "projekt-b.tmp.now"  # noqa: SLF001  - ten sam wiersz, nie drugi z kolei
 
 
+@pytest.mark.usefixtures("najpierw_karta")
 def test_takie_same_bez_roznicy_i_strona_sie_zmienila(monkeypatch, praca):
     a = Atrapa([{"rola": "button", "nazwa": "OK"}, {"rola": "button", "nazwa": "OK"}])
     monkeypatch.setattr(npz, "_okno", a)
@@ -653,12 +663,14 @@ def test_model_nie_podrobi_celu(strona, praca):
         "nr",
         "co",
         "nazwy",
+        "przeciagnij_na",
         narzedzia.ZGODA,
+        narzedzia.Z_TRESCI,
         narzedzia.POKAZ,
         "po_zgodzie",
         "w_tresci",
         "zamiast",
-    }  # cel bierzemy z migawki, nie od modelu
+    }  # cel bierzemy z migawki, nie od modelu; przeciagnij_na musi pasować do jednej rzeczy na stronie
 
 
 def test_bez_zapisu_nie_ma_zatwierdzania(strona):
@@ -812,6 +824,28 @@ def test_polaczenie_pomija_zdarzenia_i_zwraca_bledy():
         serwer.shutdown()
     with pytest.raises(BladCDP, match="brak połączenia"):
         Polaczenie(f"ws://127.0.0.1:{port}")
+
+
+def test_polecenie_miedzy_strona_a_strona_idzie_jeszcze_raz():
+    """Nowy silnik przy zmianie strony przez chwilę odrzuca polecenia. To nie jest awaria i Kamil jej nie widzi."""
+    dostane = []
+
+    def obsluga(ws):
+        for wiadomosc in ws:
+            m = json.loads(wiadomosc)
+            dostane.append(m["method"])
+            if len(dostane) < 3:
+                blad = {"code": -32000, "message": "Not attached to an active page"}
+                ws.send(json.dumps({"id": m["id"], "error": blad}))
+            else:
+                ws.send(json.dumps({"id": m["id"], "result": {"currentIndex": 0}}))
+
+    with serve(obsluga, "127.0.0.1", 0) as serwer:
+        threading.Thread(target=serwer.serve_forever, daemon=True).start()
+        with Polaczenie(f"ws://127.0.0.1:{serwer.socket.getsockname()[1]}") as c:
+            assert c.wyslij("Page.getNavigationHistory") == {"currentIndex": 0}
+        serwer.shutdown()
+    assert dostane == ["Page.getNavigationHistory"] * 3
 
 
 def test_kamil_wie_o_swojej_przegladarce(monkeypatch):

@@ -201,6 +201,42 @@ class ZmianaListy(Baza):
     przed: Mapped[str] = mapped_column(Text)
 
 
+class Panel(Baza):
+    """Panel: liczby, wykresy i tabele z list i baz, które same się odświeżają (panele.py).
+
+    `zakres`: "osoba" albo "zespol". `zespol`: czyje wspólne listy widzi panel osoby (None: aplikacja, wszystkie).
+    `tresc` to JSON z kafelkami, a `wyniki` ostatni udany odczyt każdego kafelka i powód, gdy kolejny się nie udał."""
+
+    __tablename__ = "panele"
+    __table_args__ = (Index("ix_panele_zakres", "zakres", "klucz"), Index("ix_panele_nastepna", "nastepna"))
+
+    id: Mapped[int] = mapped_column(BigInteger().with_variant(Integer, "sqlite"), primary_key=True)
+    zakres: Mapped[str] = mapped_column(String(16))
+    klucz: Mapped[str] = mapped_column(String(400))
+    zespol: Mapped[str | None] = mapped_column(String(160))
+    nazwa: Mapped[str] = mapped_column(String(80))
+    tresc: Mapped[str] = mapped_column(Text)
+    wyniki: Mapped[str] = mapped_column(Text, default="{}")
+    autor: Mapped[str | None] = mapped_column(String(160))
+    nastepna: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))  # kiedy program odczyta bazy (UTC)
+    utworzono: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=lambda: datetime.now(UTC))
+    zmieniono: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=lambda: datetime.now(UTC))
+    usuniety: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class WersjaPanelu(Baza):
+    """Panel sprzed zmiany, do cofnięcia. Cofnięta zmiana znika z tej tabeli."""
+
+    __tablename__ = "panele_wersje"
+
+    id: Mapped[int] = mapped_column(BigInteger().with_variant(Integer, "sqlite"), primary_key=True)
+    panel: Mapped[int] = mapped_column(BigInteger().with_variant(Integer, "sqlite"), index=True)
+    autor: Mapped[str | None] = mapped_column(String(160))
+    kiedy: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=lambda: datetime.now(UTC))
+    opis: Mapped[str] = mapped_column(String(300))
+    przed: Mapped[str] = mapped_column(Text)
+
+
 class Tablica(Baza):
     """Żywa tablica: jedna wiadomość w komunikatorze, która pokazuje listę i zmienia się razem z nią (tablica.py).
 
@@ -409,6 +445,49 @@ class ZgodaStala(Baza):
     wazna_do: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     cofnieto: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     cofnal: Mapped[str | None] = mapped_column(String(160))
+
+
+class DecyzjaZgody(Baza):
+    """Jedna decyzja „pytaj”, „nie pytaj” albo „zakaz” dla osoby, skutku i miejsca (decyzje.py). Czynna jest zawsze
+    najwyżej jedna o tym samym; zakończona zostaje jako historia."""
+
+    __tablename__ = "decyzje_zgody"
+    __table_args__ = (
+        Index("ix_decyzje_zgody_kto", "kto"),
+        Index("ix_decyzje_zgody_zgoda", "zgoda"),
+        Index(
+            "uq_decyzje_zgody_czynna",
+            "kto",
+            "skutek",
+            "miejsce",
+            "zadanie",
+            "temat",
+            unique=True,
+            postgresql_where=text("koniec IS NULL"),
+            sqlite_where=text("koniec IS NULL"),
+        ),
+    )
+
+    id: Mapped[int] = mapped_column(BigInteger().with_variant(Integer, "sqlite"), primary_key=True)
+    kto: Mapped[str] = mapped_column(String(160))
+    zespol: Mapped[str | None] = mapped_column(String(160))
+    skutek: Mapped[str] = mapped_column(String(80))  # "wysylka", "zmiana", "usuwanie", …, "wszystko"
+    miejsce: Mapped[str] = mapped_column(String(500))  # "slack:T1:C1", "mail:ania@firma.pl", "plik:/…", "*"
+    nazwa: Mapped[str] = mapped_column(String(200), default="")  # jak pokazać miejsce człowiekowi
+    zadanie: Mapped[str] = mapped_column(String(255), default="")  # puste: na stałe
+    temat: Mapped[str] = mapped_column(String(200), default="")  # „o parkingu pytaj”: tylko ta treść
+    decyzja: Mapped[str] = mapped_column(String(16))
+    razem: Mapped[int | None] = mapped_column(BigInteger().with_variant(Integer, "sqlite"))  # wyjątek tej decyzji
+    zgoda: Mapped[int | None] = mapped_column(BigInteger().with_variant(Integer, "sqlite"))  # dawny zapis w `zgody`
+    granice: Mapped[str] = mapped_column(Text, default="{}")  # JSON: czego dawny zapis nie obejmował
+    cytat: Mapped[str | None] = mapped_column(Text)
+    zrodlo: Mapped[str] = mapped_column(String(16))
+    udzielil: Mapped[str] = mapped_column(String(160))
+    utworzono: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=lambda: datetime.now(UTC))
+    wazna_do: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    koniec: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    zakonczyl: Mapped[str | None] = mapped_column(String(160))  # osoba albo „nr:7”, gdy zastąpiła ją nowsza decyzja
+    poprzednia: Mapped[int | None] = mapped_column(BigInteger().with_variant(Integer, "sqlite"))
 
 
 class DzialanieBezPytania(Baza):
@@ -635,7 +714,7 @@ class Rutyna(Baza):
     aktywna: Mapped[bool] = mapped_column(Boolean, default=True)
     nastepna: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     ostatnio: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
-    wynik: Mapped[str | None] = mapped_column(String(16))  # ok, blad, bez_zmian
+    wynik: Mapped[str | None] = mapped_column(String(16))  # ok, blad, bez_zmian, zatrzymane
     bledy: Mapped[int] = mapped_column(Integer, default=0)
     alarm: Mapped[bool] = mapped_column(Boolean, default=False)
     warunek: Mapped[str | None] = mapped_column(Text)

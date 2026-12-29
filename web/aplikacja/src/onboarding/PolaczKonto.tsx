@@ -20,6 +20,7 @@ import { AI_NAME } from './data';
 import { KrokiLogowania } from './KrokiLogowania';
 import { naTelefonie, POBIERZ_MAC, POBIERZ_WINDOWS, UruchomKamila, WINDOWS_GOTOWY } from './kamilLokalnie';
 import { trescBledu, wJezykuOkna } from './bledyApi';
+import { pilotAktywny } from './telefon';
 import { odpytuj } from '../app/odpytuj';
 import { powodPrzerwania } from '../app/pierwszeKonto';
 import { pilnujPowrotu } from '../app/powrot';
@@ -248,7 +249,8 @@ function KrokLogowania({
   }, [stan, ai, konto]);
 
   // Przez aplikację OpenKamil: tylko Kamil na serwerze (zdalnie), ChatGPT i Gemini, i nie na telefonie (tam nie ma aplikacji).
-  const przezAplikacje = !przegladarkaLokalna() && (ai === 'chatgpt' || ai === 'gemini') && !naTelefonie();
+  // W panelu sparowanego serwera też nie: aplikacja nie ma do niego adresu, więc człowiek wkleja adres strony po logowaniu.
+  const przezAplikacje = !przegladarkaLokalna() && (ai === 'chatgpt' || ai === 'gemini') && !naTelefonie() && !pilotAktywny();
 
   // Bilet ważny krótko: najpierw podpowiedź „Nie masz aplikacji?”, a po czasie odbioru propozycja nowego odnośnika.
   useEffect(() => {

@@ -143,7 +143,7 @@ def test_tekst_z_nagraniem_w_trakcie_pracy_to_osobne_zlecenie(monkeypatch):
     dopiski = []
 
     class Kolejka:
-        def w_watku(self, miejsce, autor):
+        def w_watku(self, miejsce, autor, *, w_tle=False):
             return 5
 
         def dopisz(self, id_, tekst):

@@ -26,7 +26,7 @@ from datetime import datetime
 from pathlib import Path
 from urllib.parse import urlparse
 
-from openkamil import nagrania, pytania, szkice, wysylka_plikow, zgoda
+from openkamil import nagrania, po_zgodzie, pytania, szkice, wysylka_plikow, zgoda
 from openkamil import pliki as pl
 from openkamil import pliki_rozmowy as pr
 from openkamil import uwaga as prosby
@@ -924,5 +924,6 @@ def _okienko(
     domyslna, watek_dc = kanal.miejsce_kanalu(kanal_dc, serwer) if kanal_dc else (sz.rozmowa or "", None)
     watek = sz.watek or watek_dc or (gdzie[1] if gdzie else str(m.get("id") or ""))
     miejsce = Miejsce(KANAL, kanal.zespol, sz.rozmowa or domyslna, watek)
-    rozmowa.popraw(miejsce, kto_id, zgoda.polecenie_poprawki(sz, uwaga), uwaga, prywatna=not serwer)
+    czyja = po_zgodzie.do_poprawki(sz, not serwer)
+    rozmowa.popraw(miejsce, kto_id, zgoda.polecenie_poprawki(sz, uwaga), uwaga, **czyja)
     return "poprawka"

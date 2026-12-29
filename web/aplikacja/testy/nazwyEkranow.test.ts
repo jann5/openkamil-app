@@ -42,7 +42,7 @@ function zle(tekst: string): string[] {
     const dalej = tekst.slice(m.index + m[0].length);
     if (/^[{$<…'"`]/.test(dalej)) continue; // nazwa wstawiana w trakcie działania
     const dzial = m[1][0] as keyof typeof MENU;
-    const jest = [...MENU[dzial], ...WINDOWS[dzial], ...OBCE].some((n) => dalej.startsWith(n) && !/[\p{L}\p{N}]/u.test(dalej[n.length] ?? ''));
+    const jest = [...MENU[dzial], ...WINDOWS[dzial], ...OBCE].some((n) => dalej.startsWith(n) && !/^(?:[\p{L}\p{N}]| AI)/u.test(dalej.slice(n.length)));
     if (!jest) wynik.push(tekst.slice(m.index, m.index + 60).split('\n')[0]);
   }
   return wynik;

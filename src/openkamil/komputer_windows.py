@@ -791,7 +791,8 @@ if POTOK:
     _s.listen(64)
     _port = _s.getsockname()[1]
     threading.Thread(target=_nasluchuj, args=(_s,), daemon=True).start()
-    SRODOWISKO = {k: f"http://127.0.0.1:{_port}" if v == POSREDNIK else v for k, v in SRODOWISKO.items()}
+    SRODOWISKO = {k: f"http://127.0.0.1:{_port}" + v[len(POSREDNIK):] if v == POSREDNIK or v.startswith(POSREDNIK + "/") else v
+                  for k, v in SRODOWISKO.items()}
 # Windows podmienia kontenerowi katalogi tymczasowe na własne, więc ustawiamy swoje jeszcze raz.
 os.environ.update(SRODOWISKO)
 tempfile.tempdir = None
@@ -907,9 +908,13 @@ function global:_kamil_wejdz([string]$cel) {
   $global:PWD = $s.Path.CurrentLocation
   $s.Path.CurrentLocation.ProviderPath -eq $cel
 }
-$jest = _kamil_krok 'folder' {
-  if (-not $env:KAMIL_KONTENER) { $s.Path.SetLocation([Management.Automation.WildcardPattern]::Escape(@PRACA@)) }
-  elseif (-not (_kamil_wejdz @PRACA@)) { throw 'inny folder niz trzeba' }
+$jest = $false
+foreach ($folder in @($env:KAMIL_FOLDER, @PRACA@)) {  # tam skończyło poprzednie polecenie, a jak się nie da, to folder pracy
+  if ($jest -or -not $folder) { continue }
+  $jest = _kamil_krok 'folder' {
+    if (-not $env:KAMIL_KONTENER) { $s.Path.SetLocation([Management.Automation.WildcardPattern]::Escape($folder)) }
+    elseif (-not (_kamil_wejdz $folder)) { throw 'inny folder niz trzeba' }
+  }
 }
 if (-not $jest) {
   $jest = _kamil_krok 'folder jako dysk' {
@@ -1062,9 +1067,23 @@ if ($bledy) {
   }
   exit 1
 }
+function global:_kamil_stan([string]$plik) {
+  if (-not @STAN@) { return }
+  try {
+    $b = [Text.StringBuilder]::new()
+    foreach ($z in [Environment]::GetEnvironmentVariables().GetEnumerator()) { [void]$b.Append([string]$z.Key + '=' + $z.Value + [char]0) }
+    [IO.File]::WriteAllText(@TMP@ + '\' + $plik, $b.ToString(), [Text.UTF8Encoding]::new($false))
+  } catch {}
+}
+_kamil_stan 'env_przed'
 try { . ([ScriptBlock]::Create($polecenie + "`n" + '$global:KamilOk = $?')) } catch {
   $_ | Out-String -Width 400
   exit 1
+} finally {  # także po `exit` w poleceniu
+  _kamil_stan 'env_po'
+  if (@STAN@) {
+    try { [IO.File]::WriteAllText(@TMP@ + '\cwd', $ExecutionContext.SessionState.Path.CurrentFileSystemLocation.ProviderPath) } catch {}
+  }
 }
 if ($global:KamilOk) { exit 0 }
 if ($global:LASTEXITCODE) { exit $global:LASTEXITCODE }
@@ -1104,13 +1123,18 @@ def shimy(bin_: Path, programy: dict[str, tuple[str, list[str]]]) -> None:
         )
 
 
-def skrypt_powloki(polecenie: str, tmp: Path, praca: Path, programy: dict[str, tuple[str, list[str]]]) -> list[str]:
-    """Polecenie w pliku .ps1 i PowerShell, który je wykona."""
+def skrypt_powloki(
+    polecenie: str, tmp: Path, praca: Path, programy: dict[str, tuple[str, list[str]]], stan: bool = False
+) -> list[str]:
+    """Polecenie w pliku .ps1 i PowerShell, który je wykona. `stan`: zapisz folder i zmienne dla następnego polecenia
+    (`komputer_stan`)."""
     litery = dict.fromkeys(x.drive[:1].upper() for x in (praca, tmp, Path(_katalog_windows())) if x.drive)
     start = _START_PS
     for znak, wartosc in (
         ("@DYSKI@", f"@({','.join(_ps(x) for x in litery)})"),
         ("@PRACA@", _ps(praca)),
+        ("@TMP@", _ps(tmp)),
+        ("@STAN@", "$true" if stan else "$false"),
         ("@FUNKCJE@", "\n".join(_funkcja(n, p, s) for n, (p, s) in programy.items())),
     ):
         start = start.replace(znak, wartosc)
@@ -1261,6 +1285,11 @@ class Program:
         return sum(self._s.pamiec(p) for p in self.pidy())
 
 
+def terminal() -> bool:
+    """Program w piaskownicy Windowsa nie dostaje jeszcze terminala, w którym mógłby o coś zapytać."""
+    return False
+
+
 class Piaskownica:
     """Jedno uruchomienie. `with Piaskownica(...) as p:` → `p.start(polecenie, env)`."""
 
@@ -1279,13 +1308,16 @@ class Piaskownica:
         pamiec: int = 2 * 1024**3,
         bez_ochrony: bool = False,
         na_nowo: bool = False,
+        pakiety: Path | None = None,
     ) -> None:
         """`odczyt`, `programy`, `zespol`, `pomijane`: jak w `komputer_linux`; `python`: czym uruchomić plik .py;
         `port`: pośrednik na 127.0.0.1 (None: bez internetu); `pamiec`: twardy limit całego drzewa; `na_nowo`: dopisz
-        uprawnienia do programów, nawet gdy katalog je ma (po aktualizacji mogą ich nie mieć pojedyncze pliki)."""
+        uprawnienia do programów, nawet gdy katalog je ma (po aktualizacji mogą ich nie mieć pojedyncze pliki);
+        `pakiety`: gdy `praca` to kopia robocza, wspólny katalog z tym, co instalują pip i npm."""
         self.praca, self.tmp, self.odczyt, self.programy = praca, tmp, odczyt, programy
         self.python, self.zespol, self.pomijane, self.port = python, zespol, pomijane, port
         self.powloka, self.pamiec, self.bez_ochrony, self.na_nowo = powloka, pamiec, bez_ochrony, na_nowo
+        self.pakiety = pakiety
         self.kontener: str | None = None
         self.zdolnosci: list[str] = []
         self.most: _Most | None = None
@@ -1299,9 +1331,18 @@ class Piaskownica:
         with _zgody:
             self.kontener = s.profil(PROFIL)
             _daj_programom(s, self.kontener, self.odczyt, self.programy, self.na_nowo)
-            # Ta sama zgoda na oba foldery: pip przenosi gotowe pakiety z tymczasowego do folderu zespołu razem
-            # z uprawnieniami, więc z osobną zgodą następny program by ich nie przeczytał.
-            _daj(s, self.tmp, zapis, ZAPIS, na_nowo=True)
+            # Ta sama zgoda na katalog tymczasowy i pakiety: pip przenosi je stamtąd razem z uprawnieniami, więc
+            # z osobną zgodą następny program by ich nie przeczytał. Do folderu zespołu ta zgoda nie wpuszcza.
+            wspolna = zapis
+            if self.pakiety is not None:
+                wspolna = _zdolnosc_folderu("pakiety", self.pakiety)
+                self.zdolnosci.append(wspolna)
+                if _dowiazanie(self.pakiety):
+                    self.pakiety.unlink()
+                self.pakiety.mkdir(parents=True, exist_ok=True)
+                _daj(s, self.pakiety, wspolna, ZAPIS)
+                _uzupelnij(s, self.pakiety, wspolna, ZAPIS)
+            _daj(s, self.tmp, wspolna, ZAPIS, na_nowo=True)
             if self.praca != self.tmp:
                 _daj(s, self.praca, zapis, ZAPIS)
                 _uzupelnij(s, self.praca, zapis, ZAPIS)

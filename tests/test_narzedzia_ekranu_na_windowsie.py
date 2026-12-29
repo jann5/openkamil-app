@@ -8,7 +8,7 @@ import sys
 import pytest
 
 from openkamil import narzedzia as wszystkie
-from openkamil import zgody
+from openkamil import wlasna_karta, zgody
 from openkamil.ekran import narzedzia_ekranu as ne
 from openkamil.ekran import system
 from openkamil.ekran import windows as win
@@ -46,6 +46,7 @@ def w(monkeypatch, tmp_path):
     monkeypatch.setattr(win.shutil, "which", lambda _p: None)
     monkeypatch.setattr(system, "windows", lambda: True)
     monkeypatch.setattr(ne, "wlaczone", lambda: False)
+    monkeypatch.setattr(wlasna_karta, "czekajace", list)  # karty w oknie OpenKamila: test_wlasna_karta
     monkeypatch.setattr(spoznienie, "na_komputerze", lambda: True)
     dom = tmp_path / "Żaneta Nowak"
     (dom / "dokumenty").mkdir(parents=True)
@@ -98,7 +99,7 @@ def test_na_macu_opisy_mowia_o_macu_i_nie_ma_nic_z_windowsa(monkeypatch):
     monkeypatch.setattr(system, "windows", lambda: False)
     opisy = {x.nazwa: f"{x.opis} {x.parametry}" for x in ne.narzedzia()}
     assert "Cmd+S" in opisy["ekran_zatwierdz_i_zapisz"] and "sciezka" not in opisy["ekran_zatwierdz_i_zapisz"]
-    assert "kliknięcie w Docku" in opisy["ekran_otworz_program"]
+    assert "Otwiera się w tle" in opisy["ekran_otworz_program"]
     assert all("Windows" not in opisy[x] for x in WSPOLNE)
 
 

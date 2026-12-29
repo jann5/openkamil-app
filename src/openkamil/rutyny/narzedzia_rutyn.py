@@ -23,6 +23,7 @@ from urllib.parse import urlsplit
 from sqlalchemy import select, update
 
 from openkamil import (
+    cofanie,
     czekajace_karty,
     kalendarz_adres,
     kanal_zadania,
@@ -31,9 +32,11 @@ from openkamil import (
     podyktowany_tekst,
     pytania,
     rutyny,
+    slad_pracy,
     wlasne_slowa,
     zakres,
     zakres_usuniecie,
+    zasada_pytania,
     zgody,
 )
 from openkamil.config import ustawienia
@@ -48,17 +51,22 @@ from openkamil.rutyny import (
     aplikacja,
     czekanie,
     dwa_rytmy,
+    godziny_zadania,
     koniec,
+    na_biezaco,
     nieuzyte,
     pliki_zadania,
     poczatek,
     poczta_na_stronie,
+    proba_reguly,
     propozycja_przypomnien,
     przebieg,
     przed_spotkaniem,
     rytm,
     terminy,
     warunki,
+    wiele_godzin,
+    zdarzenia,
     zgody_rutyn,
     zrodla_zalozenia,
 )
@@ -218,6 +226,23 @@ TERMIN_MINAL = (
     "terminem zgodnym ze słowami osoby (RRRR-MM-DD GG:MM) albo zapytaj ją jednym zdaniem"
 )
 KROTKA_ODPOWIEDZ = 6  # słów: dłuższa wiadomość to nowa sprawa, a nie odpowiedź na pytanie o porę
+OKNO_GODZIN = (
+    "Nic nie zapisano. „{okno}”: odstęp w części dnia podaj w polach od_godziny, do_godziny i co_ile_minut (dni w kiedy) "
+    "i wywołaj jeszcze raz; nie pytaj o to osoby. Osobna godzina innej sprawy to drugie zadanie z polem godziny. Gdy te "
+    "godziny to treść zadania, a nie jego pora, podaj porę w polu godziny"
+)
+TYLKO_TEGO_DNIA = (
+    "Nic nie zapisano: osoba mówi o jednym dniu („dziś”, „jutro”). Wywołaj jeszcze raz z od_kiedy i do_kiedy = ten "
+    "dzień, a zadanie skończy się razem z nim"
+)
+INNA_GODZINA = (
+    " Uwaga: zapisałem godzinę {zapisana}, a w grę wchodziła też {inna}. Sprawdź z wiadomością i powiedz osobie "
+    "zapisaną godzinę; inną ustawisz akcją zmien polem godziny."
+)
+KTORA_GODZINA = (
+    "Nic nie zapisano. To zadanie ma kilka godzin ({stoi}). Wywołaj jeszcze raz z polami: usun_godziny i dodaj_godziny "
+    "(przeniesienie jednej), dodaj_godziny (dołożenie) albo godziny (cały nowy komplet)"
+)
 OSOBNY_DZIEN = (
     "Nic nie zapisano. Osoba dokłada dzień, który nie mieści się w tym zadaniu (stoi: {stoi}; nowe: {nowe}), a jedno "
     "zadanie ma jedną godzinę. Zostaw je i załóż drugie (zadanie_stale_ustaw, kiedy: {nowe}) albo zapytaj, czy "
@@ -231,8 +256,14 @@ NIEUZYTE = (
     "Gdy nie wiesz, zapytaj osobę jednym zdaniem"
 )
 NIEUZYTA_RESZTA = (
-    " Do tego zadania nie trafiło z wiadomości: {brak}. Jeśli to druga pora, załóż na nią osobne zadanie (o ile jeszcze "
-    "go nie ma); jeśli nie, powiedz o tym osobie jednym zdaniem."
+    " Do tego zadania nie trafiło z wiadomości: {brak}. Jeśli to ta sama sprawa, dopisz (rutyna_zmien, dodaj_godziny); "
+    "jeśli inna, załóż na nią osobne zadanie z polem godziny (o ile jeszcze go nie ma); jeśli to treść, powiedz o tym "
+    "osobie jednym zdaniem."
+)
+NA_JEDEN_RAZ = (
+    "„{slowa}” to sprawa na jeden raz, więc nie dostaje dni stałego zadania. Tym wywołaniem nic nie zapisano. Załóż ją "
+    "przez przypomnienie_ustaw z kiedy = te słowa (z polem zadanie, gdy Kamil ma wtedy coś zrobić). Stałe zadanie, jeśli "
+    "jest w wiadomości, załóż osobno przez rutyna_zaloz z jego porą w polu kiedy"
 )
 DWIE_GODZINY = (
     "godzina w słowach tej osoby może znaczyć dwie rzeczy, więc nic nie zapisano. Gdy z rozmowy jasno wynika, która, "
@@ -334,7 +365,7 @@ CZEKANIE_PO_TERMINIE = (
 )
 CZEKANIE_POZA_WATKIEM = (
     "na odpowiedź w wątku da się czekać tylko w wątku na kanale Slacka albo Teams. Tutaj można czekać na maila (podaj "
-    "mail_od albo mail_temat; skrzynka właściciela) albo wrócić o podanej porze (przypomnienie_ustaw z polem zadanie)"
+    "mail_od albo mail_temat; skrzynka właściciela), plik, stronę, sygnał albo samą porę (tylko_czas); przypomnienie dla człowieka to przypomnienie_ustaw"
 )
 _WZMIANKA_ID = re.compile(r"<@([A-Z0-9]+)(?:\|[^>]*)?>")
 _MAIL = re.compile(r"\b(?:e-?mail\w*|mail\w*|meil\w*|poczt\w*|skrzynk\w*)|@")
@@ -347,7 +378,7 @@ _PROSBY = {
     "wznow": r"wzn[oa]w\w*|wlacz\w*|przywr\w*|ponownie|znowu|znow|z\s+powrotem|uruchom\w*|odwies\w*|resume|restart|unpause",
     "usun": r"usun\w*|usuw\w*|skasuj\w*|kasuj\w*|wykasuj\w*|wyrzuc\w*|anuluj\w*|nie\s+chce\s+(?:juz\s+)?(?:tej|tego)"
     r"|delete|remove|cancel",
-    "zmien": r"zmien\w*|zmian\w*|przesun\w*|zamiast|popraw\w*|ustaw\w*|niech|od\s+teraz|inn\w*|change|move|update|reschedule",
+    "zmien": r"zmien\w*|zmian\w*|przesun\w*|przestaw\w*|przenies\w*|dorzuc\w*|doloz\w*|zamiast|popraw\w*|ustaw\w*|niech|od\s+teraz|inn\w*|change|move|update|reschedule",
     "wyslij_teraz": r"teraz|juz|od\s+razu|natychmiast|nie\s+czekaj\w*|now|right\s+away|immediately|don'?t\s+wait",
 }
 # Słowa, po których widać, że wstrzymanie ma koniec („do poniedziałku”, „na tydzień”, „w święta”). Bez nich „przestań”
@@ -426,7 +457,7 @@ def _odpowiada_o_porze(p: Praca, akcja: str) -> bool:
     z pytaniem Kamila albo w krótkich wiadomościach zaraz po tej prośbie. Którą godzinę wybrać, sprawdza się dalej."""
     if akcja != "zmien" or not any(terminy.godziny(t) for t in _biezace(p)):
         return False
-    if p.zadanie.startswith(pytania.NAGLOWEK):
+    if p.zadanie.startswith((pytania.NAGLOWEK, pytania.NAGLOWEK_FORMULARZA)):
         return True
     if _poprzednia(p) is None:
         return False
@@ -564,6 +595,8 @@ def _pora_z_kiedy(p: Praca, a: dict, pora: Pora | None, baza: Pora | None = None
     wzor = pora or baza
     if (g := godzina_ze_slow(slowa)) is not None:
         g = (wzor.godzina, wzor.minuta) if pora is not None else g
+        if pora is None and baza is None and (model.godzina, model.minuta) in _godziny_w(slowa):
+            g = None  # przy kilku godzinach ta z `kiedy`, którą osoba powiedziała, nie zmienia się w pierwszą
     elif wzor is not None and not pora_dnia(slowa):
         slychac = set().union(*(terminy.godziny(t) for t in _biezace(p)))
         g = None if model.godzina in slychac else (wzor.godzina, wzor.minuta)
@@ -715,24 +748,143 @@ def _godzina_z_karty(p: Praca) -> tuple[int, int] | None:
     return klikniete.pop() if len({x.pora.godz for x in prosba if x.godz and x.pora}) < 2 else None
 
 
+def _dni_wspolne(tekst: str) -> bool:
+    """Za pierwszą liczbą nie ma już dnia z nazwy, więc dni nie są rozdzielone między godziny („w piątki o 9 to,
+    o 15 tamto”, ale nie „o 9 w poniedziałki, o 15 w piątki”)."""
+    pierwsza = re.search(r"\d", tekst)
+    return pierwsza is not None and not nieuzyte.dni_o_porze(tekst[pierwsza.start() :])
+
+
+def _tylko_stala(tekst: str, kiedy: str) -> None:
+    """Godzina z `kiedy`, która ma własny dzień albo jest na raz, nie dostaje dni z reszty zdania."""
+    if (g := godzina_ze_slow(kiedy)) is None:
+        return
+    if (slowa := terminy.na_jeden_raz(tekst, kiedy, g, rutyny._teraz(), strefa_komputera())) is not None:
+        raise BladDoPoprawki(NA_JEDEN_RAZ.format(slowa=slowa))
+
+
+def _kilka_godzin(godziny: set[tuple[int, int]]) -> str:
+    lista = ", ".join(f"{h}:{m:02d}" for h, m in sorted(godziny))
+    return (
+        f"w wiadomości tej osoby jest kilka godzin ({lista}). Nic nie zapisano. Wywołaj jeszcze raz i nie pytaj o to "
+        "osoby: ta sama sprawa o kilku godzinach to jedno zadanie ze wszystkimi w polu godziny; różne sprawy to osobne "
+        "zadania, każde ze swoimi w polu godziny (i dniami w kiedy), a osobie powiedz, ile zadań powstało"
+    )
+
+
+def _ta_sama_tresc(a: str, b: str) -> bool:
+    return re.findall(r"\w+", a.casefold()) == re.findall(r"\w+", b.casefold())
+
+
+def _dokladana_godzina(p: Praca, a: dict) -> None:
+    """Druga godzina dla pracy, która już chodzi („dodaj jeszcze o 15”, „zmień na 9 i 15”): dopisuje się ją do tego
+    samego zadania, nie zakłada drugiego. Tylko ta sama treść i godzina, którą osoba w ten sposób dołożyła."""
+    if godziny_zadania.podane(a):
+        nowe = godziny_zadania.z_pol(a)
+    else:
+        model = rozpoznaj(" ".join(str(a.get("kiedy") or "").split()))
+        if model is None or model.rodzaj == CO_MINUT:
+            return
+        nowe = {(model.godzina, model.minuta)}
+    teksty = _biezace(p)
+    dolozone = set().union(*(wiele_godzin.druga_godzina(t) for t in teksty))
+    razem = [wiele_godzin.wymienione_razem(t) for t in teksty]
+    if not nowe & dolozone.union(*razem):
+        return
+    tresc = str(a.get("tresc") or "")
+    with sesja() as s:
+        for w in rutyny.lista(_kto(p)):
+            r = s.get(Rutyna, w["id"])
+            baza = rutyny.czytelna_pora(r)
+            if baza is None or baza.rodzaj == CO_MINUT or not _ta_sama_tresc(r.tresc, tresc):
+                continue
+            jest = set(baza.pory_dnia)
+            dochodza = {g for g in nowe - jest if g in dolozone or any(jest & k and g in k for k in razem)}
+            if dochodza:
+                lista = ", ".join(f"{h}:{m:02d}" for h, m in sorted(dochodza))
+                raise BladDoPoprawki(
+                    f"to zadanie już jest: nr {w['id']}, {baza.opis()}. Drugiego nie zakładam. Wywołaj rutyna_zmien: "
+                    f"akcja zmien, numer {w['id']}, dodaj_godziny „{lista}”"
+                )
+
+
+def _druga_godzina(p: Praca, id_: int, a: dict) -> None:
+    """Zmiana, która dokłada godzinę („też o 15”) albo zostawia obecną i wymienia nową, nie może jej nadpisać."""
+    with sesja() as s:
+        r = s.get(Rutyna, id_)
+        baza = rutyny.czytelna_pora(r)
+    if baza is None or baza.rodzaj == CO_MINUT or a.get("dodaj_godziny") or a.get("usun_godziny"):
+        return
+    jest = set(baza.pory_dnia)
+    if godziny_zadania.podane(a) and jest <= godziny_zadania.z_pol(a):
+        return
+    for tekst in _biezace(p):
+        nowe = wiele_godzin.druga_godzina(tekst) - jest
+        if not nowe and jest & (kilka := wiele_godzin.wymienione_razem(tekst)):
+            nowe = kilka - jest
+        if nowe:
+            lista = ", ".join(f"{h}:{m:02d}" for h, m in sorted(nowe))
+            raise BladDoPoprawki(
+                f"Nic nie zmieniono: zadanie nr {id_} zostaje ({baza.opis()}). Osoba dokłada godzinę ({lista}): wywołaj "
+                f"jeszcze raz z polem dodaj_godziny „{lista}”, bez kiedy. Gdy chodzi jej o przeniesienie, a nie o "
+                "drugą godzinę, podaj usun_godziny i dodaj_godziny"
+            )
+
+
+def _godziny_w(tekst: str) -> set[tuple[int, int]]:
+    teraz, strefa = rutyny._teraz(), strefa_komputera()
+    godziny = {(x.pora.godzina, x.pora.minuta) for x in terminy.znajdz(tekst, teraz, strefa) if x.godz and x.pora}
+    return godziny | wiele_godzin.godziny(tekst)
+
+
+def _wskazana_godzina(p: Praca, a: dict) -> tuple[Pora, str] | None:
+    """Kilka godzin w słowach, a `kiedy` wskazuje jedną z nich: to jest to zadanie. Godzina, którą osoba powiedziała i
+    model wskazał, nie zamienia się po cichu w inną, także gdy treść zadania ją powtarza. Oddaje porę i uwagę o tym, co
+    zostało. None: rozstrzygają dalsze sprawdzenia."""
+    if not (s := _slowa(p)) or _godzina_z_karty(p) is not None:
+        return None
+    tekst, kiedy = s[0], " ".join(str(a.get("kiedy") or "").split())
+    godziny = _godziny_w(tekst)
+    if len(godziny) < 2 or (g := wiele_godzin.z_kiedy(kiedy)) not in godziny:
+        return None
+    _tylko_stala(tekst, kiedy)
+    if (pora := wiele_godzin.pora_przy_godzinie(tekst, kiedy, g)) is None:
+        return None
+    tresc = str(a.get("tresc") or "")
+    if (brak := nieuzyte.sprawdz([tekst], pora, tresc)) is None:
+        return pora, ""
+    # Pominięty dzień stoi też w treści zadania („sprawdź, czy w piątki ktoś dzwonił”): najpierw upewnia się
+    # `_cala_pora`, bo to może być treść, nie drugie zadanie.
+    if set(brak[0]) & nieuzyte.dni_o_porze(tresc):
+        return None
+    return pora, NIEUZYTA_RESZTA.format(brak=nieuzyte.slowami(brak))
+
+
 def _jedna_z_por(p: Praca, a: dict, baza: Pora, zmiana: bool = False) -> Pora:
     """Stałe zadanie, a w wiadomości kilka różnych godzin („o 9 to, o 15 tamto”): porę wskazuje `kiedy`."""
     tekst = _slowa(p)[0]
-    teraz, strefa = rutyny._teraz(), strefa_komputera()
-    godziny = {(x.pora.godzina, x.pora.minuta) for x in terminy.znajdz(tekst, teraz, strefa) if x.godz and x.pora}
+    godziny = _godziny_w(tekst)
     if len(godziny) < 2:
         return baza
     if (g := _godzina_z_karty(p)) is not None:
         return replace(baza, godzina=g[0], minuta=g[1])
     kiedy = str(a.get("kiedy") or "")
+    # Przy zmianie zadania słowa o dniu bywają o samej zmianie („dziś przestaw na 10”), więc liczy się tylko `kiedy`.
+    _tylko_stala("" if zmiana else tekst, kiedy)
     if terminy.miejsca(kiedy, tekst):
         if (pora := rozpoznaj(kiedy) or (zmieniona if zmiana else popraw)(baza, kiedy)) is not None:
             return pora
-    lista = ", ".join(f"{h}:{m:02d}" for h, m in sorted(godziny))
-    raise BladDoPoprawki(
-        f"w wiadomości tej osoby jest kilka godzin ({lista}). Nic nie zapisano. Wywołaj jeszcze raz z polem kiedy = "
-        "słowa osoby z porą tego jednego zadania (np. „w piątki o 15”)"
-    )
+    # Dni i godzina stoją w wiadomości osobno („każde codziennie: o 7:10 …, o 7:15 …”): wystarcza godzina z niej, a dni
+    # daje całe zdanie. Tylko gdy dni są wspólne i `kiedy` nie dokłada własnych.
+    g = wiele_godzin.z_kiedy(kiedy)
+    if g in godziny:
+        dni = nieuzyte.dni_o_porze(kiedy)
+        if not dni and _dni_wspolne(tekst):
+            return replace(baza, godzina=g[0], minuta=g[1])
+        # „W poniedziałki o 9, w piątki o 15” (także po angielsku): `kiedy` ma dzień i godzinę, które w zdaniu stoją razem.
+        if dni and dni == wiele_godzin.dni_przy_godzinie(tekst, g) and (pora := rozpoznaj(kiedy)) is not None:
+            return pora
+    raise BladDoPoprawki(_kilka_godzin(godziny))
 
 
 def _noc_czy_dzien(p: Praca, a: dict, pora: Pora | None) -> None:
@@ -781,6 +933,10 @@ def _cala_pora(p: Praca, a: dict, teksty: list[str], pora: Pora, baza: Pora | No
         return pora, ""  # brakuje tylko godziny, którą kliknięta odpowiedź zastąpiła
     kiedy = " ".join(str(a.get("kiedy") or "").split())
     model = rozpoznaj(kiedy) if kiedy else None
+    if model is None and not brak[0] and godzina_ze_slow(kiedy) == (pora.godzina, pora.minuta):
+        # Sama „o 7:10”, a w wiadomości są też inne godziny: to osobne zadania. Żaden dzień nie ginie.
+        _tylko_stala("" if baza else ". ".join(teksty), kiedy)
+        return pora, NIEUZYTA_RESZTA.format(brak=nieuzyte.slowami(brak))
     if model is not None and model.rodzaj != CO_MINUT and nieuzyte.sprawdz([kiedy], model) is None:
         # „w weekendy to raczej nie”: rezygnacji program nie umie wyjąć sam, a `kiedy` potwierdza odczytane dni.
         if not brak[1] and dni_pory(model) == dni_pory(pora) and any(przeczy_dniom(t) for t in teksty):
@@ -789,7 +945,11 @@ def _cala_pora(p: Praca, a: dict, teksty: list[str], pora: Pora, baza: Pora | No
         if pora.rodzaj != TYGODNIOWO:  # „co tydzień” bez dnia daje poniedziałek, którego nikt nie powiedział
             dni |= dni_pory(pora)
         slychac = set().union(*(terminy.godziny(t) for t in teksty))
-        godzina_slyszana = model.godzina in slychac if slychac else model.godzina == pora.godzina
+        # „o 8 i wieczorem”: `terminy` nie widzi pory dnia, a to też godzina, którą ta osoba powiedziała.
+        kilka = {h for t in teksty for h, _ in wiele_godzin.godziny(t)}
+        godzina_slyszana = model.godzina in kilka or (
+            model.godzina in slychac if slychac else model.godzina == pora.godzina
+        )
         # „Every weekday except Wednesdays”: dni nie padają z nazwy, ale `kiedy` ma dokładnie te, które wyczytano.
         dni_slyszane = dni_pory(model) <= dni or dni_pory(model) == dni_pory(pora)
         if dni_slyszane and godzina_slyszana and model.co_dwa == pora.co_dwa:
@@ -799,6 +959,47 @@ def _cala_pora(p: Praca, a: dict, teksty: list[str], pora: Pora, baza: Pora | No
                 return model, NIEUZYTA_RESZTA.format(brak=nieuzyte.slowami(zostalo))
     p.pokazane_pory.add(brak)
     raise BladDoPoprawki(NIEUZYTE.format(odczytana=pora.opis(), brak=nieuzyte.slowami(brak)))
+
+
+def _pora_z_pol(p: Praca, a: dict) -> tuple[Pora, str]:
+    """Godziny z pól narzędzia zapisujemy, jak są. Słowa osoby mówią tylko, czy w ogóle chciała pory i czy coś nie
+    zostało poza zadaniem."""
+    if not (s := _slowa(p)):
+        raise BladPamieci(BEZ_PORY)
+    teksty = [s[0]] if len(s) < 2 or godziny_zadania.mowi_o_porze([s[0]]) else [s[1], s[0]]
+    if not godziny_zadania.mowi_o_porze(teksty):
+        raise BladPamieci(BEZ_PORY)
+    kiedy = " ".join(str(a.get("kiedy") or "").split())
+    if godziny_zadania.na_jeden_dzien(teksty, kiedy) and not a.get("do_kiedy"):
+        raise BladDoPoprawki(TYLKO_TEGO_DNIA)
+    pora = godziny_zadania.nowa(kiedy, teksty, a)
+    if len(pora.pory_dnia) == 1:  # jedna godzina z własnym dniem to sprawa na raz, nie stałe zadanie
+        _tylko_stala(s[0], f"o {pora.godz}")
+    brak = godziny_zadania.poza_zadaniem(teksty, pora, str(a.get("tresc") or ""), a)
+    return pora, NIEUZYTA_RESZTA.format(brak=brak) if brak else ""
+
+
+def _pole_a_zapis(p: Praca, a: dict, pora: Pora) -> tuple[Pora, str]:
+    """Godzina, którą model podał w `kiedy`, nie zmienia się po cichu w inną wyczytaną ze słów. Przy oknie godzin w
+    słowach prosimy o pola; godzinę z `kiedy`, którą osoba powiedziała, zapisujemy; inną różnicę zgłaszamy."""
+    if pora.jednorazowa or not (s := _slowa(p)):
+        return pora, ""
+    kiedy = " ".join(str(a.get("kiedy") or "").split())
+    model = rozpoznaj(kiedy) if kiedy else None
+    g = None
+    if model is not None and model.rodzaj != CO_MINUT and terminy.godziny(kiedy):
+        g = (model.godzina, model.minuta)
+    co_ile = pora.rodzaj == CO_MINUT
+    zgodne = g is None or (not co_ile and (pora.godzina % 12, pora.minuta) == (g[0] % 12, g[1]))
+    if (co_ile or not zgodne) and (okno := godziny_zadania.okno_w_slowach(s[0])):
+        raise BladDoPoprawki(OKNO_GODZIN.format(okno=okno))
+    if zgodne or co_ile or _godzina_z_karty(p) is not None:
+        return pora, ""
+    if g[0] in terminy.godziny(s[0]):
+        return replace(pora, godzina=g[0], minuta=g[1]), INNA_GODZINA.format(
+            zapisana=f"{g[0]}:{g[1]:02d}", inna=pora.godz
+        )
+    return pora, INNA_GODZINA.format(zapisana=pora.godz, inna=f"{g[0]}:{g[1]:02d}")
 
 
 def _rytm_nowego(p: Praca, a: dict, pora: Pora | None) -> Pora | None:
@@ -1002,7 +1203,7 @@ def _warunek(p: Praca, a: dict) -> dict | None:
         if ustawienia().brama_sekret is not None:
             raise BladPamieci(SYGNAL_NIE_TUTAJ)
         m = _miejsce(p)
-        if not (_w_aplikacji(p) or _prywatna(m.kanal, m.rozmowa)):
+        if not (_w_aplikacji(p) or _moja_prywatna(p, m)):
             raise BladPamieci(SYGNAL_PRYWATNIE)
         return {"rodzaj": "sygnal"}  # klucz dostaje dopiero nowe zadanie
     if sciezka:
@@ -1075,7 +1276,9 @@ def _prywatna(kanal: str, rozmowa: str) -> bool:
     if kanal == "email":
         return True
     if kanal == "slack":
-        return rozmowa.startswith("D")
+        from openkamil.kanaly import slack_rozmowa
+
+        return slack_rozmowa.prywatna(rozmowa)
     if kanal == "teams":
         return rozmowa.startswith("a:")
     if kanal == "telegram":  # rozmowa prywatna ma numer osoby (dodatni), grupy mają ujemne
@@ -1083,6 +1286,12 @@ def _prywatna(kanal: str, rozmowa: str) -> bool:
     if kanal == "discord":
         return rozmowa.startswith("dm:")
     return False
+
+
+def _moja_prywatna(p: Praca, m: Any) -> bool:
+    """Rozmowa prywatna osoby, która zleca. Prośbę innej osoby zleca właściciel konta, ale rozmowa jest tamtej osoby,
+    więc jego prywatna pamięć nie idzie tam także po obudzeniu zadania."""
+    return _prywatna(m.kanal, m.rozmowa) and (p.od_innej is None or p.gdzie.prywatna)
 
 
 def _kanal(nazwa: str) -> Any:
@@ -1444,20 +1653,36 @@ def _zaloz(p: Praca, a: dict) -> str:
         raise BladPamieci(PLIK_DLA_OSOBY if dysk.dostep(p) else dysk.brak_dostepu(p))
     pelne, a = a, _bez_konca(a)
     czas = _o_czasie(p, a)
-    pora = _pora_ze_slow(czas)
-    if pora is not None:
-        pora = _jedna_z_por(czas, a, pora)
-    pora = _rytm_nowego(czas, a, pora)
-    pora = _pora_z_kiedy(czas, a, pora)
+    z_pol = godziny_zadania.podane(a)
+    if not z_pol and (kilka := wiele_godzin.godziny(str(a.get("kiedy") or ""))):
+        raise BladDoPoprawki(_kilka_godzin(kilka))
+    _dokladana_godzina(czas, a)
     o_reszcie = ""
-    if pora is not None and (s := _slowa(czas)):
-        teksty = [s[0]] if len(s) < 2 or rozpoznaj(s[0]) is not None else [s[1], s[0]]
-        pora, o_reszcie = _cala_pora(p, a, teksty, pora)
-    _noc_czy_dzien(czas, a, pora)
+    if z_pol:
+        pora, o_reszcie = _pora_z_pol(czas, a)
+    else:
+        wskazana = _wskazana_godzina(czas, a)
+        if wskazana is not None:
+            pora, o_reszcie = wskazana
+        else:
+            pora = _pora_ze_slow(czas)
+            if pora is not None:
+                pora = _jedna_z_por(czas, a, pora)
+            pora = _rytm_nowego(czas, a, pora)
+            pora = _pora_z_kiedy(czas, a, pora)
+        if wskazana is None and pora is not None and (s := _slowa(czas)):
+            teksty = [s[0]] if len(s) < 2 or rozpoznaj(s[0]) is not None else [s[1], s[0]]
+            pora, o_reszcie = _cala_pora(p, a, teksty, pora)
+        if pora is not None:
+            pora, o_godzinie = _pole_a_zapis(czas, a, pora)
+            o_reszcie += o_godzinie
+        _noc_czy_dzien(czas, a, pora)
     chce_warunku = any(a.get(k) for k in WARUNKI if k != "przed_spotkaniem_minut")
     maile_na_stronie = bool(a.get("tylko_gdy_nowy_mail")) and _maile_na_stronie(p)
     lista_maili = poczta_na_stronie.warunek(*(_pole_maila(a, k) for k in ("od", "temat"))) if maile_na_stronie else None
-    if pora is None and chce_warunku and _slowa(p) and _GDY.search(_norm(" ".join(_slowa(p)[:2]))):
+    moje = _norm(" ".join(_slowa(p)[:2]))
+    swieze = bool(a.get("tylko_gdy_zmieni_sie")) and na_biezaco.prosi(moje)
+    if pora is None and chce_warunku and _slowa(p) and (swieze or _GDY.search(moje)):
         co_ile = poczta_na_stronie.CO_ILE_MINUT if maile_na_stronie and not lista_maili else CO_ILE_SPRAWDZAC
         pora = Pora(CO_MINUT, co=co_ile)  # wyzwalacz: samo sprawdzanie nic nie kosztuje
     if a.get("przed_spotkaniem_minut"):
@@ -1469,6 +1694,10 @@ def _zaloz(p: Praca, a: dict) -> str:
             raise BladPamieci(SPOTKANIE_BEZ_SLOW)
         pora = Pora(CO_MINUT, co=CO_ILE_SPRAWDZAC)
     if pora is None:
+        if _slowa(p) and (kilka := wiele_godzin.godziny(_slowa(czas)[0])):
+            raise BladDoPoprawki(_kilka_godzin(kilka))
+        if _slowa(p) and (okno := wiele_godzin.odstep_w_oknie(_slowa(czas)[0])):
+            raise BladPamieci(OKNO_GODZIN.format(okno=okno))
         if _slowa(p) and nic_nie_zostaje(None, _slowa(czas)[0]):
             raise BladPamieci(BEZ_DNI)
         if _slowa(p) and (tp := termin(_slowa(czas)[0], rutyny._teraz(), strefa_komputera())) is not None:
@@ -1522,7 +1751,7 @@ def _zaloz(p: Praca, a: dict) -> str:
             raise BladPamieci(TEAMS_PRYWATNIE)
         prywatna = True
     else:
-        rozmowa, prywatna = m.rozmowa, _prywatna(m.kanal, m.rozmowa)
+        rozmowa, prywatna = m.rozmowa, _moja_prywatna(p, m)
     strefa = _strefa(kanal, osoba)
     if not pora.jednorazowa and (do := _do_kiedy(czas, pelne, pora, strefa, zmiana=False)) is not None:
         pora = replace(pora, do=do[0], razy=do[1])
@@ -1574,6 +1803,8 @@ def _zaloz(p: Praca, a: dict) -> str:
     p.zalozone.add(id_)
     if lista_maili:
         ze_strony += poczta_na_stronie.o_kartach()
+    if lista_maili or (warunek and warunek["rodzaj"] == "poczta"):  # których ostatnich maili by dotyczyła
+        ze_strony += proba_reguly.dla_osoby(*(_pole_maila(pelne, k) for k in ("od", "temat")), tresc=prywatna)
     wybor.przekaz_rutynie(id_, wybor.do_rutyny(p))
     r = rutyny.jedna(id_) or {}
     o_plikach = pliki_zadania.po_zalozeniu(p, id_, pliki)
@@ -1641,7 +1872,11 @@ def _przypomnij(p: Praca, a: dict) -> str:
     osoba = aplikacja.WLASCICIEL if w_aplikacji else p.zlecajacy.split(":", 2)[-1]
     strefa = strefa_komputera() if w_aplikacji else _strefa(kanal, osoba)
     teraz = rutyny._teraz()
-    if (stala := _pora_stala_zamiast_terminu(p, teraz, strefa)) is not None:
+    kiedy = str(a.get("kiedy") or "")
+    # „Codziennie o 9 …, a jutro o 15 przypomnij”: stała pora obok nie zabiera przypomnienia o 15. Decydują same słowa
+    # osoby przy tej godzinie, a nie data dopisana przez model.
+    na_raz = (g := godzina_ze_slow(kiedy)) is not None and terminy.na_jeden_raz(_slowa(p)[0], "", g, teraz, strefa)
+    if not na_raz and (stala := _pora_stala_zamiast_terminu(p, teraz, strefa)) is not None:
         raise BladPamieci(CYKLICZNE.format(kiedy=stala.opis()))
     pora, _ = _wskazany_termin(p, a, teraz, strefa)
     if pora is None:
@@ -1662,7 +1897,7 @@ def _przypomnij(p: Praca, a: dict) -> str:
     pliki = pliki_zadania.wskazane(p, a) if zadanie else []
     zrodla_zalozenia.podane(a)  # zły wpis zgłaszamy, zanim coś powstanie
     # Odpowiedź w tym samym wątku, w którym o nie proszono; w aplikacji w tym samym zleceniu.
-    rozmowa, prywatna = m.rozmowa, True if w_aplikacji else _prywatna(m.kanal, m.rozmowa)
+    rozmowa, prywatna = m.rozmowa, True if w_aplikacji else _moja_prywatna(p, m)
     tresc = zadanie or tekst
     if (r := juz_jest(m.kanal, m.zespol, osoba, rozmowa, pora, tresc)) is not None:
         return f"To przypomnienie już jest: nr {r['id']}, {pora.opis()}. Nic nowego nie ustawiono." + (
@@ -1722,6 +1957,21 @@ def _przypomnij(p: Praca, a: dict) -> str:
 
 
 # --- czekanie na odpowiedź --------------------------------------------------------------------------------------------
+def _pora_odczekania(a: dict, teraz: datetime, strefa: str) -> Pora:
+    """Samo czekanie na czas to przerwa w pracy Kamila: gdy w słowach osoby nie ma pory, liczy się ta z pola `kiedy`
+    (bez tego domyślny tydzień udawałby, że to „za godzinę”)."""
+    kiedy = " ".join(str(a.get("kiedy") or "").split())
+    if (model := terminy.od_modelu(kiedy, teraz, strefa)) is None:
+        raise BladDoPoprawki(zdarzenia.NIEZNANA_PORA)
+    chwila = model[0].astimezone(strefa_tz(strefa))
+    pora = Pora(JEDNORAZOWO, chwila.hour, chwila.minute, data=chwila.date().isoformat())
+    if model[0] <= teraz:
+        raise BladDoPoprawki(TERMIN_MINAL.format(kiedy=pora.opis(), teraz=f"{teraz:%H:%M, %d.%m} UTC"))
+    if model[0] - teraz > NAJDALEJ:
+        raise BladPamieci(BEZ_TERMINU)
+    return pora
+
+
 def _czekaj(p: Praca, a: dict) -> str:
     m = _miejsce(p)
     slowa = " ".join(p.slowa[0].split()) if p.slowa else ""
@@ -1730,25 +1980,36 @@ def _czekaj(p: Praca, a: dict) -> str:
         raise BladPamieci("podaj zadanie: co zrobić, gdy przyjdzie odpowiedź (i co, gdy minie termin)")
     if len(zadanie) > MAX_TRESC:
         raise BladPamieci(f"opis zadania jest za długi (najwyżej {MAX_TRESC} znaków)")
+    gdy_nie = " ".join(str(a.get("gdy_nie") or "").split())
+    if len(gdy_nie) > MAX_TRESC:
+        raise BladPamieci(f"gdy_nie jest za długie (najwyżej {MAX_TRESC} znaków)")
+    zdarzenie = zdarzenia.z_argumentow(p, a)
     o_kanale = kanal_zadania.w_tresci(p, zadanie)
     w_aplikacji = m.kanal == aplikacja.KANAL
     kanal = _kanal(m.kanal)
     osoba = aplikacja.WLASCICIEL if w_aplikacji else p.zlecajacy.split(":", 2)[-1]
     strefa = strefa_komputera() if w_aplikacji else _strefa(kanal, osoba)
-    prywatna = True if w_aplikacji else _prywatna(m.kanal, m.rozmowa)
+    prywatna = True if w_aplikacji else _moja_prywatna(p, m)
     od_kogo = [o for o in dict.fromkeys(_WZMIANKA_ID.findall(" ".join(p.slowa[:1]))) if o != osoba]
     w = {"rodzaj": czekanie.RODZAJ, "slowa": slowa, "od": od_kogo}
+    if zdarzenie:
+        w["co"], w["od"] = zdarzenie, []
+    if gdy_nie:
+        w["gdy_nie"] = gdy_nie
+    w["plan_z"] = slad_pracy.klucz_ciagu(p.kto, p.zlecenie)
     if p.od_innej:  # zlecenie od innej osoby: po obudzeniu dalej bez zgody w słowach
         w["od_innej"] = p.od_innej
     if a.get("mail_od") or a.get("mail_temat"):
         poczta = _warunek_poczty(p, a)
         del poczta["rodzaj"]
         w["poczta"] = poczta
-    elif prywatna or m.kanal not in ("slack", "teams"):
+    elif zdarzenie:
+        pass  # plik, strona, sygnał i pora nie potrzebują wątku
+    elif w_aplikacji or _prywatna(m.kanal, m.rozmowa) or m.kanal not in ("slack", "teams"):
         raise BladPamieci(CZEKANIE_POZA_WATKIEM)
     teraz = rutyny._teraz()
     nazwa = f"Czekam: {rutyny.nazwa_z_tresci(zadanie)}"
-    dotad = czekanie.ostatnie(m.kanal, m.zespol, osoba, m.rozmowa, m.watek, w.get("poczta"))
+    dotad = czekanie.ostatnie(m.kanal, m.zespol, osoba, m.rozmowa, m.watek, w.get("poczta"), zdarzenie)
     stoi, przesuwa = frozenset(), None
     if dotad is not None and dotad[1]:
         stoi = _godziny_zadania(p, dotad[0], dotad[2].godzina)
@@ -1757,6 +2018,8 @@ def _czekaj(p: Praca, a: dict) -> str:
     ze_slow, w_slowach = _wskazany_termin(p, a, teraz, strefa, _czekania_terminem, takze=stoi, przesuwa=przesuwa)
     if w_slowach is not None:  # „do środy” w środę to za tydzień
         ze_slow = czekanie.termin_ze_slow([w_slowach], teraz, strefa) or ze_slow
+    if ze_slow is None and zdarzenie and zdarzenie["rodzaj"] == zdarzenia.CZAS:
+        ze_slow = _pora_odczekania(a, teraz, strefa)
     poprzednia = _poprzednia(p)
     teksty = [*_biezace(p), *([poprzednia] if poprzednia else [])]
     pora, stara_pora, id_, inny = None, None, None, ""
@@ -1796,14 +2059,20 @@ def _czekaj(p: Praca, a: dict) -> str:
             )
         except warunki.BladWarunku as e:
             raise BladPamieci(str(e)) from e
-    kiedy = _kiedy((rutyny.jedna(id_) or {}).get("nastepna"), strefa)
-    ping = "" if "poczta" in w else " Jeśli ta osoba jeszcze nie wie, że ma odpisać, poproś ją o to teraz w odpowiedzi."
+    zapisane = rutyny.jedna(id_) or {}
+    kiedy = _kiedy(zapisane.get("nastepna"), strefa)
+    ping = o_zdarzeniu = ""
+    if zdarzenie:
+        if zdarzenie["rodzaj"] == zdarzenia.SYGNAL:
+            zaczep().start()
+        o_zdarzeniu = zdarzenia.o_zalozeniu(zdarzenie, zapisane.get("adres_sygnalu"))
+    elif "poczta" not in w:
+        ping = " Jeśli ta osoba jeszcze nie wie, że ma odpisać, poproś ją o to teraz w odpowiedzi."
     return (
         f"Czekam (nr {id_}): {czekanie.opis(w)}, najpóźniej {kiedy}. OpenKamil sam Cię wtedy obudzi w tym samym "
         f"miejscu, więc nie sprawdzaj w pętli i nie usypiaj się w terminalu.{ping} Napisz osobie jednym zdaniem, na co "
-        f"czekasz i do kiedy. Odwołanie: rutyna_zmien usun (numer {id_}); jest też w zakładce Zaplanowane."
-        + o_kanale.calosc
-        + _podpowiedz_kiedy(inny)
+        f"czekasz, do kiedy i co zrobisz, gdy się nie doczekasz. Odwołanie: rutyna_zmien usun (numer {id_}); jest też "
+        "w zakładce Zaplanowane." + o_zdarzeniu + o_kanale.calosc + _podpowiedz_kiedy(inny)
     )
 
 
@@ -1834,6 +2103,21 @@ CALA_LISTA = (
 )
 
 
+def usun_z_kopia(p: Praca, w: dict, kto: str | None) -> tuple[bool, str]:
+    """(czy da się przywrócić, dopisek dla modelu o jego kartach i wpisach). Zadanie, które prowadzi program, kopii nie ma."""
+    from openkamil.rutyny import kopie
+
+    karty: list = []
+    wyszlo = zakres_usuniecie.stan(w["id"])
+    znak = kopie.odloz(w["id"], wazne_s=cofanie.DNI * 86400)
+    if not rutyny.usun(w["id"], kto, karty):
+        cofanie.zapomnij(znak)
+        raise BladPamieci(dwa("już go nie ma"))
+    return znak is not None, (
+        czekajace_karty.zdanie(len(karty)) + czekajace_karty.inne_czekaja(p) + _wpisy_o_tym(p, w) + wyszlo
+    )
+
+
 def _wpisy_o_tym(p: Praca, w: dict) -> str:
     """Dopisek po usunięciu zadania: prośba o nie mogła zostać w pamięci i wracałaby jako życzenie tej osoby."""
     o_tym = [
@@ -1853,11 +2137,14 @@ def _lista(p: Praca, a: dict) -> str:
     if p.miejsce is None and p.aplikacja is None:
         raise BladPamieci(POZA_ROZMOWA)
     moje = rutyny.lista(_kto(p))
+    w_tle = zdarzenia.programy_w_tle(_kto(p))
     if not moje:
+        if w_tle:
+            return f"Ta osoba nie ma stałych zadań ani przypomnień. Czekam tylko na:{w_tle}"
         return f"Ta osoba nie ma żadnych stałych zadań ani przypomnień. {CALA_LISTA}"
-    linie = "\n".join(map(_linia, moje))
+    linie = "\n".join(map(_linia, moje)) + w_tle
     m = p.miejsce
-    if m is None or _prywatna(m.kanal, m.rozmowa):  # tajne adresy dla sygnałów nie idą na kanał
+    if m is None or _moja_prywatna(p, m):  # tajne adresy dla sygnałów nie idą na kanał
         linie += "".join(
             f"\nAdres sygnału zadania nr {w['id']}: {w['adres_sygnalu']}" for w in moje if w["adres_sygnalu"]
         )
@@ -1985,6 +2272,7 @@ def _zgoda_po_zmianie(p: Praca, id_: int, stara_tresc: str, tresc: str | None) -
         rutyny.ogranicz_slowa(id_, [rutyny.KAZDE_MIEJSCE])
     elif pisane is not None and pisane.intencja == zgody.STALA:
         rutyny.przywroc_slowa(id_)
+        zasada_pytania.omin_zadanie(p.zlecajacy, id_)
     elif tresc and (nowe := _nowe_miejsca(stara_tresc, tresc)):
         rutyny.ogranicz_slowa(id_, [i or rutyny.KAZDE_MIEJSCE for i, _ in nowe])
         return (
@@ -2006,6 +2294,7 @@ def _zmien(p: Praca, a: dict) -> str:
             return f"Zapisane, skąd zadanie nr {w['id']} bierze treść.{_o_zrodlach(p, a, w['id'])}"
     pelne, a = a, _bez_konca(a)
     czas = _o_czasie(p, a) if akcja == "zmien" else p
+    z_pol = akcja == "zmien" and godziny_zadania.zmiana_podana(a)
     pora = _pora_ze_slow(czas) if akcja == "zmien" else None
     nowy_termin = None
     if akcja == "zmien" and pora is None:
@@ -2030,6 +2319,7 @@ def _zmien(p: Praca, a: dict) -> str:
         or dopowiedz
         or pora is not None
         or nowy_termin is not None
+        or (z_pol and any(terminy.godziny(t) or _godziny_w(t) for t in _biezace(czas)))
         or (akcja == "zmien" and any((x := poczatek.znajdz(t)) is not None and x.pewny for t in _biezace(czas)))
         or (akcja == "zmien" and any(k.pewny for t in _biezace(czas) for k in koniec.znajdz(t)))
         or (akcja == "zmien" and pelne.get("do_kiedy") and any(koniec.O_KONCU.search(_norm(t)) for t in _biezace(czas)))
@@ -2051,6 +2341,10 @@ def _zmien(p: Praca, a: dict) -> str:
         )
     w = _ktora(a, rutyny.lista(kto))
     id_ = w["id"]
+    if akcja == "zmien" and not (swieze or w.get("jednorazowe")):
+        _druga_godzina(czas, id_, a)
+    if z_pol and w.get("jednorazowe"):
+        raise BladDoPoprawki(f"nr {id_} to sprawa na jeden raz i ma jedną godzinę: nowy termin podaj w polu kiedy")
     if swieze and akcja == "zmien":  # pora z tej samej wiadomości już w nim jest
         return _zmien_pliki(p, a, id_, w["nazwa"])
     if akcja == "zmien" and (czemu := _bez_ustawiania_konca(id_)) and _chce_konca(p, pelne):
@@ -2079,11 +2373,16 @@ def _zmien(p: Praca, a: dict) -> str:
         # Termin rusza tylko pole kiedy. Sama treść albo nazwa nie liczy pory ze słów: data w nich bywa datą
         # zdarzenia, nie przypomnienia.
         rezygnuje = any(wykluczone_dni(t) for t in _biezace(czas))  # model mógł powtórzyć porę bez tej rezygnacji
-        if not w.get("jednorazowe") and (kiedy or not (a.get("tresc") or a.get("nowa_nazwa"))):
+        if not (w.get("jednorazowe") or z_pol) and (kiedy or not (a.get("tresc") or a.get("nowa_nazwa"))):
             for t in _biezace(czas):
                 if (osobne := dzien_osobno(baza, t)) is not None:
                     raise BladPamieci(OSOBNY_DZIEN.format(stoi=baza.opis(), nowe=osobne.opis()))
-        if not kiedy or (_ten_sam_termin(kiedy, baza, teraz, w["strefa"]) and not rezygnuje):
+        if z_pol:  # pola godzin: bez zgadywania ze słów
+            pora = godziny_zadania.zmieniona(baza, kiedy, a)
+            slychac = set().union(*(wiele_godzin.druga_godzina(t) for t in _biezace(czas)))
+            if brak := slychac - set(pora.pory_dnia):
+                o_reszcie = NIEUZYTA_RESZTA.format(brak=", ".join(f"godzina {h}:{m:02d}" for h, m in sorted(brak)))
+        elif not kiedy or (_ten_sam_termin(kiedy, baza, teraz, w["strefa"]) and not rezygnuje):
             inny = _inny_czas(czas, a, id_, baza, teraz, w["strefa"]) if not kiedy else ""
         else:
             pora = _nowa_pora(czas, a, id_)
@@ -2091,8 +2390,9 @@ def _zmien(p: Praca, a: dict) -> str:
                 raise BladPamieci(ZA_CZESTO)
             wskazany = None
             if not w.get("jednorazowe"):
-                if pora is not None:
-                    pora = _jedna_z_por(czas, a, pora, zmiana=True)
+                # „Zmień na rano i wieczorem”: programu nie stać na porę z samych słów, ale godziny słychać.
+                if pora is not None or (_biezace(czas) and wiele_godzin.godziny(_slowa(czas)[0])):
+                    pora = _jedna_z_por(czas, a, pora or baza, zmiana=True)
                 pora = _pora_z_kiedy(czas, a, pora, baza)
                 pusto = pora is None and any(nic_nie_zostaje(baza, t) for t in _biezace(czas))
                 # Dokładając dzień, osoba nie zmienia godziny, której sama nie podała.
@@ -2119,6 +2419,14 @@ def _zmien(p: Praca, a: dict) -> str:
                 # Sama godzina zostawia dzień przypomnienia; gdy ta chwila już minęła, liczy się termin ze słów.
                 if pora is None or not pora.jednorazowa or not _przed_nami(pora, w["strefa"]):
                     pora = next((x for t in _biezace(czas) if (x := termin(t, teraz, w["strefa"])) is not None), None)
+        if not z_pol and baza.godziny and pora is not None and not pora.godziny and pora.rodzaj != CO_MINUT:
+            # Zmiana samych dni nie gubi godzin; którą z kilku godzin zmienić, mówią pola.
+            if any(terminy.godziny(t) for t in _biezace(czas)) or (pora.godzina, pora.minuta) != (
+                baza.godzina,
+                baza.minuta,
+            ):
+                raise BladDoPoprawki(KTORA_GODZINA.format(stoi=baza.opis()))
+            pora = pora.z_godzinami(baza.godziny)
         if not (pora or baza).jednorazowa:
             start = _od_kiedy(czas, a, zmiana=True)
             od, o_poczatku = start if start is not None else (baza.od, "")
@@ -2167,17 +2475,17 @@ def _zmien(p: Praca, a: dict) -> str:
             f"Nr {id_} „{w['nazwa']}” wychodzi teraz, za chwilę przyjdzie tu potwierdzenie. Nie wysyłaj tego drugi raz."
         )
     if akcja == "usun":
-        karty: list = []
-        wyszlo = zakres_usuniecie.stan(id_)
-        rutyny.usun(id_, kto, karty)
+        wroci, dopisek = usun_z_kopia(p, w, kto)
         co = "przypomnienie albo zadanie na jeden raz" if w.get("jednorazowe") else "stałe zadanie"
         return (
             f"Usunięte {co} nr {id_} „{w['nazwa']}” ({w['kiedy']}). Jego zgoda na wysyłanie bez pytania też jest "
-            "cofnięta. Powiedz osobie, co zniknęło; gdy to pomyłka, wystarczy, że napisze o nim znowu z terminem."
-            + czekajace_karty.zdanie(len(karty))
-            + czekajace_karty.inne_czekaja(p)
-            + _wpisy_o_tym(p, w)
-            + wyszlo
+            "cofnięta. Powiedz osobie, co zniknęło; gdy to pomyłka, "
+            + (
+                f"przywrócisz je przez {cofanie.DNI} dni: zrobione_usun z przywroc=true i co=[„zadanie {id_}”]."
+                if wroci
+                else "wystarczy, że napisze o nim znowu z terminem."
+            )
+            + dopisek
         )
     tresc = rutyny.w_wierszach(str(a.get("tresc") or "")) or None
     if tresc and len(tresc) > MAX_TRESC:
@@ -2286,7 +2594,7 @@ def _cel_propozycji(p: Praca) -> dict:
             "_strefa": strefa_komputera(),
         }
     osoba = p.zlecajacy.split(":", 2)[-1]
-    rozmowa, prywatna = m.rozmowa, _prywatna(m.kanal, m.rozmowa)
+    rozmowa, prywatna = m.rozmowa, _moja_prywatna(p, m)
     if _z_rytmu(p) and not prywatna:  # propozycja na kanale: o wpisy na nim nikt nie prosił, więc wynik prywatnie
         rozmowa, prywatna = zgody_rutyn.rozmowa_prywatna(_kanal(m.kanal), m.kanal, osoba), True
         if rozmowa is None:
@@ -2310,7 +2618,10 @@ def _podglad_propozycji(p: Praca, a: dict) -> Podglad:
     o_kanale = kanal_zadania.w_tresci(p, tresc)
     cel = _cel_propozycji(p)
     kiedy = " ".join(str(a.get("kiedy") or "").split())
-    pora = rozpoznaj(kiedy) or termin(kiedy, rutyny._teraz(), cel["_strefa"])
+    if godziny_zadania.podane(a):
+        pora = godziny_zadania.nowa(kiedy, [], a)
+    else:
+        pora = rozpoznaj(kiedy) or termin(kiedy, rutyny._teraz(), cel["_strefa"])
     if pora is not None:
         pora = poczatek.z_poczatkiem(pora, kiedy, rutyny._teraz().astimezone(strefa_tz(cel["_strefa"])).date())
     if pora is None:
@@ -2386,7 +2697,11 @@ def narzedzia() -> list[Narzedzie]:
             "znać, gdy zmieni się strona”, „gdy ktoś wypełni formularz” przez webhook, „przed każdym spotkaniem przygotuj mnie”). Porę OpenKamil bierze sam ze słów osoby; przy zdarzeniu bez pory sprawdza "
             "co 15 minut kodem, bez modelu AI. Do obserwowania maila, pliku i strony nie pisz skryptów, cron ani "
             "launchd: od tego są pola tylko_gdy_…. Ty podajesz, co robić i dokąd. Tylko gdy osoba wprost prosi o coś "
-            "powtarzalnego.",
+            "powtarzalnego. Wynikiem jest wiadomość; gdy osoba chce coś widzieć, gdy sama zajrzy („chcę codziennie "
+            "widzieć, ile…”), zrób panel (panel_zapisz z katalogu). Jedno zadanie może mieć kilka godzin w ciągu dnia "
+            "(pole godziny) albo odstęp w części dnia (od_godziny, do_godziny, co_ile_minut): zapisuję to, co wpiszesz "
+            "w te pola, i nie pytaj osoby, jak to podzielić. Różne prace o różnych porach (np. sprawdzanie i osobno "
+            "podsumowanie) to osobne zadania.",
             {
                 "tresc": (
                     "string",
@@ -2404,6 +2719,7 @@ def narzedzia() -> list[Narzedzie]:
                     "czas 24-godzinny. Gołe „o 1” do „o 4” może znaczyć noc albo popołudnie: gdy z rozmowy to nie "
                     "wynika, zapytaj osobę",
                 ),
+                **godziny_zadania.POLA,
                 "od_kiedy": _OD_KIEDY,
                 "do_kiedy": _POLE_KONCA,
                 "gdzie": (
@@ -2443,7 +2759,8 @@ def narzedzia() -> list[Narzedzie]:
                     "boolean",
                     False,
                     "stałe zadanie rusza tylko wtedy, gdy od ostatniego razu przyszedł nowy mail („jeśli przyjdą nowe "
-                    "maile”, „gdy klient odpisze”); bez nowego maila nic nie robi",
+                    "maile”, „gdy klient odpisze”); bez nowego maila nic nie robi. Przy mail_od albo mail_temat najpierw "
+                    "poczta_proba_reguly: pokaże, których ostatnich maili by dotyczyło",
                 ),
                 "tylko_gdy_przyjdzie_sygnal": (
                     "boolean",
@@ -2477,18 +2794,19 @@ def narzedzia() -> list[Narzedzie]:
             "rutyna_zaproponuj",
             "Zaproponuj stałe zadanie (rutynę), o które osoba sama nie poprosiła: z pracy w tle, z uruchomienia innego "
             "stałego zadania albo gdy OpenKamil widzi, że osoba prosi o to samo w stałym rytmie. Zapisuje "
-            "kartę „Założyć stałe zadanie…?”; zadanie powstaje dopiero po kliknięciu właściciela (w aplikacji w "
-            "„Czeka na Twoją zgodę”).",
+            "kartę „Założyć stałe zadanie…?”; zadanie powstaje dopiero po kliknięciu właściciela na karcie.",
             {
                 "tresc": ("string", True, "co zrobić przy każdym uruchomieniu, pełnym zdaniem i bez pory"),
                 "kiedy": ("string", True, "kiedy, po ludzku: „codziennie o 9”, „w dni robocze o 8:30”, „jutro o 10”"),
                 "nazwa": ("string", False, "krótko, co to jest, np. „raport sprzedaży”"),
+                **godziny_zadania.POLA,
             },
             _zaloz_zatwierdzone,  # wykonuje się dopiero po kliknięciu „Zatwierdź” na karcie
             "W odpowiedzi napisz jednym zdaniem, co zaproponowałeś i że czeka na kliknięcie; nie obiecuj, że już działa.",
             podglad=_podglad_propozycji,
             wraca=False,
             tylko_karta=True,
+            skutek=zgody.Skutek(wybor="to propozycja Kamila, a nie Twoje zlecenie, więc wybierasz na karcie"),
             dla=lambda p: _w_tle(p) or _z_rytmu(p),
         ),
         Narzedzie(
@@ -2529,17 +2847,20 @@ def narzedzia() -> list[Narzedzie]:
         propozycja_przypomnien.narzedzie(),
         Narzedzie(
             "czekaj_na_odpowiedz",
-            "Odłóż zlecenie do czasu, aż ktoś odpisze („wróć do tego, gdy Ola odpowie”, „poczekaj na potwierdzenie do "
-            "piątku”, „gdy klient odpisze mailem, przygotuj ofertę”). OpenKamil sam Cię obudzi w tym samym miejscu, gdy "
-            "w wątku przyjdzie odpowiedź (albo nowy mail) lub minie termin z słów osoby (bez terminu: tydzień). Na "
-            "komputerze nie czekaj w pętli ani przez sleep. Gdy trzeba tylko wrócić o porze, użyj przypomnienie_ustaw.",
+            "Odłóż zlecenie do czasu zdarzenia i zwolnij miejsce: ktoś odpisze w wątku albo mailem („wróć do tego, gdy "
+            "Ola odpowie”), pojawi się lub zmieni plik albo folder („gdy przyjdzie eksport, policz”), zmieni się "
+            "strona, inny program wyśle sygnał albo minie czas („wróć za godzinę i sprawdź”). OpenKamil sam Cię obudzi "
+            "w tym samym miejscu z rozmową i planem, także po restarcie, a gdy zdarzenia nie będzie, o terminie z słów "
+            "osoby (bez terminu: tydzień). Nie czekaj w pętli ani przez sleep. Bez pól plik, strona, sygnal, "
+            "tylko_czas i mail czekasz na odpowiedź w wątku. Przypomnienie dla człowieka to przypomnienie_ustaw, a "
+            "program w tle (powloka_uruchom z w_tle) sam wraca po końcu.",
             {
                 "zadanie": (
                     "string",
                     True,
-                    "co zrobić, gdy przyjdzie odpowiedź, a co, gdy minie termin; pełnym zdaniem, ze szczegółami z "
-                    "rozmowy",
+                    "co zrobić, gdy to się stanie; pełnym zdaniem, ze szczegółami z rozmowy",
                 ),
+                "gdy_nie": ("string", False, "co zrobisz, gdy minie termin, a to się nie stanie"),
                 "kiedy": (
                     "string",
                     False,
@@ -2548,6 +2869,18 @@ def narzedzia() -> list[Narzedzie]:
                 ),
                 "mail_od": ("string", False, "czekasz na maila: nadawca albo jego fragment, np. „acme.pl”"),
                 "mail_temat": ("string", False, "czekasz na maila: słowo z tematu"),
+                "plik": (
+                    "string",
+                    False,
+                    tu("czekasz na plik albo folder na tym komputerze: pełna ścieżka (tylko zlecenie właściciela)"),
+                ),
+                "strona": ("string", False, "czekasz na zmianę strony: adres, który osoba sama napisała"),
+                "sygnal": (
+                    "boolean",
+                    False,
+                    "czekasz na sygnał z innego programu (webhook); dostaniesz adres dla tej osoby (tylko prywatnie)",
+                ),
+                "tylko_czas": ("boolean", False, "czekasz tylko na porę z pola kiedy"),
             },
             _czekaj,
             zapisuje=True,
@@ -2596,6 +2929,7 @@ def narzedzia() -> list[Narzedzie]:
                     "tego pola termin zostaje. Przesunięcie o jakiś czas („godzinę później”) licz od obecnej pory tego "
                     "zadania, nie od teraz, i podaj cały nowy termin",
                 ),
+                **godziny_zadania.POLA_ZMIANY,
                 "od_kiedy": (*_OD_KIEDY[:2], f"zmien: {_OD_KIEDY[2]}"),
                 "do_kiedy": (*_POLE_KONCA[:2], f"zmien (nie przerwa): {_POLE_KONCA[2]}"),
                 "tresc": ("string", False, "zmien: nowy opis zadania"),

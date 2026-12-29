@@ -184,6 +184,9 @@ def test_mcp_initialize_lista_i_powiadomienia(mcp):
             "telegram_napisz",
             "discord_napisz",
             "rozmowa_szukaj",
+            "rozmowa_cala",  # poza Slackiem: u właściciela, gdy Slack jest podłączony (tu nie jest)
+            "slack_szukaj",
+            "slack_zareaguj",
             "postep",
             "pytania_zadaj",
             "pytania_odpowiedz",  # tylko gdy w innym wątku tej rozmowy czeka pytanie
@@ -191,21 +194,30 @@ def test_mcp_initialize_lista_i_powiadomienia(mcp):
             "kanal_odpowiedz",
             "pomocnicy_zlec",  # pomocników daje wykonawca, a ta sesja jest bez niego
             "pomocnicy_wynik",
+            "pomocnicy_dopisz",
+            "czesc_zapisz",  # tylko pomocnik przy swojej części
             "druga_opinia",
             "specjalista_oddaj",  # sprawę oddaje wykonawca
             "grafika_utworz",
             "zbierz_odpowiedzi",  # tylko w Slacku
             "zbieranie_stan",
             "zbieranie_zakoncz",
+            "prace_zatrzymaj",  # tylko gdy zlecenie zostawia prace w tle
+            "osobne_zlecenie",  # zlecenie obok zakłada kolejka, a tej sesji tu nie ma
             "tablica_wystaw",
             "tablica_stan",
             "tablica_zamknij",
+            "slack_kanal",
+            "slack_kanal_pokaz",
+            "zadanie_przydziel",
+            "zadanie_stan",
             "lista_przypominaj",
             "rutyna_plik_dla_osoby",  # tylko w zatwierdzonej prośbie innej osoby
             "rutyna_bez_wiadomosci",  # tylko w uruchomieniu rutyny
             "rutyna_notatka",
             "rutyna_co_w_wyniku",
             "zgoda_cofnij",  # tylko gdy zlecenie ma słowa osoby
+            "zgoda_zapisz",  # tak samo
             "przypomnienia_zaproponuj",  # tylko w rozmowie, nie w pracy w tle
             "procedura_zaproponuj",  # tylko przy pracy, o którą osoba prosi co najmniej trzeci raz
             *tylko_w_aplikacji,

@@ -348,22 +348,43 @@ def opis(p: Pora) -> str:
         d = date.fromisoformat(p.data)
         return f"on {DNI[d.weekday()][:3]}, {d.day} {MIESIACE[d.month - 1][:3]} at {p.godz}"
     if p.rodzaj == rdzen.CODZIENNIE:
-        return f"every day at {p.godz}"
+        return z_godzina("every day", o_ktorej(p))
     if p.rodzaj == rdzen.DNI_ROBOCZE:
-        return f"on weekdays at {p.godz}"
+        return z_godzina("on weekdays", o_ktorej(p))
     if p.rodzaj == rdzen.TYGODNIOWO:
         dni = [DNI[d] + "s" for d in sorted(p.dni)]
         lista = dni[0] if len(dni) == 1 else ", ".join(dni[:-1]) + " and " + dni[-1]
-        return f"every other week on {lista} at {p.godz}" if p.co_dwa else f"on {lista} at {p.godz}"
+        return z_godzina(f"every other week on {lista}" if p.co_dwa else f"on {lista}", o_ktorej(p))
     if p.rodzaj == rdzen.MIESIECZNIE:
         if p.dzien < rdzen.OSTATNI:
             przed = "1 day" if p.dzien == -2 else f"{-p.dzien - 1} days"
-            return f"{przed} before the end of every month at {p.godz}"
+            return z_godzina(f"{przed} before the end of every month", o_ktorej(p))
         dzien = "last day" if p.dzien == rdzen.OSTATNI else f"{_ty(p.dzien)}"
-        return f"on the {dzien} of every month at {p.godz}"
-    if p.co % 60 == 0:
-        return "every hour" if p.co == 60 else f"every {p.co // 60} hours"
-    return f"every {p.co} minutes"
+        return z_godzina(f"on the {dzien} of every month", o_ktorej(p))
+    return co_ile(p.co)
+
+
+def co_ile(minuty: int) -> str:
+    if minuty % 60:
+        return f"every {minuty} minutes"
+    return "every hour" if minuty == 60 else f"every {minuty // 60} hours"
+
+
+def o_ktorej(p: Pora) -> str:
+    from openkamil.rutyny import pora as rdzen
+
+    if not p.godziny:
+        return f"at {p.godz}"
+    slowa = [f"{h}:{m:02d}" for h, m in p.godziny]
+    if okno := rdzen.rowny_krok(p.godziny):
+        krok, (h, m), (do_h, do_m) = okno
+        return f"{co_ile(krok)} from {h}:{m:02d} to {do_h}:{do_m:02d}"
+    return "at " + ", ".join(slowa[:-1]) + " and " + slowa[-1]
+
+
+def z_godzina(dni: str, o: str) -> str:
+    """„every day at 9:00”, ale „every 2 hours from 8:00 to 16:00 every day”."""
+    return f"{dni} {o}" if o.startswith("at ") else f"{o} {dni}"
 
 
 def _ty(n: int) -> str:

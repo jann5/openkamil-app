@@ -24,7 +24,7 @@ from typing import TYPE_CHECKING
 
 from sqlalchemy import delete, select, update
 
-from openkamil import nowosci, pamiec, poprawka
+from openkamil import nowosci, pamiec, poprawka, pytania
 from openkamil.db import sesja
 from openkamil.db.modele import Meta
 from openkamil.jezyk import W_JEZYKU_OSOBY, nie_ten_jezyk, pisze_po_angielsku
@@ -235,13 +235,18 @@ def podlaczone(k: biurko.Kto) -> list[str]:
     from openkamil.aplikacje import slack_aplikacji
     from openkamil.poczta import konta
 
-    aplikacje = [a["nazwa"] for a in slack_aplikacji.widoczne(k.zapis) if a.get("polaczona") and not a.get("wygaslo")]
+    dzialaja = (a for a in slack_aplikacji.widoczne(k.zapis) if a.get("polaczona") and not a.get("wylaczona"))
+    aplikacje = [a["nazwa"] for a in dzialaja if not a.get("wygaslo")]
     return list(dict.fromkeys([*(["poczta"] if konta.lista() else []), *aplikacje]))
 
 
-def tresc(wiadomosc: str, podlaczone_: Iterable[str]) -> str:
+def tresc(wiadomosc: str, podlaczone_: Iterable[str], czeka: Iterable[str] = ()) -> str:
+    """`czeka`: inne pytania Kamila do tej osoby. Odpowiedź na któreś z nich to nie opis jej pracy."""
     lista = "\n".join(f"- {n}" for n in podlaczone_) or "(nic)"
-    return f"PODŁĄCZONE\n{lista}\n\nWIADOMOŚĆ OSOBY\n«{wiadomosc.strip()[:2000]}»"
+    inne = "\n".join(f"- {x}" for x in czeka)
+    if inne:
+        inne = f'\n\nINNE PYTANIA KAMILA, KTÓRE CZEKAJĄ (gdy wiadomość może odpowiadać na któreś, rodzaj to "inne")\n{inne}'
+    return f"PODŁĄCZONE\n{lista}{inne}\n\nWIADOMOŚĆ OSOBY\n«{wiadomosc.strip()[:2000]}»"
 
 
 def _jedna_linia(x: object, ile: int) -> str:
@@ -289,14 +294,14 @@ def _polecenia(o: Ocena) -> str:
     return " ".join(z.polecenie for z in o.zadania)
 
 
-def ocen(wiadomosc: str, k: biurko.Kto) -> Ocena:
+def ocen(wiadomosc: str, k: biurko.Kto, czeka: Iterable[str] = ()) -> Ocena:
     """Co to za wiadomość i, gdy mówi o pracy, trzy zadania. Brakujące (model podał złe) dopełniają gotowe z Biurka."""
     try:
         sa = podlaczone(k)
     except Exception:  # noqa: BLE001 (bez tej listy zostają zadania, które działają bez niczego)
         log.warning("pierwsze zadanie: nie sprawdziłem, co jest podłączone", exc_info=True)
         sa = []
-    pytanie = tresc(wiadomosc, sa)
+    pytanie = tresc(wiadomosc, sa, czeka)
     o = z_odpowiedzi(poprawka.zapytaj(SYSTEM, pytanie, k.kanal), wiadomosc, sa)
     if nie_ten_jezyk(_polecenia(o), wiadomosc, o.jezyk):
         o = z_odpowiedzi(poprawka.zapytaj(SYSTEM, pytanie + W_JEZYKU_OSOBY, k.kanal), wiadomosc, sa)
@@ -335,8 +340,9 @@ def po_wiadomosci(
 
     m, osoba, informacja, zabrane = zl.miejsce, zl.zlecajacy, "", None
     try:
+        czeka = [pytania.opis(a) for a in pytania.czekaja_w_rozmowie(m, f"{m.kanal}:{m.zespol}:{osoba}")]
         for _ in range(PROBY):
-            o = ocen(zl.tekst, biurko.kto(m.kanal, m.zespol, osoba))
+            o = ocen(zl.tekst, biurko.kto(m.kanal, m.zespol, osoba), czeka)
             if o.rodzaj == "zadanie":
                 _zamknij(m, osoba)
                 break

@@ -146,6 +146,7 @@ def test_podpis_podany_doslownie_zapisuje_sie_od_razu():
     assert konta.lista()[0].podpis == ANNA and not p.szkice
 
 
+@pytest.mark.usefixtures("najpierw_karta")
 def test_wymyslony_podpis_czeka_na_karcie_po_polsku_i_angielsku():
     konta.dodaj(konto(podpis="Stary podpis"), "tajne")
     p = praca("ustaw mi ładny podpis pod mailami")
@@ -159,6 +160,7 @@ def test_wymyslony_podpis_czeka_na_karcie_po_polsku_i_angielsku():
     assert "Signature saved. From now on it’s under every email from" in po_angielsku(w.tekst, karta=True)
 
 
+@pytest.mark.usefixtures("najpierw_karta")
 def test_usuniecie_i_taki_sam_podpis():
     konta.dodaj(konto(podpis=ANNA), "tajne")
     p = praca("usuń podpis pod mailami")

@@ -64,6 +64,7 @@ class Udzial:
     zmiany: list[str] = field(default_factory=list)
     folder: Path | None = None
     pliki: tuple[Path, ...] = ()
+    wybrane: dict[Path, str] = field(default_factory=dict)  # z `pliki`: wskazane do odpowiedzi -> powód
     pochodzenie: set[str] = field(default_factory=set)
     oddanie: Oddanie | None = None
 
@@ -160,7 +161,7 @@ def _zacznij(d: dict[str, Any]) -> _Zlecenie | None:
     from openkamil import wykonawca
 
     usluga = d.get("usluga") or wykonawca.domyslna_usluga()
-    if not usluga.lokalnie:
+    if not wykonawca.pelny_kamil(usluga):
         return None
     g = d.get("gdzie") or Gdzie(autor=d.get("zlecajacy"), prywatna=True)
     if g.zewnetrzna:
@@ -236,6 +237,7 @@ def _nastepny(z: _Zlecenie, ster: object, nota_dopisku: Callable[[list[str]], st
         zmiany=zmiany,
         folder=u.folder,
         pliki=u.pliki,
+        wybrane=u.wybrane,
         pochodzenie=u.pochodzenie,
     )
 
@@ -287,6 +289,7 @@ def z_zespolem(f: Callable[..., Wynik]) -> Callable[..., Wynik]:
         razem: dict[str, tuple] = {"szkice": (), "pliki": (), "prosby": (), "pamiec": ()}
         while True:
             _prowadzacy(z.watek, z.kto.id if z.kto else 0)
+            przejete = set(z.udzial.wybrane)
             try:
                 w = f(**d, udzial=z.udzial)
             except Exception:
@@ -294,6 +297,9 @@ def z_zespolem(f: Callable[..., Wynik]) -> Callable[..., Wynik]:
                     raise
                 log.exception("zlecenie: przejęta sprawa skończyła się błędem")
                 w = wykonawca.Wynik(jezyk_okna.jak_osoba(BLAD_DALEJ, *(d.get("slowa") or (d["tekst"],))), ok=False)
+                przejete = set()
+            # Plik wskazany przez poprzednika, którego ten prowadzący już nie wskazuje, zostaje u nas.
+            razem["pliki"] = tuple(x for x in razem["pliki"] if x not in przejete or x in w.pliki)
             for pole, dotad in razem.items():
                 razem[pole] = tuple(dict.fromkeys((*dotad, *getattr(w, pole))))
                 setattr(w, pole, razem[pole])

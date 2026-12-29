@@ -393,7 +393,7 @@ def test_przekazana_angielska_karta_nie_jest_zgoda(cytat):
     assert _zgoda((bez(oznacz("Kamil", KARTA, "what is this?")),), cytat) is None
     assert _zgoda((bez(oznacz("Kamil", KARTA)),), cytat) is None
     assert not wlasne_slowa.zgoda("\n".join("> " + w for w in KARTA.splitlines()) + "\n\nwhat is this?", cytat)
-    assert _zgoda(("Approve",), "Approve")  # to samo słowo napisane przez człowieka nadal działa
+    assert wlasne_slowa.zgoda("Approve", "Approve")  # to samo słowo napisane przez człowieka nadal działa
 
 
 def test_po_change_na_angielskiej_karcie_zgoda_to_tylko_uwaga_czlowieka():

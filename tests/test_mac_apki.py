@@ -104,7 +104,7 @@ def mac(monkeypatch):
         return subprocess.CompletedProcess(cmd, 0, stdout="ok", stderr="")
 
     monkeypatch.setattr(zm, "jxa", jxa)
-    monkeypatch.setattr(zm, "jest", lambda z: stan["zaproszenia"] if z == zm.ZAPROSZENIA else True)
+    monkeypatch.setattr(zm, "stan", lambda z: stan["zaproszenia"] if z == zm.ZAPROSZENIA else True)
     monkeypatch.setattr(mac_apki.subprocess, "run", run)
     p = narzedzia.Praca(
         Gdzie("wlasciciel", "slack:T", autor="U"),
@@ -211,8 +211,7 @@ def test_zmiana_i_zle_dane(mac):
         do="2026-12-22T12:00",
         zgoda_czlowieka="przesuń",
     )
-    assert not blad
-    assert szkice.zatwierdz(p.szkice[-1], p.kto).ok
+    assert not blad and not p.szkice, t  # własny kalendarz osoby, na jej zlecenie: od razu
     assert stan["zapisane"][-1]["id"] == "A" and "tytul" not in stan["zapisane"][-1]
 
 
@@ -245,15 +244,18 @@ def test_tylko_wlasciciel_na_jego_macu(mac):
 
 
 def test_popros_o_zgode_zna_nowe_zgody(mac, monkeypatch):
+    from openkamil import dostepy
+    from openkamil.ekran import dostepy_mac
     from openkamil.ekran import narzedzia_ekranu as ne
 
     _, p = mac
-    monkeypatch.setattr(ne, "_zgoda", lambda z: False)
+    monkeypatch.setattr(ne.zm, "stan", lambda z: False)
     monkeypatch.setattr(zm, "popros_systemowo", lambda z: None)
     otwarte = []
-    monkeypatch.setattr(zm, "otworz_ustawienia", otwarte.append)
-    monkeypatch.setattr(zm, "bezczynnosc_s", lambda: 9999)
+    monkeypatch.setattr(zm, "otworz_ustawienia", lambda z, _naprawa: otwarte.append(z))
+    monkeypatch.setattr(zm, "bezczynnosc_s", lambda: 0)
+    monkeypatch.setattr(ne, "CZEKAJ_NA_ZGODE_S", 0)
     t = ne._popros_o_zgode(p, {"zgoda": "kalendarz"})
     assert otwarte == ["kalendarz"] and "Kalendarze" in t
-    assert "Pełny dostęp" in ne.prosba_o_zgode("kalendarz")
-    assert "Kalendarz" in ne.prosba_o_zgode("zaproszenia")
+    assert "Pełny dostęp" in dostepy.prosba(dostepy_mac.dostep("kalendarz"))
+    assert "Kalendarz" in dostepy.prosba(dostepy_mac.dostep("zaproszenia"))

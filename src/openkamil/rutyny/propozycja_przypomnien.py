@@ -10,7 +10,7 @@ from __future__ import annotations
 from datetime import datetime
 from typing import TYPE_CHECKING
 
-from openkamil import rutyny
+from openkamil import rutyny, zgody
 from openkamil.jezyk_okna import dwa, po_angielsku, polacz
 from openkamil.pamiec import BladPamieci
 from openkamil.rutyny import aplikacja, terminy
@@ -84,7 +84,7 @@ def podglad(p: Praca, a: dict) -> Podglad:
         _zespol=m.zespol,
         _rozmowa=m.rozmowa,
         _watek=None if w_aplikacji else m.watek,
-        _prywatna=True if w_aplikacji else nr._prywatna(m.kanal, m.rozmowa),
+        _prywatna=True if w_aplikacji else nr._moja_prywatna(p, m),
         _osoba=osoba,
         _strefa=strefa,
     )
@@ -193,6 +193,7 @@ def narzedzie() -> Narzedzie:
         podglad=podglad,
         wraca=False,
         najpierw_karta=True,
+        skutek=zgody.Skutek(wybor="to propozycja Kamila, a nie Twoje zlecenie, więc wybierasz na karcie"),
         dla=lambda p: not nr._w_tle(p),
         poza_dla="nie w pracy w tle ani w stałym zadaniu: tam jest rutyna_zaproponuj.",
         skrot="Jedna karta z terminami, o których Kamil proponuje przypomnieć; ustawia je „tak” albo klik.",

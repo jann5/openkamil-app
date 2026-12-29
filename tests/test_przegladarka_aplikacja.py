@@ -18,7 +18,7 @@ from openkamil.pamiec import Gdzie
 from openkamil.przegladarka import narzedzia_przegladarki as npz
 from openkamil.przegladarka.aplikacja import CzlowiekMaOkno, KanalAplikacji, OknoAplikacji
 from openkamil.przegladarka.cdp import BladCDP
-from openkamil.przegladarka.okno import BladPrzegladarki, Przegladarka
+from openkamil.przegladarka.okno import STAN_STRONY, BladPrzegladarki, Przegladarka
 
 KLUCZ = "a" * 64
 GDZIE = Gdzie("wlasciciel", "slack:T1", autor="UANIA")
@@ -105,6 +105,8 @@ class Most(BaseHTTPRequestHandler):
             if d.get("karta") not in Most.karty:
                 return self._odpowiedz(400, {"blad": "nie ma takiej karty"})
             return self._odpowiedz(200, {"strona": "example.com", "wpisy": Most.sejf})
+        if trasa == "POST /sejf/strona":
+            return self._odpowiedz(200, {"jest": d.get("strona") in {w["strona"] for w in Most.sejf}})
         if trasa == "POST /sejf/wpisz":
             if d.get("id") not in {w["id"] for w in Most.sejf}:
                 return self._odpowiedz(400, {"blad": "nie ma takiego wpisu w sejfie"})
@@ -156,7 +158,8 @@ class Most(BaseHTTPRequestHandler):
                 Most.karty[d["karta"]]["adres"] = d["parametry"]["url"]
                 return self._odpowiedz(200, {"wynik": {"frameId": "F"}})
             if d["metoda"] == "Runtime.evaluate":
-                wartosc = "complete" if d["parametry"]["expression"] == "document.readyState" else {"tytul": "Atrapa"}
+                gotowa = ["complete", Most.karty[d["karta"]]["adres"]]
+                wartosc = gotowa if d["parametry"]["expression"] == STAN_STRONY else {"tytul": "Atrapa"}
                 return self._odpowiedz(200, {"wynik": {"result": {"type": "object", "value": wartosc}}})
             if d["metoda"] == "Page.captureScreenshot":
                 return self._odpowiedz(200, {"wynik": {"data": "iVBORw0KGgo="}})
@@ -342,6 +345,7 @@ def test_pokaz_i_sejf_przez_most(most):
     assert [(w["co"], w["zatwierdz"]) for w in Most.wpisane] == [("login", False), ("haslo", False), ("kod", True)]
     with pytest.raises(BladCDP, match="nie ma takiego wpisu"):
         b.wpisz_z_sejfu(karta, "w9")
+    assert b.w_sejfie("example.com") and not b.w_sejfie("inna.pl")
 
 
 def _aplikacja_z_linkiem():
@@ -376,6 +380,10 @@ def test_kamil_pokazuje_okno_i_daje_link(monkeypatch, most):
         {"karta": "k1", "sejf": True},
         {"karta": "k1", "sejf": False, "logowanie": True, "wymus": True},
     ]
+
+    # Pole tajne w formularzu: Hasła otwierają się ze stroną, o którą Kamil prosi, a nie z tą, na której jest karta.
+    r = c.get(npz.link("haslo", strona="ebok.pge.pl").removeprefix("http://127.0.0.1:47615"))
+    assert r.status_code == 200 and Most.pokazane.pop() == {"karta": None, "sejf": True, "strona": "ebok.pge.pl"}
 
     # Zły bilet albo zła wartość: nic się nie otwiera.
     assert c.get("/przegladarka/otworz?co=logowanie&bilet=zly").status_code == 403

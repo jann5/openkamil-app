@@ -15,6 +15,7 @@ BEZ_KONTA = (
     "pomyłka, popraw konto"
 )
 NIE_NA_KANALE = "tej osoby nie ma już na tym kanale. Jeśli ma dalej dostawać plik, dodaj ją tam"
+NIE_JEJ_ROZMOWA = "to prywatna rozmowa innej osoby z Kamilem. Niech ta, która ma dostać plik, poprosi o niego w swojej"
 BEZ_KANALU = "nie widzę już tej rozmowy (usunięta, zarchiwizowana albo mnie z niej usunięto). Przywróć ją"
 OBCY = (
     "w tej rozmowie są osoby spoza Twojej firmy i zobaczyłyby plik. Jeśli mają go widzieć, włącz tam wiedzę zespołu, "
@@ -50,7 +51,7 @@ def obcy_widza(m: Miejsce, osoba: str) -> bool:
 def _slack(m: Miejsce, osoba: str) -> str | None:
     from slack_sdk.errors import SlackApiError
 
-    from openkamil.kanaly import slack_wpis
+    from openkamil.kanaly import slack_rozmowa, slack_wpis
     from openkamil.kanaly.slack_szukaj import _czlonkowie
 
     client = slack_wpis.klient(m.zespol)
@@ -60,7 +61,9 @@ def _slack(m: Miejsce, osoba: str) -> str | None:
         u = client.users_info(user=osoba).get("user") or {}
         if u.get("deleted") or not zewnetrzne._z_zespolu(u, m.zespol):
             return BEZ_KONTA
-        if m.rozmowa.startswith("D"):
+        if slack_rozmowa.to_osoba(m.rozmowa) and m.rozmowa != osoba:
+            return NIE_JEJ_ROZMOWA
+        if slack_rozmowa.prywatna(m.rozmowa):
             return None  # prywatna rozmowa tej osoby z Kamilem
         osoby, wszyscy = _czlonkowie(client, m.rozmowa)
         if osoba not in osoby:

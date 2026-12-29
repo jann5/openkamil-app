@@ -295,3 +295,10 @@ INSERT INTO "tablice" (id, kanal, zespol, rozmowa, wiadomosc, kto, lista, tytul,
 
 -- wersja 0023
 INSERT INTO "specjalisci" (id, zakres, klucz, nazwa, rola, instrukcja, umiejetnosci, wiedza, aplikacje, autor, utworzono, zmieniono, usuniety, ikona) VALUES (2, 'zespol', 'slack:T1', 'Sprzedaż', 'oferty', '', '[]', '[]', '[]', 'UOLA', '2026-12-11 09:15:00.250000', '2026-12-11 10:00:00.000000', NULL, '🧾');
+
+-- wersja 0024
+INSERT INTO "panele" (id, zakres, klucz, zespol, nazwa, tresc, wyniki, autor, nastepna, utworzono, zmieniono, usuniety) VALUES (1, 'zespol', 'slack:T1', 'T1', 'Sprzedaż', '{"bloki": []}', '{}', 'slack:T1:UANIA', '2026-12-12 09:15:00.250000', '2026-12-11 09:15:00.250000', '2026-12-11 10:00:00.000000', NULL);
+INSERT INTO "panele_wersje" (id, panel, autor, kiedy, opis, przed) VALUES (1, 1, 'slack:T1:UANIA', '2026-12-11 09:15:00.250000', 'nowy', '{}');
+
+-- wersja 0025
+INSERT INTO "decyzje_zgody" (id, kto, zespol, skutek, miejsce, nazwa, zadanie, temat, decyzja, razem, zgoda, granice, cytat, zrodlo, udzielil, utworzono, wazna_do, koniec, zakonczyl, poprzednia) VALUES (1, 'slack:T1:UANIA', 'T1', 'wysylka', 'biuro@piekarnia.pl', 'Piekarnia Kłos', 'slack:T1:C1:100.1', '', 'tak', 1, 1, '{}', 'Tak, wysyłaj', 'karta', 'slack:T1:UANIA', '2026-12-11 09:15:00.250000', '2026-12-12 09:15:00.250000', '2026-12-11 10:00:00.000000', 'slack:T1:UANIA', 1);

@@ -780,6 +780,11 @@ def _zmieniony(wzor: Path, a: Any, b: Any) -> Zmieniony | None:
     return Zmieniony(wzor, max(wspolne), kolumny, []) if wspolne else None
 
 
+def ta_sama_tabela(gotowy: Path, wzor: Path) -> bool:
+    """Czy gotowy CSV powstał z tego pliku człowieka (cały, jego część albo z dopisanymi wierszami)."""
+    return _zmieniony(wzor, czytaj_csv(wzor), czytaj_csv(gotowy)) is not None
+
+
 def sprawdz(gotowy: Path, wejscie: list[Path]) -> Zmieniony | None:
     """Co w gotowym pliku jest zapisane inaczej niż w pliku człowieka, z którego powstał. None: nic albo nie wiadomo."""
     roz = gotowy.suffix.lower()

@@ -15,13 +15,14 @@ from typing import TYPE_CHECKING
 
 from sqlalchemy import select
 
-from openkamil import karta_zbiorcza, wysylka_pozniej, zgody
+from openkamil import karta_zbiorcza, wysylka_pozniej, zasada_pytania, zgody
 from openkamil.db import sesja
 from openkamil.db.modele import Rutyna, ZgodaStala
 from openkamil.jezyk_okna import polacz, wersja
 from openkamil.pamiec import Gdzie
 
 if TYPE_CHECKING:
+    from openkamil.decyzje import Wpis
     from openkamil.jezyk_okna import Dwujezyczny
     from openkamil.narzedzia import Praca
 
@@ -60,6 +61,25 @@ def czekajace_osoby(kto: str, rodzaje: Iterable[str] = ()) -> list[Czekajaca]:
         return czyja == kto and any(d is None or not rodzaje or d.rodzaj in rodzaje for d in dzialania)
 
     return _wybrane(dotyczy)
+
+
+def czekajace_decyzji(kto: str, decyzje_: Iterable[Wpis]) -> list[Czekajaca]:
+    """To samo po decyzji „pytaj” albo „jeszcze nie”: tylko wysyłki w miejsce, o którym ta decyzja mówi."""
+    from openkamil import decyzje
+
+    lista, moje = [w for w in decyzje_ if w.decyzja != decyzje.NIE_PYTAJ], zasada_pytania.klucze(kto)
+
+    def objete(w: Wpis, d: zgody.Dzialanie | None) -> bool:
+        if d is None:
+            return True
+        if w.skutek not in (decyzje.WSZYSTKO, decyzje.WYSYLKA, decyzje.RODZAJ + d.rodzaj):
+            return False
+        return any(w.miejsce in decyzje.nadrzedne(o) or o.endswith(f":{w.nazwa or '-'}") for o in d.odbiorcy)
+
+    def dotyczy(czyja: str, dzialania: list[zgody.Dzialanie | None]) -> bool:
+        return czyja in moje and any(objete(w, d) for w in lista for d in dzialania)
+
+    return _wybrane(dotyczy) if lista else []
 
 
 def _wybrane(dotyczy) -> list[Czekajaca]:  # noqa: ANN001
@@ -120,10 +140,10 @@ def nota(p: Praca, lista: list[Czekajaca]) -> str:
     """Zdania dla modelu. Puste, gdy nic nie czeka."""
     if not lista:
         return ""
-    from openkamil.rutyny.narzedzia_rutyn import _prywatna
+    from openkamil.rutyny.narzedzia_rutyn import _moja_prywatna
 
     m = p.miejsce
-    if m is None or _prywatna(m.kanal, m.rozmowa):
+    if m is None or _moja_prywatna(p, m):
         widac = lista
     else:  # przy innych tylko to, co zaplanowano w tej samej rozmowie, więc i tak już tu padło
         widac = [c for c in lista if not c.prywatna and c.miejsce == (m.kanal, m.zespol, m.rozmowa)]

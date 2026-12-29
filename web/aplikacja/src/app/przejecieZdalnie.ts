@@ -15,6 +15,8 @@ export type Klatka = {
   barwa?: string | null;
   okienko?: OkienkoStrony | ListaStrony;
   strona?: string;
+  /** „Pokaż Kamilowi”: ile kroków już zapisał. */
+  krokow?: number;
   skrot?: string;
   obraz?: string;
   szerokosc?: number;

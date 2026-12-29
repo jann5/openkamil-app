@@ -484,8 +484,8 @@ def domena(adres: str) -> str:
 
 
 def wlaczone() -> bool:
-    """Kamil czyta internet tylko na komputerze człowieka (tak jak wyszukiwanie w wykonawcy)."""
-    return ustawienia().tryb_dostawcow == "client_runtime"
+    """Kamil czyta internet wszędzie poza wspólnym serwerem wielu osób (tak jak wyszukiwanie w wykonawcy)."""
+    return ustawienia().pelny_kamil
 
 
 # --- narzędzie --------------------------------------------------------------------------------------------------------

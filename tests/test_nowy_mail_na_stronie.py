@@ -337,8 +337,9 @@ def strona(tmp_path, monkeypatch):
     b = Przegladarka(BINARKA, tmp_path / "profil", flagi)
     monkeypatch.setattr(npz, "okno", lambda *_a: b)
     monkeypatch.setattr(pns, "skrzynki", lambda: [("glowna", "127.0.0.1")])
-    monkeypatch.setattr(pns, "_adres", lambda _h: f"http://127.0.0.1:{serwer.server_port}/")
+    monkeypatch.setattr(pns, "_adres", lambda _id, _h: f"http://127.0.0.1:{serwer.server_port}/")
     monkeypatch.setattr(pns, "SWIEZE_S", -1.0)  # zawsze od nowa, także gdy zegar nie zdążył drgnąć
+    monkeypatch.setattr(pns, "CZAS_STRONY_S", 6.0)
     pns._ostatnie.clear()
     pns._puste.clear()
     yield s

@@ -21,7 +21,10 @@ from typing import Any
 
 from openkamil import pamiec_procesow, procesy
 from openkamil.przegladarka.cdp import BladCDP, OkienkoStrony, Polaczenie
+from openkamil.przegladarka.do_pdf_strony import BEZ_OKIENKA_DRUKU, CHCIALA_DRUKOWAC
+from openkamil.przegladarka.ladowanie import Ladowanie
 from openkamil.przegladarka.okienka import Okienka
+from openkamil.przegladarka.pobrania import Pobrania
 from openkamil.przegladarka.strona import wyrazenie
 
 PRZEGLADARKI = ("Google Chrome", "Microsoft Edge", "Brave Browser", "Chromium")
@@ -55,6 +58,11 @@ BRAK_WINDOWS = (
 )
 PLIK_PORTU = "DevToolsActivePort"
 PUSTA = "about:blank"
+STAN_STRONY = "[document.readyState, location.href]"
+NARYSUJ = (
+    "new Promise((k) => { if (document.visibilityState !== 'visible') return k(false); "
+    "setTimeout(() => k(false), 1500); requestAnimationFrame(() => requestAnimationFrame(() => k(true))); })"
+)
 
 # klawisz -> (key, code, kod Windows, tekst)
 KLAWISZE: dict[str, tuple[str, str, int, str]] = {
@@ -91,6 +99,18 @@ class BladPrzegladarki(Exception):
     """Błąd do pokazania modelowi zwykłym tekstem."""
 
 
+class StronaNieDziala(BladPrzegladarki):
+    """Adres się nie otwiera (`kod` z przeglądarki, np. net::ERR_CONNECTION_REFUSED), a przeglądarka działa."""
+
+    def __init__(self, adres: str, kod: str, tekst: str) -> None:
+        super().__init__(tekst)
+        self.adres, self.kod = adres, kod
+
+    @property
+    def brak_sieci(self) -> bool:
+        return "INTERNET_DISCONNECTED" in self.kod
+
+
 def znajdz(katalogi: list[Path] | None = None) -> Path | None:
     """Pierwsza przeglądarka z rodziny Chromium w /Applications albo ~/Applications, na Windowsie w folderach
     programów, a na Linuksie z PATH."""
@@ -124,6 +144,10 @@ def argumenty(binarka: Path, profil: Path, dodatkowe: tuple[str, ...] = ()) -> l
         *dodatkowe,
         "about:blank",
     ]
+
+
+def parametry_zrzutu(wycinek: dict | None) -> dict:
+    return {"format": "png"} | ({"clip": wycinek, "captureBeyondViewport": True} if wycinek else {})
 
 
 def nazwa_klawisza(klawisz: str) -> tuple[str, int]:
@@ -170,8 +194,11 @@ class Przegladarka:
         self._port: int | None = None
         self._ws: str | None = None
         self.okienka = Okienka()
+        self.ladowanie = Ladowanie()
+        self.pobrania = Pobrania()
         self._kanaly: dict[str, Polaczenie] = {}  # karta -> jej stałe połączenie
         self._zamek = threading.RLock()  # polecenia idą po kolei jednym połączeniem
+        self._emulacja: dict[str, list[tuple[str, dict]]] = {}  # karta -> widok telefonu i kolory (widok.py)
 
     # --- start i życie okna -------------------------------------------------------------------------------------------
     def argv(self) -> list[str]:
@@ -216,6 +243,7 @@ class Przegladarka:
 
     def uruchom(self) -> None:
         if self._z_pliku() and not self._gasnie():
+            self._pozwol_zapisywac()
             return
         self._ws = self._port = None
         self.aktywna = None
@@ -240,8 +268,26 @@ class Przegladarka:
                     "przeglądarka zamknęła się zaraz po starcie; spróbuj raz jeszcze tym samym narzędziem; gdy znowu się nie uda, napisz człowiekowi dokładnie ten błąd, bez zgadywania przyczyny"
                 )
             time.sleep(0.2)
-        # Strona nie zapisze niczego na dysku człowieka bez jego wiedzy.
-        self._przegladarka("Browser.setDownloadBehavior", {"behavior": "deny"})
+        self._pozwol_zapisywac()
+
+    def _pozwol_zapisywac(self) -> None:
+        """Plik kliknięty na stronie zapisuje się w Pobrane/Kamil, a Kamil dostaje o nim notatkę (pobrania.py)."""
+        with contextlib.suppress(BladCDP):  # samo okno ma działać i bez tego; następny krok spróbuje jeszcze raz
+            self.pobrania.wlacz(self._ws or "")
+
+    def uwagi(self, karta: str | None) -> dict:
+        """Co Kamil ma wiedzieć poza treścią strony."""
+        u = self.pobrania.uwagi(karta, lambda: [k["id"] for k in self.karty()])
+        if karta in self._kanaly and (host := self._chciala_drukowac(karta)) is not None:
+            u["strona"] = [{"karta": karta, "strona": host, "stan": "drukuj"}]
+        return u
+
+    def _chciala_drukowac(self, karta: str) -> str | None:
+        """Host strony, która od ostatniego pytania wywołała drukowanie (przycisk „Drukuj potwierdzenie”)."""
+        with contextlib.suppress(BladCDP), self._strona(karta) as c:
+            r = c.wyslij("Runtime.evaluate", {"expression": CHCIALA_DRUKOWAC, "returnByValue": True}, 5)
+            return (r.get("result") or {}).get("value")
+        return None
 
     def zamknij(self) -> None:
         """Zamknij okno (testy i wyłączenie funkcji). Sesja w profilu zostaje na dysku."""
@@ -256,6 +302,7 @@ class Przegladarka:
                 self._proces.wait(10)
             except subprocess.TimeoutExpired:
                 self._proces.kill()
+        self.pobrania.wylacz()
         self._ws = self._port = self._proces = self.aktywna = None
 
     def _przegladarka(self, metoda: str, parametry: dict | None = None) -> dict:
@@ -328,7 +375,8 @@ class Przegladarka:
         with self._zamek:
             if (c := self._kanaly.pop(karta, None)) is not None:
                 c.zamknij()
-            self.okienka.zamkniete(karta)
+            self._rozlaczona_karta(karta)
+            self._emulacja.pop(karta, None)
         if self.aktywna == karta:
             self.aktywna = None
 
@@ -348,14 +396,27 @@ class Przegladarka:
                 pass  # karta zamknięta i otwarta na nowo albo okno po restarcie: łączymy się jeszcze raz
         if c is not None:
             c.zamknij()
-        self.okienka.zamkniete(karta)
+        self._rozlaczona_karta(karta)
         c = Polaczenie(f"ws://127.0.0.1:{self._port}/devtools/page/{karta}")
         c.na_zdarzenie = lambda m: self._zdarzenie(karta, m, c)
         self._kanaly[karta] = c
         c.wyslij("Page.enable")
+        c.wyslij("Page.addScriptToEvaluateOnNewDocument", {"source": BEZ_OKIENKA_DRUKU})
+        with contextlib.suppress(BladCDP):  # strona, która już jest na karcie
+            c.wyslij("Runtime.evaluate", {"expression": BEZ_OKIENKA_DRUKU})
+        for metoda, parametry in self._emulacja.get(karta, ()):  # przeglądarka zapomina widok razem z połączeniem
+            c.wyslij(metoda, parametry)
         return c
 
+    def emuluj(self, karta: str, polecenia: list[tuple[str, dict]]) -> None:
+        """Karta udaje inny ekran albo inne kolory (widok.py), także po zerwaniu i odnowieniu połączenia."""
+        with self._strona(karta) as c:
+            for metoda, parametry in polecenia:
+                c.wyslij(metoda, parametry)
+        self._emulacja[karta] = list(polecenia)
+
     def _zdarzenie(self, karta: str, m: dict, c: Polaczenie) -> dict | None:
+        self.ladowanie.zdarzenie(karta, m)
         return self.okienka.zdarzenie(karta, m, lambda: c.nadaj("Page.handleJavaScriptDialog", {"accept": True}))
 
     def polecenie_karty(
@@ -380,7 +441,12 @@ class Przegladarka:
             kanaly, self._kanaly = self._kanaly, {}
         for karta, c in kanaly.items():
             c.zamknij()
-            self.okienka.zamkniete(karta)
+            self._rozlaczona_karta(karta)
+
+    def _rozlaczona_karta(self, karta: str) -> None:
+        """Bez połączenia z kartą nie wiemy już nic o jej okienku ani o tym, czy coś się na niej wczytuje."""
+        self.okienka.zamkniete(karta)
+        self.ladowanie.zapomnij(karta)
 
     # --- okienka stron ------------------------------------------------------------------------------------------------
     def odpowiedz_okienku(self, karta: str, id_: str, ok: bool, tekst: str = "") -> dict:
@@ -428,10 +494,17 @@ class Przegladarka:
     def nawiguj(self, karta: str, adres: str) -> None:
         with self._strona(karta) as c:
             r = c.wyslij("Page.navigate", {"url": adres}, czas=30)
-        if r.get("errorText"):
+        if r.get("isDownload"):
             raise BladPrzegladarki(
+                f"pod {adres} jest plik do pobrania, a nie strona; na karcie nic się nie zmieniło. Weź go przez "
+                "przegladarka_pobierz z tym adresem"
+            )
+        if r.get("errorText"):
+            raise StronaNieDziala(
+                adres,
+                r["errorText"],
                 f"nie udało się otworzyć {adres} ({r['errorText']}). Sprawdź adres (literówka, http czy https) i spróbuj "
-                "raz jeszcze; gdy strona dalej się nie otwiera, napisz człowiekowi, że nie działa, z tym kodem błędu"
+                "raz jeszcze; gdy strona dalej się nie otwiera, napisz człowiekowi, że nie działa, z tym kodem błędu",
             )
         self.czekaj(karta)
 
@@ -463,22 +536,45 @@ class Przegladarka:
         self.nawiguj(karta, adres)
 
     def czekaj(self, karta: str, czas: float = 15.0) -> None:
-        """Do pełnego załadowania strony, najwyżej `czas` sekund (potem pracujemy na tym, co jest)."""
-        time.sleep(0.3)
+        """Do pełnego załadowania strony, na którą karta właśnie przechodzi, najwyżej `czas` sekund (potem pracujemy na
+        tym, co jest)."""
+        time.sleep(0.3)  # klik, Enter albo skrypt strony zdąży zacząć przejście
         koniec = time.monotonic() + czas
+        gotowa = False
         while time.monotonic() < koniec:
             try:
                 with self._strona(karta) as c:
-                    r = c.wyslij("Runtime.evaluate", {"expression": "document.readyState", "returnByValue": True}, 5)
-                if (r.get("result") or {}).get("value") == "complete":
-                    time.sleep(0.2)
+                    r = c.wyslij("Runtime.evaluate", {"expression": STAN_STRONY, "returnByValue": True}, 5)
+                stan, adres = (r.get("result") or {}).get("value") or ("", "")
+                byla, gotowa = gotowa, stan == "complete" and not self._w_drodze(karta, adres)
+                if gotowa and byla:  # dwa razy: wczytana strona często od razu przenosi na następną
+                    self.narysuj(karta)
                     return
             except OkienkoStrony:
                 return  # strona czeka na odpowiedź w okienku, nie na sieć
             except BladCDP:
+                gotowa = False
                 if not self._jest(karta):
                     return  # strona zamknęła swoją kartę
             time.sleep(0.2)
+
+    def _w_drodze(self, karta: str, adres: str) -> bool:
+        """Czy karta czeka na odpowiedź serwera, a `adres` to jeszcze poprzednia strona."""
+        w = self.ladowanie.w_drodze(karta)
+        if w is None and adres == PUSTA:  # nowa karta, a przeglądarka nie powiedziała, że już dokądś idzie
+            return next((k["adres"] for k in self.karty() if k["id"] == karta), "") not in ("", PUSTA)
+        return bool(w)
+
+    def narysuj(self, karta: str) -> None:
+        """Czeka, aż strona się narysuje (najwyżej 1,5 s): dopiero wtedy dostaje wiadomość o przewinięciu i pokazuje
+        kolejne wiersze listy. Karta w tle nie rysuje się wcale, więc na nią nie czekamy."""
+        try:
+            with self._strona(karta) as c:
+                c.wyslij("Runtime.evaluate", {"expression": NARYSUJ, "awaitPromise": True, "returnByValue": True}, 5)
+        except OkienkoStrony:
+            raise
+        except BladCDP:
+            pass  # strona właśnie się zmienia: następne polecenie i tak trafi już w nową
 
     def najedz(self, karta: str, x: float, y: float) -> None:
         """Kursor myszy nad punktem strony, bez klikania."""
@@ -507,13 +603,34 @@ class Przegladarka:
             c.wyslij("Input.dispatchKeyEvent", {"type": "keyDown", **wspolne, **({"text": tekst} if tekst else {})})
             c.wyslij("Input.dispatchKeyEvent", {"type": "keyUp", **wspolne})
 
-    def zrzut(self, karta: str) -> bytes:
+    def zrzut(self, karta: str, wycinek: dict | None = None) -> bytes:
+        """PNG tego, co widać; `wycinek`: prostokąt strony, także poza ekranem (clip z DevTools)."""
         self.przelacz(karta)
         with self._strona(karta) as c:
-            r = c.wyslij("Page.captureScreenshot", {"format": "png"}, czas=30)
+            r = c.wyslij("Page.captureScreenshot", parametry_zrzutu(wycinek), czas=30)
         if not r.get("data"):
             raise BladCDP("przeglądarka nie oddała obrazu")
         return base64.b64decode(r["data"])
+
+    def do_pdf(self, karta: str, parametry: dict, limit: int) -> bytes:
+        """Karta jako PDF, taka, jaka jest teraz na ekranie: z jej logowaniem i bez wczytywania od nowa."""
+        with self._strona(karta) as c:
+            r = c.wyslij("Page.printToPDF", {**parametry, "transferMode": "ReturnAsStream"}, czas=60)
+            if not r.get("stream"):  # aplikacja oddaje plik od razu
+                return base64.b64decode(r.get("data") or "")
+            wynik = bytearray()
+            try:
+                while True:
+                    x = c.wyslij("IO.read", {"handle": r["stream"], "size": 4 * 2**20}, czas=60)
+                    dane = x.get("data") or ""
+                    wynik += base64.b64decode(dane) if x.get("base64Encoded") else dane.encode("latin-1")
+                    if len(wynik) > limit:
+                        raise BladPrzegladarki(f"PDF tej strony ma ponad {limit // 2**20} MB")
+                    if x.get("eof"):
+                        return bytes(wynik)
+            finally:
+                with contextlib.suppress(BladCDP):
+                    c.wyslij("IO.close", {"handle": r["stream"]})
 
     def pobierz(self, karta: str, adres: str, cel: Path, limit: int) -> dict:
         """Plik spod `adres` siecią przeglądarki (z jej sesją na stronie) prosto do pliku `cel`. Bez paska pobrań

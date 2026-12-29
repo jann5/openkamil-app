@@ -159,6 +159,8 @@ export const STANY = ['czeka_na_platnosc', 'oplacone', 'uruchamianie', 'dziala',
 export type StanSerwera = (typeof STANY)[number];
 export type CoPolecenie = 'uruchom_ponownie' | 'zrob_kopie' | 'usun';
 export type Polecenie = { co: CoPolecenie; stan: 'czeka' | 'zrobione' | 'blad' };
+export const PRZYCISKI = ['uruchom_ponownie', 'zrob_kopie', 'pobierz_dane', 'usun_dane'] as const;
+export type Przycisk = (typeof PRZYCISKI)[number];
 export type Serwer = {
   id: string;
   stan: StanSerwera;
@@ -195,6 +197,12 @@ export type Serwer = {
   spor: 'trwa' | 'bank' | null;
   sprzet: Sprzet | null;
   polecenie: Polecenie | null;
+  /** Co ten serwer ma za sobą, także w poprzedniej umowie. Mówi to centrala: kopia i ostatnie zgłoszenie o tym nie świadczą. */
+  historia: { dzialal: boolean; /** Ta umowa to powrót do dawnych danych. */ wznowienie: boolean; /** W tej umowie już wystartował. */ ruszyl: boolean };
+  /** Na serwerze są dane człowieka. `do` = kiedy je usuniemy, null = umowa trwa. */
+  dane: { do: string | null } | null;
+  /** Czynności, które centrala w tej chwili przyjmie. Innych nie pokazujemy. */
+  przyciski: Przycisk[];
   /** Adres podany przy płatności, dopóki da się go tu poprawić: w przeglądarce zakupu, zanim ktoś wejdzie linkiem z maila. */
   adresDoPoprawy: string | null;
 };
@@ -252,6 +260,9 @@ export function czytajSerwery(d: unknown): Serwer[] | null {
     const id = tekst(o?.id);
     const stan = czytajStan(o?.stan);
     if (!o || !id || !stan) return null;
+    const h = obiekt(o.historia);
+    const dane = obiekt(o.dane);
+    const przyciski: unknown[] = Array.isArray(o.przyciski) ? o.przyciski : [];
     lista.push({
       id,
       stan,
@@ -275,6 +286,9 @@ export function czytajSerwery(d: unknown): Serwer[] | null {
       spor: o.spor_w_banku === 'trwa' || o.spor_w_banku === 'bank' ? o.spor_w_banku : null,
       sprzet: czytajSprzet(o.serwer),
       polecenie: czytajPolecenie(o.polecenie),
+      historia: { dzialal: h?.dzialal === true, wznowienie: h?.wznowienie === true, ruszyl: h?.ruszyl === true },
+      dane: dane && { do: data(dane.do) },
+      przyciski: PRZYCISKI.filter((p) => przyciski.includes(p)),
       adresDoPoprawy: o.zmiana_adresu === true ? tekst(o.email) : null,
     });
   }
@@ -290,36 +304,49 @@ export function nieOdpowiada(s: Serwer, teraz: number): boolean {
 
 /** Co mówi panel. `glowny` to jedyny wyróżniony przycisk na ekranie. */
 export type Opis =
-  | 'dziala' | 'czeka_na_ai' | 'konczy' | 'cisza' | 'cisza_tutaj' | 'cisza_po_restarcie' | 'zalega' | 'wstrzymany' | 'do_usuniecia' | 'odstapiono' | 'odstapiono_bez_danych' | 'usuniety' | 'zakonczona' | 'potwierdzamy' | 'usuwanie' | 'szykujemy' | 'szykujemy_dluzej' | 'wznawiamy' | 'wznawiamy_dluzej' | 'nieoplacone' | 'blad';
+  | 'dziala' | 'czeka_na_ai' | 'konczy' | 'cisza' | 'cisza_tutaj' | 'cisza_po_restarcie' | 'zalega' | 'wstrzymany' | 'do_usuniecia' | 'odstapiono' | 'odstapiono_bez_danych' | 'usuniety' | 'zakonczona' | 'konczymy' | 'konczymy_zwrot' | 'nie_ruszyl' | 'potwierdzamy' | 'usuwanie' | 'restart' | 'szykujemy' | 'szykujemy_dluzej' | 'wznawiamy' | 'wznawiamy_dluzej' | 'nieoplacone' | 'blad' | 'blad_wznowienie' | 'stoi';
 export type Glowny = 'otworz' | 'ai' | 'platnosci' | 'wznow' | 'uruchom' | 'napisz' | 'kup' | null;
 export type OpisSerwera = { opis: Opis; ton: 'dobrze' | 'uwaga' | 'zle' | 'czeka'; glowny: Glowny };
+
+/** Działający serwer, z którym od dłuższej chwili nie ma kontaktu. To co innego niż serwer, który jeszcze nie ruszył. */
+export const stoi = (s: Serwer): boolean => s.stan === 'blad' && s.historia.ruszyl && !s.odstapiono;
+export const moze = (s: Serwer, co: Przycisk): boolean => s.przyciski.includes(co);
+
+/** Powrót do dawnych danych jest opłacony, a serwer jeszcze nie wstał. */
+export const wraca = (s: Serwer): boolean => s.historia.wznowienie && !s.historia.ruszyl;
+/** Kopię robi serwer, który odpowiada. Przy milczącym czekałaby bez końca. */
+export const zrobiKopie = (s: Serwer, teraz: number): boolean => moze(s, 'zrob_kopie') && s.stan !== 'blad' && !nieOdpowiada(s, teraz);
 
 export function opisSerwera(s: Serwer, teraz: number): OpisSerwera {
   if (s.stan === 'usuniety') return { opis: s.odstapiono ? 'odstapiono_bez_danych' : 'usuniety', ton: 'czeka', glowny: 'kup' };
   if (s.polecenie?.co === 'usun' && s.polecenie.stan === 'czeka') return { opis: 'usuwanie', ton: 'czeka', glowny: null };
+  // Odstąpienie przyjęte, a koniec umowy jeszcze do nas nie wrócił ze Stripe: człowiek od razu widzi, że to już załatwione.
+  if (s.odstapiono && s.stan !== 'do_usuniecia') return { opis: coZeZwrotem(s) === 'czeka' || coZeZwrotem(s) === 'zlecony' ? 'konczymy_zwrot' : 'konczymy', ton: 'czeka', glowny: null };
+  const restart = s.polecenie?.co === 'uruchom_ponownie' ? s.polecenie.stan : null;
+  if (restart === 'czeka' && (s.stan === 'dziala' || stoi(s))) return { opis: 'restart', ton: 'czeka', glowny: null };
+  // „Uruchom ponownie” już poszło, a serwer dalej milczy: drugi taki sam klik nic nie da, prowadzimy do człowieka.
+  const milczy = (opis: Opis): OpisSerwera =>
+    restart === 'blad' ? { opis: 'cisza_po_restarcie', ton: 'zle', glowny: 'napisz' } : { opis, ton: 'zle', glowny: moze(s, 'uruchom_ponownie') ? 'uruchom' : 'napisz' };
   switch (s.stan) {
     case 'czeka_na_platnosc':
       return { opis: 'nieoplacone', ton: 'uwaga', glowny: 'kup' };
     case 'oplacone':
     case 'uruchamianie':
-      // Kopia znaczy, że ten serwer już pracował: człowiek zapłacił za powrót, a nie za nowy.
-      if (s.ostatniaKopia) return s.dluzej ? { opis: 'wznawiamy_dluzej', ton: 'uwaga', glowny: 'napisz' } : { opis: 'wznawiamy', ton: 'czeka', glowny: null };
+      // Pracował już w tej umowie: wstaje po awarii, więc nie mówimy ani o zakupie, ani o płatności.
+      if (s.historia.ruszyl) return { opis: 'restart', ton: 'czeka', glowny: null };
+      if (s.historia.wznowienie) return s.dluzej ? { opis: 'wznawiamy_dluzej', ton: 'uwaga', glowny: 'napisz' } : { opis: 'wznawiamy', ton: 'czeka', glowny: null };
       return s.dluzej ? { opis: 'szykujemy_dluzej', ton: 'uwaga', glowny: 'napisz' } : { opis: 'szykujemy', ton: 'czeka', glowny: null };
     case 'blad':
-      return { opis: 'blad', ton: 'zle', glowny: 'napisz' };
+      return stoi(s) ? milczy('stoi') : { opis: s.historia.wznowienie ? 'blad_wznowienie' : 'blad', ton: 'zle', glowny: 'napisz' };
     case 'wstrzymany':
       return { opis: 'wstrzymany', ton: 'zle', glowny: s.wznowienie ? 'wznow' : 'napisz' };
     case 'do_usuniecia':
-      if (s.wznowienie) return s.odstapiono ? { opis: 'odstapiono', ton: 'czeka', glowny: 'wznow' } : { opis: 'do_usuniecia', ton: 'zle', glowny: 'wznow' };
+      if (s.wznowienie) return s.odstapiono ? { opis: 'odstapiono', ton: 'czeka', glowny: 'wznow' } : { opis: s.historia.ruszyl ? 'do_usuniecia' : 'nie_ruszyl', ton: 'zle', glowny: 'wznow' };
       return { opis: !s.odstapiono ? 'zakonczona' : maDaneNaSerwerze(s) ? 'odstapiono' : 'odstapiono_bez_danych', ton: 'czeka', glowny: 'kup' };
     case 'zalegla_platnosc':
       return { opis: 'zalega', ton: 'uwaga', glowny: 'platnosci' };
   }
-  if (nieOdpowiada(s, teraz)) {
-    // „Uruchom ponownie” już poszło, a serwer dalej milczy: drugi taki sam klik nic nie da, prowadzimy do człowieka.
-    const poRestarcie = s.polecenie?.co === 'uruchom_ponownie' && s.polecenie.stan !== 'zrobione';
-    return poRestarcie ? { opis: 'cisza_po_restarcie', ton: 'zle', glowny: 'napisz' } : { opis: 'cisza', ton: 'zle', glowny: 'uruchom' };
-  }
+  if (nieOdpowiada(s, teraz)) return milczy('cisza');
   return { opis: s.konczySie ? 'konczy' : 'dziala', ton: s.konczySie ? 'uwaga' : 'dobrze', glowny: 'otworz' };
 }
 
@@ -339,8 +366,7 @@ export const mozeOdpowiedziec = (s: Serwer): boolean => s.stan === 'dziala' || s
 /** Umowa się skończyła i tego serwera nie da się już uruchomić. */
 export const poUmowie = (s: Serwer): boolean => s.stan === 'usuniety' || (s.stan === 'do_usuniecia' && !s.wznowienie);
 /** Serwer, który ani razu nie ruszył, nie ma czego pobrać ani usunąć. */
-export const maDaneNaSerwerze = (s: Serwer): boolean =>
-  s.stan === 'dziala' || s.stan === 'zalegla_platnosc' || s.stan === 'wstrzymany' || (s.stan === 'do_usuniecia' && (s.wznowienie || !!s.ostatniaKopia || !!s.ostatniPuls));
+export const maDaneNaSerwerze = (s: Serwer): boolean => !!s.dane;
 
 /** Dane zostają jeszcze tyle dni po końcu opłaconego okresu (umowa: do_usuniecia). */
 export const DNI_NA_POWROT = 14;
@@ -358,7 +384,7 @@ export function pokazywanySerwer(lista: Serwer[], wybrany: string | null, domysl
 }
 /** Zrezygnować można zawsze, dopóki płatność się odnawia, także wtedy, gdy ostatnia nie przeszła. */
 export const mozeZrezygnowac = (s: Serwer): boolean =>
-  s.stan === 'dziala' ? !s.konczySie : ['oplacone', 'uruchamianie', 'zalegla_platnosc', 'wstrzymany', 'blad'].includes(s.stan);
+  !s.odstapiono && (s.stan === 'dziala' || stoi(s) ? !s.konczySie : ['oplacone', 'uruchamianie', 'zalegla_platnosc', 'wstrzymany', 'blad'].includes(s.stan));
 
 /** Człowiek zrezygnował na stronie Stripe, a centrala jeszcze o tym nie wie. */
 export const czekaNaRezygnacje = (s: Serwer) => !s.konczySie && mozeZrezygnowac(s);

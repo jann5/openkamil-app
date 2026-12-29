@@ -4,7 +4,7 @@
   CSV, XLSX, PDF, DOCX, TXT i MD jako tekst, a starsze i rzadsze rodzaje czyta rodzaje_plikow.py. Zdjęcia i obrazy (`obrazy.OBRAZY`) model ogląda: idą z poleceniem albo
   w wyniku `plik_czytaj` (obrazy.py).
 - Gotowe pliki (XLSX z formułami, PDF oferty, PDF i DOCX pisma) powstają w katalogu wyników zlecenia, który zostaje
-  po zleceniu (np. na załącznik do maila po zatwierdzeniu). Plik idzie do wątku razem z odpowiedzią.
+  po zleceniu (np. na załącznik do maila po zatwierdzeniu). Do rozmowy idzie ten, który wskaże Kamil (wybor_plikow.py).
 - Kwoty liczy kod (Decimal, zaokrąglenie połówkowe w górę do groszy), nie model: model dostaje sumy w wyniku narzędzia
   i przepisuje je do odpowiedzi.
 """

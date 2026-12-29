@@ -20,6 +20,7 @@ from collections.abc import Callable, Collection
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime, timedelta
 from functools import lru_cache, partial
+from itertools import pairwise
 from typing import Any
 
 from sqlalchemy import select, update
@@ -42,6 +43,7 @@ from openkamil.db import sesja
 from openkamil.db.modele import DzialanieBezPytania, WlasnyAdres, ZgodaStala
 from openkamil.jezyk_obcy import obcy
 from openkamil.jezyk_okna import dwa, miejsce_w_aplikacji, polacz, wersja, z_przekladem
+from openkamil.pamiec_tekst import STOP
 from openkamil.zdania_serwera import tu
 
 # --- rodzaje działań i poziomy ----------------------------------------------------------------------------------------
@@ -55,6 +57,9 @@ USUN, PLATNOSC = "usun", "platnosc"  # zawsze pytają, także przy zgodzie stał
 
 BEZ_PYTANIA_ZAWSZE = frozenset({ODCZYT, PAMIEC, PLIK})
 ZAWSZE_PYTAJ = frozenset({USUN, PLATNOSC})
+ZMIANA = "zmiana"  # działanie bez wysyłki do kogoś: o pytaniu decyduje jego `Skutek`
+BEZ_PYTAN = "wszystko"  # zgoda „nie pytaj”: na każdy rodzaj, w tym zadaniu i jego wątku albo na stałe
+PYTAJ = "pytaj"  # nie zgoda, tylko prośba „zawsze pytaj mnie przed usuwaniem”: niczego nie pozwala, dokłada kartę
 
 BEZ_PYTANIA, PYTA, ZAWSZE_PYTA = "bez_pytania", "pyta", "zawsze_pyta"
 ZASTRZEZONE = dwa("przy zgodzie na działanie bez pytania jest wyjątek: to mam najpierw pokazać")
@@ -77,6 +82,7 @@ def powod_wyjatku(w: Zamiar) -> str:
 
 
 SLOWA_TRESCI = {"oferta": "ofertę lub cenę", "kwota": "kwoty", "umowa": "umowę lub zamówienie", "obietnica": "obietnicę lub termin",
+                "zobowiazanie": "zobowiązanie pieniężne lub gwarancję", "haslo": "hasło, PIN lub klucz",
                 "dane_osobowe": "dane osobowe", "inny_jezyk": "tekst w języku, którego sam nie umiem sprawdzić"}  # fmt: skip
 INNY_JEZYK = "inny_jezyk"  # treść spoza list słów (polski, angielski), której nie opisał też model: pytam raz
 
@@ -117,6 +123,41 @@ def _krotko(adres: str) -> str:
 
 
 # --- działanie i decyzja ----------------------------------------------------------------------------------------------
+# Krótka, stała lista skutków, przy których Kamil pyta. Reszta idzie bez karty. To lista skutków, nie narzędzi.
+R_PLATNOSC = "platnosc"
+R_SEKRETY = "sekrety"
+R_DOSTEP = "dostep"
+R_USUWANIE = "usuwanie"
+R_LUDZIE = "ludzie"
+RYZYKA = {
+    R_PLATNOSC: "to płatność",
+    R_SEKRETY: "to sięga po hasła, klucze albo inne sekrety",
+    R_DOSTEP: "to daje komuś szerszy dostęp albo osłabia zabezpieczenia",
+    R_USUWANIE: "to usuwa coś, czego może nie dać się odzyskać",
+    R_LUDZIE: "to wychodzi do ludzi spoza tej rozmowy",
+}
+SWOJE, WLASCICIELA, CUDZE = "swoje", "wlasciciela", "cudze"
+
+
+@dataclass(frozen=True)
+class Skutek:
+    """Co zmieni jedno wywołanie. Liczy to kod narzędzia z argumentów i podglądu, nigdy model."""
+
+    ryzyko: frozenset[str] = frozenset()  # z `RYZYKA`; puste: zwykły krok po drodze
+    # Co musi paść w zleceniu, żeby ta rzecz była nazwana: z każdej grupy wystarczy jedna nazwa albo liczba.
+    rzecz: tuple[tuple[str, ...], ...] = ()
+    czyje: str = SWOJE  # WLASCICIELA: jego komputer, konto, skrzynka; CUDZE: rzecz innej osoby
+    podsuniete: bool = False  # do tego kroku namówiła treść strony, pliku albo cudzej wiadomości
+    wybor: str = ""  # karta jest wyborem człowieka albo wpisaniem danych, a nie zgodą: zostaje zawsze
+    co: str = ""  # co dokładnie jest ryzykowne, po ludzku („usuwa folder Raporty”); puste: opis z `RYZYKA`
+    ogolnie: tuple[str, ...] = ()  # nazwy z `rzecz`, które nie mówią dokąd („formularz”): za mało poza zakresem zgody
+    czyny: tuple[str, ...] = ()  # polecenia, które zlecają tylko tę czynność („zamknij” zgłoszenie), poza `_CO_ZLECA`
+    najpierw: str = ""  # jak zrobić to bez pytania człowieka: zamiast pierwszej karty dostaje to raz model
+
+
+BEZ_RYZYKA = Skutek()
+
+
 @dataclass(frozen=True)
 class Dzialanie:
     """Co Kamil chce zrobić, w czyim imieniu i wobec kogo. Opisuje je kod narzędzia albo rutyny, nie model."""
@@ -135,6 +176,16 @@ class Dzialanie:
     widziane: bool = False  # treść powstała tylko z tego, co odbiorcy już widzą (rutyny/pochodzenie.py)
     zrodla: frozenset[str] = frozenset()  # prywatne źródła treści, o których osoba nie mówiła (rutyny/zrodla_zgody.py)
     opisane: Collection[str] | None = None  # co jest w treści według modelu (opis_tresci.py): tylko dokłada klasy
+    skutek: Skutek | None = None  # co zmieni; None: wysyłka, o której decydują odbiorcy i treść
+    zlecone: str | None = None  # słowa osoby, które nazwały dokładnie tę rzecz (`zlecone`)
+    nazwij: bool = False  # odbiorcę odczytano z cudzej strony: polecenie ma go samo nazwać (`zlecone`)
+    watek: str | None = None  # zadanie i jego wątek (`watek_pracy`), dla zgody „nie pytaj”
+    od_innej: bool = False  # prosi o to inna osoba niż ta, w czyim imieniu działa Kamil
+    argumenty: str = ""  # wszystkie słowa z wywołania, gdy narzędzie samo nie opisuje treści
+    wlasciciela: bool = False  # to zlecenie właściciela komputera, kont i skrzynki (`Praca.gdzie.osoba`)
+    pola: dict[str, Any] | None = field(default=None, compare=False, repr=False)  # argumenty narzędzia: gdzie to robi
+    # Decyzja osoby o takim kroku (decyzje_bramka.py). None: jeszcze nie sprawdzona, False: osoba nic nie postanowiła.
+    postanowione: Decyzja | bool | None = field(default=None, compare=False, repr=False)
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "odbiorcy", tuple(sorted({odbiorca(o) for o in self.odbiorcy if str(o).strip()})))
@@ -149,6 +200,7 @@ class Decyzja:
     zgoda: int | None = None
     klasy: frozenset[str] = frozenset()  # czego z treści nie obejmuje zapisana zgoda
     zrodla: frozenset[str] = frozenset()  # których prywatnych źródeł nie obejmuje ani ona, ani słowa osoby
+    wpis: Any = None  # decyzja osoby, z której to wynika (decyzje.Wpis)
 
 
 @dataclass(frozen=True)
@@ -196,7 +248,7 @@ class Zgoda:
 
     @property
     def aktywna(self) -> bool:
-        return self.cofnieto is None and (self.wazna_do is None or self.wazna_do > _teraz())
+        return self.cofnieto is None and (self.wazna_do is None or self.wazna_do > _teraz()) and not z_odmowy(self)
 
 
 def bez_kodow(kto: str, opis: str, *, en: bool = False) -> str:
@@ -240,16 +292,28 @@ def _widok(z: ZgodaStala) -> Zgoda:
 
 
 # --- klasy treści (kod, nie model) ------------------------------------------------------------------------------------
-# Klasy, które przy zgodzie stałej muszą już być w zgodzie: oferta, umowa, obietnica, dane osobowe. Same kwoty nie,
-# bo zwykły raport sprzedaży ma kwoty codziennie; nowa jest dopiero oferta cenowa.
-RYZYKOWNE = frozenset({"oferta", "umowa", "obietnica", "dane_osobowe"})
-PYTANE = RYZYKOWNE | {INNY_JEZYK}  # klasy, które zgoda musi mieć zapisane
+# Klasy, które przy zgodzie stałej muszą już być w zgodzie: oferta, umowa, zobowiązanie pieniężne, dane osobowe. Same
+# kwoty nie, bo zwykły raport sprzedaży ma kwoty codziennie; nowa jest dopiero oferta cenowa. Zwykły termin i ustalenie
+# („przyjadę ósmego”) też nie: to codzienna treść wiadomości, na którą osoba się zgodziła.
+ZOBOWIAZANIE = "zobowiazanie"
+RYZYKOWNE = frozenset({"oferta", "umowa", ZOBOWIAZANIE, "dane_osobowe"})
+HASLO = "haslo"  # wartość hasła, PIN-u albo klucza
+PYTANE = RYZYKOWNE | {INNY_JEZYK, HASLO}  # klasy, które zgoda musi mieć zapisane
 ZRODLO = "zrodlo:"  # obok klas zgoda pamięta prywatne źródła, na które osoba się zgodziła („zrodlo:poczta”)
 
 
 def klasy_tresci(tekst: str) -> frozenset[str]:
     """Klasy treści: oferta (cena dla kogoś), kwota, umowa, obietnica, dane osobowe. Rozpoznaje kod, nie model."""
     return klasy_slowa.klasy(tekst)
+
+
+_O_HASLE = re.compile(r"(?<!\w)(?:has(?:ło|ła|łem|łami|eł|lo|la|lem|el)|passwords?|pin(?:y|u|ów|s)?)(?!\w)", re.I)
+
+
+def klasy_ze_slow(tekst: str) -> frozenset[str]:
+    """Klasy, które osoba sama nazwała w swoich słowach, razem ze zobowiązaniem."""
+    dodatkowe = {ZOBOWIAZANIE: klasy_slowa.zobowiazanie(tekst), HASLO: bool(_O_HASLE.search(tekst))}
+    return klasy_tresci(tekst) | {k for k, jest in dodatkowe.items() if jest}
 
 
 # --- słowa zgody i cofnięcia ------------------------------------------------------------------------------------------
@@ -433,6 +497,31 @@ def _wyjatek(
     return _zlacz(wynik, cytat, rodzaje)
 
 
+# Co może stać między „nie” a „pytaj”, żeby „nie” zaprzeczało pytaniu. Wszystko inne (przecinek, wielokropek, nawias,
+# emotka, „zawsze”, inny czasownik) znaczy odmowę albo wątpliwość: „Nie, pytaj mnie”, „Nie wysyłaj, pytaj mnie”.
+_ODSTEP = r"[ \t\xa0*_~]+"  # gwiazdki i podkreślenia to pogrubienie: „*nie* pytaj”
+_WPROST = re.compile(_ODSTEP)
+_NIE_MUSISZ = re.compile(  # tylko przed „pytać”: „nie musisz mnie już pytać”, „przestań o to pytać”
+    rf"(?:{_ODSTEP}(?:musisz|musi|musicie|masz|macie|ma|trzeba|potrzeba|potrzebujesz|powinien\w*|powinna\w*|warto|co|sensu|"
+    r"potrzeby|powodu|mnie|mi|nas|nikogo|się|sie|już|juz|więcej|wiecej|wcale|nigdy|ciągle|ciagle|stale|codziennie|proszę|"
+    rf"prosze|wreszcie|o{_ODSTEP}\w+))*{_ODSTEP}",
+    re.I,
+)
+_BEZOKOLICZNIK = {"pytać", "pytac", "dopytywać"}
+# „to nie jest zgoda na stałe”, „nie zawsze się zgadzam”
+_NIE_ZGODA = re.compile(rf"\b(?:nie|nigdy|żadna)(?:{_ODSTEP}\w+){{0,3}}{_ODSTEP}$", re.I)
+
+
+def _nie_pytaj(tekst: str, miejsca: list[tuple[str, int, int]], i: int) -> bool:
+    """Czy „nie” sprzed słowa `i` zaprzecza pytaniu („nie pytaj”, „nie musisz pytać”, „przestań pytać”)."""
+    s, od, _ = miejsca[i]
+    wzor = _NIE_MUSISZ if s in _BEZOKOLICZNIK else _WPROST
+    return any(
+        x in _NIE and od - koniec <= 60 and wzor.fullmatch(tekst, koniec, od)
+        for x, _, koniec in miejsca[max(0, i - 3) : i]
+    )
+
+
 def rozpoznaj(slowa: Slowa | str, *, czyjakolwiek: bool = False) -> Zamiar | None:
     """Zgoda stała („wysyłaj bez pytania”, „nie pytaj mnie o to”) albo cofnięcie („od teraz pytaj mnie”) w słowach
     osoby. Rozpoznaje kod, po całych wyrazach i z „nie”, więc „nie wysyłaj bez pytania” to cofnięcie, nie zgoda.
@@ -476,7 +565,7 @@ def rozpoznaj(slowa: Slowa | str, *, czyjakolwiek: bool = False) -> Zamiar | Non
             if s.startswith("pyta") and s[4:5] == "ł" or s.startswith("pytal"):
                 if not any(x.startswith(("żeby", "zeby", "aby")) for x in w[max(0, i - 5) : i]):
                     continue  # „Kamil nie pytał mnie o zgodę”: skarga, nie zgoda
-            if any(x in _NIE for x in przed) or (any(x in _MOZNA_NIE for x in przed) and "nie" in przed):
+            if _nie_pytaj(tekst, miejsca, i):
                 # „nie pytaj mnie”, „nie musisz pytać”, „przestań pytać”
                 jej(partial(zgoda_o_czym.nie_pytaj, tekst, od, do), od, do)
             elif s == "pytaj" and (any(x in _ZNOWU for x in przed) or w[i + 1 : i + 2] in (["mnie"], ["przed"])):
@@ -485,9 +574,10 @@ def rozpoznaj(slowa: Slowa | str, *, czyjakolwiek: bool = False) -> Zamiar | Non
     for fraza in _ZGODA_NA_STALE:
         n = len(fraza)
         for i in range(len(miejsca) - n + 1):
-            if tuple(x[0] for x in miejsca[i : i + n]) == fraza:
+            od = miejsca[i][1]
+            if tuple(x[0] for x in miejsca[i : i + n]) == fraza and not _NIE_ZGODA.search(tekst[max(0, od - 60) : od]):
                 do = miejsca[i + n - 1][2]
-                jej(partial(zgoda_o_czym.na_stale, tekst, do), miejsca[i][1], do)
+                jej(partial(zgoda_o_czym.na_stale, tekst, do), od, do)
     zakresy += [replace(z, rodzaje=_rodzaje_en(_norm(z.tekst))) for z in zakresy_en]
     zgody_tu = tuple(z for z in zakresy if z is not None)
     if not zgody_tu:
@@ -504,6 +594,47 @@ def rozpoznaj(slowa: Slowa | str, *, czyjakolwiek: bool = False) -> Zamiar | Non
         return wyjatek
     rzecz = tuple(x for z in zgody_tu for x in z.rzecz) if all(z.rzecz for z in zgody_tu) else ()
     return Zamiar(STALA, rodzaje, cytat, rzecz, zgody_tu, wyjatek)
+
+
+_CZESC = re.compile(r"[.!?;,:…\n()–—]+|\s-\s")
+
+
+def _inne_polecenie(cytat: str) -> bool:
+    """Czy obok „nie, pytaj” osoba w tych słowach coś zleca („wrzucaj to codziennie; nie wysyłaj maili, pytaj”)."""
+    czesci = [x for x in _CZESC.split(cytat) if not (_NIE | _ZADEN | _PYTAJ) & set(_norm(x))]
+    return any(any(map(wlasne_slowa.rozkaz, _norm(x))) and wlasne_slowa.zgoda(x, x) for x in czesci)
+
+
+@lru_cache(maxsize=1024)
+def _odmowa_wzieta_za_zgode(cytat: str, cale_zadanie: bool) -> bool:
+    miejsca = _wyrazy(cytat)
+    w = [x[0] for x in miejsca]
+
+    def dawniej(i: int) -> bool:
+        """Czy wcześniejsza wersja brała to „pytaj” za „nie pytaj”: wystarczało „nie” w trzech wyrazach przed nim."""
+        przed = w[max(0, i - 3) : i]
+        return w[i] in _PYTAJ and any(x in _NIE for x in przed) and not _nie_pytaj(cytat, miejsca, i)
+
+    def na_stale(i: int) -> bool:
+        od = miejsca[i][1]
+        fraza = any(tuple(w[i : i + len(f)]) == f for f in _ZGODA_NA_STALE)
+        return fraza and _NIE_ZGODA.search(cytat[max(0, od - 60) : od]) is not None
+
+    if not any(dawniej(i) or na_stale(i) for i in range(len(w))):
+        return False
+    if (z := rozpoznaj(cytat)) is not None and z.intencja == STALA:
+        return False
+    if z is not None and not (z.raz or z.rodzaje or z.rzecz):  # każe pytać o wszystko
+        return True
+    return not (cale_zadanie and _inne_polecenie(cytat))  # zgodę na całe zadanie daje też samo jego zlecenie
+
+
+def z_odmowy(z: ZgodaStala | Zgoda) -> bool:
+    """Zgoda, którą wcześniejsza wersja zapisała ze słów odmowy („Nie, zawsze pytaj”). Nie działa i nie widać jej wśród
+    ważnych, choć wiersz zostaje. Sam brak zgody w cytacie nie wystarcza: bywa obcięty."""
+    from openkamil import zakres
+
+    return z.zrodlo == "slowa" and bool(z.cytat) and _odmowa_wzieta_za_zgode(z.cytat, z.rodzaj == zakres.RODZAJ)
 
 
 def _obok_zgody(tekst: str, rodzaje: frozenset[str], *, zgoda_jest: bool = False) -> list[Cofniecie]:
@@ -535,6 +666,8 @@ def _jest_zgoda(tekst: str, zgoda_jest: bool) -> bool:
     return zgoda_jest if z is None else z.intencja == STALA
 
 
+ILE_OPISOW = 3  # najwyżej tyle pytań do modelu przy jednym działaniu
+PYTAJ = "pytaj"  # `rodzaj` prośby „zawsze pytaj mnie przed…” (zasada_pytania.py): to nie zgoda, dokłada kartę
 PYTAJ_O = "pytaj_o:"  # obok klas: temat, o który osoba później kazała pytać, choć zgoda zostaje („pytaj_o:parkingu”)
 
 
@@ -547,9 +680,24 @@ def wyjatek_zgody(z: Zgoda) -> Zamiar | None:
     return replace(w, rzecz=(*w.rzecz, *(x for t in tematy for x in t.split())))
 
 
+def tematy_zostaja(z: Zgoda, cytat: str) -> tuple[str, ...]:
+    """Tematy, o które ta zgoda każe pytać, bez tych, które nowe słowa osoby same nazywają. Zapis jak w `klasy`."""
+    dopiski = (k for k in z.klasy if k.startswith(PYTAJ_O))
+    return tuple(k for k in dopiski if not nazwane(Zamiar(COFNIJ, rzecz=tuple(k.removeprefix(PYTAJ_O).split())), cytat))
+
+
 def opisz_wyjatki(teksty: Collection[str], kanal: str, *, zgoda_jest: bool = False) -> None:
     """Zanim zgoda na stałe zadziała albo się zapisze, model raz opisuje, czy w tych słowach jest od niej wyjątek."""
     opis_wyjatku.ustal([t for t in teksty if t and _jest_zgoda(wlasne_slowa.wlasne(t), zgoda_jest)], kanal)
+
+
+def niejasne_opisy(d: Dzialanie) -> list[str]:
+    """Słowa działających zgód tej osoby, których stary opis wyjątku trzeba ustalić od nowa. Stałe zadanie działa na
+    zgodzie sprzed tygodni, więc jej słów nie ma już w bieżącej rozmowie."""
+    rutyny = (None, None if d.rutyna is None else str(d.rutyna))
+    with sesja() as s:
+        cytaty = dict.fromkeys(z.cytat for z in _aktywne(s, d.kto) if z.cytat and z.rutyna in rutyny)
+    return [c for c in cytaty if opis_wyjatku.niejasny(c)][:ILE_OPISOW]
 
 
 @lru_cache(maxsize=512)
@@ -605,11 +753,12 @@ def _klasy_z_innej_zgody(d: Dzialanie) -> frozenset[str]:
 
 
 def _bez_zastrzezonych(
-    d: Dzialanie, obcy: Collection[str], zgody_: list[Zgoda], *, wlasna: bool = False
+    d: Dzialanie, obcy: Collection[str], zgody_: list[Zgoda], *, wlasna: bool = False, moja: Zgoda | None = None
 ) -> tuple[list[Zgoda], Zamiar | None]:
     """Zgody bez tych, od których osoba zrobiła wyjątek na to działanie. Wyjątek działa też na zgody starsze od niego,
     a znosi go późniejsza zgoda, która sama nazywa tę rzecz, albo przycisk. `wlasna`: działanie ma zgodę na swoje całe
-    zadanie, więc wyjątki z innych rozmów liczą się węziej."""
+    zadanie, więc wyjątki z innych rozmów liczą się węziej. `moja`: ta zgoda; gdy jest nowsza i sama nazywa rzecz z
+    wyjątku („nie pytaj mnie o wpisy o parkingu”), też go znosi."""
     zostaja, powod = zgody_, None
     klasy = {False: klasy_dzialania(d), True: _klasy_z_innej_zgody(d)}
     for warstwa in (0, 1):  # program i model osobno
@@ -620,6 +769,8 @@ def _bez_zastrzezonych(
             if (w := wyjatek_zgody(z)) is not None and wyklucza(
                 w := warstwy(w)[warstwa], d, klasy[wlasna and z.rutyna is None]
             ):
+                if moja is not None and moja.id > z.id and nazwane(w, moja.cytat or ""):
+                    continue
                 od, jaki = z.id, w
         if jaki is not None:
             powod = powod or jaki
@@ -627,14 +778,14 @@ def _bez_zastrzezonych(
     return zostaja, powod
 
 
-def zastrzezone(d: Dzialanie, *, wlasna: bool = False) -> Zamiar | None:
-    """Wyjątek ze zgód stałych tej osoby, który każe pokazać to działanie na karcie, albo None. `wlasna`: jak w
-    `_bez_zastrzezonych`."""
+def zastrzezone(d: Dzialanie, *, wlasna: bool = False, moja: Zgoda | None = None) -> Zamiar | None:
+    """Wyjątek ze zgód stałych tej osoby, który każe pokazać to działanie na karcie, albo None. `wlasna` i
+    `moja`: jak w `_bez_zastrzezonych`."""
     if d.rodzaj in BEZ_PYTANIA_ZAWSZE or not (obcy := set(d.odbiorcy) - wlasne(d.kto)):
         return None
     with sesja() as s:
         zgody_ = [_widok(z) for z in _aktywne(s, d.kto, d.rodzaj) if z.rutyna in (None, d.rutyna)]
-    zostaja, jaki = _bez_zastrzezonych(d, obcy, zgody_, wlasna=wlasna)
+    zostaja, jaki = _bez_zastrzezonych(d, obcy, zgody_, wlasna=wlasna, moja=moja)
     return None if any(not obcy - set(z.odbiorcy) for z in zostaja) else jaki
 
 
@@ -681,6 +832,610 @@ def obejmuje(zamiar: Zamiar, d: Dzialanie, slowa: Slowa) -> Slowa | None:
     return None
 
 
+# --- czy zlecenie nazwało tę rzecz --------------------------------------------------------------------------------------
+_BEZ_OGONKOW = str.maketrans("ąćęłńóśźż", "acelnoszz")
+_CO_ZLECA = {  # polecenie, które mówi o takim skutku wprost: rozkaz albo bezokolicznik, bez ogonków
+    R_USUWANIE: re.compile(
+        r"(?:po)?(?:usun(?:ac|cie|iesz)?|usuwa(?:j|jcie|c))|(?:s|wy|po)?kasuj(?:cie|esz)?|(?:s|wy)?kasowac|"
+        r"wywal(?:ic|cie|aj)?|wyrzuc(?:ic|cie)?|wyrzucaj|(?:wy|o)czysc(?:ic|cie)?|wyczyscic|odinstaluj(?:cie)?|"
+        r"odinstalowac|oproznij|oproznic|zlikwiduj|zlikwidowac|zdejmij|zdjac|wymaz(?:ac)?|sprzatnij|sprzatnac|"
+        r"nadpisz|nadpisac|anuluj|anulowac|odlacz|odlaczyc|cofnij|cofnac|cancel|disconnect|z?resetuj|zresetowac|"
+        r"delete|remove|erase|clear|drop|wipe|uninstall|trash|purge|reset|revert|discard"
+    ),
+    R_LUDZIE: re.compile(
+        r"wys(?:lij(?:cie)?|lac|ylaj|ylac)|(?:na|od|do)?pis(?:z(?:cie)?|ac)|przeka(?:z|zcie|zac|zuj)|"
+        r"(?:za|s|po)?pytaj|(?:za|s)pytac|przypom(?:nij|niec|inaj|inac)|powiadom(?:ic)?|powiadamiaj|poinformuj|"
+        r"poinformowac|daj|dac|poslij|odpowiedz(?:iec)?|(?:do)?pilnuj|przeslij|przeslac|podeslij|podeslac|wrzuc(?:ic|aj)?|opublikuj|opublikowac|"
+        r"wystaw(?:ic)?|wypchnij|wypchnac|wypychaj|pushnij|wdroz(?:yc)?|skopiuj|skopiowac|wgraj|zbierz|zebrac|zbieraj|popros|poprosic|powiedz|podpisz|podpisac|zaakceptuj|zaakceptowac|zglos|zglosic|zarezerwuj|zarezerwowac|umow|umowic|zapisz|zapisac|wypelnij|wypelnic|dodaj|dodac|zloz|zlozyc|zapros(?:ic)?|oglos(?:ic)?|podziel|udostepnij|"
+        r"(?:przy|roz|wy)dziel(?:ic|aj|ac)?|zlec(?:ic|aj|ac)?|wyznacz(?:yc|aj|ac)?|powierz(?:yc|aj|ac)?|"
+        # zlecenie stałe mówi „codziennie publikuj”, „zapraszaj”, a nie „opublikuj”
+        r"zaprasza(?:j|c)|udostepni(?:c|aj|ac)|publikuj|publikowac|wrzucac|odpowiada(?:j|c)|odpisuj|odpisywac|"
+        r"przekazywac|(?:prze|pod)syla(?:j|c)|(?:za)?rezerwuj|rezerwowac|zglasza(?:j|c)|doda(?:wa)?(?:j|c)|"
+        r"wypelnia(?:j|c)|wystawia(?:j|c)|umawia(?:j|c)|sklada(?:j|c)|(?:s)?komentuj|(?:s)?komentowac|informuj|informowac|"
+        r"oglasza(?:j|c)|podpisuj|podpisywac|przesun(?:ac)?|przeloz(?:yc)?|przekladaj|odwolaj|odwolac|reschedule|postpone|move|"
+        r"send|write|reply|answer|ask|remind|share|post|publish|forward|tell|notify|collect|invite|message|email|push|deploy|upload|copy|sign|accept|submit|fill|book|apply|add|register|assign|delegate|allocate"
+    ),
+    R_DOSTEP: re.compile(
+        r"udostepnij|udostepnic|udostepniaj|daj|dac|dodaj|dodac|wlacz(?:yc)?|wylacz(?:yc)?|pozwol(?:ic)?|zezwol(?:ic)?|"
+        r"otworz|otworzyc|odblokuj|odblokowac|zmien(?:ic)?|ustaw(?:ic)?|nadaj|nadac|podlacz(?:yc)?|zapros(?:ic)?|(?:za)?instaluj|(?:za)?instalowac|uruchom|uruchomic|z?restartuj|zrestartowac|odpal|odpalic|uzyj|"
+        r"share|grant|allow|give|enable|disable|open|unlock|add|invite|change|set|turn|install|run|use|restart|reboot|shut"
+    ),
+    R_SEKRETY: re.compile(
+        r"pokaz(?:ac)?|podaj|podac|skopiuj|skopiowac|odczytaj|odczytac|wklej|wkleic|uzyj|uzyc|wez|wziac|znajdz|"
+        r"znalezc|wyciagnij|wyciagnac|zapisz|zapisac|przenies|przeniesc|show|copy|read|use|get|find|paste|export"
+    ),
+}
+_DO_KONCA_ZDANIA = re.compile(r"[.!?…;](?=\s|$)|\n+")
+_INNA_CZESC = re.compile(  # to, co stoi dalej, jest o czymś innym: „usuń A, a B zostaw”, „usuń wszystko oprócz B”
+    r"\s*(?:,\s*a\b|\bale\b|\blecz\b|\bopr[oó]cz\b|\bpr[oó]cz\b|\bpoza\b|\bz wyj[aą]tkiem\b|\bzamiast\b|"
+    r"\ba?\s*nie\b|\bbut\b|\bexcept\b|\binstead of\b|\bnot\b|\bdon['’]?t\b)",
+    re.I,
+)
+_WLASNY_CZASOWNIK = re.compile(  # „…, a Bobowi pokaż”, „…, a Boba pomijaj”: ta część mówi coś innego
+    r".*(?:aj|uj|ij|yj|ajcie|ujcie)|(?:zo)?staw|zostan\w*|pokaz|wstrzym\w*|pomin\w*|sprawdz|zadzwon|spytaj|poczek\w*|zrob|"
+    r"niech|potem|pozniej|jutro|nic|wait|hold|skip|leave|keep|show|check|call|later|nothing"
+)
+_TO_SAMO = frozenset(
+    "to go ja je ich tego te ta ten tamten tamta tamto te tych nia nim nimi it them this that these".split()
+)
+
+
+def _gole(t: str) -> str:
+    return " ".join(t.casefold().translate(_BEZ_OGONKOW).split())
+
+
+def _slowa_gole(t: str) -> list[str]:
+    return re.findall(r"\w+", _gole(t))
+
+
+def _ta_sama_nazwa(a: str, b: str) -> bool:
+    """„klienci” i „klientów”: ten sam wyraz w innej formie. Krótkie nazwy i liczby muszą być takie same."""
+    if a == b:
+        return True
+    if min(len(a), len(b)) < 3 or a.isdigit() or b.isdigit():
+        return False
+    ile = next((i for i, (x, y) in enumerate(zip(a, b, strict=False)) if x != y), min(len(a), len(b)))
+    return ile >= max(3, min(len(a), len(b)) - 2) and max(len(a), len(b)) - ile <= 3
+
+
+def _pada(nazwa: str, tekst: str) -> bool:
+    n, w = _gole(nazwa), [x for x in _slowa_gole(tekst) if x not in STOP and x != "przez"]
+    if not (czesci := _slowa_gole(nazwa)):
+        return False
+    if re.search(rf"(?<!\w){re.escape(n)}(?!\w)", _gole(tekst)):
+        return True
+    wazne = [x for x in czesci if len(x) > 2 or x.isdigit()] or czesci
+    sa = [x for x in wazne if any(_ta_sama_nazwa(x, y) for y in w)]
+    return len(sa) == len(wazne) or (len(sa) >= 2 and len(sa) / len(wazne) >= 0.6)
+
+
+def nazwane_w(rzecz: Collection[Collection[str]], tekst: str) -> bool:
+    """Czy w tekście pada każda z tych rzeczy (z każdej grupy choć jedna nazwa)."""
+    return bool(rzecz) and all(any(_pada(str(x), tekst) for x in grupa) for grupa in rzecz)
+
+
+_HURTEM = re.compile(r"wszystk\w*|wszelk\w*|kazd\w*|cal(?:y|a|e|ego|ej|ych|ym|kiem)|all|every|entire|whole|each")
+_RODZAJ_RZECZY = frozenset(  # sam rodzaj nie mówi, która to rzecz: „usuń projekt Ogród” nie każe usuwać projektu Remont
+    "projekt plik folder katalog strona konto wpis post komentarz zdjecie obraz film dokument arkusz tabela tablica lista "
+    "karta zadanie wydarzenie spotkanie kontakt klient zamowienie faktura produkt rozmowa kanal wiadomosc mail notatka "
+    "baza wersja kopia element profil zespol grupa project file folder directory page site account post comment photo "
+    "image video document sheet table board list card task event meeting contact customer client order invoice product "
+    "conversation channel message email note database version copy item profile team group workspace".split()
+)
+
+
+def _do_usuniecia(nazwa: str, tekst: str, calosc: str, sama: bool) -> bool:
+    """Czy tekst każe usunąć właśnie tę rzecz. „Usuń projekt Ogród” nie obejmuje projektu Remont ani wszystkich projektów,
+    a „usuń wszystkie projekty” obejmuje każdy, którego osoba obok nie wyłączyła. `sama`: tylko ta nazwa mówi, co zniknie."""
+    usun, slowa = _wzor_usuwania(), _slowa_gole(tekst)
+    czesci = [x for x in _slowa_gole(nazwa) if x not in _TO_SAMO and not usun.fullmatch(x)]
+    rodzaj = [x for x in czesci if any(_ta_sama_nazwa(x, r) for r in _RODZAJ_RZECZY)]
+    wlasna = [x for x in czesci if x not in rodzaj and not _HURTEM.fullmatch(x)]
+    hurtem = any(map(_HURTEM.fullmatch, slowa))
+    if not hurtem and any(map(_HURTEM.fullmatch, czesci)):
+        return False
+    numery = {x for x in slowa if x.isdigit()}
+    if numery and (moje := {x for x in czesci if x.isdigit()}) and not numery & moje:
+        return False
+    if not wlasna:  # folder „Projekty” to nie „projekt Ogród”: inna forma liczy się, gdy nie stoi za nią nazwa
+        return bool(czesci) and all(
+            x in slowa
+            or any(_ta_sama_nazwa(x, y) and not (sama and len(dalej) > 3) for y, dalej in pairwise([*slowa, ""]))
+            for x in rodzaj or czesci
+        )
+    if _pada(" ".join(wlasna), tekst):
+        return True
+    return hurtem and any(_pada(x, tekst) for x in rodzaj) and not any(_pada(x, calosc) for x in wlasna if len(x) > 2)
+
+
+_GRZECZNIE = frozenset("prosze juz teraz jednak please now kamil a i no ok dobra".split())
+
+
+def _samo_to(tekst: str) -> set[str]:
+    """„Usuń to”, „delete it”: sam zaimek, bez nazwy innej rzeczy obok."""
+    usun, slowa = _wzor_usuwania(), _slowa_gole(tekst)
+    reszta = {x for x in slowa if not usun.fullmatch(x)} - _GRZECZNIE
+    return reszta if reszta and reszta <= _TO_SAMO else set()
+
+
+def _wzor_usuwania() -> re.Pattern[str]:
+    return re.compile(rf"(?:{dict(_SKUTEK_SLOWEM)[R_USUWANIE].pattern})\w*")
+
+
+ZBIOROWO = tuple(  # „przypomnij wszystkim”, „napisz do zespołu”: człowiek nazwał odbiorców razem
+    "wszyscy wszystkim wszystkich kazdy kazdemu kazdego kazda zespol ekipa grupa ludzie ludziom osoby osobom everyone "
+    "everybody all team people each folks".split()
+)
+_RUCHOME_E = re.compile(r"(?<=[^aeiouy])e([klrcn])$")
+
+
+def imiona(*nazwy: str | None) -> tuple[str, ...]:
+    """Jak człowiek może nazwać tę osobę: całość, samo imię i ich formy, których nie widać z początku („Pawłowi”, „Eli”)."""
+    wynik: dict[str, None] = {}
+    for n in nazwy:
+        n = " ".join(str(n or "").split())
+        for x in dict.fromkeys((n, n.split(" ")[0])) if n else ():
+            g = _gole(x)
+            wynik |= dict.fromkeys((x, _RUCHOME_E.sub(r"\1", g)) if _RUCHOME_E.search(g) else (x,))
+            if len(g) == 3 and g.endswith("a"):
+                wynik |= dict.fromkeys(g[:2] + k for k in "aieyo")
+    return tuple(wynik)
+
+
+def nazwy_adresu(adres: str) -> tuple[str, ...]:
+    """Jak człowiek może nazwać osobę o tym adresie: „Oli”, „Oli Wójcik” dla ola.wojcik@firma.pl. Tylko z adresu, bo
+    podpis na stronie każdy ustawia sobie sam."""
+    konto = adres.removeprefix("mail:").split("@")[0]
+    czlony = [x for x in re.split(r"[._+\-\d]+", konto) if len(x) > 2]
+    return imiona(adres.removeprefix("mail:"), konto, " ".join(czlony), *czlony)
+
+
+def inny_o_tej_nazwie(d: Dzialanie, wiadomosci: Collection[str]) -> tuple[str, ...]:
+    """Adresy z tego maila, których osoba nie wpisała, a jej słowa pasują tak samo do kogoś innego, kogo zna („napisz
+    Oli”, gdy zna dwie Ole). Liczy się nazwa osoby: dwie różne osoby z jednej firmy to nie pomyłka."""
+    if d.rodzaj != MAIL:
+        return ()
+    tekst, moje_adresy = " ".join(wlasne_slowa.wlasne(t) for t in wiadomosci), wlasne(d.kto)
+
+    def padlo(adres: str) -> tuple[set[str], set[str]]:
+        konto, _, domena = adres.partition("@")
+        return tuple(
+            {x for x in re.split(r"[._+\-\d]+", y) if any(_pada(z, tekst) for z in imiona(x))}
+            for y in (konto, domena.rpartition(".")[0])
+        )
+
+    znani = {odbiorca(k) for k in d.znani} | set(d.odbiorcy)
+    znani = {k: padlo(_krotko(k)) for k in znani if k.startswith("mail:") and k not in moje_adresy}
+
+    def myli_sie(o: str, k: str) -> bool:
+        (osoba, firma), (inna, jej_firma) = znani[o], znani[k]
+        if o == k or not osoba & inna:
+            return False
+        moje, jej = osoba | firma, inna | jej_firma
+        return moje == jej if k in d.odbiorcy else len(jej) >= len(moje)
+
+    return tuple(
+        _krotko(o)
+        for o in d.odbiorcy
+        if o in znani and not wlasne_slowa.jest_adres(wiadomosci, _krotko(o)) and any(myli_sie(o, k) for k in znani)
+    )
+
+
+def wyrazy_rzeczy(tekst: str) -> tuple[str, ...]:
+    """Wyrazy z tekstu obok przycisku, które mogą być nazwą rzeczy: bez poleceń („Usuń”, “Delete”) i drobnicy."""
+    slowa = dict.fromkeys(x for x in re.findall(r"\w+", tekst) if len(x) > 2 or x.isdigit())
+    polecenia = (*_CO_ZLECA.values(), _wzor_usuwania())
+    return tuple(x for x in slowa if (g := _gole(x)) not in _TO_SAMO and not any(w.fullmatch(g) for w in polecenia))
+
+
+def do_ludzi(*osoby: Collection[str], takze: Collection[str] = (), czyje: str = SWOJE, co: str = "") -> Skutek:
+    """Wysyłka do tych osób: zlecenie nazywa każdą z nich albo wszystkie razem. `takze`: nazwa kanału albo listy."""
+    razem = (*ZBIOROWO, *takze) if len(osoby) > 1 else tuple(takze)
+    return Skutek(frozenset({R_LUDZIE}), tuple((*o, *razem) for o in osoby), czyje, co=co)
+
+
+def usuwa(*rzecz: Collection[str], czyje: str = SWOJE, co: str = "") -> Skutek:
+    return Skutek(
+        frozenset({R_USUWANIE}), tuple(tuple(str(x) for x in g if str(x).strip()) for g in rzecz), czyje, co=co
+    )
+
+
+def razem(skutki: Collection[Skutek]) -> Skutek:
+    """Skutek listy zmian z jednego wywołania: każda ryzykowna pozycja musi być nazwana w zleceniu."""
+    grozne = [k for k in skutki if k.ryzyko]
+    rzecz = () if any(not k.rzecz for k in grozne) else tuple(dict.fromkeys(g for k in grozne for g in k.rzecz))
+    czyje = next((c for c in (CUDZE, WLASCICIELA) if any(k.czyje == c for k in skutki)), SWOJE)
+    co = next((k.co for k in grozne if k.co), "")
+    return Skutek(
+        frozenset(r for k in grozne for r in k.ryzyko), rzecz, czyje, any(k.podsuniete for k in skutki), co=co
+    )
+
+
+_ZAPISUJE = re.compile(  # „zapisz to na listę dla zespołu” nie każe jeszcze pisać do ludzi z zespołu
+    r"zapisz|zapisac|dodaj|dodac|wypelnij|wypelnic|zloz|zlozyc|fill|book|add|register"
+)
+
+
+_ADRES_WWW = re.compile(r"https?://\S+|\b[\w-]+(?:\.[\w-]+)+/\S*", re.I)  # „/rezerwuj” w adresie to nie polecenie
+
+
+def _granice_polecenia(zdanie: str, ryzyko: str) -> list[int]:
+    """Gdzie w zdaniu kończy się polecenie. „Daj Ani umowę, a Bobowi budżet”: druga osoba dostaje to samo polecenie, bo jej
+    część nie ma własnego czasownika. Przy usuwaniu „, a…” zawsze zaczyna coś innego."""
+    ciecia = [*_INNA_CZESC.finditer(zdanie)]
+    granice = [m.start() for m in ciecia] + [len(zdanie)]
+    if ryzyko != R_LUDZIE:
+        return granice
+    zostaja = []
+    for nr, m in enumerate(ciecia):
+        s = _slowa_gole(zdanie[m.end() : granice[nr + 1]])
+        ciag_dalszy = m[0].lstrip(" ,").casefold() == "a" and len(s) > 1
+        if not ciag_dalszy or any(w.fullmatch(x) for x in s for w in (_WLASNY_CZASOWNIK, *_CO_ZLECA.values())):
+            zostaja.append(m.start())
+    return [*zostaja, len(zdanie)]
+
+
+def _polecenie_skutku(
+    ryzyko: str, rzecz: tuple[tuple[str, ...], ...], wiadomosci: Collection[str], czyny: Collection[str] = ()
+) -> str | None:
+    wzor = _CO_ZLECA.get(ryzyko)
+    if wzor is None:
+        return None
+    nazwy_rzeczy = {tuple(_slowa_gole(str(x))) for grupa in rzecz for x in grupa}
+    # przycisk „Usuń projekt Remont”: w cudzysłowie byłoby już całe polecenie, może cudze
+    nazwy_rzeczy = {x for x in nazwy_rzeczy if not any(y in czyny or wzor.fullmatch(y) for y in x)}
+    wiadomosci = [
+        wlasne_slowa.nazwy_bez_cudzyslowu(w, lambda x: tuple(_slowa_gole(x)) in nazwy_rzeczy) for w in wiadomosci
+    ]
+
+    def nazwane(grupy: Collection[Collection[str]], tekst: str, zdanie: str) -> bool:
+        if ryzyko != R_USUWANIE:
+            return nazwane_w(grupy, tekst)
+        if len(grupy) == 1 and tekst != "" and _samo_to(tekst) & {str(x) for g in grupy for x in g}:
+            return True  # narzędzie samo mówi, że „to” wskazuje jego jedną rzecz (własny wpis w tej rozmowie)
+        return bool(grupy) and all(any(_do_usuniecia(str(x), tekst, zdanie, len(grupy) == 1) for x in g) for g in grupy)
+
+    for nr, w in enumerate(wiadomosci):
+        zdania = [z.strip() for z in _DO_KONCA_ZDANIA.split(wlasne_slowa.wlasne(w)) if z.strip()]
+        for i, z in enumerate(zdania):
+            poczatek = 0
+            for koniec in _granice_polecenia(z, ryzyko):
+                czesc, poczatek = z[poczatek:koniec], koniec
+                sl = re.findall(r"\w+", czesc)
+                poza = re.findall(r"\w+", _ADRES_WWW.sub(lambda m: re.sub(r"\w+", "_", m[0]), czesc))
+                k = next((k for k, x in enumerate(poza) if _gole(x) in czyny or wzor.fullmatch(_gole(x))), None)
+                if k is None:
+                    continue
+                cytat = " ".join(sl[k : k + 2] if len(sl) > k + 1 else sl[max(0, k - 1) : k + 1])
+                if not wlasne_slowa.zgoda(w, cytat):
+                    continue
+                if ryzyko == R_LUDZIE and all(_ZAPISUJE.fullmatch(g) for x in sl if wzor.fullmatch(g := _gole(x))):
+                    nazwy = tuple(tuple(x for x in grupa if x not in ZBIOROWO) for grupa in rzecz)
+                else:
+                    nazwy = rzecz
+                if nazwane(nazwy, czesc, z):
+                    return z
+                if set(_slowa_gole(czesc)) & _TO_SAMO:  # „usuń to”: rzecz padła zdanie albo wiadomość wcześniej
+                    wyzej = [*zdania[max(0, i - 2) : i], *(wlasne_slowa.wlasne(x) for x in wiadomosci[nr + 1 : nr + 2])]
+                    if any(nazwane(nazwy, x, x) for x in wyzej):
+                        return z
+    return None
+
+
+def zlecone(k: Skutek | None, wiadomosci: Collection[str]) -> str | None:
+    """Słowa osoby, które wprost zlecają każdy ryzykowny skutek tego kroku i nazywają jego rzecz (co, czyje albo do kogo,
+    ile), albo None. Liczą się tylko jej własne słowa: bez cytatu, wklejki, pytania i zakazu."""
+    if k is None or not k.ryzyko or R_PLATNOSC in k.ryzyko:
+        return None
+    cytaty = [_polecenie_skutku(r, k.rzecz, wiadomosci, k.czyny) for r in sorted(k.ryzyko)]
+    return cytaty[0] if all(cytaty) else None
+
+
+# --- „nie pytaj” ------------------------------------------------------------------------------------------------------
+WATEK = "watek:"  # w `klasy`: zgoda tylko na to zadanie i jego wątek; bez niego: na stałe
+O_CZYM = "o_czym:"  # w `klasy`: „nie pytaj o usuwanie plików” obejmuje tylko ten skutek albo tę nazwaną rzecz
+GDZIE = "gdzie:"  # w `klasy`: tylko ten kanał, osoba, strona, folder… (`zgoda_zasieg.miejsca`)
+BEZ_RODZAJU = "bez:"  # w `klasy`: o ten skutek albo rodzaj wysyłki osoba później kazała pytać, reszta zostaje
+_ZAWSZE = re.compile(
+    r"\b(?:zawsze|od teraz|od dzi[sś]|na przysz[lł]o[sś][cć]|na sta[lł]e|ju[zż]|nigdy|wi[eę]cej|zg[oó]d\w*|pozwole\w*|"
+    r"always|from now on|never|any ?more|again|ever|permissions?|consents?|approvals?)\b",
+    re.I,
+)
+_TYLKO_TU = re.compile(
+    r"\b(?:tym razem|na razie|w tym (?:zadaniu|w[aą]tku)|przy tym|do tego zadania|this time|for now|this (?:task|thread))\b",
+    re.I,
+)
+_BYLE_CO = frozenset(
+    "byle gowno gowna glupoty glupot bzdury bzdur pierdoly pierdol drobiazgi drobiazg szczegoly takie takich rzeczy to te tego kazda".split()
+)
+_SKUTEK_SLOWEM = (
+    (R_USUWANIE, re.compile(r"usuw|usun|kasow|kasuj|skasu|skasow|wyrzuc|czyszcz|delet|remov|eras")),
+    (R_LUDZIE, re.compile(r"wysyl|wyslan|pisan|wpis|maile|wiadomos|przekaz|publik|send|post|messag")),
+    (R_DOSTEP, re.compile(r"dostep|udostep|uprawn|zabezpiecz|access|shar")),
+    (R_SEKRETY, re.compile(r"hasl|sekret|klucz|password|secret|keys?$")),
+)
+_NIE_PYTAJ_EN = re.compile(
+    r"(?:^|[,.;!?\n]|\band\b|\bjust\b|\bplease\b|\bso\b|\bbut\b)\s*(?:please\s+|just\s+)?"
+    r"(?:do not|don['’]?t|never|stop|no need to|you (?:do not|don['’]?t) (?:have|need) to)\s+(?:ever\s+|keep\s+)?ask(?:ing)?\b"
+    r"(?P<po>[^.;!?\n]*)",
+    re.I,
+)
+_PUSTE_EN = frozenset(
+    "me us for about anything any every all everything each time my the your permission permissions consent consents "
+    "approval approvals confirmation again anymore more ever now please kamil just do it".split()
+)
+
+
+@dataclass(frozen=True)
+class NiePytaj:
+    na_stale: bool
+    rzecz: tuple[str, ...] = ()  # puste: o nic
+    cytat: str = ""
+    gdzie: tuple[str, ...] = ()  # „o wpisy na #proba”: tylko tam (`zgoda_zasieg.miejsca`); puste: wszędzie
+
+
+def _miejsca_przy(tekst: str, od: int, do: int) -> tuple[str, ...]:
+    """Miejsca z tej części zdania, w której stoi „nie pytaj”: „wrzuć to na #a, nie pytaj mnie” żadnego nie nazywa."""
+    from openkamil import zgoda_zasieg
+
+    poczatek = max((m.end() for w in (_DO_KONCA_ZDANIA, _PRZECINEK) for m in w.finditer(tekst, 0, od)), default=0)
+    koniec = next((m.start() for m in cofniecie_o_czym.GRANICA.finditer(tekst, do)), len(tekst))
+    if any(wlasne_slowa.rozkaz(m[0]) for m in _WYRAZ.finditer(tekst, poczatek, od)):
+        poczatek = od  # „wrzuć to na #a nie pytaj mnie”: miejsce należy do polecenia, a nie do zgody
+    for f in zgoda_zasieg.wyjatki(tekst):  # „…, ale w folderze Faktury pytaj”: to miejsce jest właśnie poza zgodą
+        tekst = tekst.replace(f, " " * len(f))
+    return zgoda_zasieg.miejsca(tekst[poczatek:koniec])
+
+
+_WYRAZ = re.compile(r"[^\W\d_]+")
+_PRZECINEK = re.compile(r",\s")
+
+
+def _skutki_slowem(slowa: Collection[str]) -> frozenset[str]:
+    return frozenset(r for r, wzor in _SKUTEK_SLOWEM for x in slowa if wzor.match(_gole(x)))
+
+
+def nie_pytaj(slowa: Slowa | str | None) -> NiePytaj | None:
+    """„Nie pytaj”, „nie pytaj mnie już o zgody”, „nie pytaj o usuwanie plików”, “don't ask me anymore” we własnych
+    słowach osoby. Bez zakresu: całe bieżące zadanie i jego wątek. Na stałe, gdy mówi „zawsze”, „od teraz”, „już”,
+    „nigdy” albo ogólnie o zgodach. Pytanie, skarga i cytat to nie zgoda, a „wysyłaj bez pytania” rozpoznaje
+    `rozpoznaj`, bo dotyczy tylko wysyłki, przy której stoi."""
+    if slowa is None:
+        return None
+    tekst = slowa.tekst if isinstance(slowa, Slowa) else str(slowa)
+    if (z := rozpoznaj(tekst)) is not None and z.intencja == COFNIJ and not z.rzecz:
+        return None
+    cytat = " ".join(tekst.split())[:300]
+    miejsca = _wyrazy(tekst)
+    wynik: NiePytaj | None = None
+    w = [x[0] for x in miejsca]
+    for i, (s, od, do) in enumerate(miejsca):
+        if (s == "bez" and _koniec_bez(w, i)) or (s == "without" and w[i + 1 : i + 2] in (["asking"], ["permission"])):
+            if (bez := _zrob_bez_pytania(tekst, miejsca, i)) is not None:
+                wynik = _szersze(wynik, NiePytaj(_na_stale(tekst, od, do), bez, cytat, _miejsca_przy(tekst, od, do)))
+            continue
+        if s not in _PYTAJ or s.startswith(("pytał", "pytal")) or not _nie_pytaj(tekst, miejsca, i):
+            continue
+        if not zgoda_czyja.jej(tekst, od, do):
+            continue
+        reszta = cofniecie_o_czym.GRANICA.split(tekst[do : do + cofniecie_o_czym.ZASIEG])[0]
+        co, rzecz = cofniecie_o_czym.po_pytaj(reszta)
+        if co == WYSYLKA:
+            rzecz = rzecz or ("wysylanie",)
+        elif co == WSZYSTKO:
+            if zgoda_o_czym.nie_pytaj(tekst, od, do) is None:
+                if (po := _slowa_gole(reszta)[:1]) and po[0] not in _PUSTE_PO_PYTAJ:
+                    continue  # „nie pytaj Ani”
+            rzecz = ()
+        elif rzecz and set(rzecz) <= _BYLE_CO:
+            rzecz = ()
+        wynik = _szersze(wynik, NiePytaj(_na_stale(tekst, od, do), rzecz, cytat, _miejsca_przy(tekst, od, do)))
+    for m in _NIE_PYTAJ_EN.finditer(tekst):
+        if not zgoda_czyja.jej(tekst, m.start("po") - 3, m.start("po")) and "?" in tekst[m.end() : m.end() + 1]:
+            continue
+        po = _slowa_gole(m["po"])
+        if po[:1] and po[0] not in _PUSTE_EN:
+            continue  # “don't ask Annie”
+        rzecz = tuple(x for x in po if x not in _PUSTE_EN)
+        gdzie = _miejsca_przy(tekst, m.start("po"), m.start("po"))
+        wynik = _szersze(wynik, NiePytaj(_na_stale(tekst, m.start(), m.end()), rzecz, cytat, gdzie))
+    return wynik
+
+
+def _zrob_bez_pytania(tekst: str, miejsca: list[tuple[str, int, int]], i: int) -> tuple[str, ...] | None:
+    """„Zrób to bez pytania” → (), „usuń te foldery bez pytania” → ("usuwanie",). None: zakaz albo wysyłka, przy której
+    o zgodzie decydują odbiorcy (`rozpoznaj`)."""
+    od, do = miejsca[i][1], miejsca[i][2]
+    przed = tekst[max((m.end() for m in _DO_KONCA_ZDANIA.finditer(tekst, 0, od)), default=0) : od]
+    przed = re.split(r",|\bi\b|\boraz\b|\band\b", przed)[-1]
+    slowa = _slowa_gole(przed)
+    if {"nie", "nic", "niczego", "nigdy", "not", "dont", "never", "nothing"} & set(slowa) or not slowa:
+        return None
+    if not zgoda_czyja.jej(tekst, od, do):
+        return None
+    if any(_CO_ZLECA[R_USUWANIE].fullmatch(x) for x in slowa):
+        return ("usuwanie",)
+    if any(_CO_ZLECA[R_LUDZIE].fullmatch(x) for x in slowa) or any(x.startswith("wysyl") for x in slowa):
+        return None
+    return () if any(wlasne_slowa.rozkaz(x) for x in _norm(przed)) or {"do", "make", "run"} & set(slowa) else None
+
+
+_PUSTE_PO_PYTAJ = frozenset(
+    "mnie mi sie juz wiecej o nas teraz tylko i a bo po prostu w ogole wcale prosze zawsze nigdy ciagle kamil".split()
+)
+
+
+def _szersze(a: NiePytaj | None, b: NiePytaj) -> NiePytaj:
+    if a is None:
+        return b
+    rzecz = () if not a.rzecz or not b.rzecz else a.rzecz + b.rzecz
+    return NiePytaj(a.na_stale or b.na_stale, rzecz, b.cytat, tuple(dict.fromkeys(a.gdzie + b.gdzie)))
+
+
+def _obejmuje_klasy(ma: set[str], nowe: set[str]) -> bool:
+    """Czy zapisane „nie pytaj” mówi już o wszystkim z nowego: tak samo szerokie albo szersze w każdej sprawie."""
+
+    def po(klasy: set[str], poczatek: str) -> set[str]:
+        return {k for k in klasy if k.startswith(poczatek)}
+
+    zakresy = [(po(ma, x), po(nowe, x)) for x in (O_CZYM, WATEK, GDZIE)]
+    return all(not stare or (n and n <= stare) for stare, n in zakresy)
+
+
+def _na_stale(tekst: str, od: int, do: int) -> bool:
+    a = max((m.end() for m in _DO_KONCA_ZDANIA.finditer(tekst, 0, od)), default=0)
+    b = next((m.start() for m in _DO_KONCA_ZDANIA.finditer(tekst, do)), len(tekst))
+    return bool(_ZAWSZE.search(tekst[a:b])) and not _TYLKO_TU.search(tekst[a:b])
+
+
+def watek_pracy(p: Any) -> str | None:
+    """Zadanie i jego wątek. Gdy rozmowa nie ma wątków (czat w aplikacji, komunikator bez nich), samo zlecenie."""
+    m = getattr(p, "miejsce", None)
+    if m is not None and getattr(m, "watek", None):
+        return f"{m.kanal}:{m.zespol}:{m.rozmowa}:{m.watek}"
+    if (r := getattr(p, "rutyna", None)) is not None:
+        return f"rutyna:{r}"
+    z = getattr(p, "zlecenie", None)
+    return f"zlecenie:{z}" if z else (f"{m.kanal}:{m.zespol}:{m.rozmowa}:" if m is not None else None)
+
+
+def zapisz_nie_pytaj(kto: str, n: NiePytaj, watek: str | None, zespol: str | None = None) -> Zgoda | None:
+    """Zapisuje „nie pytaj”. None, gdy taka albo szersza zgoda już jest."""
+    if not n.na_stale and not watek:
+        return None
+    from openkamil import zasada_pytania, zgoda_zasieg
+
+    klasy = {O_CZYM + x for x in n.rzecz} | {GDZIE + x for x in n.gdzie}
+    klasy |= set() if n.na_stale else {WATEK + str(watek)}
+    o_czym = f" o: {', '.join(n.rzecz)}" if n.rzecz else ""
+    o_czym += f", tylko: {', '.join(zgoda_zasieg.po_ludzku(n.gdzie))}" if n.gdzie else ""
+    opis = f"robić zlecone rzeczy bez pytania{o_czym} " + ("(na stałe)" if n.na_stale else "(to zadanie i jego wątek)")
+    with sesja() as s:
+        if n.na_stale and not n.rzecz and not n.gdzie:  # „nie pytaj mnie już o nic” znosi dawne „zawsze pytaj”
+            zasada_pytania.zamknij(s, kto)
+        for z in _aktywne(s, kto, BEZ_PYTAN):
+            ma = set(json.loads(z.klasy or "[]"))
+            if any(k.startswith((BEZ_RODZAJU, PYTAJ_O)) for k in ma):
+                if not n.rzecz and ma - {k for k in ma if k.startswith((BEZ_RODZAJU, PYTAJ_O))} == klasy:
+                    z.cofnieto, z.cofnal = _teraz(), kto  # nowe „nie pytaj” znosi dawne wyjątki
+                continue
+            if wyjatek_zgody(_widok(z)) is None and _obejmuje_klasy(ma, klasy):
+                return None
+        z = ZgodaStala(
+            kto=kto,
+            zespol=zespol,
+            rodzaj=BEZ_PYTAN,
+            odbiorcy=json.dumps([KAZDY]),
+            rutyna=None,
+            klasy=json.dumps(sorted(klasy)),
+            opis=opis[:300],
+            zrodlo="slowa",
+            cytat=n.cytat[:2000],
+            udzielil=kto,
+            utworzono=_teraz(),
+            wazna_do=None if n.na_stale else _teraz() + timedelta(days=30),
+        )
+        s.add(z)
+        s.flush()
+        return _widok(z)
+
+
+def _bez_pytan(s: Any, d: Dzialanie) -> list[Zgoda]:
+    """Zgody „nie pytaj”, które obejmują to działanie: na stałe albo z tego wątku. Rzeczy właściciela (jego komputer,
+    konto, skrzynka) obejmuje tylko jego własne „nie pytaj”; to sprawdza `_ocen_skutek`."""
+    return [z for z, w in _nie_pytaj_tu(s, d) if w is None]
+
+
+def wyjatek_nie_pytaj(d: Dzialanie) -> Zamiar | None:
+    """Co osoba wyłączyła z najnowszego „nie pytaj”, a tego kroku dotyczy: „nie pytaj, oprócz umów”."""
+    with sesja() as s:
+        tu = _nie_pytaj_tu(s, d)
+    return max(tu, key=lambda x: x[0].id)[1] if tu else None
+
+
+def _nie_pytaj_tu(s: Any, d: Dzialanie) -> list[tuple[Zgoda, Zamiar | None]]:
+    """Zgody „nie pytaj”, które działają w tym miejscu, i wyjątek, w który to działanie wpada."""
+    kto: set[str] = {d.kto}
+    if d.kto != SWOBODA_KTO and _jest_wlascicielem(d.kto):
+        kto |= {SWOBODA_KTO, *klucze_wlasciciela()}
+    ryzyko = d.skutek.ryzyko if d.skutek is not None else frozenset({R_LUDZIE})
+    opis = "\n".join([d.tytul, *(x for g in (d.skutek.rzecz if d.skutek else ()) for x in g)])
+    wynik = []
+    for z in _aktywne(s, frozenset(kto), BEZ_PYTAN):
+        klasy = json.loads(z.klasy or "[]")
+        tu = [k.removeprefix(WATEK) for k in klasy if k.startswith(WATEK)]
+        if tu and d.watek not in tu:
+            continue
+        w = _widok(z)
+        if (tam := _wylaczone_miejsce(w, d)) is not None:
+            wynik.append((w, tam))
+            continue
+        bez = {k.removeprefix(BEZ_RODZAJU) for k in klasy if k.startswith(BEZ_RODZAJU)}
+        if bez & {d.rodzaj, *ryzyko}:
+            continue
+        if o_czym := [k.removeprefix(O_CZYM) for k in klasy if k.startswith(O_CZYM)]:
+            if not (ryzyko and ryzyko <= _skutki_slowem(o_czym)) and not all(_pada(x, opis) for x in o_czym):
+                continue
+        if not _w_tym_miejscu({k.removeprefix(GDZIE) for k in klasy if k.startswith(GDZIE)}, d):
+            continue
+        cale = replace(d, tresc=d.tresc or d.argumenty)
+        wyjatek = wyjatek_zgody(w) if d.skutek is not None else None
+        wynik.append((w, wyjatek if wyjatek is not None and wyklucza(wyjatek, cale) else None))
+    return wynik
+
+
+def _wylaczone_miejsce(z: Zgoda, d: Dzialanie) -> Zamiar | None:
+    """„Nie pytaj o zmiany w folderze Oferty, ale w folderze Faktury pytaj”: w Fakturach Kamil pyta, o cokolwiek innego
+    chodziło w reszcie zdania."""
+    from openkamil import zgoda_zasieg
+
+    for f in zgoda_zasieg.wyjatki(z.cytat or ""):
+        if (gdzie := zgoda_zasieg.miejsca(f)) and _w_tym_miejscu(set(gdzie), d, na_pewno=True):
+            return Zamiar(COFNIJ, rzecz=tuple(zgoda_zasieg.po_ludzku(gdzie)))
+    return None
+
+
+def _w_tym_miejscu(gdzie: set[str], d: Dzialanie, *, na_pewno: bool = False) -> bool:
+    """„Nie pytaj o wpisy na #proba” nie mówi nic o #social ani o mailach. Sama nazwa programu, której z wywołania nie
+    widać („maile w Gmailu”), nie zawęża."""
+    from openkamil import zgoda_zasieg
+
+    if not gdzie:
+        return True
+    tam = zgoda_zasieg.w_miejscu(gdzie, set(d.odbiorcy) - wlasne(d.kto), d.tytul, d.tresc or d.argumenty, d.pola or {})
+    return tam is True or (tam is None and not na_pewno and all(x.startswith(zgoda_zasieg.PROGRAM) for x in gdzie))
+
+
+def jest_nie_pytaj(id_: int) -> bool:
+    z = zgoda(id_)
+    return z is not None and z.rodzaj == BEZ_PYTAN
+
+
+def skutek_rodzaju(d: Dzialanie) -> Skutek | None:
+    """Skutek usunięcia i płatności, których narzędzie nie opisało dokładniej: nazwą rzeczy jest tytuł działania."""
+    if d.rodzaj == PLATNOSC:
+        return Skutek(frozenset({R_PLATNOSC}))
+    if d.rodzaj != USUN:
+        return None
+    return Skutek(frozenset() if d.odwracalne else frozenset({R_USUWANIE}), ((d.tytul,),) if d.tytul else ())
+
+
+def wylacz_ryzyko(slowa: Slowa) -> list[str]:
+    """„Pytaj mnie przed usuwaniem”: zgody „nie pytaj” zostają, ale bez tego skutku. Oddaje jego nazwy."""
+    tekst, znane = slowa.tekst, set()
+    for i, (s, _od, do) in enumerate(miejsca := _wyrazy(tekst)):
+        if s in _PYTAJ and not s.startswith(("pytał", "pytal")) and not _nie_pytaj(tekst, miejsca, i):
+            reszta = cofniecie_o_czym.GRANICA.split(tekst[do : do + cofniecie_o_czym.ZASIEG])[0]
+            znane |= _skutki_slowem(_slowa_gole(reszta))
+    if not znane:
+        return []
+    with sesja() as s:
+        wiersze = _aktywne(s, slowa.kto, BEZ_PYTAN)
+        for z in wiersze:
+            z.klasy = json.dumps(sorted({*json.loads(z.klasy or "[]"), *(BEZ_RODZAJU + x for x in znane)}))
+        return sorted(znane) if wiersze else []
+
+
 # --- własne adresy osoby ----------------------------------------------------------------------------------------------
 def dodaj_wlasny_adres(kto: str, adres: str, zrodlo: str) -> None:
     """Adres należący do samej osoby (jej skrzynka, mail z profilu). Wołają go kod skrzynki i komunikatora."""
@@ -722,10 +1477,12 @@ def _aktywne(s: Any, kto: Kto, rodzaj: str | None = None) -> list[ZgodaStala]:
     q = select(ZgodaStala).where(ZgodaStala.cofnieto.is_(None))
     if kto is not None:
         q = q.where(_czyje(ZgodaStala.kto, kto))
-    if rodzaj:
-        q = q.where(ZgodaStala.rodzaj == rodzaj)
+    q = q.where(ZgodaStala.rodzaj == rodzaj if rodzaj else ZgodaStala.rodzaj != PYTAJ)
     teraz = _teraz()
-    return [z for z in s.scalars(q.order_by(ZgodaStala.id)) if z.wazna_do is None or _utc(z.wazna_do) > teraz]
+    wazne = [z for z in s.scalars(q.order_by(ZgodaStala.id)) if z.wazna_do is None or _utc(z.wazna_do) > teraz]
+    if rodzaj is None:
+        wazne = [z for z in wazne if z.rodzaj != PYTAJ]  # to nie zgoda: nikt nie bierze jej za pozwolenie
+    return [z for z in wazne if not z_odmowy(z)]
 
 
 def _sama_rzecz(w: Zamiar) -> tuple[Any, ...]:
@@ -889,10 +1646,10 @@ def lista(kto: Kto, *, z_cofnietymi: bool = False, ile: int = 500) -> list[Zgoda
     konta w aplikacji); zbiór kluczy: jednej osoby, która pisze z kilku miejsc (`klucze_wlasciciela`)."""
     with sesja() as s:
         if z_cofnietymi:
-            q = select(ZgodaStala).order_by(ZgodaStala.id.desc()).limit(ile)
+            q = select(ZgodaStala).where(ZgodaStala.rodzaj != PYTAJ).order_by(ZgodaStala.id.desc()).limit(ile)
             if kto is not None:
                 q = q.where(_czyje(ZgodaStala.kto, kto))
-            return [_widok(z) for z in s.scalars(q)]
+            return [_widok(z) for z in s.scalars(q) if z.cofnieto is not None or not z_odmowy(z)]
         return [_widok(z) for z in reversed(_aktywne(s, kto))][:ile]
 
 
@@ -1032,15 +1789,39 @@ def numery_zgod(tekst: str) -> set[int]:
     return {int(m) for m in _NUMER_ZGODY.findall(tekst)} | cofniecie_en.numery(tekst)
 
 
+_KANAL = re.compile(r"#[\w-]+")  # nazwa miejsca, nie temat: na #oferty nie każdy wpis jest ofertą
+
+
+def _w_calosci(s: Any, x: ZgodaStala, prosba: Any) -> bool:
+    """Czy zgoda mieści się cała w tym, o co osoba każe pytać. Szersza zostaje: o tę jedną rzecz zapyta sama prośba."""
+    from openkamil import zakres, zasada_pytania, zgoda_zasieg
+
+    if prosba.rodzaje:
+        jej = zakres.rodzaje_wiersza(s, x) | {zasada_pytania.R_LUDZIE}
+        if not prosba.rodzaje & (
+            jej if prosba.rodzaje <= {zasada_pytania.R_LUDZIE} else jej - {zasada_pytania.R_LUDZIE}
+        ):
+            return False
+    if (temat := (*prosba.temat, *prosba.rzecz)) and not _o_temacie(temat, _KANAL.sub(" ", _nazwy(x))):
+        return False
+    if not prosba.gdzie:
+        return True
+    tam = zgoda_zasieg.zgoda_w(prosba.gdzie, _widok(x))
+    return tam is True or (tam is None and bool(temat))
+
+
 def cofnij_slowami(slowa: Slowa) -> list[Zgoda]:
     """„Od teraz pytaj mnie przed wysłaniem”: cofa zgody tej osoby (wszystkie, tylko wymienionego rodzaju albo
     tylko wymienione numerem: „cofnij zgodę nr 3”)."""
+    from openkamil.zgoda_dopelnienie import bez_dopowiedzen
+
+    slowa = replace(slowa, tekst=bez_dopowiedzen(slowa.tekst))
     z = rozpoznaj(slowa)
     if z is not None and z.intencja == STALA:  # „raporty wysyłaj bez pytania, ale o oferty zawsze pytaj”
         z = z.cofa
     if z is None or z.raz:
         return []
-    from openkamil import zakres
+    from openkamil import zakres, zasada_pytania
 
     numery = numery_zgod(slowa.tekst)
     with sesja() as s:
@@ -1056,10 +1837,19 @@ def cofnij_slowami(slowa: Slowa) -> list[Zgoda]:
                 or _nazwany(x, {a.casefold() for a in z.rzecz if "@" in a})
             )
         ]
-        if not numery and (adresy := {a.casefold() for a in _ADRES.findall(slowa.tekst)}):
+        prosby = () if numery else zasada_pytania.zasady(slowa.tekst)
+        waska = zasada_pytania.o_jednym(prosby, z)
+        if not numery and not waska and (z.rodzaje or z.rzecz):  # „nie pytaj” zostaje, ale z tym wyjątkiem
+            for x in _aktywne(s, slowa.kto, BEZ_PYTAN):
+                nowe = {BEZ_RODZAJU + k for k in z.rodzaje} | {PYTAJ_O + k for k in z.rzecz if "@" not in k}
+                x.klasy = json.dumps(sorted({*json.loads(x.klasy or "[]"), *nowe}))
+            cel = [x for x in cel if x.rodzaj != BEZ_PYTAN]
+        if waska:  # „przed wpisem na #social”: zgoda na inne kanały zostaje
+            cel = [x for x in cel if any(_w_calosci(s, x, w) for w in prosby)]
+        elif not numery and (adresy := {a.casefold() for a in _ADRES.findall(slowa.tekst)}):
             if any(_nazwany(x, adresy) for x in cel):  # „nie pisz do Kowalski@… bez pytania”: zgoda dla innych zostaje
                 cel = [x for x in cel if _nazwany(x, adresy) or x.rodzaj == zakres.RODZAJ or KAZDY in x.odbiorcy]
-        caly_rodzaj, zadania = not numery and z.ogolne, []
+        caly_rodzaj, zadania = not numery and not waska and z.ogolne, []
         if caly_rodzaj and z.temat:
             cel, zadania, zawezone = _zawez_do_tematu(s, z, cel, slowa.kto)
             caly_rodzaj = not zawezone
@@ -1074,18 +1864,31 @@ def cofnij_slowami(slowa: Slowa) -> list[Zgoda]:
     return cofniete
 
 
-def cofnij_opisane(slowa: Slowa, numery: Collection[int] = ()) -> list[Zgoda]:
-    """Cofnięcie, o które osoba poprosiła słowami spoza list w kodzie (np. po niemiecku), a zrozumiał je model
-    (zgoda_cofnij.py). Bez numerów: wszystkie zgody tej osoby i samodzielne wysyłki jej stałych zadań."""
+def tylko_w_miejscu(numery: Collection[int], tekst: str) -> tuple[set[int], list[Zgoda]]:
+    """Ze wskazanych zgód te, które mieszczą się całe w miejscu nazwanym w tych słowach, i osobno szersze."""
+    from openkamil import zasada_pytania
+
+    prosby = zasada_pytania.zasady(tekst)
     with sesja() as s:
-        cel = [x for x in _aktywne(s, slowa.kto) if not numery or x.id in numery]
+        wiersze = [x for n in sorted(numery) if (x := s.get(ZgodaStala, n)) is not None]
+        zostaja = [x for x in wiersze if not any(_w_calosci(s, x, w) for w in prosby)]
+        return {x.id for x in wiersze if x not in zostaja}, [_widok(x) for x in zostaja]
+
+
+def cofnij_opisane(slowa: Slowa, numery: Collection[int] | None = None, zadania: Collection[int] = ()) -> list[Zgoda]:
+    """Cofnięcie wskazanych zgód, a przy zadaniach (ich numery) także ich samodzielnych wysyłek. `numery=None` bez zadań:
+    wszystkie zgody tej osoby i samodzielne wysyłki wszystkich jej stałych zadań."""
+    wszystko = numery is None and not zadania
+    rutyny_, numery = {str(n) for n in zadania}, set(numery or ())
+    with sesja() as s:
+        cel = [x for x in _aktywne(s, slowa.kto) if wszystko or x.id in numery or x.rutyna in rutyny_]
         for x in cel:
             x.cofnieto, x.cofnal = _teraz(), slowa.kto
         s.flush()
         cofniete, rutyn = [_widok(x) for x in cel], [x.rutyna for x in cel]
     cofniete += _cofnij_razem(cel, slowa.kto)
-    _slowa_rutyn_bez_zgody(rutyn)
-    if not numery:
+    _slowa_rutyn_bez_zgody([*rutyn, *sorted(rutyny_)])
+    if wszystko:
         _slowa_zadan_bez_zgody(replace(slowa, tekst=""), Zamiar(COFNIJ))
     return cofniete
 
@@ -1138,7 +1941,7 @@ def swoboda() -> dict[str, bool]:
 
 def ustaw_swobode(nazwa: str, bez_pytania: bool) -> dict[str, bool]:
     """Przełącznik z aplikacji (klika właściciel). Włączenie: zgoda stała na ten rodzaj do każdego odbiorcy; wyłączenie
-    cofa ją od razu. Nadal pytają: usuwanie, płatności, nowa treść z ofertą, umową, kwotą, obietnicą albo danymi
+    cofa ją od razu. Nadal pytają: usuwanie, płatności, nowa treść z ofertą, umową, zobowiązaniem pieniężnym albo danymi
     osobowymi (zgoda bez treści ich nie obejmuje) i wszystko, czego tu nie ma."""
     if nazwa not in SWOBODA:
         raise BladZgody(f"nieznane ustawienie: {nazwa}")
@@ -1160,7 +1963,7 @@ SWOBODA_GDZIE = "Ustawienia › Na co Kamil ma zgodę › Ile swobody ma Kamil"
 def swoboda_obejmie(d: Dzialanie) -> str | None:
     """Które ustawienie „Ile swobody ma Kamil” puściłoby to działanie bez karty („mail”, „wiadomosci”, „wpisy”), albo
     None: gdy już jest włączone, gdy to nie właściciel, gdy nie ma odbiorcy poza zlecającym, przy usuwaniu, płatności
-    i treści z ofertą, umową, obietnicą albo danymi osobowymi (tego swoboda nie obejmuje, jak w `ocen`)."""
+    i treści z ofertą, umową, zobowiązaniem albo danymi osobowymi (tego swoboda nie obejmuje, jak w `ocen`)."""
     nazwa = next((n for n, rodzaje in SWOBODA.items() if d.rodzaj in rodzaje), None)
     if nazwa is None or not _jest_wlascicielem(d.kto):
         return None
@@ -1186,6 +1989,10 @@ def klasy_dzialania(d: Dzialanie) -> frozenset[str]:
     tekst = f"{d.tytul}\n{d.tresc}"
     opisane = frozenset(d.opisane or ())
     klasy = klasy_tresci(tekst) | (opisane - frozenset(dane_osob.W_TRESCI))
+    if klasy_slowa.zobowiazanie(tekst, klasy):
+        klasy |= {ZOBOWIAZANIE}
+    if klasy_slowa.haslo(tekst):
+        klasy |= {HASLO}
     if rodzaje := dane_osob.z_opisu(opisane) | klasy_slowa.dane(tekst):  # „dane_osobowe” zawsze z rodzajem
         klasy |= {dane_osob.KLASA, *dane_osob.do_zapisu(rodzaje)}
     return klasy | {INNY_JEZYK} if d.opisane is None and obcy(d.tresc) else klasy
@@ -1193,6 +2000,8 @@ def klasy_dzialania(d: Dzialanie) -> frozenset[str]:
 
 def czego_nie_obejmuje(klasy: Collection[str], zgodzone: Collection[str]) -> frozenset[str]:
     """Klasy treści, na które nie ma zgody. Dane osób liczą się rodzajami: zgoda na zarobki nie obejmuje PESEL-u."""
+    if "obietnica" in zgodzone:  # zgoda sprzed podziału: obietnica obejmowała też zobowiązania
+        zgodzone = {*zgodzone, ZOBOWIAZANIE}
     nowe = (frozenset(klasy) & PYTANE) - frozenset(zgodzone) - {dane_osob.KLASA}
     if dane_osob.KLASA not in klasy:
         return nowe
@@ -1219,14 +2028,59 @@ def powod_zrodel(zrodla: Collection[str]) -> str:
     return dwa("nie wiem, skąd pochodzi cała treść, a zadanie może zaglądać do prywatnych miejsc")
 
 
+def tylko_klikniecie(d: Dzialanie) -> bool:
+    """Płatność potwierdza przycisk na karcie, na której stoi kwota. Resztę można potwierdzić też zdaniem."""
+    if d.skutek is not None:
+        return R_PLATNOSC in d.skutek.ryzyko
+    return d.rodzaj in ZAWSZE_PYTAJ and not d.odwracalne
+
+
+def _ocen_skutek(d: Dzialanie) -> Decyzja:
+    """Domyślnie Kamil robi, co mu zlecono. Karta jest wyjątkiem: płatność, rzecz właściciela zlecona przez kogoś
+    innego, krok podsunięty przez cudzą treść i skutek z `RYZYKA`, którego zlecenie dokładnie nie nazwało."""
+    k = d.skutek or BEZ_RYZYKA
+    if R_PLATNOSC in k.ryzyko:
+        return Decyzja(False, ZAWSZE_PYTA, dwa("płatność: pokazuję kwotę i czekam na Twoje „tak”"))
+    if k.wybor:
+        return Decyzja(False, ZAWSZE_PYTA, dwa(k.wybor))
+    if k.czyje == WLASCICIELA and (d.od_innej or not (d.wlasciciela or _jest_wlascicielem(d.kto))):
+        return Decyzja(False, ZAWSZE_PYTA, dwa("to komputer albo konto właściciela, więc zgadza się tylko właściciel"))
+    if k.podsuniete:
+        return Decyzja(
+            False, ZAWSZE_PYTA, dwa("ten krok podsunęła treść strony, pliku albo cudzej wiadomości, a nie Ty")
+        )
+    if not k.ryzyko:
+        return Decyzja(True, BEZ_PYTANIA, dwa("to krok tego zadania, bez skutków, o które trzeba pytać"))
+    if d.zlecone:
+        return Decyzja(True, BEZ_PYTANIA, f"polecenie w wiadomości: „{d.zlecone[:200]}”")
+    with sesja() as s:
+        zgody_ = _bez_pytan(s, d) if k.czyje != CUDZE else []
+    if zgody_:
+        return Decyzja(True, BEZ_PYTANIA, dwa("zgoda stała nr {}: {}", zgody_[-1].id, zgody_[-1].opis), zgody_[-1].id)
+    from openkamil import decyzje_bramka
+
+    if poza := decyzje_bramka.poza_zgoda(d):
+        return Decyzja(False, PYTA, poza)
+    powod = polacz(k.co) if k.co else polacz(*(dwa(RYZYKA[r]) for r in sorted(k.ryzyko)), sep="; ")
+    return Decyzja(False, PYTA, polacz(powod, dwa(", a w zleceniu nie było o tym mowy wprost")))
+
+
 def ocen(d: Dzialanie) -> Decyzja:
-    """Czy Kamil robi to sam, czy pyta. Kolejność: zawsze pyta → bez skutków na zewnątrz → do siebie → zgoda stała
-    → reszta pyta. Bez skutków ubocznych; ślad zapisuje dopiero `zapisz_slad` po wykonaniu."""
+    """Czy Kamil robi to sam, czy pyta. Działanie z opisanym skutkiem ocenia `_ocen_skutek`. Wysyłka po kolei: zawsze
+    pyta → bez skutków na zewnątrz → do siebie → zgoda stała albo „nie pytaj” → reszta pyta. Bez skutków ubocznych; ślad zapisuje dopiero `zapisz_slad` po wykonaniu."""
+    from openkamil import decyzje_bramka
+
+    if (postanowione := decyzje_bramka.bez_pracy(d)) is not None:
+        return postanowione
+    if d.skutek is not None:
+        return _ocen_skutek(d)
     if d.rodzaj in ZAWSZE_PYTAJ:
         co = dwa("płatność" if d.rodzaj == PLATNOSC else "usuwanie")
         return Decyzja(False, ZAWSZE_PYTA, dwa("{}: zawsze pytam, także przy zgodzie stałej", co))
     if d.rodzaj in BEZ_PYTANIA_ZAWSZE:
         return Decyzja(True, BEZ_PYTANIA, dwa("nic nie wychodzi poza Kamila (odczyt, notatka, plik zlecenia)"))
+    from openkamil import zasada_pytania
+
     moje = wlasne(d.kto)
     obcy = tuple(o for o in d.odbiorcy if o not in moje)
     if d.odbiorcy and not obcy:
@@ -1238,6 +2092,7 @@ def ocen(d: Dzialanie) -> Decyzja:
             d.kto
         ):  # swoboda z aplikacji dotyczy właściciela we wszystkich kanałach
             kandydaci += [_widok(z) for z in _aktywne(s, SWOBODA_KTO, d.rodzaj)]
+        kandydaci += _bez_pytan(s, d)
     cale: list[Zgoda] = []
     if d.rutyna is not None:  # „możesz to znowu wrzucać sam”: zgoda na całe zadanie obejmuje też jego wynik
         from openkamil import zakres_wpis
@@ -1256,10 +2111,14 @@ def ocen(d: Dzialanie) -> Decyzja:
                 continue  # swoboda dotyczy wysyłania do kogoś; działanie bez odbiorcy nie jest nią objęte
         elif set(obcy) - set(z.odbiorcy):
             continue
-        if czego_nie_obejmuje(wszystkie, z.klasy) and not d.widziane:
+        if z.rodzaj != BEZ_PYTAN and czego_nie_obejmuje(wszystkie, z.klasy) and not d.widziane:
             nowa_tresc = nowa_tresc or z
             continue
+        if zasada_pytania.kazano_pytac(d, z) is not None:
+            return Decyzja(False, ZAWSZE_PYTA, dwa(zasada_pytania.POWOD))
         return Decyzja(True, BEZ_PYTANIA, dwa("zgoda stała nr {}: {}", z.id, z.opis), z.id)
+    if nowa_tresc is None and (poza := decyzje_bramka.poza_zgoda(d)):
+        return Decyzja(False, PYTA, poza, klasy=czego_nie_obejmuje(wszystkie, ()))
     if nowa_tresc is not None:
         nowe = czego_nie_obejmuje(wszystkie, nowa_tresc.klasy)
         powod = dwa("treść zawiera {}, a zapisana zgoda tego nie obejmuje", _lista_klas(nowe))
@@ -1302,7 +2161,7 @@ class Wpis:
 
 def zapisz_slad(d: Dzialanie, decyzja: Decyzja, *, wynik: str | None = None, szkic: int | None = None) -> None:
     """Dziennik „co zrobiłem bez pytania”. Działania z kartą mają ślad w szkicach, więc tu tylko te bez karty."""
-    if not decyzja.sam or d.rodzaj in (ODCZYT, PAMIEC):
+    if not decyzja.sam or d.rodzaj in (ODCZYT, PAMIEC) or (d.skutek is not None and not d.skutek.ryzyko):
         return
     with sesja() as s:
         s.add(
@@ -1349,7 +2208,7 @@ def dziennik(kto: Kto, od: datetime | None = None, ile: int = 200) -> list[Wpis]
 
 
 _RZECZ = {MAIL: "mail", **dict.fromkeys(DM, "wiadomość"), **dict.fromkeys(WPISY, "wpis"), PLIK: "plik",
-          DOSTAWCA_AI: "druga opinia lub obraz"}  # fmt: skip
+          ZMIANA: "zmiana", USUN: "usunięcie", DOSTAWCA_AI: "druga opinia lub obraz"}  # fmt: skip
 
 
 def podsumowanie(kto: Kto, dni: int = 7) -> str | None:

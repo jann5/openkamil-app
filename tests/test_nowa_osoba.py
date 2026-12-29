@@ -190,6 +190,7 @@ def karta(p, tekst=STRONA, komu="Ola Zych", **a):
     return t, blad, nowe[0] if nowe else None
 
 
+@pytest.mark.usefixtures("najpierw_karta")
 def test_idzie_dopiero_po_kliknieciu_i_raz(biuro):
     t, blad, sz = karta(praca(slowa=["wyślij Oli stronę na start bez pytania"]))
     assert not blad and sz is not None and not biuro.wyslane, t
@@ -229,6 +230,7 @@ def test_zly_odbiorca_ma_droge_dalej(biuro, komu):
     assert "zastęp" not in t
 
 
+@pytest.mark.usefixtures("najpierw_karta")
 def test_po_angielsku_stopka_i_gosc(biuro):
     _, blad, sz = karta(
         praca(slowa=["Please send this getting started page to Gustaw"]),

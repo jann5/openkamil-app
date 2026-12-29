@@ -191,6 +191,9 @@ def test_brak_zgody_serwera_mowi_co_dalej_i_sprawdza_od_nowa(monkeypatch, bwrap)
     assert komputer_linux.brak([], []) == zdanie  # przez chwilę bez kolejnej próby
     monkeypatch.setattr(komputer_linux, "PROBA_CO_S", -1.0)
     assert komputer_linux.brak([], []) == ""
+    monkeypatch.setattr(komputer_linux.ustawienia(), "wlasny_serwer", True)
+    zdanie = komputer_linux._bez_zgody("x")  # człowiek nie ma naszego repozytorium, ma polecenie
+    assert "sudo openkamil status" in zdanie and "deploy/" not in zdanie
 
 
 @unix

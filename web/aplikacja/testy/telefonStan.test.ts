@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 
 import {
+  coZLinkiem,
   dopiszOdlaczona,
   etapBezPotwierdzenia,
   idPary,
@@ -69,4 +71,21 @@ test('odłączona para: ląduje na początku listy, bez dubli, lista ma limit', 
   assert.equal(dopiszOdlaczona(dluga, 'nowa.u').length, MAX_ODLACZONYCH);
   assert.equal(dopiszOdlaczona(dluga, 'nowa.u')[0], 'nowa.u');
   assert.equal(idPary({ pokoj: 'p', urz: 'u' }), 'p.u');
+});
+
+test('stary link #para= pyta, zanim przełączy sparowany telefon na inny komputer', () => {
+  const nowa = { pokoj: 'mini', urz: 'u1' };
+  const t = { mam: null, odlaczone: [], ikonaIos: false };
+  assert.equal(coZLinkiem(nowa, t), 'przyjmij', 'telefon bez pary paruje się jak dotąd');
+  assert.equal(coZLinkiem(nowa, { ...t, mam: { pokoj: 'mini' } }), 'przyjmij', 'nowy kod z tego samego komputera');
+  assert.equal(coZLinkiem(nowa, { ...t, mam: { pokoj: 'macbook' } }), 'pytaj');
+  assert.equal(coZLinkiem(nowa, { mam: { pokoj: 'macbook' }, odlaczone: ['mini.u1'], ikonaIos: false }), 'stary');
+  assert.equal(coZLinkiem(nowa, { ...t, mam: { pokoj: 'macbook' }, ikonaIos: true }), 'stary', 'stała ikona nie pyta przy każdym otwarciu');
+  assert.equal(coZLinkiem(nowa, { ...t, ikonaIos: true }), 'przyjmij', 'świeża ikona bez pary nadal się łączy');
+});
+
+test('pytanie stoi przed konfiguracją i nie zależy od wyłącznika konta', () => {
+  const main = readFileSync(new URL('../src/main.tsx', import.meta.url), 'utf8');
+  assert.match(main, /const zmianaKomputera = !wOknie\(\) && innyKomputerWLinku\(\);/);
+  assert.match(main, /zmianaKomputera \? <ZmianaZLinku \/> :.*<Konfiguracja \/>/);
 });

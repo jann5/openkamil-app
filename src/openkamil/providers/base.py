@@ -13,7 +13,7 @@ from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field
 from typing import Protocol
 
-from openkamil import pamiec_procesow, procesy
+from openkamil import pamiec_procesow, procesy, straznik
 from openkamil.siec_firmowa import ukryj
 
 from . import uzycie
@@ -30,6 +30,9 @@ def redact(text: str, limit: int = 500) -> str:
     text = _URL.sub("<adres>", ukryj(text))
     text = re.sub(r"[A-Za-z0-9_\-\.]{32,}", "<ukryte>", text)
     return text[-limit:]
+
+
+USTAP_CO_S = 0.25  # co ile pytamy działający program, czy ma ustąpić miejsca (RunRequest.ustap)
 
 
 class Busy(Exception):
@@ -132,6 +135,13 @@ class RunRequest:
     grafika: bool = False
     # Tu trafiają adresy, które model otworzył wbudowanym narzędziem dostawcy (odnosniki.py).
     otwarte: list[str] = field(default_factory=list, repr=False, compare=False)
+    # Id sesji, gdy tylko program je poda: zlecenie z kolejki wraca do niej także po restarcie w środku przebiegu.
+    przy_sesji: Callable[[str], None] | None = field(default=None, repr=False, compare=False)
+    # Odciski różnych wywołań wbudowanych narzędzi dostawcy: po nich widać, że długa praca nie stoi w miejscu.
+    wywolania: set[int] = field(default_factory=set, repr=False, compare=False)
+    # Pytane w trakcie przebiegu: True, gdy ma teraz ustąpić miejsca krótkiej prośbie. Proces kończy się jak po limicie
+    # czasu, więc wykonawca wraca potem do tej samej sesji.
+    ustap: Callable[[], bool] | None = field(default=None, repr=False, compare=False)
     # Wołane, gdy model użył pierwszego narzędzia: dostawca przyjął logowanie, praca naprawdę ruszyła.
     przy_pracy: Callable[[], None] | None = field(default=None, repr=False, compare=False)
 
@@ -381,6 +391,7 @@ class ProviderAdapter(ABC):
                 bufsize=1,
                 **AccountStore.opcje_procesu(),
             )
+            straznik.pilnuj(proc)  # zabity Kamil nie zostawia go liczącego w tle
             wej = _Wejscie(proc) if wejscie is not None else None
             if wej is not None:
                 # Osobny wątek: obrazy to kilka MB, a CLI czyta wejście, równocześnie pisząc na stdout.
@@ -399,11 +410,23 @@ class ProviderAdapter(ABC):
 
             timer = threading.Timer(req.max_seconds, koniec_czasu)
             timer.start()
+            saw_done = False
+            ustapil, skonczony = threading.Event(), threading.Event()
+
+            def pilnuj_miejsca() -> None:
+                while not skonczony.wait(USTAP_CO_S):
+                    # Po „done” program już kończy sam: przerwanie zgubiłoby odpowiedź.
+                    if not saw_done and req.ustap():
+                        ustapil.set()
+                        koniec_czasu()
+                        return
+
+            if req.ustap is not None:
+                threading.Thread(target=pilnuj_miejsca, daemon=True).start()
             err_buf: list[str] = []
             auth_hit = threading.Event()
             t = threading.Thread(target=self._drain, args=(proc, err_buf, self.stderr_auth, auth_hit), daemon=True)
             t.start()
-            saw_done = False
             saw_error = False
             saw_auth = False
             try:
@@ -434,7 +457,14 @@ class ProviderAdapter(ABC):
                     yield Event("done", data={"ok": False})
                 elif po_czasie.is_set() and not saw_done:
                     # Proces przerwany po limicie czasu: wykonawca może wznowić tę samą sesję zamiast oddać pół pracy.
-                    yield error_event("other", f"przekroczony limit {req.max_seconds} s", limit_czasu=True)
+                    yield error_event(
+                        "other",
+                        "miejsce dla krótkiej prośby"
+                        if ustapil.is_set()
+                        else f"przekroczony limit {req.max_seconds} s",
+                        limit_czasu=True,
+                        ustapil=ustapil.is_set(),
+                    )
                     yield Event("done", data={"ok": False, "limit_czasu": True})
                 elif not saw_done:
                     msg = redact("".join(err_buf))
@@ -442,6 +472,7 @@ class ProviderAdapter(ABC):
                         yield error_event("other", f"proces zakończył się kodem {rc}: {msg}".strip())
                     yield Event("done", data={"ok": rc == 0 and not saw_error})
             finally:
+                skonczony.set()
                 timer.cancel()
                 if zywo is not None:
                     zywo.odlacz()  # dopiski bez potwierdzenia: dalszy ciąg tej samej sesji u wykonawcy
@@ -450,6 +481,7 @@ class ProviderAdapter(ABC):
                 if proc.poll() is None:
                     self._kill(proc)
                 proc.wait()
+                straznik.zwolnij(proc)
                 procesy.zwolnij(proc)
                 t.join(timeout=2)
                 for stream in (proc.stdout, proc.stderr):

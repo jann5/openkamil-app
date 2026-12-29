@@ -272,6 +272,7 @@ def test_wyslane_przypomnienie_dziala_po_wylaczeniu(b):  # noqa: F811
 
 
 # --- żywa tablica -----------------------------------------------------------------------------------------------------
+@pytest.mark.usefixtures("najpierw_karta")
 def test_tablica_stoi_ale_odhacza_i_konczy_sie(b):  # noqa: F811
     zmien("tablica")
     x = tabl.lista()
@@ -291,6 +292,7 @@ def test_tablica_stoi_ale_odhacza_i_konczy_sie(b):  # noqa: F811
     assert b.slack.zmian > ile and tabl.pola(b.slack.na()[0]) == []
 
 
+@pytest.mark.usefixtures("najpierw_karta")
 def test_tablica_po_wlaczeniu_dogania_liste(b):  # noqa: F811
     zmien("tablica")
     x = tabl.lista()

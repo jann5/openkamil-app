@@ -2,6 +2,7 @@
 // Windows w aplikacji. Większość z podstawionym systemem (działa też na Macu); testy „na prawdziwym Windowsie” są na końcu
 // i przy błędzie wypisują, co dokładnie zostało, żeby dało się poprawić bez dostępu do tego komputera.
 const test = require('node:test');
+require('./miejsce-testow');
 const assert = require('node:assert/strict');
 const { spawn, spawnSync } = require('node:child_process');
 const fs = require('node:fs');

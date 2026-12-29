@@ -1,4 +1,5 @@
 // Prawdziwy skrypt ratunkowy na udawanych aplikacjach: „open” z PATH uruchamia program z podanego pakietu.
+require('./miejsce-testow');
 const { describe, test } = require('node:test');
 const assert = require('node:assert/strict');
 const { spawn } = require('node:child_process');
@@ -46,10 +47,11 @@ function komputer(nowa) {
   aplikacja(stara, 'fs.writeFileSync(baza + "-poprzednia-wstala", "")');
   const bin = path.join(k, 'bin');
   fs.mkdirSync(bin);
-  fs.writeFileSync(path.join(bin, 'open'), '#!/bin/sh\n"$1/Contents/MacOS/OpenKamil" "$1/Contents/MacOS/kod.js" >/dev/null 2>&1 &\n', { mode: 0o755 });
+  fs.writeFileSync(path.join(bin, 'open'), '#!/bin/sh\necho "$*" >> "$(dirname "$0")/../otwarcia"\n"$1/Contents/MacOS/OpenKamil" "$1/Contents/MacOS/kod.js" >/dev/null 2>&1 &\n', { mode: 0o755 });
   return {
     k, dane, baza, pakiet, stara,
     starty: () => fs.readFileSync(path.join(k, 'starty'), 'utf8').trim().split('\n').map(Number),
+    otwarcia: () => fs.readFileSync(path.join(k, 'otwarcia'), 'utf8').trim().split('\n'),
     otworz: () => spawn(path.join(bin, 'open'), [pakiet], { stdio: 'ignore' }),
     async uruchom(limity = {}) {
       const kopia = spawn(process.execPath, ['-e', 'setTimeout(() => {}, 500)']); // stara kopia, która właśnie się zamyka
@@ -80,8 +82,21 @@ test('Nowa wersja wstała: poprzednia znika, baza zostaje po nowej', OPCJE, asyn
     assert.ok(!fs.existsSync(path.join(m.dane, 'aktualizacja')));
     assert.equal(fs.readFileSync(m.baza, 'utf8'), 'nowy układ');
     assert.equal(m.starty().length, 1);
+    assert.deepEqual(m.otwarcia(), [m.pakiet], 'zwykła aplikacja startuje bez argumentów');
     assert.ok(zyje(m.starty()[0]), 'nowa działa dalej');
     assert.equal(ratunek.odczytajCofniete(m.dane), null);
+  } finally {
+    await m.posprzataj();
+  }
+});
+
+test('Próba aplikacji zostaje próbą po aktualizacji i po powrocie do poprzedniej wersji', OPCJE, async () => {
+  const m = komputer('stan("laduje"); process.exit(1);');
+  const opcje = ['--user-data-dir=/tmp/profil z odstępem', '--sejf-plik'];
+  try {
+    await m.uruchom({ aplikacji: opcje, limitZamkniec: 1 });
+    assert.equal(await czekaj(() => m.otwarcia().length >= 2), true);
+    assert.deepEqual([...new Set(m.otwarcia())], [`${m.pakiet} --args ${opcje.join(' ')}`]);
   } finally {
     await m.posprzataj();
   }

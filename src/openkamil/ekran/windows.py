@@ -18,6 +18,7 @@ from pathlib import Path, PureWindowsPath
 from typing import TYPE_CHECKING, Any
 
 from openkamil.ekran import windows_system as ws
+from openkamil.ekran import wlasne
 from openkamil.ekran import zasady_windows as zw
 from openkamil.ekran.wezel import ADRES, MAX_GLEBOKOSC, MAX_WEZLOW, BladEkranu, CzlowiekMusi, Wezel, potrzebne_komorki
 from openkamil.ekran.wezel import tekst as _tekst
@@ -332,9 +333,9 @@ def _zbierz(okna: Iterable[ws.Okno], maks: int) -> tuple[list[Wezel], bool]:
 
 
 @_w_ekranie
-def drzewo(pid: int | None = None, maks: int = MAX_WEZLOW) -> tuple[str, list[Wezel]]:
+def drzewo(pid: int | None = None, maks: int = MAX_WEZLOW, _okno: object = None) -> tuple[str, list[Wezel]]:
     """Zwięzłe drzewo okna programu z przodu (albo wskazanego) razem z rozwiniętym menu: numerowane elementy z rolą,
-    nazwą, wartością i środkiem na ekranie."""
+    nazwą, wartością i środkiem na ekranie. `_okno` jest dla zgodności z Makiem: pracy w tle tu jeszcze nie ma."""
     glowne, rozwiniete, inne = _okna_do_odczytu(pid)
     if glowne is None:
         return "Aplikacja: brak okna", []
@@ -465,8 +466,10 @@ _POCZTA = frozenset("outlook olk thunderbird hxoutlook hxmail mailspring emclien
 
 
 @_w_ekranie
-def program_z_przodu() -> dict:
-    o = _z_przodu()
+def program_z_przodu(pid: int | None = None) -> dict:
+    """Rodzaj programu z przodu albo `pid`."""
+    o = next((x for x in _okna() if x.pid == pid), None) if pid else None
+    o = o or _z_przodu()
     rdzen = _rdzen(o.exe) if o else ""
     if rdzen in _POCZTA:
         return {"kategoria": "productivity", "schematy": ["mailto"], "rozmowy": False}
@@ -532,9 +535,20 @@ def _pulpit() -> None:
         )
 
 
+def nie_wlasne(pid: int | None) -> None:
+    """W okna samego OpenKamil klika i pisze tylko człowiek (wlasne.py)."""
+    if not pid:
+        return
+    if wlasne.moje(pid) or wlasne.nasz_program(ws.exe_procesu(pid)):
+        wlasne.odmow()
+
+
 def _wolno(hwnd: int) -> None:
-    """Windows połyka zdarzenia do okna administratora bez błędu, więc sprawdzamy przed ruchem."""
+    """Czyje jest okno, które dostanie ruch. Windows połyka zdarzenia do okna administratora bez błędu, więc i to
+    sprawdzamy przed ruchem."""
     _pulpit()
+    if hwnd:
+        nie_wlasne(ws.pid_okna(hwnd))
     if hwnd and ws.wyzsze_uprawnienia(ws.pid_okna(hwnd)):
         raise CzlowiekMusi(_administrator(ws.okno(hwnd).opis))
 

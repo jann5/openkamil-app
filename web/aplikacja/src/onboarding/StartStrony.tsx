@@ -13,8 +13,8 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { AppleLogo, DownloadSimple, Play } from '@phosphor-icons/react';
 import tloGory from '../assets/tlo-gory.webp';
-import { Tile } from '../ui/Logo';
-import { wAplikacji } from './apiAi';
+import { Mark } from '../ui/Logo';
+import { wOknie } from './apiAi';
 import { adresAplikacji } from './dolaczenie';
 import { naTelefonie, naWindows, PobierzMacaLink, PobierzWindows, PobierzWindowsLink, WINDOWS_GOTOWY } from './kamilLokalnie';
 import { KrokiWindows } from './NaWindows';
@@ -24,6 +24,7 @@ import Rama from './Rama';
 import { useOferta } from './serweryApi';
 import WyborMiejsca from './WyborMiejsca';
 import { jezyk, T } from '../i18n';
+import { ADRES_WEJSCIA_MAILEM, WEJSCIE_MAILEM } from '../konto/drogaMaila';
 import { pokazacProstyStart } from './prostyStart';
 import { biletZHasza } from '../app/przejecieZdalnie';
 
@@ -36,7 +37,7 @@ export const prostyStart = () =>
     host: location.hostname,
     szukaj: location.search,
     hasz: location.hash,
-    wAplikacji: wAplikacji(),
+    wAplikacji: wOknie(),
     sparowany: pilotAktywny(),
   });
 
@@ -62,7 +63,7 @@ export function ProstyEkran({ tytul, wstep, children }: { tytul: string; wstep: 
       <section className="ok-setup" aria-labelledby="ok-title">
         <header className="ok-header">
           <div className="ok-account-row">
-            <Tile size={22} />
+            <Mark size={30} />
           </div>
           <h1 id="ok-title">{tytul}</h1>
           <p className="ok-intro">{wstep}</p>
@@ -103,13 +104,21 @@ function PobierzAplikacje() {
       <section className="ok-setup" aria-labelledby="ok-title">
         <header className="ok-header">
           <div className="ok-account-row">
-            <Tile size={22} />
+            <Mark size={30} />
           </div>
           <h1 id="ok-title">{WINDOWS_GOTOWY ? t.naWindows.tytul : t.tytul}</h1>
           <p className="ok-intro">{t.wstep}</p>
         </header>
         <div className="ok-inst">
           {naTelefonie() && <p className="ok-inst-stan">{WINDOWS_GOTOWY ? t.naWindows.telefon : t.telefon}</p>}
+          {WEJSCIE_MAILEM && (
+            <p className="ok-inst-drobne">
+              {T.kontoKamila.telefon.maszKamila}{' '}
+              <a className="ok-inst-inny" href={ADRES_WEJSCIA_MAILEM}>
+                {T.kontoKamila.telefon.mailem}
+              </a>
+            </p>
+          )}
           <ol className="ok-inst-kroki">
             <li className="ok-inst-krok">
               <span className="ok-inst-nr" aria-hidden="true">1</span>

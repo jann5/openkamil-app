@@ -232,17 +232,30 @@ def test_dodanie_od_razu_w_niej_pracuje_i_mowi_o_logowaniu(okna):
     assert wywolaj(p, "przegladarka_odczyt")[0].startswith("Przeglądarka: „Biuro”") and len(okna) == 1
 
 
-def test_usuniecie_tylko_po_karcie(okna):
+def usun(p, nazwa: str) -> tuple[str, bool]:
+    return wywolaj(p, "narzedzia_wywolaj", nazwa="przegladarki_usun", argumenty={"nazwa": nazwa})
+
+
+def test_nienazwane_usuniecie_tylko_po_karcie(okna):
     b = npz.dodaj_przegladarke("Firma B")
     otworz(zlecenie(), przegladarka="Firma B")
-    p = zlecenie(slowa=("usuń przeglądarkę Firma B",))
-    tekst, blad = wywolaj(p, "narzedzia_wywolaj", nazwa="przegladarki_usun", argumenty={"nazwa": "Firma B"})
+    p = zlecenie(slowa=("posprzątaj w przeglądarkach",))
+    tekst, blad = usun(p, "Firma B")
     assert not blad, tekst
     sz = szkice.szkic(p.szkice[-1])
     assert sz.stan == szkice.CZEKA and "wszystkie logowania" in sz.podglad and len(npz.przegladarki()) == 2
     assert szkice.zatwierdz(sz.id, ANIA).ok
     assert [w["id"] for w in npz.przegladarki()] == [GLOWNA] and not okna[b["id"]].zyje
-    tekst, blad = wywolaj(p, "narzedzia_wywolaj", nazwa="przegladarki_usun", argumenty={"nazwa": "Główna"})
+
+
+def test_nazwane_usuniecie_od_razu_a_glowna_zostaje(okna):
+    b = npz.dodaj_przegladarke("Firma B")
+    otworz(zlecenie(), przegladarka="Firma B")
+    p = zlecenie(slowa=("usuń przeglądarkę Firma B",))
+    tekst, blad = usun(p, "Firma B")
+    assert not blad and not p.szkice, tekst
+    assert [w["id"] for w in npz.przegladarki()] == [GLOWNA] and not okna[b["id"]].zyje
+    tekst, blad = usun(p, "Główna")
     assert blad and "nie da się jej usunąć" in tekst
 
 

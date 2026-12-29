@@ -107,6 +107,9 @@ class Windows:
     def pid_okna(self, hwnd):
         return next((o.pid for o in self.lista if o.hwnd == hwnd), 0)
 
+    def exe_procesu(self, pid):
+        return next((o.exe for o in self.lista if o.pid == pid), "")
+
     def ramka_okna(self, hwnd):
         return self.ramki[hwnd]
 

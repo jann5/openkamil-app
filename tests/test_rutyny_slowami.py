@@ -9,9 +9,10 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 
-from openkamil import narzedzia, pytania, rutyny, szkice, zgody
+from openkamil import narzedzia, pytania, rutyny, szkice, zasada_pytania, zgoda_start, zgody
 from openkamil.db import sesja
 from openkamil.db.modele import ZlecenieWKolejce
+from openkamil.kanaly import slack_wpis
 from openkamil.pamiec import Gdzie
 from openkamil.rozmowa import Rozmowa
 from openkamil.rozmowa.model import Miejsce, Zlecenie
@@ -793,6 +794,17 @@ def wpisy(monkeypatch):
     return poszlo
 
 
+def cofa(slowa: str, **gdzie) -> str:
+    """Praca, w której model nic nie zapisał: cofnięcie bierze ze słów program i sam mówi o tym osobie."""
+    return zgoda_start.po_odpowiedzi(praca(slowa, **gdzie), "Dobrze.")
+
+
+def po_odeslaniu(p, narzedzie: str, /, **a) -> tuple[str, bool]:
+    """Wiadomość mówi o pytaniu, więc pierwsze wywołanie tylko odsyła do zapisu, a drugie robi swoje."""
+    assert "Najpierw zapisz narzędziem zgoda_zapisz" in wywolaj(p, narzedzie, **a)[0]
+    return wywolaj(p, narzedzie, **a)
+
+
 def w_biegu(cytat: str, kanal: str) -> str:
     """Uruchomienie zadania nr 1: słowa osoby to te zapisane przy nim, a model przepisuje je jako zgodę."""
     with sesja() as s:
@@ -821,10 +833,15 @@ def test_nowe_miejsce_po_zmianie_czeka_na_karcie(zegar, wpisy):
     assert wpisy == ["<#C0STARY11>"]
 
 
-def test_nowe_miejsce_z_nie_pytaj_idzie_od_razu(zegar, wpisy):
+def test_nowe_miejsce_z_nie_pytaj_idzie_od_razu(zegar, wpisy, monkeypatch):
     zaloz_wpis()
     zmiana = "o te wpisy nie pytaj, wrzucaj sam na <#C0NOWY111>"
-    wynik, blad = wywolaj(praca(zmiana), "rutyna_zmien", akcja="zmien", tresc=WPIS.replace("C0STARY11", "C0NOWY111"))
+    monkeypatch.setattr(slack_wpis, "kanaly_kamila", lambda _z: [{"id": "C0NOWY111", "name": "nowy"}])
+    p = praca(zmiana)
+    gdzie = [{"rodzaj": "kanal", "id": "C0NOWY111", "nazwa": "<#C0NOWY111>"}]
+    decyzja = {"decyzja": "nie_pytaj", "skutek": "wysylka", "gdzie": gdzie, "jak_dlugo": "to_zadanie", "cytat": zmiana}
+    assert wywolaj(p, "zgoda_zapisz", decyzje=[decyzja])[0].startswith("Zapisane")
+    wynik, blad = wywolaj(p, "rutyna_zmien", akcja="zmien", tresc=WPIS.replace("C0STARY11", "C0NOWY111"))
     assert not blad and "zgoda jest osobna" not in wynik, wynik
     assert "bez karty" in w_biegu(zmiana, "<#C0NOWY111>")
 
@@ -832,7 +849,7 @@ def test_nowe_miejsce_z_nie_pytaj_idzie_od_razu(zegar, wpisy):
 @pytest.mark.parametrize("cofniecie", ["od teraz pytaj mnie przed wysłaniem", "ask me before you send anything"])
 def test_po_cofnieciu_zgody_zapisane_slowa_nie_sa_zgoda(zegar, wpisy, cofniecie):
     stare = zaloz_wpis()
-    praca(cofniecie)  # cofnięcie działa od razu, przy otwarciu zlecenia
+    cofa(cofniecie)
     assert "czeka na zgodę" in w_biegu(stare, "<#C0STARY11>")
     assert wpisy == []
 
@@ -843,21 +860,23 @@ def test_po_cofnieciu_zgody_zapisane_slowa_nie_sa_zgoda(zegar, wpisy, cofniecie)
 )
 def test_cofniecie_samych_wpisow_obejmuje_zadanie_bez_zgody_na_wpis(zegar, wpisy, cofniecie):
     stare = zaloz_wpis()  # zgoda stała tego zadania to prywatna wiadomość, nie wpis na kanał
-    assert "pokazują jej kartę" in praca(cofniecie).nota_zgod  # osoba słyszy, że to działa
+    assert cofa(cofniecie).startswith(
+        ("Od teraz najpierw o to pytam", "From now on I ask about this first")
+    )  # osoba słyszy, że to działa
     assert "czeka na zgodę" in w_biegu(stare, "<#C0STARY11>")
     assert wpisy == []
 
 
 def test_cofniecie_maili_nie_zatrzymuje_wpisow_ani_zadan_innych(zegar, wpisy):
     stare = zaloz_wpis()
-    praca("od teraz pytaj mnie przed wysłaniem maila")
-    praca("od teraz pytaj mnie przed wysłaniem", kto="slack:T1:U_INNY")
+    cofa("od teraz pytaj mnie przed wysłaniem maila")
+    cofa("od teraz pytaj mnie przed wysłaniem", kto="slack:T1:U_INNY")
     assert "bez karty" in w_biegu(stare, "<#C0STARY11>")
 
 
 def test_zmiana_tresci_po_cofnieciu_nie_przywraca_zgody(zegar, wpisy):
     zaloz_wpis()
-    praca("od teraz pytaj mnie przed wysłaniem")
+    cofa("od teraz pytaj mnie przed wysłaniem")
     zmiana = "dorzuć coś o oknie"
     wynik, blad = wywolaj(praca(zmiana), "rutyna_zmien", akcja="zmien", tresc=f"{WPIS} I o oknie.")
     assert not blad, wynik
@@ -866,11 +885,27 @@ def test_zmiana_tresci_po_cofnieciu_nie_przywraca_zgody(zegar, wpisy):
 
 def test_ponowne_nie_pytaj_przy_zmianie_przywraca_zgode(zegar, wpisy):
     stare = zaloz_wpis()
-    praca("od teraz pytaj mnie przed wysłaniem")
+    cofa("od teraz pytaj mnie przed wysłaniem")
     zmiana = "zmień godzinę na 10 i wrzucaj to na <#C0STARY11> bez pytania"
-    wynik, blad = wywolaj(praca(zmiana), "rutyna_zmien", akcja="zmien", kiedy="na 10", prosba=zmiana)
+    wynik, blad = po_odeslaniu(praca(zmiana), "rutyna_zmien", akcja="zmien", kiedy="na 10", prosba=zmiana)
     assert not blad, wynik
     assert "bez karty" in w_biegu(stare, "<#C0STARY11>")
+
+
+def test_zadanie_zlecone_po_prosbie_o_pytanie_chodzi_bez_pytan(zegar, wpisy):
+    cofa("od teraz pytaj mnie przed wysłaniem")
+    slowa = "every day at 9 post on <#C0STARY11> that the back door needs locking"
+    p = praca(slowa)
+    assert "najpierw ją o to pytać" in wywolaj(p, "rutyna_zaloz", tresc=WPIS, nazwa="drzwi")[0]  # raz, przy zakładaniu
+    wywolaj(p, "rutyna_zaloz", tresc=WPIS, nazwa="drzwi")
+    assert "bez karty" in w_biegu(slowa, "<#C0STARY11>")
+
+
+def test_prosba_po_zalozeniu_zatrzymuje_zadanie_a_nie_pytaj_przy_jednym_nie_rusza_drugiego(zegar, wpisy):
+    stare = zaloz_wpis()
+    cofa("od teraz pytaj mnie przed wysłaniem")
+    zasada_pytania.omin_zadanie(ANIA, 2)
+    assert "czeka na zgodę" in w_biegu(stare, "<#C0STARY11>")
 
 
 def test_bez_cofniecia_zadanie_wrzuca_samo(zegar, wpisy):
@@ -1088,14 +1123,22 @@ def test_poprawka_skrotem_przez_narzedzie(zegar):
         (ROBOCZE, "tylko w soboty", "w soboty o 9:20", "w soboty o 9:20"),
         (ROBOCZE, "only on saturdays", "on Saturdays at 9:20", "w soboty o 9:20"),
         (ROBOCZE, "on saturdays instead", "on Saturdays at 9:20", "w soboty o 9:20"),
-        # samo „też” przy godzinie zmienia tylko godzinę
-        (WTORKI_PL, "też o 10", "we wtorki o 10", "we wtorki o 10:00"),
     ],
 )
 def test_dokladanie_dnia_albo_tresci_przez_narzedzie(zegar, zalozenie, slowa, kiedy, opis):
     wynik, blad = dolicz(zalozenie, slowa, kiedy)
     assert not blad, wynik
     assert [r["kiedy"] for r in rutyny.lista()] == [opis]
+
+
+def test_samo_tez_przy_godzinie_nie_zabiera_dawnej_ani_nie_doklada_dni(zegar):
+    """„Też o 10” to druga godzina, nie przeniesienie: dawna nie może zniknąć po cichu."""
+    wynik, blad = dolicz(WTORKI_PL, "też o 10", "we wtorki o 10")
+    assert blad and "drugą godzinę" in wynik and "dodaj_godziny „10:00”" in wynik, wynik
+    assert [r["kiedy"] for r in rutyny.lista()] == ["we wtorki o 9:00"]
+    wynik, blad = wywolaj(praca(("też o 10", WTORKI_PL)), "rutyna_zmien", akcja="zmien", dodaj_godziny="10:00")
+    assert not blad, wynik
+    assert [r["kiedy"] for r in rutyny.lista()] == ["we wtorki o 9:00 i 10:00"]
 
 
 def test_samo_dodaj_bez_dnia_to_nie_prosba_o_zmiane(zegar):

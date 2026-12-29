@@ -35,6 +35,8 @@ test('wynik ze szkicami i plikami; bez nich pola nie ma, a zepsute wpisy odpadaj
   assert.equal('pliki' in pusty, false);
   assert.equal('prosby' in pusty, false);
   assert.deepEqual(wynikZWiadomosci({ typ: 'wynik', prosby: [{ id: 'p1' }, null, {}] }).prosby, [{ id: 'p1' }]);
+  assert.equal('formularze' in pusty, false);
+  assert.deepEqual(wynikZWiadomosci({ typ: 'wynik', formularze: ['f1', null, 3] }).formularze, ['f1']);
   assert.equal(pusty.ok, false);
   assert.equal(pusty.dostawca, null);
 });

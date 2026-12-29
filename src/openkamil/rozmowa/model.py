@@ -120,7 +120,7 @@ class Zlecenie:
     # Koniec zadania w tle uruchomionego w tym zleceniu: (polecenie dla Kamila, gotowe pliki, katalog z wyjściem).
     # Rdzeń rozmowy wznawia wtedy pracę w tym samym wątku.
     w_tle: Callable[[str, tuple[Path, ...], Path], None] | None = field(default=None, compare=False, repr=False)
-    gotowe: tuple[Path, ...] = ()  # pliki gotowe przed zleceniem (z zadania w tle): idą do wątku z odpowiedzią
+    gotowe: tuple[Path, ...] = ()  # pliki gotowe przed zleceniem (z zadania w tle): Kamil wybiera, co z nich wysłać
     # Dopisek „odpowiedź spóźniona” (komputer był wyłączony): rdzeń rozmowy stawia go na początku odpowiedzi.
     spoznienie: str | None = None
     # Zlecenie zgłosiła inna osoba, a właściciel konta zatwierdził je kartą (zespol_prosby.py): to jej identyfikator.
@@ -147,7 +147,11 @@ class Zlecenie:
 
 
 AKCJA_DOKONCZ = "dokoncz"  # akcja przycisku: wznów przerwane zlecenie (wartość to numer w kolejce)
+AKCJA_PANEL = "panel"  # akcja przycisku: pokaż panel w aplikacji (wartość to numer panelu, panele_rozmowa.py)
 AKCJA_NAPRAW = "napraw"  # akcja przycisku: połącz ponownie to, co się rozłączyło (wartość to cel z naprawy.py)
+AKCJA_PROJEKT = (
+    "projekt"  # akcja przycisku: otwórz stronę zrobioną przez Kamila na komputerze właściciela (wartość: id)
+)
 
 
 @dataclass(frozen=True)
@@ -168,7 +172,7 @@ class Odpowiedz:
     tekst: str
     przycisk: Przycisk | None = None
     szkice: tuple[int, ...] = ()  # szkice do zgody (szkice.py): pod odpowiedzią karta Zatwierdź / Odrzuć / Popraw
-    pliki: tuple[Path, ...] = ()  # gotowe pliki (XLSX, PDF, DOCX) do wysłania do wątku razem z tekstem
+    pliki: tuple[Path, ...] = ()  # pliki wskazane przez Kamila: idą do wątku razem z tekstem
     prosby: tuple[str, ...] = ()  # prośby o pomoc człowieka (uwaga.py): pod odpowiedzią karta „Wymaga uwagi”
     pytania: tuple[str, ...] = ()  # pytania do człowieka (pytania.py): pod odpowiedzią karta, pytanie po pytaniu
     nadawca: Nadawca | None = None  # jeden specjalista zrobił całość; jego nazwa jest też w `tekst`
@@ -197,6 +201,7 @@ class Wpis:
     usunieta: bool = False
     reakcje: dict[str, set[str]] = field(default_factory=dict)  # reakcja -> kto
     link: str = ""  # adres wiadomości w komunikatorze, gdy umie go podać
+    po_odpowiedzi: bool = False  # zmieniona albo usunięta już po tym, jak Kamil coś w tym wątku odpisał
 
 
 class Kanal(Protocol):

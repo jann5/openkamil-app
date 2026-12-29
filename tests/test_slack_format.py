@@ -44,3 +44,19 @@ def test_zwykly_tekst_bez_zmian_i_puste():
     assert na_slacka("") == ""
     assert na_slacka(None) == ""
     assert na_slacka("a\n\n\n\nb\n---\nc") == "a\n\nb\nc"
+
+
+def test_dlugi_goly_adres_jest_krotkim_linkiem():
+    dlugi = "https://biuro-plomyk.slack.com/archives/C0123456789/p1798197912118629?thread_ts=1798197912.118629&cid=C0123456789"
+    w = na_slacka(f"- Marta: 2 zupy ({dlugi})\n- Olek: 1 pizza, {dlugi}.")
+    cel = dlugi.replace("&", "&amp;")
+    assert (
+        w == f"• Marta: 2 zupy (<{cel}|biuro-plomyk.slack.com/…>)\n• Olek: 1 pizza, <{cel}|biuro-plomyk.slack.com/…>."
+    )
+    assert na_slacka(f"<{dlugi}>") == na_slacka(f"[{dlugi}]({dlugi})") == f"<{cel}|biuro-plomyk.slack.com/…>"
+    # krótki adres, własny tekst linku i adres w kodzie zostają, jak były
+    assert na_slacka("Zajrzyj na https://sklep.example/kawa") == "Zajrzyj na <https://sklep.example/kawa>"
+    assert na_slacka(f"[Marta 2]({dlugi})") == f"<{cel}|Marta 2>"
+    assert na_slacka(f"`{dlugi}`") == f"`{cel}`"
+    # w napisie jest prawdziwy serwis, nie to, co ktoś wpisał przed @
+    assert "|zly.example/…>" in na_slacka("https://bank.example@zly.example/" + "a" * 60)

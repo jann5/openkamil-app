@@ -14,8 +14,8 @@ import secrets
 from typing import TYPE_CHECKING
 from urllib.parse import parse_qsl, urlsplit
 
-from openkamil import szkice, zakres_strona, zespol_prosby
-from openkamil.jezyk_okna import dwa, polacz, wersja
+from openkamil import szkice, zakres_strona, zespol_prosby, zgody
+from openkamil.jezyk_okna import dwa, polacz, wersja, z_przekladem
 from openkamil.pamiec import WLASCICIEL, BladPamieci, Gdzie
 from openkamil.przegladarka import wybor
 from openkamil.rozmowa.model import Miejsce
@@ -33,10 +33,10 @@ ZAWSZE, RAZ = "zawsze", "raz"
 NA_OSOBE = 3  # tyle kart od jednej osoby czeka naraz na właściciela
 MAX_TRESC = 3000
 _WYBORY = (
-    ((ZAWSZE, "Tak, to skrzynka wspólna"), (RAZ, "Tylko ten raz")),
-    ((ZAWSZE, "Yes, it’s a shared inbox"), (RAZ, "Only this once")),
+    (ZAWSZE, z_przekladem("Tak, to skrzynka wspólna", "Yes, it’s a shared inbox")),
+    (RAZ, z_przekladem("Tylko ten raz", "Only this once")),
 )
-_ODMOWA = ("Nie", "No")
+_ODMOWA = z_przekladem("Nie", "No")
 
 
 class CudzaSkrzynka(BladPamieci):
@@ -174,9 +174,7 @@ def popros(p: Praca, e: CudzaSkrzynka) -> str:
             "_login": login,
             "_ciag": p.zlecenie or f"j{secrets.token_hex(8)}",
         },
-        Podglad(
-            dwa("{} prosi o dostęp do poczty {}", kto, skrzynka), tekst, wybory=_WYBORY[p.en], odmowa=_ODMOWA[p.en]
-        ),
+        Podglad(dwa("{} prosi o dostęp do poczty {}", kto, skrzynka), tekst, wybory=_WYBORY, odmowa=_ODMOWA),
         en=p.en,
     )
     dostarczono, dostarcz = False, zespol_prosby.DOSTARCZ.get(m.kanal)
@@ -307,6 +305,7 @@ def narzedzia() -> list:
             podglad=_podglad,
             wraca=False,
             tylko_karta=True,
+            skutek=zgody.Skutek(wybor="to pytanie o samą zgodę, więc odpowiadasz na nie na karcie"),
             dla=lambda p: False,  # cel karty, nie narzędzie modelu
         )
     ]

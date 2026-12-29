@@ -1,4 +1,5 @@
 'use strict';
+require('./miejsce-testow');
 const test = require('node:test');
 const assert = require('node:assert');
 const fs = require('node:fs');
@@ -158,4 +159,29 @@ test('bezpiecznaNazwa: bez ścieżek, znaków sterujących i nazw zarezerwowanyc
   assert.strictEqual(p.bezpiecznaNazwa(''), 'plik');
   assert.strictEqual(p.bezpiecznaNazwa('a‮fdp.exe'), 'a_fdp.exe');
   assert.ok(p.bezpiecznaNazwa('x'.repeat(300) + '.pdf').length <= 120);
+});
+
+test('zerwane połączenie: kilka prób dokończenia, potem notatka z powodem zamiast ciszy', async () => {
+  const m = p.utworz({ katalog: katalog(), zegary: false, wznowPoMs: 1 });
+  const chwila = () => new Promise((r) => setTimeout(r, 10));
+  let wznowione = 0;
+  const it = plik();
+  it.canResume = () => true;
+  it.resume = () => wznowione++;
+  m.przyjmij(it, 'k1', 'https://firma.pl/faktury');
+  for (let i = 0; i < 3; i++) {
+    it.emit('updated', {}, 'interrupted');
+    it.emit('updated', {}, 'interrupted');
+    await chwila();
+  }
+  assert.strictEqual(wznowione, 3);
+  assert.deepStrictEqual(m.notatki(), []);
+  it.emit('updated', {}, 'interrupted');
+  assert.match(m.notatki()[0].powod, /zerwało się połączenie/);
+
+  const bez = plik();
+  bez.canResume = () => false;
+  m.przyjmij(bez, 'k1', 'https://firma.pl/faktury');
+  bez.emit('updated', {}, 'interrupted');
+  assert.strictEqual(m.notatki()[0].stan, 'przerwano');
 });

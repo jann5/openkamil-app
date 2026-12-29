@@ -15,6 +15,7 @@ import time
 from dataclasses import dataclass
 from pathlib import Path
 
+from openkamil import z_obrazu_dysku
 from openkamil.przegladarka.cdp import BladCDP, Polaczenie
 from openkamil.przegladarka.okno import PLIK_PORTU, BladPrzegladarki, Przegladarka, _Karta
 
@@ -125,6 +126,11 @@ class WlasnaPrzegladarka(Przegladarka):
             port, sciezka = (self.profil / PLIK_PORTU).read_text().split("\n")[:2]
             return f"ws://127.0.0.1:{int(port)}{sciezka.strip()}"
         except PermissionError as e:
+            if (krok := z_obrazu_dysku.krok()) is not None:
+                raise BladPrzegladarki(
+                    f"system nie pozwala sprawdzić, czy {self.program.aplikacja} przyjmuje połączenia. Człowiek robi "
+                    f"najpierw to: „{krok}” Potem wybierz ją jeszcze raz"
+                ) from e
             raise BladPrzegladarki(
                 f"system nie pozwala sprawdzić, czy {self.program.aplikacja} przyjmuje połączenia. Na Macu człowiek "
                 f"włącza to w Ustawieniach systemowych › Prywatność i ochrona › Pliki i foldery: przy programie, w "
@@ -152,8 +158,8 @@ class WlasnaPrzegladarka(Przegladarka):
         if isinstance(powod, TimeoutError):
             return (
                 f"{self.program.aplikacja} pyta człowieka o zgodę okienkiem na ekranie komputera, a on jeszcze nie "
-                "kliknął. Napisz mu jednym zdaniem, żeby kliknął w nim „Zezwalaj” i dał znać, i zakończ odpowiedź; potem "
-                "wybierz tę przeglądarkę jeszcze raz. Gdy jest daleko od komputera, zaproponuj swoją przeglądarkę"
+                "kliknął. Dokończ to, co od tego nie zależy, potem napisz mu jednym zdaniem, żeby kliknął w nim „Zezwalaj” "
+                "i dał znać, i zakończ odpowiedź; potem wybierz tę przeglądarkę jeszcze raz. Gdy jest daleko od komputera, zaproponuj swoją przeglądarkę"
             )
         if isinstance(powod, ConnectionRefusedError):  # plik został po zamkniętej przeglądarce
             return self._wylaczona()
@@ -197,7 +203,7 @@ class WlasnaPrzegladarka(Przegladarka):
             c, self._polaczenie = self._polaczenie, None
             sesje, self._sesje = self._sesje, {}
             for karta in sesje:
-                self.okienka.zamkniete(karta)
+                self._rozlaczona_karta(karta)
         if c is not None:
             c.zamknij()
 
@@ -230,13 +236,15 @@ class WlasnaPrzegladarka(Przegladarka):
         if m["method"] == "Target.detachedFromTarget":  # karta zamknięta albo człowiek przerwał sterowanie
             for karta in [k for k, s in self._sesje.items() if s == sesja]:
                 del self._sesje[karta]
-                self.okienka.zamkniete(karta)
+                self._rozlaczona_karta(karta)
             return None
         sesja = str(m.get("sessionId") or "")
         karta = next((k for k, s in self._sesje.items() if s == sesja), None)
         c = self._polaczenie
         if karta is None or c is None:
             return None
+        self.ladowanie.zdarzenie(karta, m)
+        self.pobrania.zdarzenie_karty(karta, m)
         return self.okienka.zdarzenie(karta, m, lambda: c.nadaj("Page.handleJavaScriptDialog", {"accept": True}, sesja))
 
     def _odbierz(self) -> None:
@@ -258,6 +266,8 @@ class WlasnaPrzegladarka(Przegladarka):
                 r = self.polecenie("Target.attachToTarget", {"targetId": karta, "flatten": True})
                 self._sesje[karta] = r["sessionId"]
                 self.polecenie("Page.enable", sesja=r["sessionId"])
+                for m, par in self._emulacja.get(karta, ()):
+                    self.polecenie(m, par, sesja=r["sessionId"])
             if not metoda:
                 return {}
             self._sprawdz_okienko(karta, metoda)

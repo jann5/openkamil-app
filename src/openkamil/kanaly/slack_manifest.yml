@@ -5,18 +5,18 @@ display_information:
   name: Kamil
   description: Pracownik AI Waszego zespołu. Darmowy, z jawnym kodem.
   long_description: |-
-    Kamil to pracownik AI, który dołącza do Waszego Slacka jak nowa osoba w zespole. Piszesz do niego w wiadomości prywatnej albo oznaczasz go na kanale, a on bierze zadanie i odpisuje w wątku z gotowym wynikiem.
+    Kamil to pracownik AI, który dołącza do Waszego Slacka jak nowa osoba w zespole. Piszesz do niego prywatnie albo oznaczasz go na kanale, a on odpisuje w wątku z gotowym wynikiem.
 
     Co robi na co dzień:
-    • zestawienia i podsumowania, na przykład lista nieopłaconych faktur z tego miesiąca,
-    • szkice maili, odpowiedzi i notatek,
-    • sprawdzanie informacji na stronach internetowych, kursów walut, cenników i przepisów,
-    • dalsza praca w tym samym wątku: pamięta, o czym była mowa, więc nie trzeba powtarzać kontekstu.
+    - zestawienia i podsumowania, np. lista nieopłaconych faktur,
+    - szkice maili, odpowiedzi i notatek,
+    - sprawdzanie stron, kursów walut, cen i przepisów,
+    - dalsza praca w tym samym wątku: pamięta, o czym była mowa.
 
     Jak pracuje:
-    • na komputerze osoby, która go podłączyła, i na jej koncie AI (Claude, ChatGPT albo Gemini),
-    • zanim cokolwiek wyśle albo zmieni, pokazuje szkic i czeka na zgodę,
-    • czyta tylko kanały, do których go dodacie (/invite @Kamil).
+    - na komputerze osoby, która go podłączyła, i na jej koncie AI (Claude, ChatGPT albo Gemini),
+    - robi to, o co prosicie, a o rzeczy, której nikt nie nazwał, najpierw pyta,
+    - czyta tylko kanały, na których jest: dodacie go (/invite @Kamil) albo każecie mu wejść na kanał publiczny.
 
     OpenKamil to darmowy program z jawnym kodem.
   background_color: "#1f2328"
@@ -48,14 +48,30 @@ features:
       description: Zleć coś Kamilowi, wynik dostaniesz prywatnie. Give Kamil a task, get the result privately.
       usage_hint: co zrobić / what to do
       should_escape: true
+    # Te same rzeczy co `/kamil usage`, `/kamil model` i `/kamil effort`, widoczne od razu po wpisaniu „/”.
+    # Nazwy = SKROTY w slack_zlec.py.
+    - command: /usage
+      description: Zużycie limitów AI Kamila. Kamil AI usage.
+      should_escape: true
+    - command: /model
+      description: Zmiana modelu AI Kamila. Change Kamil AI model.
+      usage_hint: opus 5.6
+      should_escape: true
+    - command: /effort
+      description: Jak długo Kamil ma myśleć. How hard Kamil thinks.
+      usage_hint: low, medium, high
+      should_escape: true
 oauth_config:
   scopes:
     bot:
       - app_mentions:read
       - channels:history
+      - channels:join # wejście na kanał publiczny, gdy ktoś o to prosi
+      - channels:manage # założenie kanału, ludzie, nazwa, temat i opis
       - channels:read
       - groups:history
       - groups:read
+      - groups:write # to samo na kanałach prywatnych, na których jest
       - im:history
       - mpim:history
       - mpim:read
@@ -64,7 +80,11 @@ oauth_config:
       - commands # „Oddaj Kamilowi” w menu wiadomości, „Zleć Kamilowi” i /kamil
       - files:read
       - files:write
+      - pins:read
+      - pins:write
+      - usergroups:read # kto jest w grupie, np. @marketing
       - users:read
+      - users:read.email # osoba po adresie e-mail
       - reactions:read
       - reactions:write
 settings:
@@ -73,6 +93,8 @@ settings:
       - app_home_opened
       - app_mention
       - app_uninstalled
+      - channel_left # Kamil usunięty z kanału: od razu zapomina, co stamtąd pamiętał
+      - group_left # to samo w kanale prywatnym
       - message.channels
       - message.groups
       - message.im

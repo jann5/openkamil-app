@@ -11,6 +11,7 @@ pomyli w stronę ostrożności, człowiek widzi zwykłą kartę i klika raz."""
 import html
 import re
 import unicodedata
+from collections.abc import Callable
 from dataclasses import dataclass
 
 # Dłuższa wiadomość to zwykle wklejony tekst: wtedy liczy się początek, bo tam stoi prośba.
@@ -105,6 +106,14 @@ def _scal(zakresy: list[tuple[int, int]]) -> list[tuple[int, int]]:
     return wynik
 
 
+def nazwy_bez_cudzyslowu(tekst: object, nazwa: Callable[[str], bool]) -> str:
+    """„Usuń „Raport””: w cudzysłowie stoi tylko nazwa rzeczy, więc to nadal słowa osoby. Inny cytat zostaje cytatem."""
+    t = str(tekst or "")
+    for w in _CUDZYSLOWY:
+        t = w.sub(lambda m: m[0][1:-1] if nazwa(m[0][1:-1]) else m[0], t)
+    return t
+
+
 def wlasne(tekst: str | None, *, cudzyslowy: bool = True) -> str:
     """Wiadomość bez cudzych fragmentów. `cudzyslowy=False`: zostaw też to, co osoba wpisała w cudzysłowie i w bloku
     kodu (tam bywa polecenie, które sama podaje do uruchomienia)."""
@@ -122,11 +131,11 @@ def wlasne(tekst: str | None, *, cudzyslowy: bool = True) -> str:
 # („nie do Jana, wyślij Oli”), poznajemy, że to osobna część. Polecenie spoza listy, samo w zdaniu, działa tak samo.
 _ROZKAZY = set(
     "wyslij przeslij przekaz napisz pisz zapisz wpisz dopisz odpisz wypisz odpowiedz usun wyczysc przenies przesun przeloz zrob "
-    "rob wstaw utworz tworz stworz zaloz otworz zmien popraw uzupelnij zamien zastap ustaw przydziel zapros umow odrzuc "
+    "rob wstaw utworz tworz stworz zaloz otworz zmien popraw uzupelnij zamien zastap ustaw przydziel rozdziel zlec powierz zapros umow odrzuc "
     "zatwierdz potwierdz daj podaj zaplac oplac kup zamow uruchom odpal wlacz wylacz lec jedz pusc wystaw zglos przywroc "
     "zostaw uzyj polec "
     "send reply forward delete remove add write publish post move create update change edit save make run book schedule "
-    "cancel invite share upload mark close open submit pay buy order set fix merge assign archive rename replace email "
+    "cancel invite share upload mark close open submit pay buy order set fix merge assign delegate archive rename replace email "
     "message tell notify remind attach proceed ahead".split()
 )
 _KSZTALT = re.compile(r"\w{2,}(?:[iyau]j|cz|uc|iesc|pros|dz)$")  # podeślij, zapytaj, dołącz, podrzuć, umieść, poproś
@@ -176,6 +185,7 @@ _WSTRZYMUJE = set("czekaj poczekaj zaczekaj wstrzymaj zatrzymaj stop wait hold w
 _WTRACENIA = set("od razu jeszcze teraz juz dzis dzisiaj mi mu jej im go ich ja je to tego wiecej sam sama yet".split())
 _LACZY = set("i oraz a potem wiec and then und et y e ta".split())
 _ALBO = set("lub albo ani czy or nor oder ou".split())
+_DO_KOGO = set("do dla od u o dzieki".split())  # „do Ani”: imię, a nie „ani”
 _PRZECIWNE = set("ale tylko lecz but only sondern aber mais pero".split())
 _PODRZEDNE = set("ze zeby zebys zebyscie zebym aby abys that dass que".split())
 _WARUNEK = set("jak kiedy gdy jesli jezeli when if once wenn si cuando quand".split())
@@ -243,6 +253,12 @@ def _wyrazy(tekst: str | None, *, cytat: bool = False) -> tuple[list[Wyraz], set
             zdanie += 1
         if wynik and _GRANICA.search(odstep):
             czesc, spojnik = czesc + 1, False
+        elif (
+            slowo == "ani"
+            and wynik
+            and (wynik[-1].tekst in _DO_KOGO or m.group() == "Ani" and wynik[-1].zdanie == zdanie)
+        ):
+            pass  # imię w środku zdania
         elif wynik and slowo in _LACZY | _ALBO | _PRZECIWNE and wynik[-1].tekst not in _LACZY | _ALBO | _PRZECIWNE:
             czesc, spojnik = czesc + 1, True
         wynik.append(Wyraz(slowo, not any(a <= m.start() < b for a, b in cudze), czesc, zdanie, spojnik))
@@ -267,6 +283,8 @@ def _zakaz(s: list[str], cytat_od: int, polskie: bool) -> bool:
     """Czy część zdania czegoś zabrania. `cytat_od`: miejsce, od którego model przepisał słowa zgody."""
     for n, x in enumerate(s):
         po = s[n + 1] if n + 1 < len(s) else ""
+        if x == "ani" and n and s[n - 1] in _DO_KOGO:
+            continue
         if po in _NIE_ZAKAZ or _bez_podgladu(s, n):
             continue
         if x in _BEZ and (n == 0 or n == cytat_od - 1):

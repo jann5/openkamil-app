@@ -54,7 +54,7 @@ def popros(p: narzedzia.Praca, kiedy: str = "2026-12-17 08:00", nazwa: str = "po
 def umow(p: narzedzia.Praca | None = None, **kw) -> int:
     """Mail na jutro o 8, zatwierdzony kartą. Zwraca numer w Zaplanowanych."""
     p = p or praca()
-    popros(p, najpierw_pokaz=True, **kw)
+    popros(p, najpierw_pokaz=p.slowa[0], **kw)
     r = szkice.zatwierdz(p.szkice[-1], JA)
     assert r.ok, r.tekst
     return zaplanowane()[-1].id
@@ -77,7 +77,7 @@ def jedno() -> Rutyna:
 
 def test_karta_mowi_kiedy_zgoda_nic_nie_wysyla_a_o_porze_idzie_raz(biuro, wyslane):  # noqa: F811
     p = praca()
-    popros(p, najpierw_pokaz=True)
+    popros(p, najpierw_pokaz=p.slowa[0])
     sz = szkice.szkic(p.szkice[0])
     assert sz.podglad.startswith("Wyjdzie: ")
     assert "17" in sz.podglad.splitlines()[0] and "8:00" in sz.podglad.splitlines()[0]
@@ -120,7 +120,7 @@ def test_godzina_wymyslona_przez_model_czeka_na_karcie(biuro, wyslane):  # noqa:
 
 def test_bez_pola_idzie_od_razu(biuro, wyslane):  # noqa: F811
     p = praca()
-    narzedzia.wywolaj(p, "poczta_wyslij", {**MAIL, narzedzia.POKAZ: True})
+    narzedzia.wywolaj(p, "poczta_wyslij", {**MAIL, narzedzia.POKAZ: p.slowa[0]})
     assert szkice.zatwierdz(p.szkice[0], JA).ok
     assert len(wyslane) == 1 and zaplanowane() == []
 
@@ -240,14 +240,14 @@ def test_nie_wiadomo_czy_doszlo_bez_karty_ktora_wyslalaby_drugi_raz(biuro, monke
 
 def test_klikniecie_chwile_po_porze_wysyla_od_razu_a_po_godzinach_nie(biuro, wyslane):  # noqa: F811
     p = praca()
-    popros(p, najpierw_pokaz=True)
+    popros(p, najpierw_pokaz=p.slowa[0])
     biuro.zegar.teraz = JUTRO_8 + timedelta(minutes=30)
     r = szkice.zatwierdz(p.szkice[0], JA)
     assert r.ok and "pora już minęła" in r.tekst and len(wyslane) == 1 and zaplanowane() == []
 
     q = praca()
     biuro.zegar.teraz = START
-    popros(q, najpierw_pokaz=True, tresc="Dzień dobry, druga sprawa.")
+    popros(q, najpierw_pokaz=q.slowa[0], tresc="Dzień dobry, druga sprawa.")
     biuro.zegar.teraz = JUTRO_8 + timedelta(hours=5)
     r = szkice.zatwierdz(q.szkice[0], JA)
     assert not r.ok and "wyślij teraz" in r.tekst and len(wyslane) == 1
@@ -302,6 +302,7 @@ def seria(p: narzedzia.Praca, **pola) -> str:
     return popros(p, nazwa="poczta_seria", dane={"kolumny": KOLUMNY, "wiersze": TROJE}, **PROSTY, **pola)
 
 
+@pytest.mark.usefixtures("najpierw_karta")
 def test_seria_maili_o_porze_to_jedna_pozycja_i_kazdy_dostaje_swoje(biuro, wyslane):  # noqa: F811
     p = praca("Wyślij wszystkim rozliczenia jutro o 8")
     seria(p)
@@ -313,6 +314,7 @@ def test_seria_maili_o_porze_to_jedna_pozycja_i_kazdy_dostaje_swoje(biuro, wysla
     assert len(biuro.napisal()) == 1
 
 
+@pytest.mark.usefixtures("najpierw_karta")
 def test_seria_przerwana_w_polowie_bez_sieci_nie_powtarza_wyslanych(biuro, wyslane, monkeypatch):  # noqa: F811
     p = praca("Wyślij wszystkim rozliczenia jutro o 8")
     seria(p)
@@ -333,8 +335,8 @@ def test_seria_przerwana_w_polowie_bez_sieci_nie_powtarza_wyslanych(biuro, wysla
 
 def test_dwa_maile_na_rozne_pory_na_jednej_karcie_kazdy_ma_swoja(biuro, wyslane):  # noqa: F811
     p = praca("Napisz do ali@test.local i do olka@test.local, pierwszy wyślij od razu, drugi jutro o 8")
-    narzedzia.wywolaj(p, "poczta_wyslij", {**MAIL, narzedzia.POKAZ: True})
-    popros(p, najpierw_pokaz=True, do="olka@test.local")
+    narzedzia.wywolaj(p, "poczta_wyslij", {**MAIL, narzedzia.POKAZ: p.slowa[0]})
+    popros(p, najpierw_pokaz=p.slowa[0], do="olka@test.local")
     for id_ in dict.fromkeys(p.szkice):
         assert szkice.zatwierdz(id_, JA).ok
     assert [x[0] for x in wyslane] == ["ali@test.local"] and len(zaplanowane()) == 1
@@ -397,7 +399,7 @@ def test_zalacznik_czeka_razem_z_mailem(biuro, wyslane, monkeypatch):  # noqa: F
     p = praca("Wyślij ali@test.local umowę za rok w styczniu")
     p.wejscie = p.katalog_wynikow()
     (p.wejscie / "umowa.txt").write_text("treść umowy")
-    popros(p, "2027-11-02 08:00", najpierw_pokaz=True, zalaczniki=["umowa.txt"])
+    popros(p, "2027-11-02 08:00", najpierw_pokaz=p.slowa[0], zalaczniki=["umowa.txt"])
     assert szkice.zatwierdz(p.szkice[0], JA).ok
     kopie = [x for x in wysylka_pozniej.trzymane() if x.name == "umowa.txt"]
     assert kopie
@@ -419,7 +421,7 @@ def test_niepewne_sprzatanie_niczego_nie_usuwa(biuro, tmp_path, monkeypatch):
 
 def test_po_angielsku_bez_polskiego_zdania(biuro, wyslane):  # noqa: F811
     p = praca("Email ali@test.local that the meeting is on Friday, send it tomorrow at 8 am")
-    popros(p, najpierw_pokaz=True)
+    popros(p, najpierw_pokaz=p.slowa[0])
     r = szkice.zatwierdz(p.szkice[0], JA)
     assert r.ok and "Scheduled" in r.tekst and "Zaplanowane, " not in r.tekst
     biuro.o(JUTRO_8)
@@ -430,7 +432,9 @@ def test_z_okna_aplikacji_na_slacka(biuro, slack):  # noqa: F811
     biuro.k.zarejestruj(Rozmowa(KanalAplikacji(), biuro.wykonawca))
     slowa = "Napisz na #marketing jutro o 8, że kino plenerowe w piątek o 20"
     p = narzedzia.Praca(Gdzie(WLASCICIEL, "aplikacja", prywatna=True), kto=WLASCICIEL, aplikacja="z1", slowa=(slowa,))
-    popros(p, nazwa="slack_napisz", kanal="#marketing", tekst="Kino plenerowe w piątek o 20.", najpierw_pokaz=True)
+    popros(
+        p, nazwa="slack_napisz", kanal="#marketing", tekst="Kino plenerowe w piątek o 20.", najpierw_pokaz=p.slowa[0]
+    )
     assert szkice.zatwierdz(p.szkice[0], p.zlecajacy).ok and slack.wpisy == []
     biuro.o(JUTRO_8)
     assert [t for _, t in slack.wpisy] == ["Kino plenerowe w piątek o 20."]
@@ -446,6 +450,7 @@ def test_okno_wie_ze_to_wysylka_a_lista_nie_ma_sekretow(biuro):
     assert set(json.loads(jedno().warunek)) >= {"narzedzie", "argumenty", "podglad"}
 
 
+@pytest.mark.usefixtures("najpierw_karta")
 def test_zgoda_na_pozniej_nie_udaje_wyslanego_w_nastepnej_serii(biuro):
     p = praca("Wyślij wszystkim rozliczenia jutro o 8")
     seria(p)

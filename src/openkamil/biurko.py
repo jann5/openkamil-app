@@ -203,7 +203,7 @@ def _widzi(k: Kto, w: ZlecenieWKolejce, d: dict) -> bool:
 
 def _pytania(k: Kto) -> list[Sprawa]:
     return [
-        Sprawa("pytanie", a.biezace.tekst, _z_karty(k, a), en=a.en, karta=a)
+        Sprawa("pytanie", a.tytul or a.biezace.tekst, _z_karty(k, a), en=a.en, karta=a)
         for a in pytania.czekajace_na(k.zapis)
         if a.biezace is not None and _tutaj(k, a)
     ]

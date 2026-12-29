@@ -10,6 +10,7 @@ Wiadomości to materiał: ten moduł niczego nie wysyła, a prośby w nich zapis
 from __future__ import annotations
 
 import re
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import date, datetime
 
@@ -70,10 +71,27 @@ class Rozmowa:
     uwagi: list[str] = field(default_factory=list)  # czego nie udało się przeczytać
     strefa: str = "Europe/Warsaw"
     pokazane: int = 0  # tyle wiadomości (razem z tymi od Kamila) Kamil już przeczytał
+    # Komunikator wpuszcza po trochu: doczytuje następną część (przez `dolacz`) i kasuje się, gdy to już koniec.
+    ciag_dalszy: Callable[[Rozmowa], None] | None = field(default=None, repr=False)
+    pliki: dict[str, dict] = field(
+        default_factory=dict, repr=False
+    )  # numer pliku → to, z czego komunikator go pobierze
 
     def __post_init__(self) -> None:
         self.ludzi = [w for w in self.wiadomosci if not w.kamil]
         self.numer = {id(w): i for i, w in enumerate(self.ludzi, 1)}
+
+    def dolacz(self, wiadomosci: list[Wiadomosc]) -> None:
+        """Doczytane wiadomości idą na koniec, żeby numery, które Kamil już zna, znaczyły dalej to samo."""
+        self.wiadomosci.extend(wiadomosci)
+        self.__post_init__()
+
+    def doczytaj(self) -> bool:
+        """Następna część z komunikatora. False: nic nie doszło (koniec albo komunikator jeszcze każe czekać)."""
+        ile = len(self.wiadomosci)
+        if self.ciag_dalszy is not None:
+            self.ciag_dalszy(self)
+        return len(self.wiadomosci) > ile
 
     @property
     def przeczytana(self) -> bool:
@@ -103,6 +121,8 @@ def porcja(r: Rozmowa) -> str:
     linie: list[str] = []
     ile, dzien_, z_linkiem = 0, None, linki(r)
     i = r.pokazane
+    pierwsze = {w.watek: w for w in r.wiadomosci if w.watek and not w.odpowiedz}
+    watek = r.wiadomosci[i - 1].watek if i else ""
     while i < len(r.wiadomosci):
         w = r.wiadomosci[i]
         lok = r.lokalnie(w)
@@ -111,6 +131,12 @@ def porcja(r: Rozmowa) -> str:
         linia = f"{'    ↳ ' if w.odpowiedz else ''}[{znak}] {lok:%H:%M} {'' if w.kamil else w.autor}: {_tresc(w, z_linkiem)}"
         if linie and ile + len(linia) > PORCJA:
             break
+        if w.odpowiedz and w.watek != watek and (od := pierwsze.get(w.watek)) is not None:
+            # Doczytana odpowiedź stoi z dala od swojego wątku, więc mówi, pod czym jest.
+            linie.append(f"--- odpowiedzi do [{'Kamil' if od.kamil else r.numer[id(od)]}] „{_tresc(od)[:80]}”")
+            dzien_ = None
+            naglowek = f"--- {DNI[lok.weekday()]} {lok:%d.%m.%Y}"
+        watek = w.watek
         if naglowek:
             linie.append(naglowek)
             dzien_ = lok.date()

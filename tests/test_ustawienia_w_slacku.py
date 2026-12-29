@@ -5,13 +5,15 @@ import json
 import time
 
 import pytest
+import yaml
 
 from openkamil import jezyk_wybrany, narzedzia, nowosci, oddaj, ustawienia_osoby, zgody
 from openkamil.ai import komunikatory, logowanie
 from openkamil.config import ustawienia
-from openkamil.kanaly import slack_biurko, slack_ustawienia
+from openkamil.kanaly import slack_biurko, slack_ustawienia, slack_zlec
 from openkamil.narzedzia import Praca
 from openkamil.pamiec import BladPamieci, Gdzie
+from openkamil.podlaczenie import MANIFEST
 from openkamil.zespol import Zespol
 
 from .atrapa_slacka import ANIA, BARTEK, ZESPOL
@@ -45,6 +47,12 @@ class Usluga:
         nazwy = {"claude": "Claude", "chatgpt": "ChatGPT"}
         return [{"dostawca": d, "konto": "moje", "nazwa": nazwy[d], "zalogowany": True} for d in self.polaczone]
 
+    def limity(self):
+        time.sleep(self.czekaj)
+        okna = [{"nazwa": "5h", "procent": 23, "reset": 1798200000}, {"nazwa": "tydzien", "procent": 61, "reset": None}]
+        limit = {"claude": {"okna": okna, "plan": None, "odczytano": 1}}
+        return [{"dostawca": d, "konto": "moje", "limit": limit.get(d)} for d in self.polaczone]
+
     def konto_do_pracy(self, dostawca=None, konto=None):
         d = dostawca or (self.polaczone[0] if self.polaczone else None)
         return (d, None, type("K", (), {"account_id": "moje"})()) if d in self.polaczone else None
@@ -59,7 +67,8 @@ class Usluga:
         return {"claude": ("claude-sonnet-5-6", "medium"), "chatgpt": ("gpt-9", "medium")}[dostawca]
 
     def ustawienia_pracy(self, dostawca, konto, model, wysilek):  # noqa: ARG002
-        m = next(m for m in self.MODELE[dostawca] if m["slug"] == model)
+        szukany = model or self.zalecane(dostawca, konto)[0]
+        m = next(m for m in self.MODELE[dostawca] if m["slug"] == szukany)
         return model, wysilek if any(w["id"] == wysilek for w in m["wysilki"]) else None
 
 
@@ -162,6 +171,78 @@ def test_sama_nazwa_pokazuje_liste_z_prawdziwymi_nazwami(s, tylko_dla_niej):  # 
     assert "Model: Haiku 5.5." in tylko_dla_niej[0][1]
 
 
+# --- /usage, /model, /effort --------------------------------------------------------------------------------------------
+def test_skroty_sa_w_manifescie_i_kazdy_cos_znaczy():
+    m = yaml.safe_load(MANIFEST.read_text(encoding="utf-8"))["features"]["slash_commands"]
+    assert [k["command"] for k in m] == [slack_zlec.KOMENDA, *slack_zlec.SKROTY]
+    for nazwa in slack_zlec.SKROTY:
+        assert ustawienia_osoby.pyta_o_zuzycie(nazwa[1:]) or ustawienia_osoby.z_nazwy(nazwa[1:], "").ustawienie
+
+
+def test_model_i_effort_jako_osobne_komendy(s, tylko_dla_niej):  # noqa: F811
+    komenda(s, "opus 5.6", nazwa="/model")
+    komenda(s, "high", nazwa="/effort")
+    assert (zapis().wybor.model, zapis().wybor.wysilek) == ("claude-opus-5-6", "high")
+    assert "Model: Opus 5.6." in tylko_dla_niej[0][1] and "Thinking: high." in tylko_dla_niej[1][1]
+    assert not s.zlecenia and not s.klient.wyslane() and not okna(s)
+    komenda(s, nazwa="/model")
+    assert set(pola(okno(s))) == {"model"}
+    komenda(s, nazwa="/effort")
+    assert set(pola(okno(s))) == {"thinking"}
+
+
+@pytest.mark.parametrize("wpis", ["stop", "gemini 99", "umowy najmu dla nowego klienta z Krakowa"])
+def test_osobna_komenda_nigdy_nie_zleca_ani_nie_zatrzymuje_pracy(s, tylko_dla_niej, wpis):  # noqa: F811
+    komenda(s, wpis, nazwa="/model")
+    v = okno(s)
+    assert "model" in pola(v) and wpis in cale(v) and slack_ustawienia.AKCJA_ZLEC not in cale(v)
+    assert not s.zlecenia and zapis() is None and not tylko_dla_niej
+
+
+@pytest.mark.parametrize(
+    ("nazwa", "wpis"), [("/usage", ""), ("/usage", "claude"), ("/kamil", "usage"), ("/kamil", "Zużycie")]
+)
+def test_zuzycie_widzi_tylko_wlasciciel_konta(s, tylko_dla_niej, nazwa, wpis):  # noqa: F811
+    komenda(s, wpis, nazwa=nazwa)
+    ((_, tekst),) = tylko_dla_niej
+    assert "Claude (tu pracuje Kamil): 5 godzin: 23%, odnowi się <!date^1798200000^" in tekst
+    assert "tydzień: 61%" in tekst and "ChatGPT: zużycie nieznane" in tekst
+    komenda(s, wpis, nazwa=nazwa, kto=BARTEK, nr="TR2")
+    assert "%" not in tylko_dla_niej[1][1] and f"<@{ANIA}>" in tylko_dla_niej[1][1]
+    assert not s.zlecenia and not okna(s)
+
+
+def test_zuzycie_po_angielsku_bez_konta_i_gdy_dostawca_zawiedzie(s, usluga, tylko_dla_niej, monkeypatch):  # noqa: F811
+    jezyk_wybrany.ustaw(f"slack:{ZESPOL}:{ANIA}", jezyk_wybrany.ANGIELSKI)
+    komenda(s, nazwa="/usage")
+    assert "5 hours: 23%, resets" in tylko_dla_niej[0][1] and "week: 61%" in tylko_dla_niej[0][1]
+    monkeypatch.setattr(usluga, "limity", lambda: 1 / 0)
+    komenda(s, nazwa="/usage", nr="TR2")
+    assert tylko_dla_niej[1][1].startswith("I couldn’t check your usage")
+    usluga.polaczone = []
+    ustawienia_osoby.zapomnij()
+    komenda(s, nazwa="/usage", nr="TR3")
+    assert tylko_dla_niej[2][1].startswith("No AI account is connected")
+
+
+def test_wolne_zuzycie_wchodzi_do_okna(s, usluga, monkeypatch):
+    monkeypatch.setattr(slack_ustawienia, "NA_OKNO_S", 0.02)
+    usluga.czekaj = 0.1
+    stara = s.klient.odpowiedz
+    monkeypatch.setattr(
+        s.klient, "odpowiedz", lambda m, a: {**stara(m, a), **({"view": {"id": "V9"}} if m == "views.open" else {})}
+    )
+    komenda(s, nazwa="/usage")
+    assert "Sprawdzam zużycie" in cale(okno(s))
+    zmiany = [a["view"] for n, a in s.klient.wywolania if n == "views.update"]
+    assert "61%" in cale(zmiany[-1])
+
+
+def test_zuzycie_pradu_to_zwykle_zlecenie(s):
+    komenda(s, "zużycie prądu w listopadzie")
+    assert [z.tekst for z in s.zlecenia] == ["zużycie prądu w listopadzie"]
+
+
 @pytest.mark.parametrize("wpis", ["model gemini 99", "model gpt"])
 def test_zly_albo_niepelny_wpis_otwiera_wybor(s, tylko_dla_niej, wpis):  # noqa: F811
     komenda(s, wpis)
@@ -200,7 +281,7 @@ def test_thinking_limit_i_emotka(s, tylko_dla_niej):  # noqa: F811
     komenda(s, "emotka 🦾", nr="3")
     z = zapis()
     assert (z.wybor.model, z.wybor.wysilek, z.limit, z.zapasowe.dostawca) == (
-        "claude-sonnet-5-6",
+        None,  # modelu nikt nie wybierał: zostaje zalecany
         "high",
         "zapasowe",
         "chatgpt",
@@ -222,7 +303,10 @@ def test_jezyk_kazdy_zmienia_swoj_i_odpowiedz_jest_juz_w_nowym(s, tylko_dla_niej
 
 def test_to_samo_co_jest_mowi_ze_juz_tak_jest(s, tylko_dla_niej):  # noqa: F811
     komenda(s, "model sonnet")
-    assert "tak już jest" in tylko_dla_niej[0][1] and zapis() is None
+    assert "tak już jest" in tylko_dla_niej[0][1]
+    assert zapis().wybor.model == "claude-sonnet-5-6"  # poprosiła wprost, więc to jej wybór, a nie domyślny
+    komenda(s, "thinking high", nr="2")
+    assert zapis().wybor.model == "claude-sonnet-5-6"
 
 
 # --- okno -------------------------------------------------------------------------------------------------------------
@@ -267,7 +351,8 @@ def test_zmiana_ai_w_oknie_pokazuje_jego_modele(s):
     ]
     assert zapis() is None  # dopiero „Zapisz” coś zmienia
     zapisz_okno(s, nowy, ai="ChatGPT", thinking="xhigh")
-    assert (zapis().wybor.dostawca, zapis().wybor.model, zapis().wybor.wysilek) == ("chatgpt", "gpt-9", "xhigh")
+    # Modelu nikt nie wskazał, więc zapis mówi „zalecany”, a nie „wybór człowieka”.
+    assert (zapis().wybor.dostawca, zapis().wybor.model, zapis().wybor.wysilek) == ("chatgpt", None, "xhigh")
 
 
 def test_wolne_konta_ai_najpierw_otwieraja_okno(s, usluga, monkeypatch):
@@ -356,6 +441,11 @@ def test_narzedzie_jest_z_tego_samego_spisu(s):
     with pytest.raises(BladPamieci, match=ANIA):
         _wykonaj({"ustawienie": "model", "wartosc": "Haiku 5.5"}, BARTEK)
     assert zapis().wybor.model == "claude-opus-5-6"
+
+
+def test_narzedzie_podaje_zuzycie_tylko_wlascicielowi(s):
+    assert "5 godzin: 23%, odnowi się" in _wykonaj({"ustawienie": "zużycie"})
+    assert "%" not in _wykonaj({"ustawienie": "usage"}, BARTEK)
 
 
 def test_narzedzie_nie_wylacza_pytania_o_zgode(s):

@@ -7,11 +7,11 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from openkamil import dla_zespolu, karta_listy, seria, specjalisci
+from openkamil import dla_zespolu, karta_listy, seria, specjalisci, szkice, zgody
 from openkamil.db import sesja
 from openkamil.db.modele import Specjalista
 from openkamil.jezyk_okna import z_przekladem
-from openkamil.karta_listy import EN, STAD, ZESPOL
+from openkamil.karta_listy import STAD, ZESPOL
 from openkamil.pamiec import BladPamieci
 from openkamil.szkice import Podglad
 from openkamil.zgoda_dostawcy import jest_czlowiek
@@ -57,7 +57,11 @@ def _blad(tekst: tuple[str, str], n: str = "") -> BladPamieci:
     return BladPamieci(z_przekladem(*(t.format(n=n) for t in tekst)))
 
 
-def _podglad(x: specjalisci.Widok, en: bool) -> Podglad:
+def _podglad(x: specjalisci.Widok) -> Podglad:
+    return szkice.w_obu(lambda en: _w_jednym(x, en))
+
+
+def _w_jednym(x: specjalisci.Widok, en: bool) -> Podglad:
     tresc = "\n".join(t for t in (x.rola, x.instrukcja, *(f"- {w}" for w in x.wiedza)) if t)
     if len(tresc) > MAX_TRESCI:
         tresc = f"{tresc[:MAX_TRESCI].rstrip()}…"
@@ -88,7 +92,7 @@ def zapytaj(p: Praca, x: specjalisci.Widok) -> str:
         )
     if _zajeta(p.gdzie, x):
         return f"{stan}, bo zespół ma już innego o tej nazwie. Zapytaj osobę, jak nazwać tego (nowa_nazwa)."
-    karta_listy.wystaw(p, NAZWA, "specjalista", x, _podglad(x, p.en), _BEZ_ZMIAN[x.zakres][p.en].format(n=x.nazwa))
+    karta_listy.wystaw(p, NAZWA, "specjalista", x, _podglad(x), _BEZ_ZMIAN[x.zakres][p.en].format(n=x.nazwa))
     return (
         f"{stan}. Pod Twoją odpowiedzią stoi karta z pytaniem, czy ma być dla całego zespołu, i dwoma przyciskami. "
         "Kliknięcie zmieni to od razu. Powiedz jednym zdaniem, że wystarczy kliknąć. Nie pytaj o to sam i nie proś o "
@@ -114,14 +118,14 @@ def _wykonaj(p: Praca, a: dict) -> str:
         if _zajeta(p.gdzie, x):
             raise _blad(_ZAJETA, x.nazwa)
         specjalisci.zapisz(p.gdzie, p.miejsce, x, x.nazwa, zakres=ZESPOL)
-    return _ZROBIONE[bool(a.get(EN))].format(n=x.nazwa)
+    return z_przekladem(*(t.format(n=x.nazwa) for t in _ZROBIONE))
 
 
 def _podglad_z_bazy(p: Praca, a: dict) -> Podglad:
     x = _z_karty(a)
     if x.zakres not in _TERAZ:
         raise _blad(_NIE_MA)
-    return _podglad(x, p.en)
+    return _podglad(x)
 
 
 def narzedzia() -> list[Narzedzie]:
@@ -136,6 +140,7 @@ def narzedzia() -> list[Narzedzie]:
             w_katalogu=True,
             podglad=_podglad_z_bazy,
             tylko_karta=True,
+            skutek=zgody.Skutek(wybor="kto to zobaczy, wybierasz na karcie"),
             wraca=False,  # kliknięcie jest już wynikiem
             dla=lambda p: False,  # cel karty, nie narzędzie modelu
         )

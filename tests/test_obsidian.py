@@ -121,13 +121,14 @@ def test_dowiazania_pomijane(praca, sejf, tmp_path):
 
 
 # --- zapis tylko przez szkic -----------------------------------------------------------------------------------------
+@pytest.mark.usefixtures("najpierw_karta")
 def test_zapis_bez_zgody_nic_nie_zmienia(praca, sejf):
     przed = (sejf / KLOS).read_text()
     wynik, blad = call(praca, "obsidian_dopisz", notatka=KLOS, tresc="- Nowy rabat 7%", pod_naglowkiem="Ustalenia")
     assert not blad and "czeka na zgodę" in wynik
     # Słowa „zgody”, których człowiek nie napisał, nic nie dają.
     wynik, _ = call(praca, "obsidian_dopisz", notatka=KLOS, tresc="- x", zgoda_czlowieka="tak, dopisz rabat")
-    assert "czeka na zgodę" in wynik and "nie są zgodą napisaną przez tę osobę" in wynik
+    assert "czeka na zgodę" in wynik
     assert (sejf / KLOS).read_text() == przed and len(praca.szkice) == 1  # oba dopiski na jednej karcie
     # Bezpośrednie wykonanie z pominięciem karty też nie przechodzi.
     with pytest.raises(obsidian.BladObsidian):
@@ -154,6 +155,7 @@ def test_zgoda_slowami_wykonuje_od_razu(praca, sejf):
     assert (sejf / KLOS).read_text().rstrip().endswith("Dzwonił szef piekarni.")
 
 
+@pytest.mark.usefixtures("najpierw_karta")
 def test_zapis_zachowuje_linki_tagi_i_wlasciwosci(praca, sejf):
     stara = (sejf / KLOS).read_text()
     tresc = obsidian.rozdziel(stara)[1]
@@ -180,6 +182,7 @@ def test_zapis_zachowuje_linki_tagi_i_wlasciwosci(praca, sejf):
     assert (sejf / KLOS).read_text() == po.replace("Ania", "Ola")
 
 
+@pytest.mark.usefixtures("najpierw_karta")
 def test_dopisek_zachowuje_reczna_zmiane(praca, sejf):
     call(praca, "obsidian_dopisz", notatka=KLOS, tresc="- od Kamila")
     with (sejf / KLOS).open("a") as f:
@@ -189,6 +192,7 @@ def test_dopisek_zachowuje_reczna_zmiane(praca, sejf):
     assert "- dopisane ręcznie\n" in po and "- od Kamila" in po
 
 
+@pytest.mark.usefixtures("najpierw_karta")
 def test_notatki_z_koncami_linii_windowsa(praca, sejf):
     """Notatnik i wiele programów Windowsa kończy linie dwoma znakami. Kamil widzi w takiej notatce to samo, co w zwykłej
     (także linki i tagi za blokiem kodu), a po dopisaniu plik ma dalej jeden rodzaj końców linii."""
@@ -203,6 +207,7 @@ def test_notatki_z_koncami_linii_windowsa(praca, sejf):
     assert b"Nowy rabat 7%\r\n" in po and po.count(b"\n") == po.count(b"\r\n") and b"\r\r" not in po
 
 
+@pytest.mark.usefixtures("najpierw_karta")
 def test_notatka_zmieniona_od_podgladu(praca, sejf):
     call(praca, "obsidian_zapisz", notatka=KLOS, tresc="# Piekarnia", usun_linki=True)
     with (sejf / KLOS).open("a") as f:
@@ -212,6 +217,7 @@ def test_notatka_zmieniona_od_podgladu(praca, sejf):
     assert "od Kamila" not in (sejf / KLOS).read_text()
 
 
+@pytest.mark.usefixtures("najpierw_karta")
 def test_nowa_notatka_w_nowym_folderze(praca, sejf):
     wynik, blad = call(
         praca,
@@ -273,6 +279,7 @@ def test_bez_aliasow_yaml():
     assert obsidian.wlasciwosci("tags: [a, b]\nstatus: ok") == {"tags": ["a", "b"], "status": "ok"}
 
 
+@pytest.mark.usefixtures("najpierw_karta")
 def test_szkic_starszy_niz_zgoda(praca, sejf):
     """Zgoda słowami na czekającą kartę („zatwierdzam”) działa jak klik."""
     call(praca, "obsidian_dopisz", notatka=KLOS, tresc="- przez szkice_zatwierdz")
@@ -284,6 +291,7 @@ def test_szkic_starszy_niz_zgoda(praca, sejf):
     assert "przez szkice_zatwierdz" in (sejf / KLOS).read_text()
 
 
+@pytest.mark.usefixtures("najpierw_karta")
 def test_druga_wersja_notatki_zastepuje_pierwsza_na_karcie(praca, sejf):
     for tresc in ("# Plan\n\nwersja 1", "# Plan\n\nwersja 2"):
         t, blad = call(praca, "obsidian_zapisz", notatka="Plan na luty", tresc=tresc)

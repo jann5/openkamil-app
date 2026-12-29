@@ -25,7 +25,7 @@ from urllib.parse import unquote
 
 import yaml
 
-from openkamil import czego_brakuje, karta_zbiorcza
+from openkamil import czego_brakuje, czekanie_na_system, karta_zbiorcza, zgody
 from openkamil.config import ustawienia
 from openkamil.dysk import przenies_bez_nadpisania
 from openkamil.jezyk_okna import dwa
@@ -119,7 +119,10 @@ def odlacz() -> bool:
 
 
 def stan(s: Sejf) -> dict:
-    """Dla okna aplikacji: ile notatek widzi Kamil i czy to wygląda na sejf Obsidian."""
+    """Dla okna aplikacji: ile notatek widzi Kamil (None: macOS go jeszcze nie wpuścił) i czy to sejf Obsidian."""
+    if not czekanie_na_system.wpuszcza(s.folder):
+        jest = czekanie_na_system.moze_byc((s.folder / ".obsidian").is_dir)
+        return {"folder": str(s.folder), "zespol": s.zespol, "notatek": None, "sejf_obsidian": jest}
     ile = 0
     for _ in _pliki_md(s.folder):
         ile += 1
@@ -387,6 +390,7 @@ class Indeks:
 
 
 def indeks(root: Path) -> Indeks:
+    czekanie_na_system.wejdz(root)
     notatki: dict[str, Notatka] = {}
     ile = 0
     widziane = set()
@@ -420,6 +424,7 @@ def _sejf_dla(p: Praca, *, zmiana: bool = False) -> Sejf:
         )
     if not (_moze_zmieniac(p) if zmiana else _moze_czytac(p)):
         raise BladObsidian("Notatki Obsidian są dostępne tylko dla właściciela.")
+    czekanie_na_system.wejdz(s.folder)
     return s
 
 
@@ -669,6 +674,9 @@ def podglad_zapisu(p: Praca, a: dict) -> Podglad:
             "o to prosi (usun_linki: true)."
         )
     a["_sciezka"], a["_stan"] = rel, _skrot(stary)
+    zostaje = set(nowy.splitlines())
+    ubywa = [x for x in (stary or "").splitlines() if x.strip() and x not in zostaje]
+    a["_ubywa"] = len(ubywa) > max(3, len((stary or "").splitlines()) // 2)
     if stary is None:
         return Podglad("Utworzyć notatkę w Obsidianie?", dwa("Nowa notatka: {}\n\n{}", rel, nowy))
     if stary == nowy:
@@ -677,6 +685,13 @@ def podglad_zapisu(p: Praca, a: dict) -> Podglad:
     if bez_linkow or bez_tagow:
         uwagi = dwa("\nUsunie {}\n", ", ".join([*(f"[[{x}]]" for x in bez_linkow), *(f"#{x}" for x in bez_tagow)]))
     return Podglad("Zmienić notatkę w Obsidianie?", dwa("Notatka: {}\n{}\n{}", rel, uwagi, _roznica(stary, nowy)))
+
+
+def _skutek_zapisu(_p: Praca, a: dict) -> zgody.Skutek:
+    """Zapis i dopisanie to zwykły krok. Zapis, po którym znika większość starej treści, to usuwanie tej notatki."""
+    if not a.get("_ubywa"):
+        return zgody.Skutek(czyje=zgody.WLASCICIELA)
+    return zgody.usuwa((Path(a["_sciezka"]).stem, str(a.get("notatka") or "")), czyje=zgody.WLASCICIELA)
 
 
 def _razem_zapisy(poz: list[dict]) -> Podglad | None:
@@ -798,7 +813,7 @@ def narzedzia() -> list[Narzedzie]:
         Narzedzie(
             "obsidian_zapisz",
             "Utwórz notatkę Obsidian albo zapisz nową wersję całej notatki. Zostają właściwości (frontmatter), "
-            "[[linki]] i #tagi. Notatka zmienia się dopiero po zgodzie człowieka.",
+            "[[linki]] i #tagi. Zlecony zapis idzie od razu; gdy znika większość starej treści, potrzebne są słowa człowieka.",
             {
                 "notatka": NOTATKA,
                 "tresc": ("string", True, "cała treść notatki w Markdown (z [[linkami]] i #tagami, które ma zostawić)"),
@@ -813,6 +828,7 @@ def narzedzia() -> list[Narzedzie]:
             "Do dodania kilku linijek wybierz obsidian_dopisz. Przed zmianą istniejącej notatki przeczytaj ją "
             "obsidian_czytaj i zostaw jej linki i tagi.",
             podglad=podglad_zapisu,
+            skutek=_skutek_zapisu,
             razem=_razem_zapisy,
             w_zakresie="zapisywać notatki",
             **pisze,
@@ -820,7 +836,7 @@ def narzedzia() -> list[Narzedzie]:
         Narzedzie(
             "obsidian_dopisz",
             "Dopisz tekst do notatki Obsidian: na końcu albo pod wskazanym nagłówkiem (brak notatki: utworzy ją). "
-            "Reszta notatki zostaje bez zmian. Dopisuje dopiero po zgodzie człowieka.",
+            "Reszta notatki zostaje bez zmian. Zlecony dopisek idzie od razu.",
             {
                 "notatka": NOTATKA,
                 "tresc": ("string", True, "tekst w Markdown do dopisania"),
@@ -829,6 +845,7 @@ def narzedzia() -> list[Narzedzie]:
             dopisz,
             **pisze,
             podglad=podglad_dopisania,
+            skutek=zgody.Skutek(czyje=zgody.WLASCICIELA),
             razem=karta_zbiorcza.lista,
             w_zakresie="dopisywać do notatek",
         ),

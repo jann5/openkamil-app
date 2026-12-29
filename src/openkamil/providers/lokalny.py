@@ -10,6 +10,9 @@ Według dokumentacji (Codex config-reference, Ollama i LM Studio „Responses AP
   po cichu ucina początek, czyli zasady pracy. Dlatego Kamil dopisuje w Ollamie własny wpis modelu z ustawioną długością
   (`/api/create` z `from` i `num_ctx`; wagi są wspólne, nic się nie pobiera),
 - modele „w chmurze” Ollamy (`remote_model`, `remote_host`) wysyłają rozmowę poza komputer, więc ich nie bierzemy.
+
+Na własnym serwerze człowieka program z modelem działa na innym komputerze w jego sieci, pod adresem podanym wprost
+(`adres_modelu.py`). Wszystko inne jest takie samo.
 """
 
 from __future__ import annotations
@@ -26,6 +29,7 @@ from openkamil.zdania_serwera import tu
 
 from . import opisy
 from .accounts import Account
+from .adres_modelu import Adres, Adresy, ZlyAdres, sprawdz
 from .base import RunRequest, Status
 from .codex import CodexAdapter
 from .events import Event, error_event
@@ -37,6 +41,7 @@ SERWER = "SERWER"  # plik w katalogu konta: który program (klucz z SERWERY)
 MIN_OKNO = 32_000  # krócej nie mieszczą się zasady pracy, narzędzia i załączniki
 DUZE_OKNO = 65_536
 GB = 1024**3
+_STAN = {"ollama": "/api/version", "lmstudio": "/api/v1/models"}  # pytanie, na które program odpowiada od razu
 _WPIS = "openkamil-"  # początek nazw naszych wpisów w Ollamie
 _MAX_ODPOWIEDZ = 8 * 1024 * 1024
 MAX_SLUG = 120
@@ -84,6 +89,10 @@ class BladLokalny(Exception):
         return f"{self.powod[0].upper()}{self.powod[1:]}. {self.krok}".strip()
 
 
+class WymagaHasla(BladLokalny):
+    """Program odpowiada, ale jego serwer jest zamknięty hasłem."""
+
+
 def pamiec() -> int | None:
     """Pamięć komputera w bajtach; None, gdy system jej nie podaje."""
     return pamiec_procesow.pamiec_dostepna()
@@ -128,33 +137,85 @@ class LokalnyAdapter(CodexAdapter):
     def __init__(self, store, executable: list[str] | None = None, porty: dict[str, int] | None = None):
         super().__init__(store, executable)
         self.porty = {k: s.port for k, s in SERWERY.items()} | (porty or {})
+        self.adresy = Adresy(store.base)
 
-    # --- rozmowa z programem na tym komputerze ------------------------------------------------
-    def _zapytaj(self, serwer: str, metoda: str, sciezka: str, dane: dict | None = None, timeout: float = 4) -> dict:
-        """Zawsze wprost na 127.0.0.1, bez ustawień pośrednika z systemu: rozmowa nie opuszcza komputera."""
+    # --- rozmowa z programem na tym komputerze albo pod podanym adresem -----------------------
+    def rozpoznaj(self, adres: Adres) -> tuple[str, Adres]:
+        """Który program odpowiada pod adresem i jaki to dokładnie adres (z portem). `ZlyAdres`, gdy adres nie jest w
+        sieci właściciela; `BladLokalny`, gdy nikt tam nie odpowiada."""
+        sprawdz(adres)
+        for serwer, s in SERWERY.items():
+            pelny = replace(adres, port=adres.port or s.port)
+            try:
+                o = self._zapytaj(serwer, "GET", _STAN[serwer], adres=pelny)
+            except WymagaHasla:
+                raise
+            except BladLokalny:
+                continue
+            if ("version" if serwer == "ollama" else "models") in o:
+                return serwer, pelny
+        raise BladLokalny(
+            "pod tym adresem nie odpowiada ani Ollama, ani LM Studio",
+            "Sprawdź, czy tamten komputer jest włączony, jego zapora przepuszcza ten port, a program przyjmuje połączenia "
+            "z sieci (Ollama: OLLAMA_HOST=0.0.0.0, LM Studio: „Serve on Local Network”).",
+        )
+
+    def _nie_dziala(self, serwer: str) -> tuple[str, str]:
+        """(powód, krok), gdy program milczy."""
         s = SERWERY[serwer]
-        p = http.client.HTTPConnection("127.0.0.1", self.porty[serwer], timeout=timeout)
+        if self.adresy.get(serwer) is None:
+            return s.wylaczony, s.wlacz
+        return (
+            f"program {s.nazwa} w podanym miejscu w sieci nie odpowiada",
+            "Sprawdź, czy tamten komputer jest włączony, a program przyjmuje połączenia z sieci.",
+        )
+
+    def _za_stary(self, serwer: str) -> BladLokalny:
+        n = SERWERY[serwer].nazwa
+        powod = tu(f"program {n} na tym komputerze jest za stary")
+        if self.adresy.get(serwer) is not None:
+            powod = f"program {n} jest za stary"
+        return BladLokalny(powod, f"Zaktualizuj program {n}.", odpowiada=True)
+
+    def _zapytaj(
+        self,
+        serwer: str,
+        metoda: str,
+        sciezka: str,
+        dane: dict | None = None,
+        timeout: float = 4,
+        *,
+        adres: Adres | None = None,
+    ) -> dict:
+        """Zawsze wprost, bez ustawień pośrednika z systemu: rozmowa nie opuszcza komputera albo sieci właściciela."""
+        s = SERWERY[serwer]
+        a = adres or self.adresy.get(serwer)
+        if a is None:
+            p = http.client.HTTPConnection("127.0.0.1", self.porty[serwer], timeout=timeout)
+        else:
+            try:
+                sprawdz(a)  # nazwa mogła od wczoraj zacząć prowadzić gdzie indziej
+            except ZlyAdres as e:
+                raise BladLokalny(*self._nie_dziala(serwer)) from e
+            klasa = http.client.HTTPSConnection if a.https else http.client.HTTPConnection
+            p = klasa(a.host, a.port, timeout=timeout)
         try:
             tresc = json.dumps(dane).encode() if dane is not None else None
             p.request(metoda, sciezka, tresc, {"Content-Type": "application/json"} if tresc else {})
             o = p.getresponse()
             kod, cialo = o.status, o.read(_MAX_ODPOWIEDZ)
         except (OSError, http.client.HTTPException) as e:
-            raise BladLokalny(s.wylaczony, s.wlacz) from e
+            raise BladLokalny(*self._nie_dziala(serwer)) from e
         finally:
             p.close()
         if kod in (401, 403):
-            raise BladLokalny(
+            raise WymagaHasla(
                 f"program {s.nazwa} wymaga hasła do serwera",
                 "Wyłącz je w ustawieniach jego serwera lokalnego.",
                 odpowiada=True,
             )
         if kod == 404 and metoda == "GET":
-            raise BladLokalny(
-                tu(f"program {s.nazwa} na tym komputerze jest za stary"),
-                f"Zaktualizuj program {s.nazwa}.",
-                odpowiada=True,
-            )
+            raise self._za_stary(serwer)
         try:
             wynik = json.loads(cialo) if cialo.strip() else {}
         except ValueError:
@@ -183,9 +244,7 @@ class LokalnyAdapter(CodexAdapter):
         wersja = str(self._zapytaj("ollama", "GET", "/api/version").get("version") or "")
         cyfry = tuple(int(x) for x in re.findall(r"\d+", wersja)[:3])
         if cyfry and cyfry != (0, 0, 0) and cyfry < (0, 13, 3):
-            raise BladLokalny(
-                tu("program Ollama na tym komputerze jest za stary"), "Zaktualizuj program Ollama.", odpowiada=True
-            )
+            raise self._za_stary("ollama")
         dzialaja = {
             str(m.get("model") or m.get("name")): _liczba(m.get("context_length"))
             for m in _lista(self._zapytaj("ollama", "GET", "/api/ps").get("models"))
@@ -238,13 +297,17 @@ class LokalnyAdapter(CodexAdapter):
         wszystkie = self._modele_ollama() if serwer == "ollama" else self._modele_lmstudio()
         return [m for m in wszystkie if len(m.slug) <= MAX_SLUG and (m.max_okno is None or m.max_okno >= MIN_OKNO)]
 
+    def _pamiec(self, serwer: str) -> int | None:
+        """Pamięć komputera, na którym liczy model. O cudzym komputerze w sieci nic nie wiemy."""
+        return pamiec() if self.adresy.get(serwer) is None else None
+
     @staticmethod
-    def najlepszy(modele: list[Model]) -> Model | None:
-        """Model, który już działa; potem największy, jaki swobodnie mieści się w pamięci; potem najmniejszy."""
+    def najlepszy(modele: list[Model], ram: int | None) -> Model | None:
+        """Model, który już działa; potem największy, jaki swobodnie mieści się w pamięci; potem najmniejszy. Bez
+        wiedzy o pamięci: pierwszy z listy programu."""
         dziala = next((m for m in modele if m.dziala), None)
         if dziala is not None or not modele:
             return dziala
-        ram = pamiec()
         znane = [m for m in modele if m.rozmiar]
         if ram is None or not znane:
             return modele[0]
@@ -259,7 +322,7 @@ class LokalnyAdapter(CodexAdapter):
             modele = self.dostepne(serwer)
         except BladLokalny:
             return None
-        najlepszy = self.najlepszy(modele)
+        najlepszy = self.najlepszy(modele, self._pamiec(serwer))
         return [
             {
                 "slug": m.slug,
@@ -279,7 +342,7 @@ class LokalnyAdapter(CodexAdapter):
             return Status(False)
         nazwa = SERWERY[serwer].nazwa
         try:
-            self._zapytaj(serwer, "GET", "/api/version" if serwer == "ollama" else "/api/v1/models")
+            self._zapytaj(serwer, "GET", _STAN[serwer])
         except BladLokalny as e:
             # Wyłączony program to nie odłączone konto: wróci, gdy człowiek go włączy.
             return Status(False, nazwa, detail=e.zdanie, sprawdzone=False)
@@ -301,17 +364,18 @@ class LokalnyAdapter(CodexAdapter):
         return Status(False)
 
     # --- zlecenie -----------------------------------------------------------------------------
-    def _okno(self, m: Model) -> int:
-        """Długość rozmowy dobrana do pamięci komputera: dłuższa zajmuje kilka GB więcej."""
-        ram = pamiec()
-        return min(m.max_okno or DUZE_OKNO, DUZE_OKNO if ram is None or ram >= 30 * GB else 32_768)
+    def _okno(self, serwer: str, m: Model) -> int:
+        """Długość rozmowy dobrana do pamięci komputera: dłuższa zajmuje kilka GB więcej. W sieci zawsze krótsza."""
+        ram = self._pamiec(serwer)
+        duzo = ram >= 30 * GB if ram is not None else self.adresy.get(serwer) is None
+        return min(m.max_okno or DUZE_OKNO, DUZE_OKNO if duzo else 32_768)
 
     def _wlacz(self, serwer: str, m: Model) -> tuple[str, int]:
         """Włącza model z wystarczająco długą rozmową. Zwraca (nazwa do zapytań, długość)."""
         s = SERWERY[serwer]
         if m.dziala and m.okno and m.okno >= MIN_OKNO:
             return m.dziala, m.okno
-        okno = self._okno(m)
+        okno = self._okno(serwer, m)
         try:
             if serwer == "ollama":
                 wpis = f"{_wpis(m.slug)}{okno // 1024}k"
@@ -346,22 +410,26 @@ class LokalnyAdapter(CodexAdapter):
         if serwer is None:
             raise BladLokalny("nie wiem, którego programu z modelem użyć", "Dodaj go jeszcze raz w Kontach AI.")
         modele = self.dostepne(serwer)
-        model = next((m for m in modele if m.slug == req.model), None) or self.najlepszy(modele)
+        model = next((m for m in modele if m.slug == req.model), None) or self.najlepszy(modele, self._pamiec(serwer))
         if model is None:
             raise BladLokalny(SERWERY[serwer].bez_modelu, SERWERY[serwer].pobierz, odpowiada=True)
         nazwa, okno = self._wlacz(serwer, model)
         req.workdir_state["lokalny"] = {"serwer": serwer, "model": nazwa, "okno": okno}
 
     def run_env(self, req: RunRequest) -> dict[str, str]:
-        return {**super().run_env(req), "NO_PROXY": "127.0.0.1,localhost", "no_proxy": "127.0.0.1,localhost"}
+        a = self.adresy.get(req.workdir_state["lokalny"]["serwer"])
+        wprost = "127.0.0.1,localhost" + (f",{a.host}" if a else "")
+        return {**super().run_env(req), "NO_PROXY": wprost, "no_proxy": wprost}
 
     def run_args(self, req: RunRequest, acct: Account) -> list[str]:
         w = req.workdir_state["lokalny"]
         d = f"model_providers.{DOSTAWCA}"
+        a = self.adresy.get(w["serwer"])
+        adres = a.url if a else f"http://127.0.0.1:{self.porty[w['serwer']]}"
         ustawienia = (
             f'model_provider="{DOSTAWCA}"',
             f'{d}.name="{SERWERY[w["serwer"]].nazwa}"',
-            f'{d}.base_url="http://127.0.0.1:{self.porty[w["serwer"]]}/v1"',
+            f'{d}.base_url="{adres}/v1"',
             f'{d}.wire_api="responses"',
             f"{d}.request_max_retries=1",
             f"{d}.stream_max_retries=1",
@@ -371,8 +439,8 @@ class LokalnyAdapter(CodexAdapter):
             f"model_auto_compact_token_limit={w['okno'] * 8 // 10}",
         )
         # Wyszukiwarka i poziomy dokładności należą do modeli OpenAI.
-        a = super().run_args(replace(req, model=w["model"], effort=None, internet=False), acct)
-        return [a[0], *[x for u in ustawienia for x in ("-c", u)], *a[1:]]
+        arg = super().run_args(replace(req, model=w["model"], effort=None, internet=False), acct)
+        return [arg[0], *[x for u in ustawienia for x in ("-c", u)], *arg[1:]]
 
     def run(self, acct: Account, req: RunRequest) -> Iterator[Event]:
         serwer = self.serwer(acct)
@@ -382,7 +450,8 @@ class LokalnyAdapter(CodexAdapter):
                     continue
                 if ev.kind == "error" and ev.data.get("category") == "overloaded" and serwer is not None:
                     s = SERWERY[serwer]
-                    ev = error_event("lokalny", f"program {s.nazwa} przestał odpowiadać w trakcie pracy", krok=s.wlacz)
+                    krok = self._nie_dziala(serwer)[1]
+                    ev = error_event("lokalny", f"program {s.nazwa} przestał odpowiadać w trakcie pracy", krok=krok)
                 elif ev.kind == "error" and ev.data.get("category") in ("auth", "rate_limit", "billing"):
                     ev = replace(ev, data={**ev.data, "category": "other"})  # u siebie nie ma logowania ani limitu
                 yield ev

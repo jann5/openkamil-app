@@ -209,7 +209,13 @@ def kamil(mcp, monkeypatch):  # noqa: F811
     def sesja(watek="1.0", gdzie=None, rozmowa=KANAL):
         monkeypatch.setattr("tests.test_pliki.GDZIE", gdzie or Gdzie(f"slack:T1:{ANIA}", "slack:T1", autor=ANIA))
         narzedzie, _, praca = mcp(miejsce=Miejsce("slack", "T1", rozmowa, watek))
-        return lambda n, **a: narzedzie("narzedzia_wywolaj", nazwa=n, argumenty=a), praca
+        praca.slowa = praca.slowa or ("Zrób ustalenia z tej rozmowy.",)
+        return (
+            lambda n, **a: (
+                narzedzie(n, **a) if n == "rozmowa_cala" else narzedzie("narzedzia_wywolaj", nazwa=n, argumenty=a)
+            ),
+            praca,
+        )
 
     return sesja
 
@@ -270,7 +276,7 @@ def test_bledy_slacka_i_pusty_okres(slack, kamil):
     t, blad = wolaj("rozmowa_cala", od="2026-01-01", do="2026-01-02")
     assert not blad and "nie ma tu wiadomości od ludzi" in t
     assert wolaj("rozmowa_cala", od="2026-01-01", do="2026-12-02")[1]
-    assert "nie widzę w tym Slacku kanału #sprzedaz" in wolaj("rozmowa_cala", kanal="#sprzedaz")[0]
+    assert "Nie widzę w tym Slacku kanału #sprzedaz" in wolaj("rozmowa_cala", kanal="#sprzedaz")[0]
     slack.bledy["conversations_history"] = ("missing_scope", 0)
     t, blad = wolaj("rozmowa_cala", dni=3)
     assert blad and "Administrator Slacka" in t

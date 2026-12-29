@@ -1,4 +1,5 @@
 'use strict';
+require('./miejsce-testow');
 const test = require('node:test');
 const assert = require('node:assert');
 const fs = require('node:fs');
@@ -93,4 +94,29 @@ test('widziane / zapamietaj', () => {
   } finally {
     fs.rmSync(k, { recursive: true, force: true });
   }
+});
+
+test('okienko czeka, aż ekran startu zejdzie, i nie wraca, gdy ktoś przeczytał je w tym czasie', async (t) => {
+  const Module = require('node:module');
+  const wczytaj = Module._load;
+  t.after(() => (Module._load = wczytaj));
+  const ipc = {};
+  const dodaj = (nazwa, f) => (ipc[nazwa] = f);
+  Module._load = (id, ...reszta) => (id === 'electron' ? { ipcMain: { handle: dodaj, on: dodaj } } : wczytaj(id, ...reszta));
+  const katalog = fs.mkdtempSync(path.join(os.tmpdir(), 'nowosci-'));
+  n.poStarcie({ katalog, aktualizacja: true });
+  let zejdz;
+  const start = new Promise((r) => (zejdz = r));
+  n.wlacz({ ekran: (e) => e !== 'obcy', poStarcieEkranu: () => start });
+  assert.deepStrictEqual(await ipc['nowosci-stan']('obcy'), { wpisy: [] }); // obca strona nie czeka i nic nie dostaje
+  let odpowiedz = null;
+  const pytanie = ipc['nowosci-stan']('okno').then((o) => (odpowiedz = o));
+  await new Promise((r) => setImmediate(r));
+  assert.strictEqual(odpowiedz, null);
+  zejdz();
+  await pytanie;
+  assert.strictEqual(odpowiedz.poAktualizacji, true);
+  assert.ok(odpowiedz.wpisy.length);
+  ipc['nowosci-przeczytane']('okno');
+  assert.deepStrictEqual(await ipc['nowosci-stan']('okno'), { wpisy: [] });
 });

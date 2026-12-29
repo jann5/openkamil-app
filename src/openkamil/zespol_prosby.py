@@ -20,7 +20,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
-from openkamil import szkice
+from openkamil import szkice, zgody
 from openkamil.jezyk_okna import dwa, polacz, wersja
 from openkamil.kanaly.slowa_kart import po_angielsku_tu
 from openkamil.pamiec import WLASCICIEL, Gdzie
@@ -277,6 +277,7 @@ def narzedzia() -> list:
             podglad=_podglad,
             wraca=False,
             tylko_karta=True,
+            skutek=zgody.Skutek(wybor="to prośba innej osoby, więc zgadzasz się na nią na karcie"),
             dla=lambda p: False,  # cel karty, nie narzędzie modelu
         )
     ]

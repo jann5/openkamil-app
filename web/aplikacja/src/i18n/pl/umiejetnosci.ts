@@ -26,6 +26,7 @@ export const umiejetnosci = {
   pokazCo: (nazwa: string) => `Pokaż kroki: ${nazwa}`,
   wersja: (n: number) => `wersja ${n}`,
   tylkoTy: 'tylko Ty',
+  wylaczona: 'wyłączona, Kamil z niej nie korzysta',
   zespol: 'zespół',
   plikow: (n: number) => (n === 1 ? '1 plik' : n % 10 >= 2 && n % 10 <= 4 && (n % 100 < 12 || n % 100 > 14) ? `${n} pliki` : `${n} plików`),
   pliki: 'Pliki',

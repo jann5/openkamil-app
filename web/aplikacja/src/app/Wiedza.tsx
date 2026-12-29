@@ -72,7 +72,7 @@ export function WiedzaStrona({ strona, c, lista }: { strona: StronaWiedzy; c: Us
     <UstStrona key={poz.id} tytul={poz.nazwa} opis={poz.opis}>
       {poz.id === 'pamiec' && <PamiecKamila toast={toast} widok="pamiec" />}
       {poz.id === 'ustalenia' && <PamiecKamila toast={toast} widok="ustalenia" />}
-      {poz.id === 'instrukcje' && <Umiejetnosci toast={toast} zacznij={c.zacznij} />}
+      {poz.id === 'instrukcje' && <Umiejetnosci toast={toast} zacznij={c.zacznij} pokazKamilowi={c.pokazKamilowi} />}
       {poz.id === 'firma' && <FirmaKamila toast={toast} />}
       {poz.id === 'wiedza' && <WiedzaIDane toast={(tekst) => toast(tekst)} />}
     </UstStrona>

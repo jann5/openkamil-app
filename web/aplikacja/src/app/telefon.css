@@ -150,21 +150,6 @@
   .kf-name small {
     white-space: normal;
   }
-
-  /* „Czeka na Twoją zgodę” w jednej linii; gdy obok nie ma miejsca, przycisk schodzi niżej. */
-  .ka-inbox-head {
-    flex-wrap: wrap;
-    gap: 8px;
-  }
-
-  .ka-inbox-head h2 {
-    padding: 0 0 0 4px;
-    white-space: nowrap;
-  }
-
-  .ka-inbox-head .ka-pill {
-    margin-left: auto;
-  }
 }
 
 @media (max-width: 480px) {
@@ -232,6 +217,8 @@
   .ks-input,
   .kl-pola .ks-textarea,
   .km-i,
+  .ka-miejsce-nazwa,
+  .ka-miejsce-pin,
   .km-effort button,
   .kl-tabela th button {
     min-height: 44px;

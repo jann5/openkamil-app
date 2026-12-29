@@ -1,5 +1,7 @@
 """Rozmowy z listy w aplikacji przeżywają zamknięcie okna, restart i aktualizację: zapis w bazie Kamila."""
 
+from datetime import UTC, datetime, timedelta
+
 import pytest
 from fastapi.testclient import TestClient
 
@@ -106,11 +108,25 @@ def test_spis_mowi_co_sie_zmienilo_a_bez_zmian_nic_nie_wysyla(api):
     v = _zapisz(api, "z2", _watek("z2", "b"))["wersje"]["z2"]
     spis = _spis(api, stan=pusty["stan"])
     assert [r["id"] for r in spis["rozmowy"]] == ["z2", "z1"] and spis["rozmowy"][0]["wersja"] == v
-    assert _spis(api, stan=spis["stan"]) == {"stan": spis["stan"], "bez_zmian": True, "razem": 2, "rozmowy": []}
+    znowu = _spis(api, stan=spis["stan"])
+    assert (znowu["stan"], znowu["bez_zmian"], znowu["razem"], znowu["rozmowy"]) == (spis["stan"], True, 2, [])
+    assert znowu["epoka"] == spis["epoka"] and not znowu["inna_epoka"] and znowu["wyczyszczono"] is None
     # Telefon bierze tylko najnowsze, ale wie, ile jest wszystkich.
     assert [r["id"] for r in _spis(api, ile=1)["rozmowy"]] == ["z2"] and _spis(api, ile=1)["razem"] == 2
     api.delete("/ai/rozmowy/z1")
     assert [r["id"] for r in _spis(api, stan=spis["stan"])["rozmowy"]] == ["z2"]
+
+
+def test_rozmowa_z_data_z_przyszlosci_nie_zaslania_zmian_w_pozostalych(api, monkeypatch):
+    """Zły zegar Maca zapisał jedną rozmowę za rok; po poprawieniu zegara pozostałe dalej odświeżają się od razu."""
+    _zapisz(api, "z1", _watek("z1", "a"))
+    monkeypatch.setattr(rozmowy_aplikacji, "_ostatnia", datetime.now(UTC) + timedelta(days=365))
+    _zapisz(api, "z2", _watek("z2", "b"))
+    monkeypatch.setattr(rozmowy_aplikacji, "_ostatnia", datetime.fromtimestamp(0, UTC))  # Kamil wstał od nowa
+    przed = _spis(api)
+    _zapisz(api, "z1", _watek("z1", "a", "odpowiedź"))
+    po = _spis(api, stan=przed["stan"])
+    assert not po["bez_zmian"] and po["rozmowy"] != przed["rozmowy"]
 
 
 def test_zapis_starszej_wersji_nie_nadpisuje_zmian_z_drugiego_urzadzenia(api):
@@ -158,18 +174,20 @@ def test_wynik_zlecenia_z_okna_zapisuje_sie_w_rozmowie_takze_gdy_okno_zamknieto(
     w_trakcie = {}
 
     def wykonaj_tekst(*a, **kw):
+        assert kw["sterowanie"].poprzednia == "Policzyć?"
         kw["postep"]("Liczę")
         kw["sterowanie"].czynnosc(Czynnosc("Czytam arkusz", "Reading a spreadsheet", "koszty.xlsx"))
         w_trakcie.update(_spis(api)["rozmowy"][0], teraz=api.get("/ai/zlecenie/z1/postep").json()["teraz"])
         pola = {"szkice": (), "pliki": (), "pamiec": (), "prosby": (), "polacz_ponownie": None, "przerwanie": None}
-        pola["model"] = None
+        pola |= {"model": None, "projekty": ()}
         return SimpleNamespace(tekst="Suma: 12 zł", dostawca="claude", ok=True, **pola)
 
     monkeypatch.setattr(wykonawca, "wykonaj_tekst", wykonaj_tekst)
     watek = {**_watek("z1", "Policz"), "status": "w-toku"}
     watek["msgs"].append({"id": 7, "kto": "pracuje", "tekst": "Czytam…"})
     v = _zapisz(api, "z1", watek)["wersje"]["z1"]
-    o = api.post("/ai/zlecenie", json={"tekst": "Policz", "zlecenie": "z1", "odpowiedz": 7})
+    historia = [{"kto": "ty", "tekst": "Mam arkusz"}, {"kto": "kamil", "tekst": "Policzyć?"}]
+    o = api.post("/ai/zlecenie", json={"tekst": "Policz", "zlecenie": "z1", "odpowiedz": 7, "historia": historia})
     assert o.status_code == 200 and w_trakcie["pracuje"] is True
     dane = api.get("/ai/rozmowy").json()[0]["dane"]
     assert dane["status"] == "gotowe" and dane["msgs"][-1]["tekst"] == "Suma: 12 zł" and dane["msgs"][-1]["id"] == 7

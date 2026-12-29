@@ -24,13 +24,13 @@ import unicodedata
 import zipfile
 import zlib
 from collections.abc import Iterable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from functools import cache, lru_cache
 from pathlib import Path, PurePosixPath
 
 from sqlalchemy.exc import DBAPIError
 
-from openkamil import komputer, pamiec, pamiec_szukanie, pamiec_tekst, sciezki
+from openkamil import komputer, pamiec, pamiec_szukanie, pamiec_tekst, sciezki, znaczniki
 from openkamil.pamiec import BladPamieci, Gdzie, WidokProcedury
 from openkamil.zdania_serwera import tu
 
@@ -261,6 +261,19 @@ def przelacz(klucz: str, wlaczona: bool) -> str:
     return f"{'włączona' if wlaczona else 'wyłączona'}: {gotowe()[klucz].nazwa}"
 
 
+def przelacz_wlasna(p: WidokProcedury, wlaczona: bool) -> str:
+    """Wyłączona umiejętność zostaje z całą treścią, plikami i wersjami; Kamil z niej nie korzysta, dopóki ktoś jej nie
+    włączy. Nowa wersja pod tą samą nazwą też zostaje wyłączona."""
+    from openkamil.db import sesja
+
+    with sesja() as s:
+        if wlaczona:
+            znaczniki.zdejmij(s, znaczniki.WYLACZONA, p.id)
+        else:
+            znaczniki.ustaw(s, znaczniki.WYLACZONA, p.id, pamiec.slad_procedury(p))
+    return f"{'włączona' if wlaczona else 'wyłączona'}: {p.nazwa}"
+
+
 def _widok_gotowej(klucz: str, p: Paczka) -> WidokProcedury:
     pliki = {k: ("", len(v)) for k, v in p.pliki.items()}
     return WidokProcedury(p.nazwa, p.opis, p.tresc, 1, "zespol", pliki=pliki, gotowa=klucz)
@@ -268,12 +281,34 @@ def _widok_gotowej(klucz: str, p: Paczka) -> WidokProcedury:
 
 # --- co Kamil ma do użycia --------------------------------------------------------------------------------------------
 def wszystkie(g: Gdzie, *, osobiste: bool = True) -> list[WidokProcedury]:
-    """Własne procedury osoby i zespołu, a po nich gotowe: włączone i niezastąpione własną o tej samej nazwie."""
+    """Włączone procedury osoby i zespołu, a po nich gotowe: włączone i niezastąpione własną o tej samej nazwie (także
+    wyłączoną: człowiek wyłączył tę umiejętność, a nie tylko swoją wersję)."""
+    return [p for p in _z_wylaczonymi(g, osobiste) if p.wlaczona]
+
+
+def _z_wylaczonymi(g: Gdzie, osobiste: bool) -> list[WidokProcedury]:
     wlasne = [p for p in pamiec.procedury(g) if osobiste or p.zakres != "osoba"]
     zajete, bez = {p.nazwa.casefold() for p in wlasne}, wylaczone()
     return wlasne + [
-        _widok_gotowej(k, p) for k, p in gotowe().items() if k not in bez and p.nazwa.casefold() not in zajete
+        replace(_widok_gotowej(k, p), wlaczona=k not in bez)
+        for k, p in gotowe().items()
+        if p.nazwa.casefold() not in zajete
     ]
+
+
+def nieuzywane(g: Gdzie) -> list[WidokProcedury]:
+    """Wyłączone, które wolno tu pokazać."""
+    return [p for p in _z_wylaczonymi(g, g.tylko_osoba()) if not p.wlaczona]
+
+
+def przelacz_nazwana(g: Gdzie, nazwa: str, wlaczona: bool) -> str:
+    """Włącza albo wyłącza umiejętność o tej nazwie, własną albo gotową."""
+    p = znajdz(g, nazwa, takze_wylaczone=True)
+    if p.wlaczona == wlaczona:
+        return f"„{p.nazwa}” już jest {'włączona' if wlaczona else 'wyłączona'}"
+    wynik = przelacz(p.gotowa, wlaczona) if p.gotowa else przelacz_wlasna(p, wlaczona)
+    dla_kogo = "" if p.zakres == "osoba" else ". Dotyczy wszystkich, którzy z niej korzystają"
+    return wynik + dla_kogo + ("" if wlaczona else ". Treść i pliki zostają, a włączyć ją można w każdej chwili")
 
 
 def dla_czytajacych(g: Gdzie) -> tuple[list[WidokProcedury], int]:
@@ -329,13 +364,25 @@ TU_WSPOLNE = (
 )
 
 
-def znajdz(g: Gdzie, nazwa: str) -> WidokProcedury:
+def _o_nazwie(procedury: list[WidokProcedury], nazwa: str) -> list[WidokProcedury]:
     szukana = pamiec.czysta_nazwa(nazwa).casefold()
+    if trafione := [p for p in procedury if szukana in (p.nazwa.casefold(), p.gotowa)]:
+        return trafione
+    # Osoba z angielskim oknem widzi gotowe pod angielską nazwą.
+    po_en = {k for k, w in gotowe().items() if w.nazwa_en.casefold() == szukana} if szukana else set()
+    return [p for p in procedury if p.gotowa in po_en]
+
+
+def znajdz(g: Gdzie, nazwa: str, *, takze_wylaczone: bool = False) -> WidokProcedury:
     widoczne, _ = dla_czytajacych(g)
-    kandydaci = [p for p in widoczne if szukana in (p.nazwa.casefold(), p.gotowa)]
-    if not kandydaci:  # osoba z angielskim oknem widzi gotowe pod angielską nazwą
-        po_en = {k for k, w in gotowe().items() if w.nazwa_en.casefold() == szukana} if szukana else set()
-        kandydaci = [p for p in widoczne if p.gotowa in po_en]
+    kandydaci = _o_nazwie(widoczne, nazwa)
+    if not kandydaci and (wylaczone_ := _o_nazwie(nieuzywane(g), nazwa)):
+        if not takze_wylaczone:
+            raise BladPamieci(
+                f"umiejętność „{wylaczone_[0].nazwa}” jest wyłączona, więc z niej nie korzystasz. Zrób to po swojemu. "
+                "Gdy osoba chce jej użyć, włącz ją: procedura_przelacz"
+            )
+        kandydaci = wylaczone_
     if not kandydaci:
         nazwy = ", ".join(x.nazwa for x in widoczne) or "brak"
         if len(widoczne) > W_KONTEKSCIE:

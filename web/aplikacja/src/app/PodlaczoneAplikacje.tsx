@@ -16,7 +16,7 @@ import { zIkonami } from './ikonyMenu';
 import { StanPolaczenia } from './StanPolaczenia';
 import { odpytuj } from './odpytuj';
 import { useDoNaprawy } from './Rozlaczone';
-import { coWNiej, doSprawdzenia, grupyKatalogu, opisAplikacji, skadDane } from './opisAplikacji';
+import { coWNiej, doSprawdzenia, grupyKatalogu, jestWylaczona, opisAplikacji, skadDane } from './opisAplikacji';
 import { kartaLogowania } from '../onboarding/powrotLogowania';
 import { trescBledu } from '../onboarding/bledyApi';
 import { T } from '../i18n';
@@ -148,10 +148,10 @@ export function PodlaczoneAplikacje({ toast, poprosKamila }: Props) {
     else if (naprawa === 'klucz') setKluczDo(id);
   });
 
-  const zespol = async (a: PodlaczonaAplikacja, v: boolean) => {
+  const ustaw = async (a: PodlaczonaAplikacja, u: { zespol?: boolean; wlaczona?: boolean }) => {
     setBlad(null);
     try {
-      await apiAi.ustawAplikacje(a.id, { zespol: v });
+      await apiAi.ustawAplikacje(a.id, u);
       await odswiez();
     } catch (e) {
       setBlad(usterka(e, A.nieZapisano));
@@ -244,9 +244,13 @@ export function PodlaczoneAplikacje({ toast, poprosKamila }: Props) {
               opis={a.cudza ? `${A.podlaczonaPrzez(a.kto ?? A.innaOsoba)} ${o.zdanie}` : o.zdanie}
             >
               {przyciskNaprawy(a, o.naprawa)}
-              <button type="button" className="ka-ib" aria-label={A.odlacz(a.nazwa)} title={A.odlacz(a.nazwa)} onClick={() => odlacz(a)}>
-                <Trash size={16} />
-              </button>
+              {a.polaczona && !a.wygaslo ? (
+                <Przelacznik etykieta={A.korzystaZ(a.nazwa)} wl={!a.wylaczona} onZmien={(v) => ustaw(a, { wlaczona: v })} />
+              ) : (
+                <button type="button" className="ka-ib" aria-label={A.odlacz(a.nazwa)} title={A.odlacz(a.nazwa)} onClick={() => odlacz(a)}>
+                  <Trash size={16} />
+                </button>
+              )}
               <MenuElementu
                 etykieta={T.aplikacja.menuZlecenia.wiecej(a.nazwa)}
                 obszar=".ks-row"
@@ -254,7 +258,7 @@ export function PodlaczoneAplikacje({ toast, poprosKamila }: Props) {
                 pozycje={() =>
                   zIkonami(
                     menuPolaczenia({
-                      sprawdz: a.polaczona && !a.wygaslo && (() => void sprawdz(a.id).catch((e) => setBlad(usterka(e, A.nieSprawdzono)))),
+                      sprawdz: a.polaczona && !a.wygaslo && !a.wylaczona && (() => void sprawdz(a.id).catch((e) => setBlad(usterka(e, A.nieSprawdzono)))),
                       // Publiczna usługa bez logowania nie ma czym łączyć się ponownie.
                       ponownie: a.logowanie !== 'brak' && (a.logowanie === 'klucz' ? () => setKluczDo(a.id) : () => void zaloguj(a)),
                       odlacz: () => void odlacz(a),
@@ -277,9 +281,9 @@ export function PodlaczoneAplikacje({ toast, poprosKamila }: Props) {
               />
             )}
             {/* Zepsuta aplikacja: najpierw naprawa. Włączone udostępnienie zostaje widoczne, żeby dało się je wyłączyć. */}
-            {a.polaczona && (o.znak !== 'nie' || a.zespol) && (
+            {a.polaczona && !jestWylaczona(a) && (o.znak !== 'nie' || a.zespol) && (
               <UstWiersz wciecie nazwa={A.calyZespol} opis={A.calyZespolOpis}>
-                <Przelacznik etykieta={A.calyZespolDla(a.nazwa)} wl={a.zespol} onZmien={(v) => zespol(a, v)} />
+                <Przelacznik etykieta={A.calyZespolDla(a.nazwa)} wl={a.zespol} onZmien={(v) => ustaw(a, { zespol: v })} />
               </UstWiersz>
             )}
           </Fragment>

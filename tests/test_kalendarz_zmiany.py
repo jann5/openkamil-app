@@ -30,6 +30,7 @@ def _wyd(id_, tytul, od, do, **inne):
     return {**WYDARZENIA[1], "id": id_, "tytul": tytul, "od": _ts(od), "do": _ts(do), "osoby": [], **inne}
 
 
+@pytest.mark.usefixtures("najpierw_karta")
 def test_osiem_wizyt_to_jedno_wywolanie_i_jedna_karta(mac):  # noqa: F811
     stan, p = mac
     t, blad = call(p, N, wydarzenia=WIZYTY, kalendarz="praca", przypomnienie=60)
@@ -48,6 +49,7 @@ def test_osiem_wizyt_to_jedno_wywolanie_i_jedna_karta(mac):  # noqa: F811
     assert {(x["kalendarz"], x["przypomnienie"], x["do"] - x["od"]) for x in stan["zapisane"]} == {("Praca", 60, 2700)}
 
 
+@pytest.mark.usefixtures("najpierw_karta")
 def test_nieudane_sa_nazwane_a_powtorzona_lista_dodaje_tylko_brakujace(mac):  # noqa: F811
     stan, p = mac
     stan["zepsute"] = ["Strzyżenie, klient 3"]
@@ -65,6 +67,7 @@ def test_nieudane_sa_nazwane_a_powtorzona_lista_dodaje_tylko_brakujace(mac):  # 
     assert blad and "Już jest w kalendarzu" in t
 
 
+@pytest.mark.usefixtures("najpierw_karta")
 def test_przesuniecie_zachowuje_dlugosc_i_pokazuje_bylo_bedzie(mac):  # noqa: F811
     stan, p = mac
     t, blad = call(p, N, akcja="zmien", id="A", od="2026-12-23T12:30")
@@ -77,10 +80,10 @@ def test_przesuniecie_zachowuje_dlugosc_i_pokazuje_bylo_bedzie(mac):  # noqa: F8
     assert (z["od"], z["do"]) == (_ts("2026-12-23T12:30"), _ts("2026-12-23T13:30")) and "tytul" not in z
 
 
-def test_usuwanie_zawsze_czeka_na_klikniecie(mac):  # noqa: F811
+def test_usuwanie_bez_zlecenia_czeka_na_klikniecie(mac):  # noqa: F811
     stan, p = mac
     t, blad = call(p, N, akcja="usun", id="A", tytul="nieważne", zgoda_czlowieka="umów spotkanie")
-    assert not blad and not stan["zapisane"] and "przyciskiem na karcie" in t
+    assert not blad and not stan["zapisane"] and "czeka na zgodę" in t
     sz = karta(p)
     assert sz.tytul.startswith("Usunąć z kalendarza: Spotkanie z Kowalskim") and "Miejsce: Biuro" in sz.podglad
     r = szkice.zatwierdz(sz.id, p.kto)
@@ -92,6 +95,7 @@ def test_usuwanie_zawsze_czeka_na_klikniecie(mac):  # noqa: F811
     assert karta(p).podglad.index("Do usunięcia (1):") < karta(p).podglad.index("Nowe (1):")
 
 
+@pytest.mark.usefixtures("najpierw_karta")
 def test_wydarzenie_cykliczne_tylko_ten_dzien_albo_wszystkie_nastepne(mac):  # noqa: F811
     stan, p = mac
     t, _ = call(p, "mac_kalendarz", od="2026-12-22", do="2026-12-23")
@@ -110,6 +114,7 @@ def test_wydarzenie_cykliczne_tylko_ten_dzien_albo_wszystkie_nastepne(mac):  # n
     assert stan["zapisane"][-1]["dalsze"] is True
 
 
+@pytest.mark.usefixtures("najpierw_karta")
 def test_nowe_wydarzenie_powtarza_sie_do_dnia(mac):  # noqa: F811
     stan, p = mac
     call(p, N, tytul="Joga", od="2027-01-12T18:00", powtarzaj="co 2 tygodnie", powtarzaj_do="2027-06-30")
@@ -123,6 +128,7 @@ def test_nowe_wydarzenie_powtarza_sie_do_dnia(mac):  # noqa: F811
         assert tuple(kz._powtarzanie(co, None).values()) == w
 
 
+@pytest.mark.usefixtures("najpierw_karta")
 def test_kolizje_sa_na_karcie_a_zwalniany_termin_nie_przeszkadza(mac):  # noqa: F811
     _, p = mac
     t, _ = call(p, N, tytul="Fryzjer", od="2026-12-22T09:30")
@@ -166,6 +172,7 @@ def test_bledy_przed_karta_mowia_ktora_pozycja_i_co_dalej(mac):  # noqa: F811
     assert blad and "zgoda=kalendarz" in t and not p.szkice
 
 
+@pytest.mark.usefixtures("najpierw_karta")
 def test_calodniowe_od_do_wlacznie_i_zmiana_czasu(mac):  # noqa: F811
     stan, p = mac
     call(p, N, tytul="Urlop", od="2026-12-28", do="2026-12-30", caly_dzien=True)
@@ -179,6 +186,7 @@ def test_calodniowe_od_do_wlacznie_i_zmiana_czasu(mac):  # noqa: F811
     assert kz.kiedy({**jeden}) == "niedz. 28.03.2027, cały dzień"
 
 
+@pytest.mark.usefixtures("najpierw_karta")
 def test_dluga_lista_miesci_sie_na_karcie_a_reszta_w_pliku(mac):  # noqa: F811
     _, p = mac
     lista = [{"tytul": f"Zajęcia grupa {i}", "od": f"2027-02-{1 + i // 8:02d}T{9 + i % 8:02d}:00"} for i in range(80)]
@@ -189,6 +197,7 @@ def test_dluga_lista_miesci_sie_na_karcie_a_reszta_w_pliku(mac):  # noqa: F811
     assert call(p, N, wydarzenia=[*lista, *lista])[1]
 
 
+@pytest.mark.usefixtures("najpierw_karta")
 def test_poprawka_z_numerem_zastepuje_cala_liste(mac):  # noqa: F811
     stan, p = mac
     call(p, N, wydarzenia=WIZYTY[:3])
@@ -199,6 +208,7 @@ def test_poprawka_z_numerem_zastepuje_cala_liste(mac):  # noqa: F811
     assert len(stan["zapisane"]) == 3 and stan["zapisane"][0]["od"] == _ts("2027-01-11T09:00")
 
 
+@pytest.mark.usefixtures("najpierw_karta")
 def test_kolejne_wywolanie_dopisuje_do_tej_samej_karty(mac):  # noqa: F811
     _, p = mac
     call(p, N, tytul="Pierwsze", od="2027-01-11T09:00")
@@ -210,7 +220,7 @@ def test_kolejne_wywolanie_dopisuje_do_tej_samej_karty(mac):  # noqa: F811
 def test_te_same_tytuly_o_roznych_porach_na_zgodzie_na_cale_zadanie(mac):  # noqa: F811
     """Zgoda na całe zadanie pomija powtórki: dwie wizyty o tej samej nazwie to nie powtórka."""
     stan, p = mac
-    zakres.zapisz(p, [narzedzia._po_nazwie(N, p=p)], "umów spotkanie")
+    zakres.zapisz(p, [narzedzia._po_nazwie(N, p=p)], "umów spotkanie", gdzie=["wszędzie"])
     wizyty = [{"tytul": "Wizyta", "od": f"2027-01-{d}T10:00"} for d in (11, 12, 13)]
     t, blad = call(p, N, wydarzenia=wizyty)
     assert not blad and [x["od"] for x in stan["zapisane"]] == [_ts(w["od"]) for w in wizyty], t
@@ -221,7 +231,7 @@ def test_te_same_tytuly_o_roznych_porach_na_zgodzie_na_cale_zadanie(mac):  # noq
 def test_zmiana_z_zaproszonymi_mowi_ze_kalendarz_do_nich_napisze(mac):  # noqa: F811
     stan, p = mac
     stan["wydarzenia"] = [{**WYDARZENIA[1], "goscie": ["jan@firma.pl"]}]
-    zakres.zapisz(p, [narzedzia._po_nazwie(N, p=p)], "umów spotkanie")
+    zakres.zapisz(p, [narzedzia._po_nazwie(N, p=p)], "umów spotkanie", gdzie=["wszędzie"])
     t, blad = call(p, N, akcja="zmien", id="A", przypomnienie=30)  # przypomnienie widzi tylko właściciel
     assert not blad and len(stan["zapisane"]) == 1 and "zaproszeni" not in t
     t, blad = call(p, N, akcja="zmien", id="A", od="2026-12-23T12:30")
@@ -229,6 +239,21 @@ def test_zmiana_z_zaproszonymi_mowi_ze_kalendarz_do_nich_napisze(mac):  # noqa: 
     assert "Są zaproszeni (jan@firma.pl): kalendarz może im o tym napisać" in karta(p).podglad
     r = szkice.zatwierdz(karta(p).id, p.kto)
     assert r.ok and "jan@firma.pl" in r.tekst and len(stan["zapisane"]) == 2
+
+
+@pytest.mark.parametrize("akcja", ["dodaj", "zapros"])
+def test_nieudane_zaproszenie_nie_jest_na_karcie_jako_zrobione(mac, monkeypatch, akcja):  # noqa: F811
+    from openkamil.kanaly import slowa_kart
+
+    _stan, p = mac
+    monkeypatch.setattr(kz.zm, "stan", lambda _z: True)
+    monkeypatch.setattr(kz.subprocess, "run", lambda *_a, **_k: kz.subprocess.CompletedProcess([], 1, "", "nie da się"))
+    a = {"id": "A"} if akcja == "zapros" else {"tytul": "Narada", "od": "2027-01-14T10:00"}
+    call(p, N, akcja=akcja, zaproszeni="jan@firma.pl", **a)
+    r = szkice.zatwierdz(karta(p).id, p.kto)
+    po = slowa_kart.po_decyzji(r.szkic)
+    assert "nie da się" in po.reszta and po.znak == "warning"
+    assert po.glowa == ("Nie udało się." if akcja == "zapros" else "Zrobione częściowo."), po
 
 
 def test_karta_sprzed_aktualizacji_dziala_po_kliknieciu(mac):  # noqa: F811
@@ -323,6 +348,7 @@ def test_jedna_zmiana_i_wynik_po_angielsku(po_angielsku):
     assert r.ok and "Deleted from the calendar “Praca”." in r.tekst
 
 
+@pytest.mark.usefixtures("najpierw_karta")
 def test_wynik_wielu_wizyt_po_angielsku_nazywa_nieudana(po_angielsku):
     stan, p = po_angielsku
     stan["zepsute"] = [WIZYTY[1]["tytul"]]
@@ -333,6 +359,7 @@ def test_wynik_wielu_wizyt_po_angielsku_nazywa_nieudana(po_angielsku):
     assert not re.search(r"[ąćęłńóśźż]|Dodać|Dodano|id=", program), r.tekst
 
 
+@pytest.mark.usefixtures("najpierw_karta")
 def test_dluga_lista_po_angielsku_i_plik_z_caloscia(po_angielsku):
     _, p = po_angielsku
     lista = [{"tytul": f"Group {i}", "od": f"2027-02-{1 + i // 8:02d}T{9 + i % 8:02d}:00"} for i in range(80)]

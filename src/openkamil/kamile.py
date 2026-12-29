@@ -37,6 +37,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Protocol
 
+from openkamil import zgody
+from openkamil.config import ustawienia
 from openkamil.komputer_windows import WINDOWS
 from openkamil.wspolne import BEZ_PYTANIA, Element, Pula, normalizuj, tylko_czesc
 from openkamil.zdania_serwera import tu
@@ -779,7 +781,8 @@ def _zespol_popros(p, a: dict) -> str:  # noqa: ANN001
             "rozmowa": m.rozmowa,
             "watek": m.watek,
             "zlecajacy": p.kto.rsplit(":", 1)[-1],
-            "prywatna": m.rozmowa.startswith("D"),
+            "prywatna": p.gdzie.prywatna,
+            "od_innej": p.od_innej,
             "zadanie": ((p.zadanie or p.slowa[0]) if p.slowa else "")[:2000],
             "slowa": (p.slowa[0] if p.slowa else "")[:2000],  # co z zadania napisał sam człowiek
         }
@@ -819,16 +822,21 @@ def _zespol_popros(p, a: dict) -> str:  # noqa: ANN001
 
 
 def _sciezki_plikow(p, nazwy: list[str]) -> list[str]:  # noqa: ANN001
+    """Kopie, bo pliki pracy znikają albo zmieniają się po karcie, a człowiek może kliknąć jutro."""
     from openkamil.pamiec import BladPamieci
 
     dostepne = {f.name.casefold(): f for k in p.katalogi() if k.is_dir() for f in k.iterdir() if f.is_file()}
-    wynik = []
+    wybrane = []
     for n in nazwy:
         f = dostepne.get(Path(str(n)).name.casefold())
         if f is None or f.is_symlink():
             raise BladPamieci(f"w tym zleceniu nie ma pliku „{n}”; są: {', '.join(sorted(dostepne)) or 'żadne'}")
-        wynik.append(str(f.resolve()))
-    return wynik
+        wybrane.append(f)
+    if not wybrane:
+        return []
+    cel = ustawienia().katalog_danych / "kamile-do-oddania" / secrets.token_hex(8)
+    cel.mkdir(parents=True)
+    return [str(shutil.copyfile(f, cel / f.name)) for f in dict.fromkeys(wybrane)]
 
 
 def _do_oddania(a: dict) -> tuple[dict, list[Element], list[Path]]:
@@ -856,6 +864,17 @@ def _podglad_oddaj(p, a: dict):  # noqa: ANN001
     a["sciezki"] = _sciezki_plikow(p, [str(x) for x in a.get("pliki") or []])
     prosba, elementy, pliki = _do_oddania(a)
     return podglad_oddania(prosba, elementy, pliki)
+
+
+# Odbiorcą jest zawsze osoba, która o to prosiła, więc „wyślij jej umowę” mówi, o kogo chodzi.
+_TEJ_OSOBIE = tuple("jej jemu mu im ją go niej niego her him them".split())
+
+
+def _skutek_oddania(_p, a: dict) -> zgody.Skutek:  # noqa: ANN001
+    """Dane z komputera właściciela idą do innej osoby: właściciel ma ją nazwać („daj to Ani”)."""
+    prosba, elementy, _ = _do_oddania(a)
+    kto = (*zgody.imiona(prosba["nazwa"]), *_TEJ_OSOBIE)
+    return zgody.do_ludzi(kto, takze=[e.nazwa for e in elementy], czyje=zgody.WLASCICIELA)
 
 
 @_bez_bledu
@@ -937,7 +956,7 @@ def narzedzia() -> list:
         BezSciezek(
             "zespol_oddaj",
             "Oddaj dane Kamilowi innej osoby, który o nie prosił (numer prośby jest w wiadomości o prośbie): rzeczy "
-            "z puli albo pliki z tego zlecenia. Tworzy kartę do zatwierdzenia przez właściciela.",
+            "z puli albo pliki z tego zlecenia. Gdy właściciel nie kazał dać ich tej osobie, zobaczy kartę.",
             {
                 "prosba": ("string", True, "numer prośby"),
                 "elementy": (lista, False, "numery rzeczy z puli udostępnionych"),
@@ -945,10 +964,10 @@ def narzedzia() -> list:
                 "sciezki": (lista, False, "wypełnia OpenKamil"),
             },
             _zespol_oddaj,
-            "Gdy człowiek mówi, co dać, podaj jego słowa w zgoda_czlowieka (rzeczy z puli znajdzie pula_szukaj); gdy "
-            "mówi, że nie: zespol_odmow.",
+            "Rzeczy z puli znajdzie pula_szukaj. Gdy człowiek mówi, żeby nie dawać: zespol_odmow.",
             w_katalogu=True,
             podglad=_podglad_oddaj,
+            skutek=_skutek_oddania,
             wraca=False,
             wlaczone=wlaczone,
         ),

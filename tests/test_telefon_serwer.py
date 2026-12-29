@@ -62,6 +62,7 @@ WLASCICIELA = [
     ("DELETE", "/claude/logowanie"),
     ("POST", "/claude/kod"),
     ("GET", "/slack"),
+    ("GET", "/slack/uprawnienia"),
     ("POST", "/slack/dodaj"),
     ("POST", "/teams/dodaj"),
     ("GET", "/telegram"),
@@ -266,3 +267,15 @@ def test_panel_wie_ze_to_serwer_wlasciciela(serwer, kamil):
         _czekaj(t, ile + 1)
         pong = odszyfruj(klucz, pokoj, urz, "k2t", t._ws.wyslane[-1]["dane"])
         assert ("serwer" in pong["umie"]) is wlasciciel
+        assert "wlasny" not in pong["umie"], "to nasz hosting"
+
+
+def test_panel_wie_ze_maszyna_nalezy_do_czlowieka(serwer, kamil, monkeypatch):
+    monkeypatch.setattr(ustawienia(), "wlasny_serwer", True)
+    t, _ = kamil
+    pokoj, urz, klucz = para(t.paruj("Chrome", True)["adres"])
+    ile = len(t._ws.wyslane)
+    od_telefonu(t, pokoj, urz, klucz, {"id": "p", "czas": teraz_ms(), "typ": "ping"})
+    _czekaj(t, ile + 1)
+    pong = odszyfruj(klucz, pokoj, urz, "k2t", t._ws.wyslane[-1]["dane"])
+    assert {"serwer", "wlasny"} <= set(pong["umie"])

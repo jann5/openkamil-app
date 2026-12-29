@@ -352,7 +352,7 @@ def _wykonaj(p: Praca, a: dict) -> str:
     nr, zrodla = int(a[_NUMER]), [str(x) for x in a[_ZRODLA]]
     r = _moje(p, nr)
     if r is None or _chwila(r) != a.get(_KIEDY):
-        return dwa("Tego zadania już nie ma, więc nic nie zapisuję.")
+        raise BladPamieci(dwa("Tego zadania już nie ma, więc nic nie zapisuję."))
     skad = po_ludzku(zrodla)
     zespol = f"{p.miejsce.kanal}:{p.miejsce.zespol}" if p.miejsce is not None else None
     d = zgody.Dzialanie(p.zlecajacy, zakres.INNE, (_odbiorca(nr),), rutyna=nr, narzedzie=NAZWA, zespol=zespol)
@@ -375,6 +375,7 @@ def narzedzia() -> list[Narzedzie]:
             _wykonaj,
             w_katalogu=True,
             podglad=lambda p, a: _podglad(str(a[_NUMER]), a[_ZRODLA]),
+            skutek=zgody.Skutek(wybor="to pytanie o samą zgodę, więc odpowiadasz na nie na karcie"),
             wraca=False,
             dla=lambda p: False,  # cel karty, nie narzędzie modelu
         )

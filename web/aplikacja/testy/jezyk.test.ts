@@ -4,9 +4,11 @@ import { join, sep } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 
-import { kamilNaSerwerze, slownik, slownikNaSerwerze, wybierzJezyk } from '../src/i18n/index.ts';
+import { kamilNaSerwerze, kamilNaWlasnym, slownik, slownikNaSerwerze, wybierzJezyk } from '../src/i18n/index.ts';
 import { naSerwerze as serwerEn } from '../src/i18n/en/naSerwerze.ts';
 import { naSerwerze as serwerPl } from '../src/i18n/pl/naSerwerze.ts';
+import { naWlasnym as wlasnyEn } from '../src/i18n/en/naWlasnym.ts';
+import { naWlasnym as wlasnyPl } from '../src/i18n/pl/naWlasnym.ts';
 
 test('język: ?lang ze strony, potem wybór z Ustawień, potem system; polski tylko dla polskiego systemu', () => {
   const j = (szukaj: string, zapisany: string | null, ...systemowe: string[]) => wybierzJezyk({ szukaj, zapisany, systemowe });
@@ -92,6 +94,22 @@ test('Kamil na serwerze: żadne ze zdań zastępczych nie odsyła do aplikacji n
   }
 });
 
+test('własny serwer: żadne zdanie nie odsyła do serwera, który prowadzimy my', () => {
+  const bledy: string[] = [];
+  porownaj(wlasnyPl, wlasnyEn, 'naWlasnym', bledy);
+  assert.deepEqual(bledy, []);
+  assert.deepEqual(teksty(wlasnyEn).filter(([, t]) => POLSKIE.test(t)), []);
+  for (const j of ['pl', 'en'] as const) {
+    const roznice: string[] = [];
+    porownaj(slownik(j), slownikNaSerwerze(j, true), j, roznice);
+    assert.deepEqual(roznice, []);
+    // Zdania z nakładki „na serwerze”, których nakładka „na własnym” nie zastąpiła, nie mówią o panelu ani o nas.
+    const klucze = new Set(teksty(j === 'pl' ? serwerPl : serwerEn).map(([k]) => k.replace(/^[^.]*\./, '')));
+    const zle = teksty(slownikNaSerwerze(j, true)).filter(([k, t]) => klucze.has(k.replace(/^[^.]*\./, '')) && /[„“]Twój serwer|[„“]Your server|napisz do nas|write to us|w UE\b|in the EU/i.test(t));
+    assert.deepEqual(zle, []);
+  }
+});
+
 test('Telegram i Discord na serwerze: ekran podłączania i problemy nie mówią o „tym komputerze”', () => {
   for (const j of ['pl', 'en'] as const) {
     const { telegram, discord, problem } = slownikNaSerwerze(j).komunikatory;
@@ -107,6 +125,10 @@ test('zdania o serwerze tylko w przeglądarce, która rozmawia teraz z serwerem'
   assert.equal(z({ id: 1, pokoj: 'a' }, null), false);
   assert.equal(z(null, { pokoj: 'a' }), false);
   assert.equal(kamilNaSerwerze({ getItem: () => '{zepsute' }), false);
+  const w = (serwer: unknown) => kamilNaWlasnym({ getItem: (k) => JSON.stringify(k === 'ok-serwer-para' ? serwer : { pokoj: 'a' }) });
+  assert.equal(w({ id: 0, pokoj: 'a', wlasny: true }), true);
+  assert.equal(w({ id: 1, pokoj: 'a' }), false);
+  assert.equal(w({ id: 0, pokoj: 'b', wlasny: true }), false);
 });
 
 function pliki(katalog: string): string[] {

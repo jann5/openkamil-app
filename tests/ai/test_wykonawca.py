@@ -68,11 +68,13 @@ def test_bez_polaczonego_konta_mowi_co_zrobic(srodowisko):
         "ok": False,
         "przebieg": None,
         "zatrzymane": False,
+        "wraca": False,
         "polacz_ponownie": None,
         "polacz_poczte": False,
         "poczta_przegladarka": False,
         "szkice": [],
         "pliki": [],
+        "formularze": [],
         "pamiec": [],
         "prosby": [],
         "zadania": [],
@@ -104,10 +106,12 @@ def test_zlecenie_z_aplikacji_idzie_na_polaczone_konto(srodowisko):
         "poczta_przegladarka": False,
         "szkice": [],
         "pliki": [],
+        "formularze": [],
         "pamiec": [],
         "prosby": [],
         "zadania": [],
         "zatrzymane": False,
+        "wraca": False,
         "czeka_na_konto": None,
     }
     assert list(d.iterdir()) == []  # katalog roboczy zlecenia sprzątnięty
@@ -437,6 +441,7 @@ def test_zalaczniki_w_kontekscie_a_gotowe_pliki_w_wyniku(srodowisko, monkeypatch
         sesje.append(praca)
         arkusze = [{"nazwa": "A", "kolumny": ["x"], "wiersze": []}]
         narzedzia.wywolaj(praca, "xlsx_utworz", {"nazwa": "wynik", "arkusze": arkusze})
+        narzedzia.wywolaj(praca, "plik_wyslij", {"plik": "wynik.xlsx", "powod": "arkusz, o który prosi"})
         return token, praca
 
     monkeypatch.setattr(narzedzia, "otworz", otworz_i_zrob_plik)

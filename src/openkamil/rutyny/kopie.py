@@ -8,7 +8,7 @@ from typing import Any
 
 from sqlalchemy import select
 
-from openkamil import cofanie, rutyny
+from openkamil import cofanie, rutyny, zgoda_zadania
 from openkamil.db import sesja
 from openkamil.db.modele import Meta, Rutyna
 from openkamil.rutyny import czekanie, pliki_zadania, przebieg, warunki
@@ -17,7 +17,7 @@ RODZAJ = "zadanie"
 # Zawsze razem ze słowami osoby: tu jest zapisane, gdzie te słowa nie są już zgodą.
 _SLOWA = "rutyna_slowa:{}"
 _OGRANICZENIA = ("rutyna_zrodla:{}", rutyny._BEZ_SLOW)  # noqa: SLF001
-_META = (_SLOWA, *_OGRANICZENIA, rutyny._PRZERWA)  # noqa: SLF001
+_META = (_SLOWA, *_OGRANICZENIA, rutyny._PRZERWA, zgoda_zadania.MIEJSCA, zgoda_zadania.TRESC)  # noqa: SLF001
 
 
 def _miejsca(id_: int) -> dict[str, Path]:
@@ -58,7 +58,7 @@ def _wstaw(s, pola: dict[str, Any], meta: dict[str, str]) -> int:  # noqa: ANN00
     return r.id
 
 
-def odloz(id_: int) -> str | None:
+def odloz(id_: int, *, wazne_s: int = cofanie.WAZNE_S) -> str | None:
     """Migawka przed „Usuń”. Zadania, które prowadzi program, jej nie mają: ich zgoda obejmuje konkretne osoby i treść,
     więc po usunięciu wracają tylko nową kartą."""
     with sesja() as s:
@@ -66,7 +66,13 @@ def odloz(id_: int) -> str | None:
         if r is None or rutyny._program(warunki.z_tekstu(r.warunek)):  # noqa: SLF001
             return None
         dane = {"wiersz": cofanie.wiersz(r), "meta": _meta(s, id_, _META)}
-    return cofanie.odloz(RODZAJ, dane, _miejsca(id_))
+    return cofanie.odloz(RODZAJ, dane, _miejsca(id_), wazne_s=wazne_s)
+
+
+def usuniete(kto: str | None) -> list[tuple[str, dict[str, Any], float]]:
+    """(znak, pola zadania, kiedy usunięte) zadań tej osoby, od ostatnio usuniętego; None: wszystkich."""
+    wszystkie = [(znak, dane["wiersz"], kiedy) for znak, dane, kiedy in cofanie.lista(RODZAJ)]
+    return [x for x in wszystkie if kto is None or f"{x[1]['kanal']}:{x[1]['zespol']}:{x[1]['wlasciciel']}" == kto]
 
 
 def przywroc(znak: str) -> tuple[int, bool] | None:

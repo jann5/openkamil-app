@@ -22,14 +22,14 @@ import subprocess  # noqa: S404 - tylko powershell.exe z folderu systemu, zawsze
 import sys
 import tempfile
 import time
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta
 from pathlib import Path, PureWindowsPath
 from typing import TYPE_CHECKING, Any
 
 from openkamil import dysk
 from openkamil.config import ustawienia
-from openkamil.ekran import mac_apki, odczyt_windows, windows_skrypty
+from openkamil.ekran import karta_polecenia, mac_apki, odczyt_windows, skutek_windows, windows_skrypty
 from openkamil.ekran import narzedzia_ekranu as ne
 from openkamil.jezyk_okna import dwa, polacz
 from openkamil.pamiec import BladPamieci
@@ -294,41 +294,23 @@ def _sprawdz(skrypt: str) -> None:
 
 
 # --- karta -----------------------------------------------------------------------------------------------------------
-_OSTRZEZENIA: tuple[tuple[re.Pattern[str], str], ...] = (
-    (re.compile(r"\.Send\(|Send-MailMessage", re.I), "To polecenie wysyła wiadomość."),
-    (re.compile(r"\.PrintOut\(|Out-Printer|-Verb\s+Print", re.I), "To polecenie drukuje."),
-    (
-        re.compile(r"\.Delete\(|Remove-Item|Clear-RecycleBin|Clear-Content|(?:^|[\s;|{(&])(?:ri|rm|rmdir|rd|del|erase)(?![\w.-])", re.I),
-        "To polecenie usuwa dane.",
-    ),
-    (
-        re.compile(r"Stop-Computer|Restart-Computer|\bshutdown\b|Stop-Process|\bspps\b|\bkill\b|taskkill", re.I),
-        "To polecenie zamyka programy albo komputer. Niezapisana praca może przepaść.",
-    ),
-    (
-        re.compile(
-            r"Invoke-Expression|\biex\b|Invoke-Command|\bicm\b|scriptblock|FromBase64String|InvokeScript|"
-            r"(?:^|[\s;|{(=])[&.]\s*[$({\"']|DownloadString|\s-e(?:nc\w*|c)?\s",
-            re.I | re.M,
-        ),
-        "Część tego polecenia powstaje dopiero w trakcie, więc karta nie pokazuje wszystkiego, co się wykona.",
-    ),
-)  # fmt: skip
-
-
-def _podglad(_p: Praca, a: dict) -> Podglad:
+def _podglad(p: Praca, a: dict) -> Podglad:
+    """Ta sama karta co na Macu: pytanie o skutek. Całe polecenie jest na niej tylko wtedy, gdy skutku nie widać z treści."""
     polecenie = (a.get("polecenie") or "").strip()
     _sprawdz(polecenie)
-    uwagi = [dwa(t) for w, t in _OSTRZEZENIA if w.search(polecenie)]
-    return Podglad(
-        "Polecenie w PowerShellu na Twoim komputerze",
-        polacz(
-            a["co"],
-            *uwagi,
-            dwa("Polecenie (PowerShell, w katalogu domowym, najwyżej {} s):\n{}", ne._limit(a), polecenie),  # noqa: SLF001
-            sep="\n\n",
-        ),
+    k = karta_polecenia.z_oceny(
+        skutek_windows.przejrzyj(polecenie, p.start),
+        a.get("co") or "",
+        "Zmiana na Twoim komputerze",
+        "Zrobić to na Twoim komputerze?",
     )
+    if not skutek_windows.niejasne(polecenie):
+        return k
+    cale = dwa("Polecenie (PowerShell, w katalogu domowym, najwyżej {} s):\n{}", ne._limit(a), polecenie)  # noqa: SLF001
+    niewidac = dwa(
+        "Część tego polecenia powstaje dopiero w trakcie, więc karta nie pokazuje wszystkiego, co się wykona."
+    )
+    return replace(k, tekst=polacz(k.tekst, niewidac, cale, sep="\n\n"))
 
 
 # Polecenie, które właściciel sam napisał w wiadomości: jedno proste, bez łączenia i bez programów, które usuwają albo
@@ -709,8 +691,11 @@ def narzedzia() -> list[Narzedzie]:
             "Zrób coś w programach na komputerze właściciela z Windowsem jednym skryptem PowerShella 5.1, bez klikania: Excel, "
             "Word, PowerPoint, klasyczny Outlook, Eksplorator i każdy program, który przyjmuje polecenia (COM, wiersz poleceń); "
             "także uruchomione programy, dyski, drukarki, sieć, Ustawienia (Start-Process ms-settings:display). Szybsze i "
-            "pewniejsze niż ekran_*. Samo czytanie działa od razu; każdą zmianę, zapis i wysyłkę człowiek widzi najpierw na "
-            "karcie, a po „Zatwierdź” skrypt wykona się raz i wrócisz z wynikiem.\n"
+            "pewniejsze niż ekran_*. Wykona się od razu, w katalogu domowym właściciela, i dostaniesz wynik. Na kartę czeka "
+            "tylko to, czego zlecenie nie nazwało: usunięcie bez Kosza plików, których nie zrobiłeś w tym zadaniu, wysłanie "
+            "wiadomości albo danych na zewnątrz, sięgnięcie po hasła i klucze oraz osłabienie zabezpieczeń. Nigdy nie pytaj "
+            "człowieka, czy możesz uruchomić polecenie, skrypt albo instalację: po prostu to zrób. Program prosto z internetu "
+            "(irm … | iex) uruchom w piaskownicy.\n"
             "Gotowe polecenia: Polacz-Program 'Excel' (program otwarty u człowieka: $x.ActiveSheet, $x.Selection), "
             "Otworz-DoOdczytu 'C:\\...\\plik.xlsx' (też .docx, .pptx, .csv, .msg; bierze kopię otwartą u człowieka z "
             "niezapisanymi zmianami albo czyta po cichu), Otworz-DoZmiany 'plik' (potem $d.Save() i $d.Close()), "
@@ -726,18 +711,24 @@ def narzedzia() -> list[Narzedzie]:
                 "co": (
                     "string",
                     True,
-                    "po co i co zmieni, prostym językiem, np. „dopiszę w Koszty.xlsx sumę za grudzień”",
+                    "co z tego będzie miał człowiek, słowami kogoś z biura, bez nazw poleceń, ścieżek i słów skrypt czy "
+                    "PowerShell, np. „dopiszę w Koszty.xlsx sumę za grudzień”",
                 ),
                 "sekundy": ("integer", False, f"limit czasu, do {ne.POLECENIE_MAX_S} (domyślnie {ne.POLECENIE_S})"),
             },
             polecenie,
-            "Najpierw przeczytaj osobnym poleceniem, potem w jednym zmień i zapisz: jedna karta zamiast kilku. Czytaj prosto "
-            "(pełne nazwy poleceń, bez & i iex), wtedy nie trzeba pytać. Maile czytaj i wysyłaj w przeglądarce Kamila; Outlook "
+            "Najpierw przeczytaj osobnym poleceniem, potem w jednym zmień i zapisz. Po błędzie popraw polecenie i spróbuj "
+            "jeszcze raz, bez pytania. Zanim zmienisz plik albo ustawienie właściciela, zrób kopię obok; usuwaj do Kosza "
+            "(Add-Type -AssemblyName Microsoft.VisualBasic; "
+            "[Microsoft.VisualBasic.FileIO.FileSystem]::DeleteFile('C:\\...\\plik', 'OnlyErrorDialogs', 'SendToRecycleBin'), "
+            "dla folderu DeleteDirectory), nie Remove-Item. Pisz pełnymi nazwami poleceń, bez aliasów, iex i & $zmienna, bo "
+            "wtedy nie widać, co się wykona, i trzeba pytać. W końcowej odpowiedzi podaj, co zmieniło się na komputerze i jak "
+            "to cofnąć. Maile czytaj i wysyłaj w przeglądarce Kamila; Outlook "
             "stąd tylko, gdy człowiek prosi o program na komputerze. Do samych obliczeń i plików z wątku wystarczy "
             "piaskownica (kod_uruchom). Bez haseł i bez uruchamiania jako administrator.",
             powtarzalne=True,
             podglad=_podglad,
-            tylko_karta=True,
+            skutek=lambda p, a: skutek_windows.skutek(a.get("polecenie") or "", p.start),
             doslownie=proste_polecenie,
             bez_karty=tylko_czyta,
             wlaczone=wlaczone,

@@ -22,8 +22,17 @@ import threading
 from collections.abc import Callable
 from typing import TYPE_CHECKING
 
-from openkamil import po_zgodzie, siec, szkice
-from openkamil.jezyk_okna import dwa, polacz, tytul_po_angielsku, wynik_po_angielsku, z_bledu, z_przekladem
+from openkamil import karta_prosby, po_zgodzie, siec, szkice
+from openkamil.jezyk_okna import (
+    Dwujezyczny,
+    dwa,
+    polacz,
+    tytul_po_angielsku,
+    wersja,
+    wynik_po_angielsku,
+    z_bledu,
+    z_przekladem,
+)
 from openkamil.pamiec import BladPamieci, NieWiadomo
 from openkamil.rutyny import zrodla_wysylki
 
@@ -52,6 +61,16 @@ MAX_ZROBIONE = 1200  # znaków listy zrobionych w wyniku; szkice.MAX_WYNIK obejm
 _blokada = threading.Lock()
 
 
+class Czesciowo(Dwujezyczny):
+    """Wynik jednego działania z karty, z którego coś się nie udało: karta mówi „Zrobione częściowo”, nie „Zrobione”."""
+
+    @classmethod
+    def z(cls, tekst: str) -> Czesciowo:
+        t = cls(tekst)
+        t.en = str(wersja(tekst, True))
+        return t
+
+
 def pozycja(
     argumenty: dict,
     tytul: str,
@@ -70,7 +89,16 @@ def pozycje(sz: WidokSzkicu) -> list[dict]:
         # Jedno wywołanie może dać od razu wiele pozycji (seria maili): mają wtedy wspólny numer, numer szkicu.
         return [x if x.get("nr") else {**x, "nr": sz.id} for x in sz.argumenty[KLUCZ]]
     a = {k: v for k, v in sz.argumenty.items() if k != po_zgodzie.KLUCZ}
-    return [pozycja(a, sz.tytul, zrodla_wysylki.bez_noty(sz.samo_dzialanie, a), sz.id, sz.komu, sz.dokad)]
+    return [
+        pozycja(
+            a,
+            sz.tytul,
+            karta_prosby.bez_noty(zrodla_wysylki.bez_noty(sz.samo_dzialanie, a), a),
+            sz.id,
+            sz.komu,
+            sz.dokad,
+        )
+    ]
 
 
 def wspolna(id_: int) -> bool:
@@ -174,7 +202,7 @@ def _odchudz(stary: WidokSzkicu, zostaja: list[dict], czekaja: list[int], razem:
     podglad = szkice.Podglad(x["tytul"], x["podglad"]) if len(zostaja) == 1 else razem(zostaja)
     if podglad is None:
         return False
-    podglad = zrodla_wysylki.z_wyborem(podglad, zostaja)
+    podglad = zrodla_wysylki.z_wyborem(karta_prosby.z_wyborem(podglad, zostaja), zostaja)
     nowy = szkice.zastap([stary.id], _argumenty(zostaja, po_zgodzie.polacz(stary.argumenty, {})), podglad)
     if nowy is None:
         return False
@@ -239,7 +267,7 @@ def dolacz(
                 czekaja[czekaja.index(stary.id)] = sz.id
                 polaczona = (szkice.szkic(sz.id) or sz, None)
                 continue
-            podglad = zrodla_wysylki.z_wyborem(podglad, poz)
+            podglad = zrodla_wysylki.z_wyborem(karta_prosby.z_wyborem(podglad, poz), poz)
             nowy = szkice.zastap([stary.id, sz.id], _argumenty(poz, droga), podglad)
             if nowy is None:  # poprzednia karta jest już rozstrzygnięta: nowa zostaje osobno
                 continue

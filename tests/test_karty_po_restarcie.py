@@ -4,7 +4,7 @@ import json
 
 import pytest
 
-from openkamil import karty_po_restarcie, pytania, uwaga
+from openkamil import czego_brakuje, karty_po_restarcie, polaczenia, pytania, uwaga
 from openkamil import kolejka as kol
 from openkamil.db import sesja
 from openkamil.db.modele import ZlecenieWKolejce
@@ -148,6 +148,27 @@ def test_prosba_o_mozliwosc_po_restarcie(kolejka, tmp_path, stan):  # noqa: F811
         k.zatrzymaj()
 
 
+def test_po_restarcie_gotowe_bez_podlaczenia_dalej_czeka(kolejka, tmp_path, monkeypatch):  # noqa: F811
+    monkeypatch.setattr(polaczenia, "nadal_brakuje", lambda czego: czego_brakuje.uslugi(czego) if czego else None)
+    k0 = kolejka()
+    kanal, zlecenia = ZKartami(), []
+
+    def wykonawca(z):
+        zlecenia.append(z)
+        p = uwaga.mozliwosc("Obsidian", "Wskaż sejf.", ANIA, ANIA, czego="obsidian")
+        return Odpowiedz("Potrzebuję notatek.", prosby=(p.id,))
+
+    id_ = zlec(k0, kanal, wykonawca)
+    czekaj_az(lambda: dane(id_)[0] == kol.GOTOWE)
+    k = restart(k0, kanal, wykonawca)
+    try:
+        r = uwaga.rozstrzygnij(kanal.karty[0], uwaga.ZROBIONE, ANIA)
+        assert not r.ok and "obsidian" in r.tekst and kanal.zmiany == [] and len(zlecenia) == 1
+        assert uwaga.rozstrzygnij(kanal.karty[0], uwaga.ANULOWANE, ANIA).ok
+    finally:
+        k.zatrzymaj()
+
+
 def test_pytania_przy_odpowiedzi_ktora_czekala_na_siec(kolejka, tmp_path):  # noqa: F811
     """Nie było łącza, aplikacja się wyłączyła, a po powrocie wychodzi odpowiedź razem z działającą kartą."""
     k0 = kolejka()
@@ -182,10 +203,11 @@ def test_stara_karta_znika_z_zapisu_razem_z_katalogiem_sesji(kolejka, tmp_path, 
         k.zatrzymaj()
 
 
-def test_po_dobie_nowa_wiadomosc_to_nowa_sprawa_a_w_watku_karty_odpowiedz():
+def test_po_weekendzie_pytanie_dalej_czeka_a_poza_watkiem_karty_nic_nie_zamyka_samo():
     a = pytania.zapisz(pytania.sprawdz(DWA), ANIA, ANIA)
     pytania.przypisz(a.id, miejsce=M, zadanie="z", wznow=lambda _: None, odswiez=None)
     a.utworzono -= 3 * 24 * 3600
     obok = Miejsce("slack", "T1", "D1", "9.9")
-    assert pytania.odpowiedz_wiadomoscia(obok, ANIA, "zrób coś innego", cala_rozmowa=True) is None
-    assert pytania.odpowiedz_wiadomoscia(M, ANIA, "listopad", cala_rozmowa=True) is a
+    assert pytania.odpowiedz_wiadomoscia(obok, ANIA, "zrób coś innego") is None
+    assert a in pytania.czekaja_w_rozmowie(obok, ANIA) and a not in pytania.czekaja_w_rozmowie(M, ANIA)
+    assert pytania.odpowiedz_wiadomoscia(M, ANIA, "listopad") is a

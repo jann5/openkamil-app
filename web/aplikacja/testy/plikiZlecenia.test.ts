@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { bezTresci, dniDo, doBiblioteki, kiedy, pasujeDoFiltra, poKliknieciu, toObraz, widoczneFiltry, wyslijPliki, zUwagami } from '../src/app/plikiZlecenia.ts';
+import { bezTresci, dniDo, doBiblioteki, folderFiltra, folderyPlikow, kiedy, nazwaFolderu, pasujeDoFiltra, poKliknieciu, toObraz, widoczneFiltry, wyslijPliki, zUwagami } from '../src/app/plikiZlecenia.ts';
 
 const plik = (nazwa: string, tresc = 'numer,brutto\nF1,10.00\n') => new File([tresc], nazwa);
 
@@ -172,4 +172,28 @@ test('plik stałego zadania kopiuje serwer; bez tej drogi nic nie idzie, a w his
     throw new Error('Tego pliku nie ma już w tym stałym zadaniu.');
   });
   assert.deepEqual(brak, ['cennik.csv: Tego pliku nie ma już w tym stałym zadaniu.']);
+});
+
+test('foldery: alfabetycznie, z liczbą, a filtr folderu bierze tylko jego pliki', () => {
+  const pliki = doBiblioteki(
+    [
+      { klucz: 'a', nazwa: 'umowa.docx', rozmiar: 1, zmieniono: 1, od: 'kamil', zlecenie: null, folder: 'Umowy' },
+      { klucz: 'b', nazwa: 'oferta.pdf', rozmiar: 1, zmieniono: 1, od: 'ty', zlecenie: null, folder: 'Łódź' },
+      { klucz: 'c', nazwa: 'skan.pdf', rozmiar: 1, zmieniono: 1, od: 'ty', zlecenie: null, folder: 'Umowy' },
+      { klucz: 'd', nazwa: 'reszta.pdf', rozmiar: 1, zmieniono: 1, od: 'ty', zlecenie: null, folder: '' },
+    ],
+    [],
+  );
+  assert.deepEqual(folderyPlikow(pliki), [{ nazwa: 'Łódź', ile: 1 }, { nazwa: 'Umowy', ile: 2 }]);
+  assert.deepEqual(pliki.filter((p) => pasujeDoFiltra(p, 'folder:Umowy')).map((p) => p.klucz), ['a', 'c']);
+  assert.equal(folderFiltra('folder:pdf'), 'pdf');
+  assert.equal(folderFiltra('pdf'), '');
+  assert.deepEqual(widoczneFiltry(pliki, 'folder:Umowy').map((f) => f.id), ['wszystkie', 'kamil', 'ty', 'dokumenty', 'pdf']);
+});
+
+test('nazwa folderu: ten sam folder mimo innej wielkości liter i odstępów', () => {
+  const foldery = [{ nazwa: 'Umowy 2026', ile: 1 }];
+  assert.equal(nazwaFolderu('  umowy   2026 ', foldery), 'Umowy 2026');
+  assert.equal(nazwaFolderu(' Nowe  sprawy ', foldery), 'Nowe sprawy');
+  assert.equal(nazwaFolderu('   ', foldery), '');
 });

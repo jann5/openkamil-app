@@ -23,7 +23,7 @@ from typing import TYPE_CHECKING, Any
 
 from sqlalchemy import or_, select
 
-from openkamil import karta_zbiorcza, po_zgodzie, powtorki, szkice, zakres_karta, zakres_raport, zbieranie
+from openkamil import karta_prosby, karta_zbiorcza, po_zgodzie, powtorki, szkice, zakres_karta, zakres_raport, zbieranie
 from openkamil.db import sesja
 from openkamil.db.modele import Rutyna
 from openkamil.jezyk_okna import dwa, polacz, wersja, wynik_po_angielsku, z_bledu, z_przekladem
@@ -66,7 +66,7 @@ MINELA_JUZ = (
 ZA_DALEKO = f"{POLE}: najdalej za rok. Nic nie zapisano. Podaj bliższą porę albo ustaw przypomnienie na tamten dzień"
 BEZ_ROZMOWY = (
     f"tu nie ma rozmowy, do której program wróciłby z wynikiem, więc nie ustawię wysyłki na później. Wywołaj to samo bez "
-    f"{POLE}, z najpierw_pokaz=true: karta poczeka, a człowiek kliknie ją, gdy zechce"
+    f"{POLE}, ze słowami osoby o tej porze w polu najpierw_pokaz: karta poczeka, a człowiek kliknie ją, gdy zechce"
 )
 SZKIC_CZY_WYSYLKA = (
     f"szkic w skrzynce i {POLE} wykluczają się: szkic nigdzie nie wychodzi. Wywołaj jeszcze raz bez szkic_w_skrzynce, "
@@ -91,6 +91,7 @@ _ZNACZNIKI = frozenset(  # należą do tamtej karty: druga nie ma wracać do zad
         zakres_raport.KLUCZ,
         zakres_karta.KLUCZ,
         zrodla_wysylki.KLUCZ,
+        karta_prosby.KLUCZ,
         szkice.WYBOR,
         szkice.POPRZEDNIE,
         karta_zbiorcza.DZIENNIK,
@@ -129,7 +130,7 @@ def _godzina_zadania(p: Praca, n: Narzedzie, a: dict, pora: Pora, teraz: datetim
     for nr in numery:
         w = rutyny.pora_zadania(nr)
         stale = w is not None and w.rodzaj not in (JEDNORAZOWO, CO_MINUT)
-        if stale and (w.godzina, w.minuta) == (pora.godzina, pora.minuta) and rutyny.jedna(nr)["aktywna"]:
+        if stale and (pora.godzina, pora.minuta) in w.pory_dnia and rutyny.jedna(nr)["aktywna"]:
             return True
     return False
 
@@ -151,7 +152,7 @@ def ustal(p: Praca, n: Narzedzie, a: dict, kiedy: object) -> tuple[dict | None, 
         prywatna = True
     else:
         osoba = p.zlecajacy.split(":", 2)[-1]
-        prywatna = narzedzia_rutyn._prywatna(m.kanal, m.rozmowa)
+        prywatna = narzedzia_rutyn._moja_prywatna(p, m)
     teraz, strefa = _teraz(), narzedzia_rutyn.strefa_osoby(p)
     tz = strefa_tz(strefa)
     model = terminy.od_modelu(kiedy, teraz, strefa)
@@ -271,6 +272,7 @@ def odloz(sz: WidokSzkicu) -> str | None:
         "kto": sz.kto,
         "osoba": sz.osoba,
         "zespol": sz.zespol,
+        "krag": sz.krag,
         "kanal": sz.kanal,
         "en": sz.en,
     }
@@ -486,12 +488,16 @@ def _tytul(w: dict) -> Dwujezyczny:
 
 def _szkic(w: dict) -> WidokSzkicu:
     """Ta sama treść jako nowy szkic: wysyła go ta sama droga co po kliknięciu."""
-    from openkamil.pamiec import Gdzie
-
-    podglad = szkice.Podglad(w["tytul"], w["podglad"], w.get("plik"), w.get("komu"), w.get("dokad"))
+    podglad = szkice.Podglad(w["tytul"], w["podglad"], w.get("plik"), w.get("komu"), w.get("dokad"), jeden_jezyk=True)
     miejsce = Miejsce(*w["miejsce"]) if w.get("miejsce") else None
     return szkice.zapisz(
-        Gdzie(w["osoba"], w["zespol"]), w["kto"], w["narzedzie"], w["argumenty"], podglad, miejsce, en=bool(w.get("en"))
+        szkice.z_kregu(w["osoba"], w["zespol"], w.get("krag")),
+        w["kto"],
+        w["narzedzie"],
+        w["argumenty"],
+        podglad,
+        miejsce,
+        en=bool(w.get("en")),
     )
 
 

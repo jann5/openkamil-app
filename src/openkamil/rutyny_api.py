@@ -21,18 +21,20 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.concurrency import run_in_threadpool
 from pydantic import BaseModel, Field
 
-from openkamil import cofanie, jezyk_okna, rutyny
+from openkamil import cofanie, jezyk_okna, rutyny, spotkania_okno
 from openkamil.ai.api import LOKALNE, PlikNaDysku, PlikZlecenia, ProsbaApi, SzkicApi, tylko_lokalnie
 from openkamil.config import ustawienia
 from openkamil.pamiec import BladPamieci
 from openkamil.rutyny import (
     aplikacja,
+    godziny_zadania,
     koniec,
     kopie,
     nieuzyte,
     pliki_zadania,
     poczatek,
     poczta_na_stronie,
+    proba_reguly,
     przed_spotkaniem,
     warunki,
 )
@@ -86,7 +88,7 @@ class RutynaApi(BaseModel):
     nastepna: str | None = None
     terminy: list[str] = []  # do trzech najbliższych pór (ISO); [] gdy o uruchomieniu nie decyduje pora
     ostatnio: str | None = None
-    wynik: str | None = None  # "ok", "blad" albo "bez_zmian"
+    wynik: str | None = None  # "ok", "blad", "bez_zmian", "zatrzymane"; pusty: uruchomienie z `ostatnio` trwa
     bledy: int = 0
     warunek: str | None = None  # np. „tylko gdy zmieni się raport.xlsx”
     obserwuje: Obserwuj | None = None  # ten sam warunek w polach: aplikacja opisuje go w swoim języku
@@ -103,6 +105,13 @@ class RutynaApi(BaseModel):
     program: str | None = None
     wylaczone: str | None = None  # funkcja, która je prowadzi, jest wyłączona (nowosci.py): zadanie nic nie wysyła
     kopiowalne: bool = False  # czy „Zrób kopię” ma tu sens (rutyny/kopie.py)
+    minut_przed: int | None = None  # „30 min przed każdym spotkaniem”: ile minut wcześniej rusza
+
+
+class MozliwosciApi(BaseModel):
+    """Co da się włączyć na tym komputerze. Okno nie pokazuje przycisku, który i tak nie zadziała."""
+
+    przed_spotkaniem: bool
 
 
 MAX_ZADANIE = 20_000  # znaków opisu; tyle samo w oknie (dlugiTekst.ts)
@@ -125,6 +134,8 @@ class NowaRutyna(BaseModel):
     kanal: str | None = Field(default=None, pattern=r"^[CG][A-Z0-9]{2,20}$")  # gdzie="kanal": który
     przypomnienie: bool = False  # jednorazowo: tylko przypomnij treścią, bez pracy Kamila
     obserwuj: Obserwuj | None = None  # rusza tylko po zmianie; sprawdza kod, bez modelu AI
+    # rusza tyle minut przed każdym spotkaniem z Kalendarza na Macu (spotkania_okno.py); `kiedy` zostaje puste
+    minut_przed: int | None = Field(default=None, ge=przed_spotkaniem.NAJMNIEJ, le=przed_spotkaniem.NAJWIECEJ)
     pliki: list[str] = Field(
         default=[], max_length=100
     )  # klucze plików z rozmowy, z których ma korzystać za każdym razem
@@ -150,6 +161,7 @@ class WiadomoscApi(BaseModel):
     tekst: str = ""
     pliki: list[PlikNaDysku] = []
     szkice: list[SzkicApi] = []
+    formularze: list[str] = []  # Kamil czeka na dane: kafelek z polami (formularze_api.py)
     prosby: list[ProsbaApi] = []  # Kamil czeka na pomoc: kafelek z „Gotowe”
     zadania: list[int] = []  # zadanie robione bez pytania: „Zmień” i „Zatrzymaj” pod wynikiem
 
@@ -247,26 +259,21 @@ def _kto(r: dict) -> str:
 
 def _z_kodami(r: dict, pole: str, tekst: str | None) -> str | None:
     """Okno pokazuje #social zamiast kodu, więc przy zapisie nazwa wraca do kodu, który tam stał. None: bez zmian."""
-    from openkamil.kanaly import slack_wpis
+    from openkamil.ludzki_tekst import z_powrotem
 
     if tekst is None or not r.get(pole):
         return tekst
-    if tekst.strip() == slack_wpis.bez_kodow(_kto(r), r[pole]).strip():
-        return None
-    for kod in dict.fromkeys(slack_wpis.KOD.findall(r[pole])):
-        if (nazwa := slack_wpis.bez_kodow(_kto(r), kod))[:1] in "#@":
-            tekst = re.sub(rf"{re.escape(nazwa)}(?![\w-])", lambda _, k=kod: k, tekst)
-    return None if tekst == r[pole] else tekst
+    return None if (nowy := z_powrotem(r[pole], tekst)) == r[pole] else nowy
 
 
 def _api(r: dict) -> RutynaApi:
     """Zadanie dla okna aplikacji. Okno widzi właściciel tego komputera, więc plików z wyniku zadania innej osoby (nazw
     ani kluczy do otwarcia) tu nie ma; ona widzi je na swojej liście w rozmowie."""
-    from openkamil.kanaly import slack_wpis
+    from openkamil.ludzki_tekst import ludzki
     from openkamil.zgody import _jest_wlascicielem
 
     kto = _kto(r)
-    r = {**r, "tresc": slack_wpis.bez_kodow(kto, r["tresc"]), "nazwa": slack_wpis.bez_kodow(kto, r["nazwa"])}
+    r = {**r, "tresc": ludzki(kto, r["tresc"]), "nazwa": ludzki(kto, r["nazwa"])}
     if r["kanal"] != "aplikacja" and not _jest_wlascicielem(kto):
         r = {**r, "ostatnie_pliki": []}
     if r.get("program") == "wysylka" and not r["aktywna"] and not r["zrobione"]:
@@ -338,7 +345,7 @@ def _pora(kiedy: str, strefa: str, stara: Pora | None = None) -> Pora:
     if konce and not bez_konca.strip() and stara is not None and not stara.jednorazowa:
         pora = stara  # „do 31 stycznia” w polu pory: zmienia się sam koniec
     else:
-        pora = rozpoznaj(bez_konca) or termin(bez_konca, teraz, strefa)
+        pora = godziny_zadania.z_opisu(bez_konca) or rozpoznaj(bez_konca) or termin(bez_konca, teraz, strefa)
         if pora is not None:
             if nieuzyte.sprawdz((bez_konca,), pora):
                 raise HTTPException(422, NIEPELNA_PORA.format(pora.opis()))
@@ -374,6 +381,11 @@ def kanaly():
     return [KanalApi(id=k["id"], nazwa=k["name"]) for k in slack_wpis.kanaly_kamila(slack[0])]
 
 
+@router.get("/mozliwosci", response_model=MozliwosciApi)
+def mozliwosci():
+    return MozliwosciApi(przed_spotkaniem=spotkania_okno.dostepne())
+
+
 def _warunek(o: Obserwuj) -> dict:
     """Warunek z formularza. Właściciel wpisał go sam w oknie aplikacji, więc adres nie musi stać w rozmowie."""
     from openkamil.rutyny import narzedzia_rutyn as nr
@@ -405,10 +417,13 @@ def wiadomosci():
     """Wyniki i przypomnienia, których aplikacja jeszcze nie pokazała (przeżywają restart i zamknięte okno)."""
     from openkamil import pliki_zlecen
     from openkamil.ai.api import _prosba_api, _szkice_api
+    from openkamil.ludzki_tekst import ludzki
 
     return [
         WiadomoscApi(
-            **{k: v for k, v in w.items() if k not in ("pliki", "szkice", "prosby")},
+            **{k: v for k, v in w.items() if k not in ("tytul", "tekst", "pliki", "szkice", "prosby")},
+            tytul=ludzki(None, w["tytul"]),
+            tekst=ludzki(None, w["tekst"], narzedzia=False),
             pliki=[PlikNaDysku(**o) for p in w["pliki"] if (o := pliki_zlecen.opis(p))],
             szkice=_szkice_api(w["szkice"]),
             prosby=[pa for i in w["prosby"] if (pa := _prosba_api(i)) is not None],
@@ -511,8 +526,14 @@ def nowa(n: NowaRutyna):
         warunek = poczta_na_stronie.warunek(od, temat)
     else:
         warunek = _warunek(n.obserwuj) if n.obserwuj else None
+    if n.minut_przed is not None:
+        if warunek or nowe_maile:
+            raise HTTPException(422, spotkania_okno.JEDNO_NARAZ)
+        if gdzie == "kanal":
+            raise HTTPException(422, spotkania_okno.TYLKO_DLA_CIEBIE)
+        warunek = spotkania_okno.warunek(n.minut_przed)
     pliki = _pliki(n.pliki)
-    kiedy = (n.kiedy or "").strip()
+    kiedy = "" if n.minut_przed is not None else (n.kiedy or "").strip()
     if nowe_maile and not warunek and not kiedy:
         pora = Pora(CO_MINUT, co=poczta_na_stronie.CO_ILE_MINUT)
     elif warunek and not kiedy:
@@ -554,6 +575,8 @@ def nowa(n: NowaRutyna):
             warunek=warunek,
         )
     except warunki.BladWarunku as e:  # np. literówka w adresie albo brak skrzynki: tekst mówi, co zrobić
+        if n.minut_przed is not None:
+            raise spotkania_okno.nie_odczytal(e) from e
         raise HTTPException(422, str(e)) from e
     except ValueError as e:
         raise HTTPException(422, NIE_ROZUMIEM_PORY) from e
@@ -583,6 +606,7 @@ def nowa(n: NowaRutyna):
         r.potwierdzenie = zgody_rutyn.potwierdzenie(pora.opis(), co, True, mail=mail, wlasne=bool(mail))
     if nowe_maile:
         r.potwierdzenie = f"{r.potwierdzenie} {poczta_na_stronie.OSOBIE_NOWE}{poczta_na_stronie.o_kartach()}"
+        r.potwierdzenie += proba_reguly.dla_osoby(od, temat, tresc=False)
     if mailem_ze_strony:
         r.potwierdzenie = f"{r.potwierdzenie} {poczta_na_stronie.OSOBIE}"
     return r

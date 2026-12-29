@@ -2,22 +2,22 @@
    ma, bo tam tych ustawień nie ma. */
 import { useContext } from 'react';
 import { pilotAktywny } from '../onboarding/telefon';
-import { T } from '../i18n';
+import { T, type Slownik } from '../i18n';
 import { ekranZTekstu, nazwaEkranu } from './ekranZTekstu';
 import { Kontekst } from './kontekst';
 
-/** Dokąd prowadzi zdanie i jak tam przejść; null, gdy nie ma dokąd albo to telefon. */
-export function useEkranZTekstu(tekst: string | null | undefined): { nazwa: string; idz: () => void } | null {
+/** Dokąd prowadzi zdanie i jak tam przejść; null, gdy nie ma dokąd albo to telefon. `slowa`: język karty, na której stoi. */
+export function useEkranZTekstu(tekst: string | null | undefined, slowa: Slownik = T): { nazwa: string; idz: () => void } | null {
   const kamil = useContext(Kontekst);
   const strona = ekranZTekstu(tekst);
   if (!kamil || !strona || pilotAktywny()) return null;
-  return { nazwa: nazwaEkranu(T, strona), idz: () => kamil.idzUstawienia(strona) };
+  return { nazwa: nazwaEkranu(slowa, strona), idz: () => kamil.idzUstawienia(strona) };
 }
 
-export function OtworzEkran({ ekran, glowny = false }: { ekran: { nazwa: string; idz: () => void }; glowny?: boolean }) {
+export function OtworzEkran({ ekran, glowny = false, slowa = T }: { ekran: { nazwa: string; idz: () => void }; glowny?: boolean; slowa?: Slownik }) {
   return (
     <button type="button" className={`ka-pill${glowny ? '' : ' is-ghost'}`} onClick={ekran.idz}>
-      {T.zgody.otworz(ekran.nazwa)}
+      {slowa.zgody.otworz(ekran.nazwa)}
     </button>
   );
 }
@@ -34,5 +34,16 @@ export function ZdanieZEkranem({ tekst, klasa }: { tekst: string; klasa?: string
         </p>
       )}
     </>
+  );
+}
+
+/** Pod gotową odpowiedzią Kamila, która mówi, dokąd pójść: przycisk, który od razu otwiera ten ekran. */
+export function EkranZOdpowiedzi({ tekst }: { tekst: string }) {
+  const ekran = useEkranZTekstu(tekst);
+  if (!ekran) return null;
+  return (
+    <div style={{ padding: "12px 0" }}>
+      <OtworzEkran ekran={ekran} />
+    </div>
   );
 }

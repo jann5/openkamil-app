@@ -8,8 +8,12 @@
 # Podpis:
 #   - certyfikat „Developer ID Application”: MAC_CERT_P12_BASE64 + MAC_CERT_PASSWORD (CI) albo już w pęku kluczy (Mac);
 #   - notaryzacja kluczem API App Store Connect: APPLE_API_KEY_P8 (treść pliku .p8) albo APPLE_API_KEY (ścieżka),
-#     do tego APPLE_API_KEY_ID i APPLE_API_ISSUER.
-# Bez certyfikatu: podpis ad hoc, wersja testowa jak dotąd (macOS przy pierwszym otwarciu ostrzega).
+#     do tego APPLE_API_KEY_ID i APPLE_API_ISSUER;
+#   - stały własny certyfikat: OPENKAMIL_PODPIS_ODCISK (SHA-1) i OPENKAMIL_PODPIS_PEK (odblokowany pęk kluczy).
+# Bez certyfikatu: podpis ad hoc, wersja próbna jak dotąd (macOS przy pierwszym otwarciu ostrzega).
+#
+# Użycie: ./buduj.sh [--do-publikacji]
+#   --do-publikacji  wersja dla ludzi: bez stałego certyfikatu budowa staje od razu, zamiast zrobić podpis ad hoc.
 set -euo pipefail
 cd "$(dirname "$0")"
 REPO="$(cd .. && pwd)"
@@ -25,6 +29,16 @@ if [ -z "${OPENKAMIL_UI_DIST:-}" ] && [ -z "${OPENKAMIL_UI_URL:-}" ]; then
   echo "Podaj OPENKAMIL_UI_DIST (katalog) albo OPENKAMIL_UI_URL (adres jednego pliku index.html)." >&2
   exit 1
 fi
+case "${1:-}" in
+  "" | --do-publikacji) ;;
+  *) echo "Nieznana opcja: $1. Użycie: ./buduj.sh [--do-publikacji]" >&2; exit 2 ;;
+esac
+# Podpis rozstrzyga się na samym początku: brak certyfikatu ma zatrzymać budowę, zanim skasuje poprzednią.
+RODZAJ_PODPISU="$(node podpis-mac.js wybierz "$@")"
+
+# Za stary silnik przeglądarki: strony (np. Slack) piszą wtedy, że przeglądarka jest nieobsługiwana. Nowszy Electron wchodzi
+# osobno, w następnym wydaniu; do tego czasu budowanie tylko ostrzega.
+OPENKAMIL_STARY_SILNIK=1 node silnik.js
 
 rm -rf build dist
 mkdir -p build
@@ -132,9 +146,16 @@ if [ -n "${MAC_CERT_P12_BASE64:-}" ]; then
   security list-keychains -d user -s "$PEK" $(security list-keychains -d user | tr -d '"')
   export CSC_KEYCHAIN="$PEK"
 fi
-TOZSAMOSC="$(security find-identity -v -p codesigning ${PEK:+"$PEK"} | grep '"Developer ID Application:' | head -n1 | awk '{print $2}' || true)"
+TOZSAMOSC=""
+if [ "$RODZAJ_PODPISU" != staly ]; then
+  TOZSAMOSC="$(security find-identity -v -p codesigning ${PEK:+"$PEK"} | grep '"Developer ID Application:' | head -n1 | awk '{print $2}' || true)"
+fi
 
-if [ -n "$TOZSAMOSC" ]; then
+if [ "$RODZAJ_PODPISU" = staly ]; then
+  echo "Podpis: stały własny certyfikat $OPENKAMIL_PODPIS_ODCISK."
+  PODPIS=(--force --timestamp=none --sign "$OPENKAMIL_PODPIS_ODCISK")
+  if [ -n "${OPENKAMIL_PODPIS_PEK:-}" ]; then PODPIS+=(--keychain "$OPENKAMIL_PODPIS_PEK"); fi
+elif [ -n "$TOZSAMOSC" ]; then
   if [ -n "${APPLE_API_KEY_P8:-}" ]; then
     printf '%s\n' "$APPLE_API_KEY_P8" > "$TMP/AuthKey.p8"
     export APPLE_API_KEY="$TMP/AuthKey.p8"
@@ -147,8 +168,11 @@ if [ -n "$TOZSAMOSC" ]; then
   echo "Podpis: Developer ID Application, hardened runtime, notaryzacja Apple."
   PODPIS=(--force --timestamp --options runtime --sign "$TOZSAMOSC")
   if [ -n "$PEK" ]; then PODPIS+=(--keychain "$PEK"); fi
+elif [ "$RODZAJ_PODPISU" = developer-id ]; then
+  echo "Podany certyfikat to nie jest ważny „Developer ID Application”. Przerywam zamiast podpisać ad hoc." >&2
+  exit 1
 else
-  echo "Podpis: brak certyfikatu Developer ID, podpis ad hoc (wersja testowa)."
+  echo "Podpis: brak certyfikatu, podpis ad hoc (wersja próbna, nie do publikacji: po aktualizacji giną zgody macOS)."
   PODPIS=(--force --sign -)
 fi
 
@@ -203,7 +227,15 @@ if [ -n "$TOZSAMOSC" ]; then
   xcrun stapler staple "$DMG"
   ./sprawdz_podpis_mac.sh --wymagaj
 else
-  npx electron-builder --mac --publish never -c.mac.identity=- -c.mac.hardenedRuntime=false -c.mac.notarize=false
+  # Stały własny certyfikat: ta sama droga co ad hoc, tylko podpisuje podpis-mac.js. Obraz dysku powstaje z podpisanej
+  # aplikacji. Hardened runtime ma sens dopiero z notaryzacją Apple.
+  WLASNY=()
+  if [ "$RODZAJ_PODPISU" = staly ]; then WLASNY=(-c.mac.sign=./podpis-mac.js); fi
+  npx electron-builder --mac --publish never -c.mac.identity=- -c.mac.hardenedRuntime=false -c.mac.notarize=false \
+    ${WLASNY[@]+"${WLASNY[@]}"}
+  if [ "$RODZAJ_PODPISU" = staly ]; then
+    node podpis-mac.js sprawdz dist/mac-arm64/OpenKamil.app "$OPENKAMIL_PODPIS_ODCISK"
+  fi
   spakuj_mocniej
 fi
 node wymagany-system.js dist/mac-arm64/OpenKamil.app

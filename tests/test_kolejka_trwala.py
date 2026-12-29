@@ -1,6 +1,7 @@
 """Trwała kolejka zleceń: kilka naraz, po równo między osobami, restart w trakcie (openkamil.kolejka)."""
 
 import json
+import os
 import threading
 import time
 from contextlib import contextmanager
@@ -15,7 +16,8 @@ from openkamil.__main__ import migruj
 from openkamil.db import sesja
 from openkamil.db.modele import Szkic, ZlecenieWKolejce
 from openkamil.rozmowa import Rozmowa
-from openkamil.rozmowa.model import Miejsce, Rodzaj, Wpis, Zdarzenie, Zlecenie
+from openkamil.rozmowa.model import Miejsce, Odpowiedz, Rodzaj, Wpis, Zdarzenie, Zlecenie
+from openkamil.rozmowa.postep import Stan
 from openkamil.sterowanie import Sterowanie
 
 
@@ -254,6 +256,46 @@ def test_restart_w_trakcie_zaczyna_jeszcze_raz(kolejka):
         assert s.get(ZlecenieWKolejce, id_).proby == 2
 
 
+class KanalZPostepem(Kanal):
+    def __init__(self):
+        super().__init__()
+        self.postepy: list = []  # (numer wiadomości, widok)
+
+    def pokaz_postep(self, miejsce, widok, nr):  # noqa: ARG002
+        with self.lock:
+            nr = nr or f"500.{len({x for x, _ in self.postepy}) + 2}"
+            self.postepy.append((nr, widok))
+            return nr
+
+
+def test_po_restarcie_stara_linia_postepu_jest_zamknieta_a_czas_liczy_sie_dalej(kolejka):
+    k1 = kolejka(naraz=2, start=False)
+    kanal = KanalZPostepem()
+    r1 = Rozmowa(kanal, lambda z: "nie dojdzie")
+    id_ = k1.dodaj(r1, Zlecenie(kanal_miejsce("5.9", "D1"), "U_ANIA", "zbierz dane", [], True), "5.9")
+    assert k1._zajmij(id_)
+    # 21 minut pracy i żywa wiadomość: tyle zostaje po programie, który zniknął.
+    kol.zapisz_postep(id_, {"nr": "500.1", "s": 1260, "linie": ["Zbieram dane."], "zywa": True})
+    w_trakcie: list[dict] = []
+
+    def wykonawca(z: Zlecenie) -> str:
+        z.zaczynam()
+        z.postep("Dokańczam.")
+        w_trakcie.append(kol.postep_zapisany(id_))
+        return "Gotowe."
+
+    k2 = kolejka(naraz=2, start=False)
+    k2.zarejestruj(Rozmowa(kanal, wykonawca))
+    k2.start()
+    czekaj_az(lambda: stany()[id_] == "gotowe")
+    stara = [w for nr, w in kanal.postepy if nr == "500.1"]
+    assert [(w.stan, w.zatrzymaj, w.linie) for w in stara] == [(Stan.KROK, None, ("Zbieram dane.",))]
+    nowe = [w for nr, w in kanal.postepy if nr != "500.1"]
+    assert nowe[-1].minuty == 21  # od początku zlecenia, nie od restartu
+    assert w_trakcie[0]["zywa"] is True and w_trakcie[0]["nr"] != "500.1"
+    assert kol.postep_zapisany(id_)["zywa"] is False
+
+
 def test_restart_po_przygotowaniu_szkicu_nie_powtarza(kolejka):
     k1 = kolejka(naraz=2, start=False)
     kanal = Kanal()
@@ -269,7 +311,7 @@ def test_restart_po_przygotowaniu_szkicu_nie_powtarza(kolejka):
                 argumenty="{}",
                 tytul="Oferta",
                 podglad="…",
-                stan="czeka",
+                stan="zatwierdzony",  # już wykonywana: nie wiadomo, czy wyszła
                 kanal="slack",
                 rozmowa="D1",
                 watek="6.1",
@@ -346,12 +388,12 @@ def _z_programem_w_tle(kolejka, watek: str, koniec):
     kanal.wyslij_pliki = lambda _m, pliki, _kto=None: kanal.pliki.extend(p.name for p in pliki)
     widzial: list[Zlecenie] = []
 
-    def wykonawca(z: Zlecenie) -> str:
+    def wykonawca(z: Zlecenie) -> str | Odpowiedz:
         widzial.append(z)
         if len(widzial) == 1:
             koniec(z.w_tle.zapowiedz("pobieranie cenników"))
             return "Pobieram, dam znać w tym wątku."
-        return "Cenniki pobrane."
+        return Odpowiedz("Cenniki pobrane.", pliki=z.gotowe)
 
     r = Rozmowa(kanal, wykonawca)
     k.zarejestruj(r)
@@ -372,6 +414,60 @@ def test_zadanie_w_tle_po_zwyklym_koncu_oddaje_pliki_i_zdejmuje_powrot(kolejka, 
     czekaj_az(lambda: list(stany().values()) == ["gotowe", "gotowe"])
     assert kanal.pliki == ["cenniki.xlsx"]
     assert widzial[1].wlasne == "pobierz cenniki"
+
+
+def test_nowy_program_z_numerem_po_zatrzymanym_oddaje_wynik(kolejka, tmp_path):
+    """Zatrzymany program zwalnia swój wiersz, a SQLite daje jego numer następnemu. Wynik tego następnego ginął."""
+    wroc = []
+
+    def koniec(pierwszy):
+        po_tle.zatrzymaj([pierwszy._wiersz])
+        pierwszy("Zadanie w tle skończone.", (), tmp_path)  # zatrzymany: nic nie oddaje i zwalnia wiersz
+        wroc.append(drugi := pierwszy.zapowiedz("pobieranie cenników"))
+        if not os.environ.get("OPENKAMIL_TEST_BAZA_URL"):  # Postgres zawsze daje nowy numer, a wynik ma dojść tak samo
+            assert drugi._wiersz == pierwszy._wiersz
+
+    _, kanal, _, _ = _z_programem_w_tle(kolejka, "20.7", koniec)
+    wroc[0]("Zadanie w tle skończone.", (), tmp_path)
+    czekaj_az(lambda: "Cenniki pobrane." in kanal.teksty("20.7"))
+
+
+def test_po_restarcie_zlecenie_wie_ze_jego_program_w_tle_juz_sie_skonczyl(kolejka, tmp_path):
+    """Program skończył się, model dostał o tym wiadomość, a potem aplikacja zniknęła: wznowione zlecenie puszczało
+    program drugi raz (przy wysyłce poszłaby dwa razy)."""
+    k = kolejka()
+    kanal = Kanal()
+    trzymaj = threading.Event()
+    wroc: list = []
+    sterowania: list[Sterowanie] = []
+    widzial: list[Zlecenie] = []
+
+    def wykonawca(z: Zlecenie) -> str:
+        widzial.append(z)
+        if len(widzial) == 1:
+            wroc.append(z.w_tle.zapowiedz("pobieranie cenników"))
+            sterowania.append(z.sterowanie)
+            trzymaj.wait(10)  # praca trwa dalej obok programu
+        return "Cenniki pobrane."
+
+    r = Rozmowa(kanal, wykonawca)
+    k.zarejestruj(r)
+    r.przyjmij(dm("24.1", "U_ANIA", "pobierz cenniki i zrób zestawienie"))
+    czekaj_az(lambda: bool(wroc))
+    wroc[0]("Zadanie w tle skończone.", (), tmp_path)
+    assert len(sterowania[0].odbierz_zawiadomienia()) == 1  # model dostał to z wynikiem narzędzia
+    assert len(stany()) == 1 and len(widzial) == 1  # pracujące zlecenie: żadnego nowego
+    k.zatrzymaj()  # aplikacja znika w trakcie pierwszej pracy
+    k2 = kolejka(start=False)
+    k2.zarejestruj(r)
+    k2.start()
+    try:
+        czekaj_az(lambda: len(widzial) == 2)
+        assert "„pobieranie cenników”" in widzial[1].nota and "Nie uruchamiaj ich drugi raz" in widzial[1].nota
+        assert kol.NOTA_PO_RESTARCIE in widzial[1].nota
+        czekaj_az(lambda: list(stany().values()) == ["gotowe"])
+    finally:
+        trzymaj.set()
 
 
 def test_zadanie_w_tle_przerwane_restartem_wraca_do_watku(kolejka):
@@ -420,3 +516,134 @@ def test_program_z_przerwanego_zlecenia_nie_wraca_drugi_raz(kolejka):
 def test_program_ktory_nie_ruszyl_nie_zostawia_powrotu(kolejka):
     _z_programem_w_tle(kolejka, "24.1", lambda wroc: wroc.odwolaj())
     assert list(stany().values()) == ["gotowe"]
+
+
+def _trzy_programy(kolejka, watek: str, trzymaj: threading.Event | None = None):
+    """Zlecenie z trzema programami w tle. Z `trzymaj` pracuje dalej, aż ktoś je puści; bez niego od razu kończy."""
+    k = kolejka()
+    kanal = Kanal()
+    kanal.pliki = []
+    kanal.wyslij_pliki = lambda _m, pliki, _kto=None: kanal.pliki.extend(p.name for p in pliki)
+    widzial: list[Zlecenie] = []
+    wroc: list = []
+
+    def wykonawca(z: Zlecenie) -> str | Odpowiedz:
+        widzial.append(z)
+        if len(widzial) > 1:
+            return Odpowiedz("Arkusz gotowy.", pliki=z.gotowe)
+        wroc.extend(z.w_tle.zapowiedz(f"część {i}") for i in (1, 2, 3))
+        if trzymaj is not None:
+            trzymaj.wait(10)
+            return "Wszystko policzone."
+        return "Liczę, dam znać w tym wątku."
+
+    r = Rozmowa(kanal, wykonawca)
+    k.zarejestruj(r)
+    r.przyjmij(dm(watek, "U_ANIA", "policz paragony i zrób arkusz"))
+    czekaj_az(lambda: len(wroc) == 3)
+    if trzymaj is None:
+        czekaj_az(lambda: "pracuje" not in stany().values())
+    return k, kanal, r, widzial, wroc
+
+
+def _skoncz(wroc, tmp_path, i: int) -> None:
+    (katalog := tmp_path / f"w{i}").mkdir()
+    (plik := katalog / f"czesc{i}.csv").write_text(str(i))
+    wroc[i - 1](f"Program „część {i}” skończony.", (plik,), katalog)
+
+
+def test_programy_skonczonego_zlecenia_wracaja_jednym(kolejka, tmp_path):
+    _, kanal, _, widzial, wroc = _trzy_programy(kolejka, "30.1")
+    for i in (1, 2):
+        _skoncz(wroc, tmp_path, i)
+    assert sorted(stany().values()) == ["gotowe", *[po_tle.W_TLE] * 3] and len(widzial) == 1
+    _skoncz(wroc, tmp_path, 3)
+    czekaj_az(lambda: "Arkusz gotowy." in kanal.teksty("30.1"))
+    czekaj_az(lambda: list(stany().values()) == ["gotowe", "gotowe"])
+    assert len(widzial) == 2 and sorted(kanal.pliki) == ["czesc1.csv", "czesc2.csv", "czesc3.csv"]
+    tekst = widzial[1].tekst
+    assert all(f"„część {i}” skończony" in tekst for i in (1, 2, 3)) and "dostała już od Ciebie" in tekst
+
+
+def test_programy_pracujacego_zlecenia_nie_zakladaja_nowego(kolejka, tmp_path):
+    trzymaj = threading.Event()
+    _, kanal, _, widzial, wroc = _trzy_programy(kolejka, "31.1", trzymaj)
+    st = widzial[0].sterowanie
+    for i in (1, 2, 3):
+        _skoncz(wroc, tmp_path, i)
+    assert len(stany()) == 4  # zlecenie i trzy powroty, które jeszcze nie doszły do modelu
+    noty = st.odbierz_zawiadomienia()
+    assert len(noty) == 3 and "„część 2”" in noty[1]
+    assert list(stany().values()) == ["pracuje"]
+    trzymaj.set()
+    czekaj_az(lambda: list(stany().values()) == ["gotowe"])
+    assert len(widzial) == 1 and kanal.teksty("31.1")[-1] == "Wszystko policzone."
+
+
+@pytest.mark.parametrize("odlozone", [False, True])
+def test_programy_o_ktorych_model_nie_uslyszal_ida_do_jednego_zlecenia(kolejka, tmp_path, odlozone):
+    """Skończyły się, gdy zlecenie pracowało, a ono nie przeczytało wiadomości: po końcu rusza jedno. Gdy zlecenie
+    odłożył limit konta, nie rusza żadne nowe, bo to samo wróci i dostanie wyniki."""
+    trzymaj = threading.Event()
+    _, kanal, _, widzial, wroc = _trzy_programy(kolejka, "33.1", trzymaj)
+    for i in (1, 2, 3):
+        _skoncz(wroc, tmp_path, i)
+    if odlozone:
+        widzial[0].sterowanie.odloz(time.time() + 3600)
+    trzymaj.set()
+    if odlozone:
+        czekaj_az(lambda: list(stany().values()) == ["czeka"])
+        assert len(widzial) == 1
+    else:
+        czekaj_az(lambda: "Arkusz gotowy." in kanal.teksty("33.1"))
+        czekaj_az(lambda: list(stany().values()) == ["gotowe", "gotowe"])
+        assert len(widzial) == 2 and len(kanal.pliki) == 3
+
+
+def test_restart_z_trzema_zakonczonymi_programami(kolejka, tmp_path):
+    """Trzy programy skończyły się, a model nie zdążył o nich przeczytać: po restarcie rusza tylko to zlecenie."""
+    trzymaj = threading.Event()
+    k, kanal, r, widzial, wroc = _trzy_programy(kolejka, "32.1", trzymaj)
+    for i in (1, 2, 3):
+        _skoncz(wroc, tmp_path, i)
+    k.zatrzymaj()
+    po_tle._trwa.clear()
+    k2 = kolejka(start=False)
+    k2.zarejestruj(r)
+    k2.start()
+    try:
+        czekaj_az(lambda: "Arkusz gotowy." in kanal.teksty("32.1"))
+        czekaj_az(lambda: list(stany().values()) == ["gotowe"])
+        assert len(widzial) == 2 and sorted(kanal.pliki) == ["czesc1.csv", "czesc2.csv", "czesc3.csv"]
+        assert all(f"„część {i}” skończony" in widzial[1].nota for i in (1, 2, 3))
+        assert kanal.teksty("32.1").count(kol.PO_RESTARCIE) == 1
+    finally:
+        trzymaj.set()
+
+
+def test_restart_po_zleceniu_dwa_skonczone_i_trzeci_przerwany_to_jedno_zlecenie(kolejka, tmp_path):
+    k, kanal, r, widzial, wroc = _trzy_programy(kolejka, "33.1")
+    for i in (1, 2):
+        _skoncz(wroc, tmp_path, i)
+    k.zatrzymaj()
+    po_tle._trwa.clear()
+    k2 = kolejka(start=False)
+    k2.zarejestruj(r)
+    k2.start()
+    czekaj_az(lambda: "Arkusz gotowy." in kanal.teksty("33.1"))
+    czekaj_az(lambda: list(stany().values()) == ["gotowe", "gotowe"])
+    z = widzial[1]
+    assert len(widzial) == 2 and "„część 3”" in z.tekst and "przerwało ponowne uruchomienie" in z.tekst
+    assert "„część 1” skończony" in z.tekst and "„część 2” skończony" in z.tekst
+    assert z.wlasne == "policz paragony i zrób arkusz"
+
+
+def test_zatrzymaj_wszystko_w_watku_tylko_tej_osoby(kolejka, tmp_path):
+    k, kanal, r, widzial, wroc = _trzy_programy(kolejka, "34.1")
+    _skoncz(wroc, tmp_path, 1)
+    obcy = kolejka(start=False).dodaj(r, Zlecenie(kanal_miejsce("34.1", "D1"), "U_OLA", "moje", [], True), "34.1")
+    zatrzymane = k.zatrzymaj_w_watku(widzial[0].miejsce, "U_ANIA")
+    assert len(zatrzymane) == 3 and all("program w tle" in x for x in zatrzymane)
+    assert stany()[obcy] == "czeka" and po_tle.W_TLE not in stany().values()
+    _skoncz(wroc, tmp_path, 2)  # zatrzymany program nic już nie oddaje
+    assert len(widzial) == 1

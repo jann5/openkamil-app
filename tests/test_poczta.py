@@ -132,7 +132,8 @@ def nazwy(p: narzedzia.Praca) -> set[str]:
 def test_narzedzia_poczty_tylko_dla_wlasciciela_i_gdy_jest_skrzynka():
     wl = narzedzia.Praca(WLASCICIEL, kto="slack:T1:U0WL", miejsce=WATEK)
     # Bez skrzynki widać tylko szukanie, przegląd i listę skrzynek: ich wynik mówi, jak inaczej dostać się do poczty.
-    assert nazwy(wl) == {"poczta_szukaj", "poczta_skrzynki", "poczta_przeglad"}
+    # Próba reguły działa też na stronie poczty w przeglądarce.
+    assert nazwy(wl) == {"poczta_szukaj", "poczta_skrzynki", "poczta_przeglad", "poczta_proba_reguly"}
     konta.dodaj(konto(), "x")
     assert nazwy(wl) == {
         "poczta_szukaj",
@@ -145,6 +146,7 @@ def test_narzedzia_poczty_tylko_dla_wlasciciela_i_gdy_jest_skrzynka():
         "poczta_wyslij",
         "poczta_seria",
         "poczta_porzadkuj",
+        "poczta_proba_reguly",
     }
     assert nazwy(narzedzia.Praca(INNA_OSOBA, kto="slack:T1:U0INNA", miejsce=WATEK)) == set()
     assert nazwy(narzedzia.Praca(Gdzie(), przeglad=True)) == set()

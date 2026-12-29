@@ -3,9 +3,18 @@ import type { Nakladka } from './naSerwerze.ts';
 /* Zdania dla okna na Windowsie zamiast tych o Macu (składa je i18n/index.ts). */
 export const naWindows: Nakladka = {
   menuElementow: { plik: { pokaz: 'Pokaż w Eksploratorze' } },
-  zaplanowane: { obserwuje: { sciezkaPrzyklad: 'Np. C:\\Users\\Anna\\Documents\\raport.xlsx' } },
+  zaplanowane: {
+    obserwuje: { sciezkaPrzyklad: 'Np. C:\\Users\\Anna\\Documents\\raport.xlsx' },
+    spotkania: {
+      kiedyIDokad: (chat: string | null) => `Przed każdym spotkaniem z kalendarza Kamil napisze Ci ${chat ? `w ${chat}` : 'w aplikacji'}: z kim, co ustalono i co jest otwarte.`,
+      ileOpis: 'Kamil co kilka minut zagląda do kalendarza. Gdy działa na tym komputerze, komputer musi być wtedy włączony.',
+    },
+  },
   wiedzaIDane: {
-    obsidian: { sciezkaPrzyklad: 'C:\\Users\\…\\Notatki' },
+    obsidian: {
+      sciezkaPrzyklad: 'C:\\Users\\…\\Notatki',
+      bezZgody: 'Windows nie wpuścił OpenKamil do tego folderu. Kliknij folder prawym przyciskiem › Właściwości › Zabezpieczenia i daj swojemu kontu odczyt.',
+    },
     formularz: { plikPrzyklad: 'C:\\Users\\Ty\\Documents\\sklep.db' },
   },
   udostepnione: { przykladSciezki: 'C:\\Users\\Ty\\Documents\\Oferty' },

@@ -3,11 +3,14 @@
 from types import SimpleNamespace
 
 import pytest
+from sqlalchemy import update
 
-from openkamil import narzedzia, przepisy, przerwanie, slad_pracy
+from openkamil import narzedzia, pliki_oddane, powtorki, przepisy, przerwanie, slad_pracy, szkice
 from openkamil import wykonawca as wyk
 from openkamil.__main__ import migruj
 from openkamil.config import ustawienia
+from openkamil.db import sesja
+from openkamil.db.modele import Szkic
 from openkamil.rozmowa.model import Miejsce
 from openkamil.sterowanie import Sterowanie
 
@@ -50,23 +53,30 @@ def kamil(monkeypatch, tmp_path):
             return w if isinstance(w, wyk.Przebieg) else wyk.Przebieg([w], uzyl=True, sesja="s1")
 
         monkeypatch.setattr(wyk, "_przebieg", przebieg)
-        return wyk.wykonaj_tekst(
+        miejsce = Miejsce("slack", "T1", "D1", "1.1")
+        w = wyk.wykonaj_tekst(
             "zrób trzy pliki",
             usluga=Usluga(tmp_path / "konto"),
             katalog_pracy=tmp_path / "praca",
             kto=kto,
-            miejsce=Miejsce("slack", "T1", "D1", "1.1"),
+            miejsce=miejsce,
             sterowanie=sterowanie,
         )
+        pliki_oddane.oddane(miejsce, w.pliki, kto.split(":")[-1])  # tak jak rozmowa/obsluga.py po wysłaniu
+        return w
 
     yield zlec
     narzedzia.ustaw_adres(None)
 
 
-def zrob(p, nazwa: str) -> None:
+def zrob(p, nazwa: str, *, wynik: bool = True) -> None:
+    """`wynik`: Kamil od razu wskazuje plik do odpowiedzi; bez tego plik tylko powstał."""
     f = p.katalog_wynikow() / nazwa
     f.write_text(nazwa, encoding="utf-8")
     narzedzia._oddaj(p, f)
+    if wynik:
+        w, blad = narzedzia.wywolaj(p, "plik_wyslij", {"plik": nazwa, "powod": "wynik"})
+        assert not blad, w
 
 
 def pada_po_pierwszym(p, prompt):  # noqa: ARG001
@@ -275,6 +285,8 @@ def test_po_zatrzymaj_prosba_o_dokonczenie_korzysta_z_gotowego(kamil, sterowanie
         assert not blad and STARE in tresc, tresc
         assert "człowiek potem zatrzymał" in dopisz(p, "Nowak") and reklamacje(p) == ["Nowak"]
         wynik, blad = narzedzia.wywolaj(p, "plik_wyslij", {"plik": STARE})
+        assert not blad and "ponow" in wynik and not p.wybor.gotowe(), "ten plik człowiek już dostał"
+        wynik, blad = narzedzia.wywolaj(p, "plik_wyslij", {"plik": STARE, "ponow": True})
         assert not blad, wynik
         zrob(p, "reszta.txt")
         return "Całość gotowa."
@@ -362,3 +374,173 @@ def test_zatrzymane_w_kolejce_wznawia_sie_jak_dotad(kamil):
         return "Gotowe."
 
     assert kamil(wznawia, Sterowanie(7)).ok and slady() == []
+
+
+# --- „zaczynam” i „zrobione” dla działań na zewnątrz: po restarcie nic nie idzie drugi raz w ciemno -------------------
+
+
+class Zgon(BaseException):
+    """Program ginie w trakcie działania: nic po nim się nie wykona."""
+
+
+def _z_narzedziem(monkeypatch, wykonaj, nazwa: str = "sklep_zamow", **pola) -> None:
+    n = narzedzia.Narzedzie(nazwa, "Zamów w sklepie.", {"co": ("string", True, "co zamówić")}, wykonaj, **pola)
+    monkeypatch.setattr(narzedzia, "NARZEDZIA", [*narzedzia.NARZEDZIA, n])
+
+
+def _rzuca(e: BaseException):
+    def wykonaj(p, a):  # noqa: ARG001
+        raise e
+
+    return wykonaj
+
+
+def _po_przerwaniu(kamil, sterowanie) -> str:
+    prompty = []
+    kamil(lambda p, prompt: prompty.append(prompt) or "Jasne.", sterowanie)
+    return prompty[0]
+
+
+def _proba(kamil, sterowanie, *wywolania) -> None:
+    """Pierwsza próba: działania po kolei, potem program pada."""
+
+    def pada(p, prompt):  # noqa: ARG001
+        for nazwa, a in wywolania:
+            narzedzia.wywolaj(p, nazwa, a)
+        raise RuntimeError("aplikacja padła")
+
+    with pytest.raises((RuntimeError, Zgon)):
+        kamil(pada, sterowanie)
+
+
+@pytest.mark.parametrize("sterowanie", [lambda: Sterowanie(7), z_okna], ids=["kolejka", "okno aplikacji"])
+def test_dzialanie_przerwane_w_polowie_nastepna_proba_sprawdza_u_celu(kamil, monkeypatch, sterowanie):
+    _z_narzedziem(monkeypatch, _rzuca(Zgon()))
+    _proba(kamil, sterowanie(), ("sklep_zamow", {"co": "toner"}))
+    prompt = _po_przerwaniu(kamil, sterowanie())
+    assert "nie mam potwierdzenia" in prompt and "sklep_zamow: co=toner" in prompt
+    assert "sprawdź stan u celu" in prompt and "już się wykonały" not in prompt
+
+
+def test_dzialanie_skonczone_przed_przerwaniem_nie_ma_isc_drugi_raz(kamil, monkeypatch):
+    _z_narzedziem(monkeypatch, lambda p, a: f"Zamówiono: {a['co']}.")
+    _proba(kamil, Sterowanie(7), ("sklep_zamow", {"co": "toner"}))
+    prompt = _po_przerwaniu(kamil, Sterowanie(7))
+    assert "już się wykonały" in prompt and "sklep_zamow: co=toner -> Zamówiono: toner" in prompt
+    assert "nie mam potwierdzenia" not in prompt and slady() == []
+
+
+def _z_przyczyna():
+    try:
+        raise OSError("zerwane połączenie")
+    except OSError as e:
+        raise narzedzia.BladPamieci("nie udało się dokończyć") from e
+
+
+@pytest.mark.parametrize(
+    "wykonaj, niepewne",
+    [
+        (_rzuca(narzedzia.BladPamieci("nie ma takiego przycisku")), False),
+        (_rzuca(narzedzia.BladDoPoprawki("zły numer")), False),
+        (_rzuca(narzedzia.NieWiadomo("rozłączyło się w trakcie wysyłania")), True),
+        (lambda p, a: _z_przyczyna(), True),
+        (_rzuca(KeyError("x")), True),
+    ],
+    ids=["odmowa przed", "złe wywołanie", "nie wiadomo", "błąd spod spodu", "usterka"],
+)
+def test_po_bledzie_slad_zostaje_tylko_gdy_moglo_dojsc(kamil, monkeypatch, wykonaj, niepewne):
+    _z_narzedziem(monkeypatch, wykonaj)
+    _proba(kamil, Sterowanie(7), ("sklep_zamow", {"co": "toner"}))
+    assert ("nie mam potwierdzenia" in _po_przerwaniu(kamil, Sterowanie(7))) is niepewne
+
+
+def test_udana_powtorka_zamyka_niepewny_slad(kamil, monkeypatch):
+    proby = iter([narzedzia.NieWiadomo("rozłączyło się"), None])
+
+    def zamow(p, a):  # noqa: ARG001
+        if e := next(proby):
+            raise e
+        return "Zamówiono."
+
+    _z_narzedziem(monkeypatch, zamow)
+    _proba(kamil, Sterowanie(7), ("sklep_zamow", {"co": "toner"}), ("sklep_zamow", {"co": "toner"}))
+    prompt = _po_przerwaniu(kamil, Sterowanie(7))
+    assert "już się wykonały" in prompt and "nie mam potwierdzenia" not in prompt
+
+
+@pytest.mark.parametrize("nazwa, pola", [("sklep_czytaj", {"czyta": True}), ("postep", {})])
+def test_czytanie_i_zmiany_u_siebie_nie_maja_sladu(kamil, monkeypatch, nazwa, pola):
+    monkeypatch.setattr(narzedzia, "NARZEDZIA", [n for n in narzedzia.NARZEDZIA if n.nazwa != nazwa])
+    _z_narzedziem(monkeypatch, _rzuca(Zgon()), nazwa, **pola)
+    _proba(kamil, Sterowanie(7), (nazwa, {"co": "toner"}))
+    assert slady() == []
+
+
+def test_lista_u_siebie_zna_tylko_istniejace_narzedzia():
+    assert narzedzia.U_SIEBIE <= {n.nazwa for n in narzedzia.NARZEDZIA}
+    assert not narzedzia.U_SIEBIE & {"przegladarka_kliknij", "przegladarka_wpisz", "kod_uruchom", "powloka_uruchom"}
+
+
+def test_pomocnik_zostawia_slad_u_prowadzacego(kamil, monkeypatch):
+    monkeypatch.setattr(narzedzia, "NARZEDZIA", [n for n in narzedzia.NARZEDZIA if n.nazwa != "powloka_uruchom"])
+    _z_narzedziem(monkeypatch, _rzuca(Zgon()), "powloka_uruchom")
+
+    def pada(p, prompt):  # noqa: ARG001
+        _, jego = narzedzia.otworz(p.gdzie, kto=p.kto, miejsce=p.miejsce, zapis=False, pomocnik=True)
+        jego.dziennik = p.slad
+        narzedzia.wywolaj(jego, "powloka_uruchom", {"co": "toner"})
+
+    with pytest.raises(Zgon):
+        kamil(pada, Sterowanie(7))
+    assert "powloka_uruchom: co=toner" in _po_przerwaniu(kamil, Sterowanie(7))
+
+
+def test_slad_w_przegladarce_mowi_co_i_gdzie_bez_hasla():
+    strona = SimpleNamespace(
+        adres="https://sklep.example/koszyk?sesja=abc",
+        elementy={3: {"rola": "button", "nazwa": "Zamawiam"}, 4: {"haslo": True, "nazwa": "Hasło"}},
+    )
+    p = SimpleNamespace(odczyt_strony=strona)
+    klik = narzedzia._po_nazwie("przegladarka_kliknij")
+    opis = narzedzia._co_robi(p, klik, {"nr": 3})
+    assert "Zamawiam" in opis and "sklep.example/koszyk" in opis and "sesja" not in opis
+    wpisz = narzedzia._po_nazwie("przegladarka_wpisz")
+    assert "tajne123" not in narzedzia._co_robi(p, wpisz, {"nr": 4, "tekst": "tajne123"})
+
+
+def test_zatrzymanie_i_zmiana_miejsca_nie_gubia_dzialan(kamil):  # noqa: ARG001
+    wpis = slad_pracy.zaczynam("a", "sklep_zamow", "sklep_zamow: co=toner")
+    slad_pracy.przenies_zapisy("a", "b")
+    assert "co=toner" in slad_pracy.odczytaj("b").dopisek()
+    slad_pracy.zatrzymana("a", oddane=False)
+    assert slad_pracy.odczytaj("a") is None
+    assert "niepewne" in slad_pracy.zatrzymane("a").dopisek() and wpis
+
+
+def test_przerwana_karta_bez_pytania_jest_w_dopisku(kamil):  # noqa: ARG001
+    gdzie = narzedzia.Gdzie(autor="slack:T1:U1", prywatna=True)
+    znak = powtorki.znacznik("z1", "abc")
+    podglad = szkice.Podglad("Mail do Nowaka", "Treść", "")
+    sz = szkice.zapisz(gdzie, "slack:T1:U1", "poczta_wyslij", znak, podglad, None)
+    assert powtorki.niepewne("slack:T1:U1", "z1") == "", "czekająca karta to nie przerwane działanie"
+    with sesja() as s:
+        s.execute(update(Szkic).where(Szkic.id == sz.id).values(stan=szkice.ZATWIERDZONY))
+    szkice.po_restarcie()
+    tekst = powtorki.niepewne("slack:T1:U1", "z1")
+    assert "Mail do Nowaka" in tekst and "nie wiem, czy doszły" in tekst
+    assert powtorki.niepewne("slack:T1:U1", "z2") == ""
+
+
+def test_odmowa_przed_dzialaniem_nie_kasuje_wczesniejszej_niepewnosci():
+    """Pierwsza próba mogła wysłać. Druga dostała odmowę narzędzia, więc nadal nie wiadomo, czy tamta doszła."""
+    kl = "proba-odmowa"
+    slad_pracy.zaczynam(kl, "slack_napisz", "slack_napisz: tekst=raport")  # program zginął przed wynikiem
+    slad_pracy.rozstrzygnij(
+        kl, slad_pracy.zaczynam(kl, "slack_napisz", "slack_napisz: tekst=raport"), slad_pracy.NIEPEWNE, "brak łącza"
+    )
+    slad_pracy.rozstrzygnij(
+        kl, slad_pracy.zaczynam(kl, "slack_napisz", "slack_napisz: tekst=raport"), slad_pracy.ODMOWA
+    )
+    assert [d.stan for d in slad_pracy.odczytaj(kl).dzialania] == [slad_pracy.ZACZETE, slad_pracy.NIEPEWNE]
+    slad_pracy.rozstrzygnij(kl, slad_pracy.zaczynam(kl, "slack_napisz", "slack_napisz: tekst=raport"), None)
+    assert slad_pracy.NIEPEWNE not in [d.stan for d in getattr(slad_pracy.odczytaj(kl), "dzialania", ())]

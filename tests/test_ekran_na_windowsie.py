@@ -37,13 +37,17 @@ def test_atrapa_ma_te_same_funkcje_co_windows():
             assert len(nasze) == len(inspect.signature(getattr(prawdziwy, nazwa)).parameters), nazwa
 
 
+# Praca w oknie z tyłu: cel.system() poznaje ją po `okna` i na Windowsie jej nie proponuje.
+TYLKO_NA_MACU = {"okna", "opis_fokusu", "rozbierz_skrot"}
+
+
 def test_te_same_funkcje_co_na_macu():
     if sys.platform != "darwin":
         pytest.skip("mac.py wymaga pyobjc")
     from openkamil.ekran import mac
 
     for nazwa, f in inspect.getmembers(mac, inspect.isfunction):
-        if f.__module__ == mac.__name__ and not nazwa.startswith("_"):
+        if f.__module__ == mac.__name__ and not nazwa.startswith("_") and nazwa not in TYLKO_NA_MACU:
             na_macu = list(inspect.signature(f).parameters.values())
             tutaj = list(inspect.signature(getattr(win, nazwa)).parameters.values())
             assert [p.default for p in tutaj][: len(na_macu)] == [p.default for p in na_macu], nazwa
@@ -664,3 +668,10 @@ def test_watek_ekranu_nie_czeka_w_nieskonczonosc():
     assert prawdziwy.na_watku(lambda: 7, 5) == 7
     with pytest.raises(ZeroDivisionError):
         prawdziwy.na_watku(lambda: 1 / 0, 5)
+
+
+def test_rodzaj_programu_z_tylu(w):
+    poczta = w.okno_z("Skrzynka", r"C:\Office\OUTLOOK.EXE", "Outlook")
+    w.okno_z("Arkusz", r"C:\Office\EXCEL.EXE", "Excel")
+    assert win.program_z_przodu()["schematy"] == []
+    assert win.program_z_przodu(poczta.pid)["schematy"] == ["mailto"]

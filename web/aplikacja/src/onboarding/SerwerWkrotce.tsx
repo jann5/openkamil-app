@@ -4,12 +4,13 @@
  */
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { T } from '../i18n';
-import { wAplikacji } from './apiAi';
+import { wOknie } from './apiAi';
+import { LinkWlasny } from './LinkWlasny';
 import { wczytajTurnstile } from './turnstile';
 import { ZAPISY_WYLACZONE, adresZgloszen, czytajStan, komunikatZapisu, poprawnyEmail, trescZgloszenia, type StanZgloszen } from './zgloszenie';
 
-export function SerwerWkrotce({ onBack }: { onBack: () => void }) {
-  const adres = adresZgloszen(wAplikacji(), location.origin);
+export function SerwerWkrotce({ onBack, onWlasny }: { onBack: () => void; onWlasny: () => void }) {
+  const adres = adresZgloszen(wOknie(), location.origin);
   const [stan, setStan] = useState<StanZgloszen | null>(null);
   const [email, setEmail] = useState('');
   const [zgoda, setZgoda] = useState(false);
@@ -134,6 +135,7 @@ export function SerwerWkrotce({ onBack }: { onBack: () => void }) {
           </div>
         </form>
       )}
+      <LinkWlasny onWlasny={onWlasny} />
       <div className="ok-actions">
         <button type="button" className="ok-later" onClick={onBack}>
           {T.wspolne.wroc}

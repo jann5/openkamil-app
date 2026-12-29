@@ -84,11 +84,16 @@ const ostatnie = () => wpisy().slice(0, NAJWIECEJ);
 
 /**
  * `ekran(e)`: wiadomość z ekranu aplikacji. „nowosci-stan” oddaje wpisy po aktualizacji, dopóki człowiek ich nie zamknie
- * („nowosci-przeczytane”): start w tle bez otwarcia okna nie „zużywa” nowości.
+ * („nowosci-przeczytane”): start w tle bez otwarcia okna nie „zużywa” nowości. `poStarcieEkranu()`: obietnica, że ekran startu
+ * już zszedł.
  */
-function wlacz({ ekran }) {
+function wlacz({ ekran, poStarcieEkranu = () => {} }) {
   const { ipcMain } = require('electron');
-  ipcMain.handle('nowosci-stan', (e) => (ekran(e) && oczekujace ? { wpisy: oczekujace.lista, poAktualizacji: true } : { wpisy: [] }));
+  ipcMain.handle('nowosci-stan', async (e) => {
+    if (!ekran(e)) return { wpisy: [] };
+    await poStarcieEkranu();
+    return oczekujace ? { wpisy: oczekujace.lista, poAktualizacji: true } : { wpisy: [] };
+  });
   ipcMain.on('nowosci-przeczytane', (e) => {
     if (!ekran(e) || !oczekujace) return;
     zapamietaj(oczekujace.katalog, oczekujace.najnowszy);

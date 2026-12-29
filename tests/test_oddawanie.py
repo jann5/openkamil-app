@@ -142,7 +142,7 @@ def test_plik_z_programu_w_tle_idzie_raz_choc_odpowiedz_wyszla_pozniej(kolejka, 
     plik = tmp_path / "film.mp4"
     plik.write_bytes(b"x")
     kanal, k = Zrywany(brak_sieci()), kolejka()
-    r = Rozmowa(kanal, lambda z: "Film gotowy.")
+    r = Rozmowa(kanal, lambda z: Odpowiedz("Film gotowy.", pliki=z.gotowe))
     k.zarejestruj(r)
     id_ = k.dodaj(r, Zlecenie(kanal_miejsce("1.1", "D1"), "U_ANIA", "zrób film", [], True, gotowe=(plik,)), "1.1")
     czekaj_az(lambda: stany()[id_] == "gotowe")

@@ -3,7 +3,7 @@ możliwość prosi kartą (popros_o_mozliwosc) zamiast pisać „nie mogę”.""
 
 import pytest
 
-from openkamil import czego_brakuje, narzedzia, uwaga
+from openkamil import czego_brakuje, narzedzia, polaczenia, uwaga
 from openkamil.pamiec import BladPamieci, Gdzie
 from openkamil.poczta import narzedzia_poczty
 from openkamil.przegladarka import narzedzia_przegladarki as npz
@@ -84,10 +84,69 @@ def test_z_przegladarka_nikt_nie_prosi_o_podlaczenie_poczty(monkeypatch, a):
     assert len(uwaga.czekajace(p.prosby)) == 1
 
 
-def test_kazde_wylaczane_narzedzie_ma_droge_wlaczenia():
-    for n in narzedzia._wszystkie():
-        if n.wlaczone is not None and n.wlaczone.__module__.startswith("openkamil."):
-            assert n.wlaczone.__module__ in czego_brakuje.BRAKI, n.nazwa
+def test_kazde_wylaczane_narzedzie_ma_wpis_o_braku():
+    """Bez wpisu Kamil dostaje samo „wyłączone”, a człowiek kartę, która do niczego nie prowadzi."""
+    moduly = {n.wlaczone.__module__: n.nazwa for n in narzedzia._wszystkie() if n.wlaczone is not None}
+    bez_wpisu = {m: n for m, n in moduly.items() if m.startswith("openkamil.") and m not in czego_brakuje.BRAKI}
+    assert not bez_wpisu
+
+
+KAZE_WLACZYC = ("włącz", "ustawie", "podłącz", "połącz", "kliknij", "gotowe", "otwórz w aplikacji")
+SCHOWANE = {"openkamil.drugi_komputer"}  # funkcje, których w wydaniu nie widać: ich przełącznik jest tylko w config.py
+NIE_NA_WINDOWSIE = {"openkamil.projekty", "openkamil.komputer_windows"}  # tam jeszcze nie działają, więc też schowane
+
+
+def _schowane() -> list[narzedzia.Narzedzie]:
+    return [n for n in narzedzia._wszystkie() if n.wlaczone is not None and n.wlaczone.__module__ in SCHOWANE]
+
+
+def test_schowana_funkcja_nie_kaze_sie_wlaczyc():
+    assert {m for m, b in czego_brakuje.BRAKI.items() if b.niewydane} == SCHOWANE | NIE_NA_WINDOWSIE
+    for modul in SCHOWANE | NIE_NA_WINDOWSIE:
+        brak = czego_brakuje.modulu(modul)
+        assert not brak.do_podlaczenia
+        for wlasciciel in (True, False):
+            tekst = str(brak.dla_czlowieka(wlasciciel)).lower()
+            assert not any(x in tekst for x in KAZE_WLACZYC), tekst
+        assert "Jak włączyć" not in brak.dla_modelu and str(brak.krok) in brak.dla_modelu
+
+
+@pytest.mark.parametrize("prywatna", [True, False])
+@pytest.mark.parametrize("wlasciciel", [True, False])
+def test_schowana_funkcja_nie_daje_karty(monkeypatch, wlasciciel, prywatna):
+    monkeypatch.setattr(narzedzia.zgody, "_jest_wlascicielem", lambda _kto: wlasciciel)
+    p = narzedzia.Praca(Gdzie("wlasciciel", "slack:T1", autor="U0WL", prywatna=prywatna), kto=KTO)
+    assert _schowane()
+    for n in _schowane():
+        assert not n.wlaczone()
+        powod = n.brak().dla_modelu
+        assert powod in narzedzia._popros_o_mozliwosc(
+            p, {"narzedzie": n.nazwa, "co": "drugi komputer", "jak": "Włącz."}
+        )
+        assert p.prosby == []
+        assert narzedzia.wywolaj(p, n.nazwa, {}) == (powod, True)
+    tekst = narzedzia._szukaj_w_katalogu(p, {"zapytanie": "drugi komputer"})
+    assert tekst.count(powod) == 1 and "drugi_komputer" not in tekst
+
+
+@pytest.mark.parametrize("gdzie", [Gdzie("wlasciciel", "slack:T1", prywatna=True), Gdzie()])  # wiadomość i aplikacja
+@pytest.mark.parametrize("wlasciciel", [True, False])
+@pytest.mark.parametrize(
+    "kw, praca",
+    [
+        ({"dla": lambda _p: False}, {}),
+        ({"kanal": "slack"}, {}),
+        ({"zapisuje": True}, {"zapis": False}),
+        ({"wlaczone": _wylaczone_w("openkamil.bez_wpisu")}, {}),
+        *(({"wlaczone": _wylaczone_w(m)}, {}) for m in sorted(czego_brakuje.BRAKI)),
+    ],
+)
+def test_karta_sam_na_sam_nie_odsyla_do_prywatnej_rozmowy(monkeypatch, kw, praca, wlasciciel, gdzie):
+    n = _dodaj(monkeypatch, **kw)
+    monkeypatch.setattr(npz, "wlaczone", lambda: False)
+    monkeypatch.setattr(narzedzia.zgody, "_jest_wlascicielem", lambda _kto: wlasciciel)
+    zdanie = n.czemu_nie(narzedzia.Praca(gdzie, kto=KTO, **praca))
+    assert "prywatnej" not in str(zdanie) and "private" not in zdanie.en
 
 
 def test_powody_przegladu_i_odczytu():
@@ -117,6 +176,105 @@ def test_popros_o_mozliwosc_od_innej_osoby_mowi_kogo_poprosic(monkeypatch):
     narzedzia._popros_o_mozliwosc(p, {"narzedzie": "notatki_czytaj"})
     [pr] = uwaga.czekajace(p.prosby)
     assert "tylko właściciel Kamila" in pr.opis and "Otwórz w aplikacji" not in pr.opis
+
+
+# --- karta mówi do człowieka, a „Gotowe” bez podłączenia jej nie zamyka ---------------------------------------------
+
+
+def _dodaj(monkeypatch, **kw) -> narzedzia.Narzedzie:
+    n = narzedzia.Narzedzie("proba_narzedzia", "Próba.", {}, lambda _p, _a: "treść", w_katalogu=True, **kw)
+    monkeypatch.setattr(narzedzia, "NARZEDZIA", [*narzedzia.NARZEDZIA, n])
+    return n
+
+
+def _karta(monkeypatch, wlasciciel=True, p=None, nazwa="proba_narzedzia", **a) -> uwaga.Prosba:
+    monkeypatch.setattr(narzedzia.zgody, "_jest_wlascicielem", lambda _kto: wlasciciel)
+    p = p or _praca()
+    narzedzia._popros_o_mozliwosc(p, {"narzedzie": nazwa, **a})
+    [pr] = uwaga.czekajace(p.prosby)
+    return pr
+
+
+DLA_KAMILA = ("Jak dalej", "nie w tym zleceniu", "zleca ktoś inny", "przeglądzie", "narzedzi")
+
+
+@pytest.mark.parametrize("wlasciciel", [True, False])
+@pytest.mark.parametrize("modul", sorted(czego_brakuje.BRAKI))
+def test_najpierw_czy_wlaczone_potem_dla_kogo(monkeypatch, modul, wlasciciel):
+    """Każdy wyłączony program: karta mówi, co podłączyć, choć narzędzie i tak nie jest dla tej osoby."""
+    n = _dodaj(monkeypatch, wlaczone=_wylaczone_w(modul), dla=lambda _p: False)
+    monkeypatch.setattr(npz, "wlaczone", lambda: False)
+    brak = czego_brakuje.modulu(modul).tu()
+    assert n.niedostepne(_praca()) == brak.dla_modelu
+    monkeypatch.setattr(narzedzia.zgody, "_jest_wlascicielem", lambda _kto: wlasciciel)
+    na_karcie = str(n.czemu_nie(_praca()))
+    assert na_karcie == str(brak.dla_czlowieka(wlasciciel)) and str(brak.fakt) in na_karcie
+    assert not any(x in na_karcie for x in DLA_KAMILA)
+
+
+@pytest.mark.parametrize(
+    "kw, praca, slowa",
+    [
+        ({"dla": lambda _p: False}, {}, "Poproś właściciela"),
+        ({"dla": lambda _p: False, "poza_dla": "tylko w zleceniu z telefonu, wywołaj x_y"}, {}, "Poproś właściciela"),
+        ({"kanal": "slack"}, {}, "tylko w rozmowie w: Slack"),
+        ({"zapisuje": True}, {"zapis": False}, "tylko czyta"),
+    ],
+)
+def test_kazdy_inny_powod_tez_jest_zdaniem_dla_czlowieka(monkeypatch, kw, praca, slowa):
+    _dodaj(monkeypatch, **kw)
+    pr = _karta(monkeypatch, wlasciciel=False, p=_praca(**praca), co="dane", jak="Wywołaj inne narzędzie.")
+    assert slowa in pr.opis and "Wywołaj" not in pr.opis and "x_y" not in pr.opis
+    assert not any(x in pr.opis for x in DLA_KAMILA)
+    # Tu nie ma czego podłączać, więc „Gotowe” puszcza pracę dalej.
+    assert uwaga.rozstrzygnij(pr.id, uwaga.ZROBIONE, KTO).ok
+
+
+@pytest.mark.parametrize("modul", ["openkamil.wiedza.obsidian", "openkamil.zrodla"])  # z przyciskiem i bez niego
+@pytest.mark.parametrize("en", [False, True])
+@pytest.mark.parametrize("wlasciciel", [True, False])
+def test_gotowe_bez_podlaczenia_zostawia_karte_i_mowi_czego_nie_widac(monkeypatch, wlasciciel, en, modul):
+    jest = []
+
+    def wlaczone() -> bool:
+        return bool(jest)
+
+    wlaczone.__module__ = modul
+    monkeypatch.setattr(polaczenia, "stan", lambda _usluga: list(jest))
+    _dodaj(monkeypatch, wlaczone=wlaczone)
+    pr = _karta(monkeypatch, wlasciciel, _praca(slowa=("Summarize my notes, please",) if en else ("streść notatki",)))
+    for _ in range(2):
+        r = uwaga.rozstrzygnij(pr.id, uwaga.ZROBIONE, KTO)
+        assert not r.ok and pr.stan == uwaga.CZEKA
+        assert ("I still can’t see it" if en else "Nadal tego nie widzę") in r.tekst
+        assert ("„Gotowe”" in r.tekst) is not en
+        assert ("tylko właściciel" in r.tekst) is (not wlasciciel and not en)
+    jest.append("sejf")
+    r = uwaga.rozstrzygnij(pr.id, uwaga.ZROBIONE, KTO)
+    assert r.ok and pr.stan == uwaga.ZROBIONE
+
+
+def test_anuluj_zamyka_karte_takze_bez_podlaczenia(monkeypatch):
+    pr = _karta(monkeypatch, nazwa="notatki_czytaj")
+    assert uwaga.rozstrzygnij(pr.id, uwaga.ANULOWANE, KTO).ok and pr.stan == uwaga.ANULOWANE
+
+
+def test_cudze_gotowe_nie_zdradza_czego_brakuje(monkeypatch):
+    pr = _karta(monkeypatch, nazwa="notatki_czytaj")
+    r = uwaga.rozstrzygnij(pr.id, uwaga.ZROBIONE, "slack:T1:UOBCY")
+    assert not r.ok and "tylko osoba" in r.tekst and pr.stan == uwaga.CZEKA
+
+
+def test_blad_sprawdzenia_nie_zatrzymuje_pracy(monkeypatch):
+    _dodaj(monkeypatch, wlaczone=_wylaczone_w("openkamil.dysk"))
+    pr = _karta(monkeypatch)
+
+    def pada(_nazwa):
+        raise OSError("dysk")
+
+    monkeypatch.setattr(narzedzia, "nadal_brakuje", pada)
+    pr.czego = "proba_narzedzia"
+    assert uwaga.rozstrzygnij(pr.id, uwaga.ZROBIONE, KTO).ok
 
 
 def test_popros_o_mozliwosc_gdy_narzedzie_juz_dziala_nie_prosi():

@@ -32,6 +32,7 @@ class Program:
 
     def run(self, acct, req):  # noqa: ARG002
         self.polecenie = req.prompt
+        self.req = req
         yield Event("text", text=self.robi(narzedzia._praca(req.mcp_token)) or "gotowe")
         yield Event("done", data={"ok": True})
 
@@ -44,6 +45,21 @@ def pracuj(praca, tmp_path, robi, nr=1):
     )  # fmt: skip
     assert not list(tmp_path.glob("pomocnik-*"))
     return pm, ad.polecenie
+
+
+def test_trudna_czesc_dostaje_wiecej_namyslu_i_czasu_na_tym_samym_modelu(praca, tmp_path):
+    ile = {}
+    for trudnosc in pomocnicy.TRUDNOSCI:
+        pm, ad = pomocnicy.Pomocnik(1, "Część", "zrób to", trudnosc=trudnosc), Program(lambda p: None)
+        wykonawca._pomocnik(
+            pm, praca, ad, SimpleNamespace(root=tmp_path), "claude",
+            adres="http://127.0.0.1:1/mcp", baza=tmp_path, model="wybrany", wysilek="medium", sterowanie=None,
+            dostepny=lambda w: w,
+        )  # fmt: skip
+        assert ad.req.model == "wybrany"
+        ile[trudnosc] = (ad.req.effort, ad.req.max_seconds)
+    assert [ile[t][0] for t in pomocnicy.TRUDNOSCI] == ["low", "medium", "high"]
+    assert ile["trudna"][1] > ile["zwykła"][1] >= 20 * 60
 
 
 def test_pomocnik_otwiera_wszystko_co_kamil_ma_w_zleceniu(praca, tmp_path):

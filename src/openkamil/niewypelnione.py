@@ -66,10 +66,22 @@ def znajdz(tekst: str) -> list[str]:
     return list(dict.fromkeys(" ".join(x.split()) for _, x in sorted(trafienia)))
 
 
+def _tresc(d: zgody.Dzialanie) -> str:
+    """Co wyjdzie. Na stronie poczty nie zawsze widać odbiorców i wtedy to zwykły przycisk, ale treść maila jest obok."""
+    if d.rodzaj in powtorki.WIADOMOSCI:
+        return d.tresc
+    cel = d.pola.get("cel") if isinstance(d.pola, dict) else None
+    mail = cel.get("mail") if isinstance(cel, dict) else None
+    return "\n".join(str(mail.get(x) or "") for x in ("temat", "tresc")) if isinstance(mail, dict) else ""
+
+
 def w_wiadomosci(d: zgody.Dzialanie | None) -> list[str]:
     """Tylko to, co dostaną inni ludzie. Szkic w skrzynce, plik i wiadomość do samej osoby mogą mieć miejsca do
     wpisania: wzór pisma wysłany sobie to zwykła rzecz."""
-    if d is None or d.rodzaj not in powtorki.WIADOMOSCI or not (miejsca := znajdz(d.tresc)):
+    from openkamil import szablony
+
+    tresc = _tresc(d) if d is not None else ""
+    if d is None or not (miejsca := list(dict.fromkeys([*znajdz(tresc), *szablony.puste_pola(_KOD.sub(" ", tresc))]))):
         return []
     return [] if d.odbiorcy and set(d.odbiorcy) <= zgody.wlasne(d.kto) else miejsca
 

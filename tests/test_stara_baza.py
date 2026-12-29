@@ -43,6 +43,7 @@ BEZ_WARTOSCI = {
     ("dziennik_bez_pytania", "rutyna"),
     ("firma_wersje", "stara"),
     ("listy", "usunieta"),
+    ("panele", "usuniety"),
     ("pamiec", "zastapiony_przez"),
     ("pamiec_wersje", "temat"),
     ("rutyny", "nastepna"),

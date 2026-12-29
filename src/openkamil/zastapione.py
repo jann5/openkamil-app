@@ -323,6 +323,7 @@ def _karty_z(
         grupy = [(poz, podglad)]
     else:
         grupy = [([x], szkice.Podglad(x["tytul"], x["podglad"], komu=x.get("komu"), dokad=x.get("dokad"))) for x in poz]
+    grupy = [(g, dataclasses.replace(wyglad, jeden_jezyk=True)) for g, wyglad in grupy]  # z zapisanej karty
     return [
         szkice.zapisz(
             gdzie, stara.kto, stara.narzedzie, karta_zbiorcza._argumenty(g, droga), wyglad, miejsce, en=stara.en

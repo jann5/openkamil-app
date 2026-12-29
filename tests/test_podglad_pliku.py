@@ -189,6 +189,7 @@ def test_opis_mowi_ktora_karta_jest_na_ktorej_stronie(tmp_path):
     ],
     ids=["libreoffice", "mac"],
 )
+@pytest.mark.naprawde_na_macu
 def test_word_i_excel_caly_a_nie_sam_poczatek(tmp_path, monkeypatch, program):
     """Dalsze strony Worda, prawe kolumny i następne karty Kamil też ogląda, także na Macu bez LibreOffice."""
     monkeypatch.setattr(podglad_plikow, "_soffice", lambda: program)

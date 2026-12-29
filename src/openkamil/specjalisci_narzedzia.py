@@ -357,7 +357,7 @@ def _oddaj(p: Praca, a: dict) -> str:
         )
     from openkamil import pytania
 
-    if pytania.czekajace(p.pytania):
+    if pytania.czekajace(p.pytania) or pytania.karty_pracy(getattr(p.bramka, "id", None)):
         raise BladPamieci("czekasz na odpowiedzi osoby. Oddaj sprawę, gdy je dostaniesz")
     if p.pomocnicy is not None and p.pomocnicy.nieodebrani():
         raise BladPamieci("najpierw odbierz wyniki pomocników (pomocnicy_wynik), potem oddaj sprawę")

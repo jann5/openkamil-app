@@ -11,16 +11,20 @@ Na Macu i Linuksie nic z tego nie działa: tam jest SIGTERM.
 """
 
 import ctypes
+import logging
 import os
 import stat
 import sys
 import threading
 import time
+from collections.abc import Callable
 from typing import Any
 
 import uvicorn
 
 from openkamil import procesy
+
+log = logging.getLogger(__name__)
 
 ODPOWIEDZI_S = 2  # tyle uvicorn czeka na zaczęte odpowiedzi, zanim je przerwie
 ZAPIS_S = 3.0  # tyle razem mają odpowiedzi i zapisy w wątkach; ZAPIS_MS w desktop/windows.js musi być większe
@@ -28,6 +32,7 @@ ZAPIS_S = 3.0  # tyle razem mają odpowiedzi i zapisy w wątkach; ZAPIS_MS w des
 _prosba = threading.Event()
 _po_serwerze = threading.Event()
 _serwer: uvicorn.Server | None = None
+_przy_koncu: Callable[[], None] | None = None
 
 
 def popros() -> None:
@@ -38,6 +43,11 @@ def popros() -> None:
 def _dokoncz() -> None:
     _prosba.wait()
     koniec = time.monotonic() + ZAPIS_S
+    if _przy_koncu is not None:
+        try:
+            _przy_koncu()
+        except Exception:  # noqa: BLE001 - zamykanie idzie dalej
+            log.warning("nie udało się przygotować zamknięcia", exc_info=True)
     while not _po_serwerze.wait(0.05) and time.monotonic() < koniec:
         if _serwer is not None:  # przy starcie jeszcze go nie ma
             _serwer.should_exit = True
@@ -136,9 +146,11 @@ def wlacz() -> None:
         threading.Thread(target=f, args=argumenty, name=f"zamykanie{f.__name__}", daemon=True).start()
 
 
-def uruchom(api: Any, **ustawienia: Any) -> None:
-    """To samo co `uvicorn.run`, ale serwer kończy pracę po `popros()`."""
-    global _serwer
+def uruchom(api: Any, *, przy_koncu: Callable[[], None] | None = None, **ustawienia: Any) -> None:
+    """To samo co `uvicorn.run`, ale serwer kończy pracę po `popros()`. `przy_koncu` rusza zaraz po prośbie: zwalnia
+    odpowiedzi, które czekają na coś nowego."""
+    global _serwer, _przy_koncu
+    _przy_koncu = przy_koncu
     _serwer = uvicorn.Server(uvicorn.Config(api, timeout_graceful_shutdown=ODPOWIEDZI_S, **ustawienia))
     try:
         _serwer.run()

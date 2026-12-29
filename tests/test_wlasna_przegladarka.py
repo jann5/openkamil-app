@@ -19,7 +19,7 @@ from websockets.sync.server import serve
 from openkamil.pamiec import Gdzie
 from openkamil.przegladarka import narzedzia_przegladarki as npz
 from openkamil.przegladarka import wlasna, wybor
-from openkamil.przegladarka.okno import BladPrzegladarki
+from openkamil.przegladarka.okno import STAN_STRONY, BladPrzegladarki
 from openkamil.przegladarka.przegladarki import GLOWNA
 from tests.test_przegladarka import wywolaj
 from tests.test_przegladarka_aplikacja import baza as baza  # noqa: PLC0414 - fixture (czyści ustawienia i bazę)
@@ -85,8 +85,8 @@ class Chrome:
             self.karty[karta]["url"] = a["url"]
             return {}
         if metoda == "Runtime.evaluate":
-            if a["expression"] == "document.readyState":
-                return {"result": {"value": "complete"}}
+            if a["expression"] == STAN_STRONY:
+                return {"result": {"value": ["complete", self.karty[karta]["url"]]}}
             if a["expression"] == "document.visibilityState":
                 return {"result": {"value": self.widoczna}}
             strona = {"tytul": "Strona", "adres": self.karty[karta]["url"], "tekst": "treść", "elementy": []}
@@ -290,14 +290,16 @@ def test_przerwany_dostep_nie_pyta_sam_o_nowa_zgode(chrome):
 
 
 def test_po_bezczynnosci_dostep_sam_sie_konczy(chrome, monkeypatch):
-    monkeypatch.setattr(wlasna, "BEZCZYNNOSC_S", 0.4)
+    monkeypatch.setattr(wlasna, "BEZCZYNNOSC_S", 2)
     wybierz(zlecenie(slowa=(PROSBA,)))
     b = npz.okno(CHROME.id)
-    for _ in range(4):
-        time.sleep(0.2)
+    for _ in range(6):  # razem dłużej niż limit, a każda przerwa dużo krótsza
+        time.sleep(0.5)
         b.karty()  # używana: żyje
     assert b.dziala()
-    time.sleep(0.8)
+    koniec = time.monotonic() + 20
+    while b.dziala() and time.monotonic() < koniec:
+        time.sleep(0.05)
     assert not b.dziala() and list(chrome.karty) == ["bank", "poczta"]
 
 

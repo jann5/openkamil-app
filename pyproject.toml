@@ -81,4 +81,9 @@ ignore = ["E501"]
 "tests/**" = ["S101"]
 # Testy warstwy dostawców uruchamiają atrapy CLI i prawdziwe programy (bez powłoki), używają /tmp i tokenów testowych.
 "tests/providers/**" = ["S603", "S607", "S108", "S106", "S103"]
+# Serwer z Kamilem: stałe polecenia (docker, ssh-keygen) bez powłoki, a adresy sprawdza sam kod (sprawdz_adres).
+"src/openkamil/serwer_wspolny/**" = ["S603", "S607", "S310"]
+"src/openkamil/serwer_wlasny/**" = ["S603", "S606", "S607"]
+"tests/*serwer_wlasny*.py" = ["S603", "S607"]
+"deploy/wlasny/**" = ["S603", "S607", "S310"]
 "migrations/**" = ["S"]

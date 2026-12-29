@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { T } from '../i18n';
+import { mostAplikacji } from '../onboarding/gdzie';
 
 /** Stan aktualizacji z aplikacji na komputer (desktop/aktualizacje.js). Na stronie w przeglądarce go nie ma. */
 type Stan = { faza: 'brak' | 'dostepna' | 'pobieram' | 'czeka' | 'instaluje' | 'blad'; postep: number | null; blad: string | null };
@@ -9,7 +10,7 @@ type Most = {
   naZmiane: (f: (s: Stan) => void) => () => void;
 };
 
-const most = () => (window as unknown as { openkamil?: { aktualizacja?: Most } }).openkamil?.aktualizacja;
+const most = () => mostAplikacji<{ aktualizacja?: Most }>()?.aktualizacja;
 
 /** Przycisk „Aktualizuj”: pokazuje się sam, gdy na stronie pobierania jest nowsza wersja aplikacji. */
 export default function Aktualizacja() {

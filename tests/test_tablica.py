@@ -217,6 +217,7 @@ def idz(b, **ile) -> None:
 
 
 # --- zgoda i wygląd -------------------------------------------------------------------------------------------------
+@pytest.mark.usefixtures("najpierw_karta")
 def test_karta_mowi_co_zobaczy_kanal_a_bez_zgody_nic_nie_wychodzi(b):
     lista()
     sz = karta(tytul="Targi w Poznaniu", wstep="Spotkanie w czwartki")
@@ -227,6 +228,7 @@ def test_karta_mowi_co_zobaczy_kanal_a_bez_zgody_nic_nie_wychodzi(b):
     assert b.slack.wiadomosci == [] and tablica.wszystkie() == []
 
 
+@pytest.mark.usefixtures("najpierw_karta")
 def test_tablica_pokazuje_najpilniejsze_kto_do_kiedy_i_skad_dane(b):
     lista()
     wystaw()
@@ -241,6 +243,7 @@ def test_tablica_pokazuje_najpilniejsze_kto_do_kiedy_i_skad_dane(b):
     assert zaznaczone(w) == {4}
 
 
+@pytest.mark.usefixtures("najpierw_karta")
 def test_pusta_lista_i_pierwsza_pozycja(b):
     x = lista([])
     wystaw()
@@ -250,6 +253,7 @@ def test_pusta_lista_i_pierwsza_pozycja(b):
     assert "Kupić kawę" in napisy(w) and slack_tablica.PUSTA not in tresc(w) and len(b.slack.na()) == 1
 
 
+@pytest.mark.usefixtures("najpierw_karta")
 def test_wybor_zamiast_tak_nie_i_kolumny_do_wyboru(b):
     ks = [{"nazwa": "Zadanie"}, {"nazwa": "Etap", "typ": "wybor", "opcje": ["nowe", "w toku", "gotowe"]},
           {"nazwa": "Koszt", "typ": "kwota"}]  # fmt: skip
@@ -268,6 +272,7 @@ def test_wybor_zamiast_tak_nie_i_kolumny_do_wyboru(b):
         assert json.loads(_wiersz(s, x.id, 1).dane)["Etap"] == "w toku"
 
 
+@pytest.mark.usefixtures("najpierw_karta")
 def test_piecdziesiat_i_dwiescie_pozycji(b):
     dlugie = "Bardzo długa nazwa zadania, której nikt nie skrócił, a na tablicy nie ma na nią miejsca nr "
     lista([{"Zadanie": f"{dlugie}{i}", "Do kiedy": f"2026-12-{10 + i % 20:02d}"} for i in range(200)])
@@ -290,6 +295,7 @@ def test_piecdziesiat_i_dwiescie_pozycji(b):
 WYNIKI = [{"nazwa": "Tydzień"}, {"nazwa": "Sprzedaż", "typ": "kwota"}, {"nazwa": "Link"}]
 
 
+@pytest.mark.usefixtures("najpierw_karta")
 @pytest.mark.parametrize("zna_tabele", [True, False])
 def test_wyniki_tygodnia_sa_tabela_takze_w_starszym_slacku(b, zna_tabele):
     b.slack.zna_tabele = zna_tabele
@@ -303,6 +309,7 @@ def test_wyniki_tygodnia_sa_tabela_takze_w_starszym_slacku(b, zna_tabele):
     assert "9\u00a0000,00" in json.dumps(w["blocks"], ensure_ascii=False) and len(b.slack.na()) == 1
 
 
+@pytest.mark.usefixtures("najpierw_karta")
 def test_duza_tabela_miesci_sie_i_mowi_ile_widac(b):
     ks = [{"nazwa": f"K{i}"} for i in range(8)]
     lista([{f"K{i}": f"{n} " + "treść " * 60 for i in range(8)} for n in range(150)], kolumny=ks)
@@ -314,6 +321,7 @@ def test_duza_tabela_miesci_sie_i_mowi_ile_widac(b):
 
 
 # --- odświeżanie ----------------------------------------------------------------------------------------------------
+@pytest.mark.usefixtures("najpierw_karta")
 def test_zmiana_listy_zmienia_te_sama_wiadomosc_a_bez_zmian_cisza(b):
     x = lista()
     wystaw()
@@ -328,6 +336,7 @@ def test_zmiana_listy_zmienia_te_sama_wiadomosc_a_bez_zmian_cisza(b):
     assert "po terminie: 1" in tresc(w) and "śr 16.12" in napisy(w)["Zamówić stoły"] and b.slack.zmian == 2
 
 
+@pytest.mark.usefixtures("najpierw_karta")
 def test_usunieta_wiadomosc_nie_wraca_a_osoba_dowiaduje_sie_raz(b):
     x = lista()
     t = wystaw()
@@ -342,6 +351,7 @@ def test_usunieta_wiadomosc_nie_wraca_a_osoba_dowiaduje_sie_raz(b):
     assert wystaw().id != t.id and len(b.slack.na()) == 1  # na prośbę człowieka staje nowa
 
 
+@pytest.mark.usefixtures("najpierw_karta")
 def test_przerwa_w_sieci_ponawia_i_dogania(b):
     x = lista()
     t = wystaw()
@@ -355,6 +365,7 @@ def test_przerwa_w_sieci_ponawia_i_dogania(b):
     assert "Nowe" in napisy(b.slack.na()[0]) and tablica.jedna(t.id).bledy == 0 and len(b.slack.na()) == 1
 
 
+@pytest.mark.usefixtures("najpierw_karta")
 def test_wiadomosc_doszla_a_odpowiedz_slacka_zginela(b):
     lista()
     b.slack.po_wyslaniu[KANAL] = URLError("reset")
@@ -368,6 +379,7 @@ def test_wiadomosc_doszla_a_odpowiedz_slacka_zginela(b):
     assert zaznaczone(b.slack.na()[0]) == {1, 4}
 
 
+@pytest.mark.usefixtures("najpierw_karta")
 @pytest.mark.parametrize("historia", [True, False])
 def test_wiadomosc_nie_doszla(b, historia):
     lista()
@@ -382,6 +394,7 @@ def test_wiadomosc_nie_doszla(b, historia):
         assert b.slack.na() == [] and "nie wiadomo, czy" in b.slack.na("D_U_SZEF")[0]["text"]
 
 
+@pytest.mark.usefixtures("najpierw_karta")
 def test_slack_odmawia_od_razu(b):
     lista()
     b.slack.awaria[KANAL] = blad("not_in_channel")
@@ -390,6 +403,7 @@ def test_slack_odmawia_od_razu(b):
 
 
 # --- odhaczanie -----------------------------------------------------------------------------------------------------
+@pytest.mark.usefixtures("najpierw_karta")
 def test_dwie_osoby_klikaja_naraz_i_zadna_zmiana_nie_ginie(b):
     x = lista()
     wystaw()
@@ -403,6 +417,7 @@ def test_dwie_osoby_klikaja_naraz_i_zadna_zmiana_nie_ginie(b):
         assert {"slack:T1:U_ANIA", "slack:T1:U_BOB"} <= {z.autor for z in s.scalars(select(ZmianaListy))}
 
 
+@pytest.mark.usefixtures("najpierw_karta")
 def test_seria_klikniec_jednej_osoby_i_spoznione_starsze(b):
     x = lista([{"Zadanie": f"Z{i}"} for i in range(5)])
     wystaw()
@@ -416,6 +431,7 @@ def test_seria_klikniec_jednej_osoby_i_spoznione_starsze(b):
     assert zrobione(x) == {2, 3} == zaznaczone(b.slack.na()[0])
 
 
+@pytest.mark.usefixtures("najpierw_karta")
 @pytest.mark.parametrize("kto", ["spoza_kanalu", "gosc", "slack_milczy"])
 def test_nie_kazdy_moze_odhaczac(b, monkeypatch, kto):
     x = lista()
@@ -433,6 +449,7 @@ def test_nie_kazdy_moze_odhaczac(b, monkeypatch, kto):
     ]
 
 
+@pytest.mark.usefixtures("najpierw_karta")
 def test_klikniecie_w_usuniety_wiersz_i_w_stara_tablice(b):
     x = lista()
     t = wystaw()
@@ -448,6 +465,7 @@ def test_klikniecie_w_usuniety_wiersz_i_w_stara_tablice(b):
 
 
 # --- kto to widzi ---------------------------------------------------------------------------------------------------
+@pytest.mark.usefixtures("najpierw_karta")
 def test_prywatna_lista_nie_trafia_na_kanal(b):
     lista(zakres="osoba")
     p = praca("D_U_SZEF")
@@ -458,6 +476,7 @@ def test_prywatna_lista_nie_trafia_na_kanal(b):
     assert zaznaczone(b.slack.na("D_U_SZEF")[0]) == {1, 4}
 
 
+@pytest.mark.usefixtures("najpierw_karta")
 def test_osoby_spoza_firmy(b):
     lista()
     b.slack.obcy = True
@@ -472,6 +491,7 @@ def test_osoby_spoza_firmy(b):
     assert tablica.jedna(t.id).powod == "obcy" and "spoza firmy" in b.slack.na("D_U_SZEF")[0]["text"]
 
 
+@pytest.mark.usefixtures("najpierw_karta")
 def test_brak_polaczenia_nie_zdejmuje_tablicy(b, monkeypatch):
     from openkamil.kanaly import slack_wpis
 
@@ -485,6 +505,7 @@ def test_brak_polaczenia_nie_zdejmuje_tablicy(b, monkeypatch):
     assert "Nowe" in napisy(b.slack.na()[0])
 
 
+@pytest.mark.usefixtures("najpierw_karta")
 @pytest.mark.parametrize("jak", ["usunieta", "zawezona"])
 def test_lista_znika_albo_wraca_do_prywatnych(b, jak):
     lista(zakres="osoba")
@@ -499,6 +520,7 @@ def test_lista_znika_albo_wraca_do_prywatnych(b, jak):
     assert tablica.jedna(t.id).powod == {"usunieta": "lista", "zawezona": "zakres"}[jak]
 
 
+@pytest.mark.usefixtures("najpierw_karta")
 def test_nowa_kolumna_nie_wychodzi_bez_zgody_a_zmiana_nazwy_nie_psuje(b):
     x = lista()
     wystaw()
@@ -520,6 +542,7 @@ def test_nowa_kolumna_nie_wychodzi_bez_zgody_a_zmiana_nazwy_nie_psuje(b):
     assert zaznaczone(w) == {2, 4}
 
 
+@pytest.mark.usefixtures("najpierw_karta")
 def test_kolumna_zrobione_znikla(b):
     lista()
     wystaw()
@@ -532,6 +555,7 @@ def test_kolumna_zrobione_znikla(b):
 
 
 # --- druga, zmiana, koniec ------------------------------------------------------------------------------------------
+@pytest.mark.usefixtures("najpierw_karta")
 def test_druga_ta_sama_i_zmiana_wygladu_po_nowej_karcie(b):
     lista()
     t = wystaw()
@@ -543,6 +567,7 @@ def test_druga_ta_sama_i_zmiana_wygladu_po_nowej_karcie(b):
     assert w["blocks"][0]["text"]["text"] == "Nowy tytuł" and "pilne" not in json.dumps(w["blocks"])
 
 
+@pytest.mark.usefixtures("najpierw_karta")
 def test_dwie_karty_naraz_jedna_tablica(b):
     lista()
     a, c = karta(), karta(tytul="Druga")
@@ -551,6 +576,7 @@ def test_dwie_karty_naraz_jedna_tablica(b):
     assert len(b.slack.na()) == 1
 
 
+@pytest.mark.usefixtures("najpierw_karta")
 def test_cudza_tablica_i_koniec(b):
     lista()
     t = wystaw()
@@ -567,6 +593,7 @@ def test_cudza_tablica_i_koniec(b):
     assert b.slack.na("D_U_SZEF") == []  # sama o to prosiła
 
 
+@pytest.mark.usefixtures("najpierw_karta")
 def test_powrot_do_kopii_i_usuniecie_danych_osoby(b):
     lista()
     t = wystaw()
@@ -581,6 +608,7 @@ def test_powrot_do_kopii_i_usuniecie_danych_osoby(b):
     assert "Nie jest już odświeżana" in tresc(b.slack.na()[0]) and tablica.jedna(t.id) is None
 
 
+@pytest.mark.usefixtures("najpierw_karta")
 def test_po_angielsku_bez_polskich_slow(b):
     ks = [{"nazwa": "Task"}, {"nazwa": "Who"}, {"nazwa": "Due", "typ": "data"}, {"nazwa": "Done", "typ": "tak_nie"}]
     wiersze = [{"Task": f"T{i}", "Due": f"2026-12-{i + 10}", "Done": i > 15} for i in range(20)] + [{"Task": "x"}]

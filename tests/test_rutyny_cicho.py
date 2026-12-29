@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import urllib.error
 from datetime import UTC, datetime, timedelta
+from pathlib import Path
 
 import pytest
 
@@ -415,7 +416,10 @@ def test_narzedzia_tylko_w_uruchomieniu_stalego_zadania(kamil):
 @pytest.mark.parametrize("pole", ["szkice", "pytania", "prosby", "pliki"])
 def test_gdy_czlowiek_ma_cos_dostac_cisza_jest_odmowiona(kamil, pole):
     p = w_uruchomieniu(zaloz())
-    getattr(p, pole).append("x")
+    if pole == "pliki":
+        p.wybor.wskaz(Path("raport.pdf"))
+    else:
+        getattr(p, pole).append("x")
     t, blad = zrob(p, "rutyna_bez_wiadomosci", co_sprawdzone="nic")
     assert blad and "osoba musi coś dostać" in t and p.cisza is None
 

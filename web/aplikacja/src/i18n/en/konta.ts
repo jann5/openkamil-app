@@ -19,6 +19,14 @@ export const konta: Slownik['konta'] = {
   geminiBezLimitu: 'Gemini doesn’t share its limit',
   bezLimitu: 'limit unknown',
   sprawdzamLimit: 'checking the limit…',
+  wSieci: {
+    tytul: 'I have my own model (Ollama or LM Studio)',
+    opis: 'Kamil can work on a model from another computer in your network. No account and no limit, but usually weaker and slower than Claude and ChatGPT.',
+    pole: 'That computer’s address',
+    przyklad: '192.168.1.20:11434',
+    odlacz: 'Disconnect',
+    odlaczNazwe: (program) => `Disconnect ${program}`,
+  },
   lokalny: {
     nazwa: 'Model on the computer',
     opis: 'No account and no limit. Usually weaker and slower than Claude and ChatGPT, good as a backup.',

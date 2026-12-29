@@ -3,7 +3,7 @@
 Surowe pliki zleceń wygasają (`przechowywanie`), bo nikt ich nie sprząta ręcznie. Gotowa umowa albo cennik to już nie
 odpadek: człowiek widzi na liście, kiedy plik zniknie, i jednym kliknięciem go zostawia. Porządki idą całymi folderami
 zleceń, więc zachowany plik zatrzymuje cały swój folder, a lista mówi o tym przy każdym pliku z tego folderu.
-Tak samo stoją ostatnie pliki stałego zadania, dopóki nie odda nowszych: następne uruchomienie na nich pracuje.
+Tak samo stoją pliki odłożone do folderów (`pliki_foldery`) i ostatnie pliki stałego zadania, dopóki nie odda nowszych: następne uruchomienie na nich pracuje.
 
 Zapis: `<katalog danych>/pliki-zachowane.json`, lista kluczy (`pliki_zlecen.klucz`). Klucz bez pliku nic nie trzyma."""
 
@@ -89,10 +89,12 @@ def _folder(klucz: str) -> Path:
 
 
 def _zatrzymane(klucze: set[str]) -> set[Path]:
+    from openkamil import pliki_foldery
     from openkamil.rutyny import przebieg
 
     dane = ustawienia().katalog_danych
-    return {_folder(k) for k in klucze | przebieg.klucze_plikow() if (dane / k).is_file()}
+    odlozone = pliki_foldery.pliki_w_folderach().keys()
+    return {_folder(k) for k in klucze | odlozone | przebieg.klucze_plikow() if (dane / k).is_file()}
 
 
 def foldery() -> set[Path] | None:
@@ -110,7 +112,11 @@ def terminy(pliki: list[dict]) -> list[dict]:
 
     dni = ustawienia().przechowuj_pliki_dni
     klucze = _bez_bledu()
-    stoja = _zatrzymane(klucze)
+    try:
+        stoja = _zatrzymane(klucze)
+    except (OSError, ValueError):  # porządki też wtedy stoją (`foldery`), więc żadnego terminu nie ma
+        log.warning("nie odczytano folderów plików", exc_info=True)
+        dni, stoja = 0, set()
     znikna: dict[Path, float | None] = {}
     for o in pliki:
         f = _folder(o["klucz"])

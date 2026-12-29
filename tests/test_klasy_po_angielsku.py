@@ -134,7 +134,7 @@ def test_przy_zgodzie_stalej_pyta_tak_samo_w_obu_jezykach(baza, rodzaj, komu, tr
     zgody.udziel(d("Report: 12 tickets, 3 closed"), Przycisk(JAN))
     assert zgody.ocen(d("Sales report: 120 units, $49,915.00 (+1.5%), 50% done")).sam
     o = zgody.ocen(d(tresc))
-    assert not o.sam and o.poziom == zgody.ZAWSZE_PYTA and o.klasy == {OF, U, B}
+    assert not o.sam and o.poziom == zgody.ZAWSZE_PYTA and o.klasy == {OF, U, zgody.ZOBOWIAZANIE}
     zgody.udziel(d(tresc), Przycisk(JAN))  # „dalej bez pytania” na tej karcie obejmuje takie treści, ale nic więcej
     assert zgody.ocen(d(PL)).sam and zgody.ocen(d(EN)).sam
     assert zgody.ocen(d("Passport number ABC 123456")).klasy == {D, "dane:dokument"}
@@ -148,7 +148,7 @@ def test_angielski_wpis_z_oferta_czeka_na_karcie_po_angielsku(zespol):  # noqa: 
     (wiadomosc,) = zespol.kanal.w_rozmowie("U_ANIA")
     assert (
         "I did not post it to #social myself because the post contains an offer or a price, a contract or an order, "
-        "a promise or a deadline, and part of it comes from email, not from this channel" in wiadomosc
+        "a payment commitment or a guarantee, and part of it comes from email, not from this channel" in wiadomosc
     )
     sz = karta(zespol)
     assert EN in sz.podglad and [n for _, n in sz.wybory] == ["Post and stop asking", "Post to channel"]

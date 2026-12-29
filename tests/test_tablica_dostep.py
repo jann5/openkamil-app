@@ -33,6 +33,7 @@ def szef_to_wlasciciel(monkeypatch):
     monkeypatch.setattr(pamiec_md, "wlasciciel", lambda *_: [MOJE, Gdzie(SZEF, "slack:T1")])
 
 
+@pytest.mark.usefixtures("najpierw_karta")
 def test_wlasciciel_nie_widzi_ani_nie_konczy_cudzej_prywatnej_tablicy(b, szef_to_wlasciciel):  # noqa: F811, ARG001
     lista(g=ANIA, zakres="osoba", rozmowa="D_U_ANIA", nazwa="Moje leczenie")
     ania = praca("D_U_ANIA", ANIA, ANI)
@@ -44,6 +45,7 @@ def test_wlasciciel_nie_widzi_ani_nie_konczy_cudzej_prywatnej_tablicy(b, szef_to
     assert "Moje leczenie" in wolaj(ania, tn.STAN, {})[0]
 
 
+@pytest.mark.usefixtures("najpierw_karta")
 def test_wlasciciel_rzadzi_cudza_tablica_tylko_na_kanale_na_ktorym_jest(b, szef_to_wlasciciel):  # noqa: F811, ARG001
     lista()
     t = wystaw(praca(KANAL, ANIA, ANI))
@@ -56,6 +58,7 @@ def test_wlasciciel_rzadzi_cudza_tablica_tylko_na_kanale_na_ktorym_jest(b, szef_
     assert not wolaj(szef, tn.ZAMKNIJ, {"numer": t.id})[1]
 
 
+@pytest.mark.usefixtures("najpierw_karta")
 def test_kto_wyszedl_z_kanalu_nie_zmienia_na_nim_tablicy(b):  # noqa: F811
     lista()
     ania = praca("D_U_ANIA", ANIA, ANI)
@@ -70,6 +73,7 @@ def test_kto_wyszedl_z_kanalu_nie_zmienia_na_nim_tablicy(b):  # noqa: F811
     assert not wolaj(ania, tn.ZAMKNIJ, {"numer": t.id})[1]
 
 
+@pytest.mark.usefixtures("najpierw_karta")
 @pytest.mark.parametrize("jak", ["zawezona", "usunieta"])
 def test_ukryta_tresc_znika_takze_po_chwilowej_awarii_slacka(b, jak):  # noqa: F811
     lista(zakres="osoba")

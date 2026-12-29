@@ -23,7 +23,7 @@ from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from openkamil import grupy_narzedzi, pamiec, pamiec_encje, pamiec_tekst, specjalisci
+from openkamil import czekanie_na_system, grupy_narzedzi, pamiec, pamiec_encje, pamiec_tekst, specjalisci
 from openkamil.pamiec import WLASCICIEL, BladPamieci
 from openkamil.zdania_serwera import tu
 
@@ -34,6 +34,8 @@ log = logging.getLogger(__name__)
 
 LIMIT_CZASU = 40.0  # s; program dostawcy czeka na narzędzie około minuty
 CZAS_DYSKU = 20.0
+CZAS_TRESCI = 10.0  # z tego na zajrzenie do treści plików
+MAX_PLIKOW_TRESCI = 8
 DNI = 180
 MAX_DNI = 730
 MAX_WARIANTOW = 6
@@ -169,6 +171,20 @@ def _pamiec(q: Pytanie, z: Zrodlo) -> None:
         z.linie.append(f"- {n}{f.linia()} · zapisane {f.zmieniono:%d.%m.%Y}")
     if len(widoczne) > MAX_FAKTOW:
         z.uwagi.append(f"dalsze zapisy w pamięci ({len(widoczne) - MAX_FAKTOW}): pamiec_o albo pamiec_szukaj")
+
+
+# --- rozliczenie i następny krok --------------------------------------------------------------------------------------
+def _rozliczenie(q: Pytanie, z: Zrodlo) -> None:
+    """Policzone, nie zgadywane przez model: te same liczby człowiek widzi na karcie klienta w oknie."""
+    from openkamil import karta_klienta
+    from openkamil.rutyny import pora
+    from openkamil.rutyny.narzedzia_rutyn import strefa_osoby
+
+    dzis = datetime.now(pora.strefa_tz(strefa_osoby(q.p))).date()
+    k = karta_klienta.karta(
+        q.p.gdzie, q.kogo.nazwy[0], dzis, q.p.miejsce, kogo=q.kogo, encja=q.encja, prywatnie=q.prywatnie
+    )
+    z.linie += karta_klienta.skrot(k, dzis)
 
 
 # --- listy prowadzone na stałe ----------------------------------------------------------------------------------------
@@ -396,7 +412,7 @@ def _poczta(q: Pytanie, z: Zrodlo) -> None:
         return
     skrzynki = konta.lista()
     if not skrzynki:
-        z.uwagi.append("poczta: " + np.bez_skrzynki())
+        z.uwagi.append("poczta: " + np.bez_skrzynki(q.p))
         return
     od_dnia = date.today() - timedelta(days=q.dni)
     for k in skrzynki:
@@ -427,7 +443,7 @@ def _poczta(q: Pytanie, z: Zrodlo) -> None:
 
 # --- dysk -------------------------------------------------------------------------------------------------------------
 def _dysk(q: Pytanie, z: Zrodlo) -> None:
-    from openkamil import dysk
+    from openkamil import dysk, dysk_tresc
     from openkamil.config import ustawienia
 
     if not dysk.dostep(q.p):
@@ -442,12 +458,15 @@ def _dysk(q: Pytanie, z: Zrodlo) -> None:
     koniec = time.monotonic() + CZAS_DYSKU
     dane_kamila = dysk._rzeczywista(ustawienia().katalog_danych)
     znalezione: dict[str, float] = {}
+    do_przeczytania: dict[Path, float] = {}
 
     def pokaz() -> None:
         najnowsze = sorted(znalezione.items(), key=lambda t: t[1], reverse=True)[:MAX_PLIKOW]
         z.linie[:] = [f"- {s} · zmieniony {_dzien(t)}" for s, t in najnowsze]
 
     for root in stan["foldery"]:
+        if root in stan["bez_zgody"]:
+            continue
         klienta: set[str] = (
             {str(root)} if q.kogo.w(root.name) else set()
         )  # foldery klienta: liczy się każdy plik w środku
@@ -467,21 +486,47 @@ def _dysk(q: Pytanie, z: Zrodlo) -> None:
                 and dysk._do_przejscia(baza / n, root)
                 and dysk._rzeczywista(baza / n) != dane_kamila
             ]
+            dirs[:] = dysk.bez_zamknietych(baza, dirs)[0]
             w_kliencie = katalog in klienta
             klienta.update(str(baza / n) for n in dirs if w_kliencie or q.kogo.w(n))
             for n in files:
                 f = baza / n
-                if not (w_kliencie or q.kogo.w(n)) or not dysk._plik_widoczny(f) or f.is_symlink():
+                if not dysk._plik_widoczny(f) or f.is_symlink():
                     continue
                 try:
-                    znalezione[str(f)] = f.lstat().st_mtime
+                    if w_kliencie or q.kogo.w(n):
+                        znalezione[str(f)] = f.lstat().st_mtime
+                    if dysk_tresc.czytelny(f):
+                        do_przeczytania[f] = f.lstat().st_mtime
                 except OSError:
                     continue
     pokaz()
+    _w_tresci(q, z, sorted(do_przeczytania, key=do_przeczytania.__getitem__, reverse=True), koniec)
     if len(znalezione) > MAX_PLIKOW:
         z.uwagi.append(f"starsze pliki na dysku ({len(znalezione) - MAX_PLIKOW}): dysk_lista z szukaj")
     if z.linie:
-        z.uwagi.append("dysk: znam tylko nazwy i daty tych plików; treść przeczytasz przez dysk_otworz")
+        z.uwagi.append(
+            "dysk: przy plikach bez wypisanej treści znam tylko nazwę i datę; całość przeczytasz przez dysk_otworz"
+        )
+
+
+def _w_tresci(q: Pytanie, z: Zrodlo, kandydaci: list[Path], koniec: float) -> None:
+    """Wiersze tabel i akapity notatek, w których pada klient: „klienci.csv” nie ma go w nazwie, a ma jego telefon."""
+    from openkamil import dysk_tresc, kontakt_z_plikow
+
+    ile, trafione = 0, []
+    for t in dysk_tresc.szukaj(kandydaci, q.kogo.nazwy, q.kogo.w, min(koniec, time.monotonic() + CZAS_TRESCI)):
+        if t is None or ile == MAX_PLIKOW_TRESCI:
+            z.uwagi.append("dysk: nie zajrzałem do treści wszystkich plików; dalsze znajdziesz przez dysk_lista")
+            break
+        ile += 1
+        trafione.append(str(t.plik))
+        if t.razem > len(t.linie):
+            opis = f"pasuje {t.razem} wierszy, ostatnie {len(t.linie)}; sumy policz przez tabela_policz"
+        else:
+            opis = f"pasuje wierszy: {t.razem}" if t.tabela else "wspomina o tym"
+        z.linie += [f"- {t.plik} ({opis}):", *(f"  - {x}" for x in t.linie)]
+    kontakt_z_plikow.po_kroku(q.p, trafione)
 
 
 # --- notatki i wiedza -------------------------------------------------------------------------------------------------
@@ -509,6 +554,7 @@ def _notatki(q: Pytanie, z: Zrodlo) -> None:
 ZRODLA: tuple[tuple[str, Callable[[Pytanie, Zrodlo], None], str, bool], ...] = (
     # nazwa, funkcja, czym sprawdzić osobno, czy to prywatne rzeczy właściciela (na kanał tylko na wyraźną prośbę)
     ("Pamięć i ustalenia", _pamiec, "pamiec_o", False),
+    ("Rozliczenie i następny krok", _rozliczenie, "", False),
     ("Listy", _listy, "lista_czytaj", False),
     ("Slack", _slack, "rozmowa_szukaj", False),
     ("Teams", _teams, "rozmowa_szukaj", False),
@@ -521,7 +567,8 @@ ZRODLA: tuple[tuple[str, Callable[[Pytanie, Zrodlo], None], str, bool], ...] = (
 
 def _uruchom(f: Callable[[Pytanie, Zrodlo], None], q: Pytanie, z: Zrodlo) -> None:
     try:
-        f(q, z)
+        with czekanie_na_system.w_pracy(q.p):
+            f(q, z)
     except BladPamieci as e:
         z.uwagi.append(f"{z.nazwa}: {e}")
     except Exception as e:  # jedno źródło nie może zabrać reszty odpowiedzi
@@ -650,7 +697,7 @@ def narzedzia() -> list[Narzedzie]:
     return [
         Narzedzie(
             "klient_sprawdz",
-            "„Co z klientem X?”: jednym ruchem sprawdza pamięć i ustalenia, prowadzone listy, wątki ze Slacka albo Teams, dawne "
+            "„Co z klientem X?”: jednym ruchem sprawdza pamięć i ustalenia, liczy, ile zostało do zapłaty i co jest następne, przegląda prowadzone listy, wątki ze Slacka albo Teams, dawne "
             "rozmowy z Kamilem, pocztę, dysk i notatki, i oddaje wszystko o kliencie, firmie albo projekcie ze źródłami i datami. Widzi tylko to, co "
             "wolno osobie, która zleca; na kanale pomija jej prywatne rzeczy i mówi, jak je dostać. Tylko czyta.",
             {

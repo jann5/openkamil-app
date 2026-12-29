@@ -21,6 +21,8 @@ WINDOWS = sys.platform == "win32"
 BIURKO, KOMPUTER = ("Pulpit", "komputerze") if WINDOWS else ("Biurko", "Macu")
 # Windows nie pozwala na gwiazdkę w nazwie; tylda to drugi znak, który komunikator mógłby uznać za formatowanie
 PLAN = "plan_~tygodnia~.md" if WINDOWS else "plan_*tygodnia*.md"
+# Tu chodzi o samą kartę zmian na dysku; kiedy ona przychodzi, sprawdza test_jedna_decyzja.
+pytestmark = pytest.mark.usefixtures("najpierw_karta")
 
 
 def praca(watek="1"):

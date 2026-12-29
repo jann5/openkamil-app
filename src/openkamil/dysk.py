@@ -19,7 +19,23 @@ from dataclasses import replace
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from openkamil import dysk_windows, karta_zbiorcza, nagrania, obrazy, pliki, roznica, szkice, tabela, trafnosc
+from openkamil import (
+    czekanie_na_system,
+    dostepy,
+    dysk_windows,
+    karta_zbiorcza,
+    kodowanie_csv,
+    nagrania,
+    obrazy,
+    pliki,
+    przeczytane,
+    roznica,
+    szkice,
+    tabela,
+    trafnosc,
+    z_obrazu_dysku,
+    zgody,
+)
 from openkamil.config import ustawienia
 from openkamil.czego_brakuje import FOLDERY
 from openkamil.jezyk_okna import Dwujezyczny, dwa, polacz, wersja, wynik_po_angielsku, z_bledu, z_przekladem
@@ -131,6 +147,9 @@ def stale_foldery() -> dict[Path, str]:
 
 
 def _bez_zgody(k: Path) -> bool:
+    """macOS nie wpuszcza do tego folderu albo jeszcze czeka na odpowiedź człowieka."""
+    if czekanie_na_system.wpuszcza(k) is None:
+        return True
     try:
         with os.scandir(dysk_windows.dluga(k)) as it:
             next(it, None)
@@ -145,14 +164,21 @@ def zablokowane(roots: list[Path] | None = None) -> list[Path]:
     """Chronione foldery (Biurko, Dokumenty, Pobrane) w udostępnionych, do których macOS nie wpuszcza Kamila."""
     roots = foldery() if roots is None else roots
     wynik: list[Path] = []
+    czytalne = False
     for k in stale_foldery():
         if not k.is_dir():
             continue
         for r in roots:
             # Udostępniony folder domowy obejmuje Biurko; udostępnione „Biurko/Projekt” leży w Biurku.
             cel = k if k.is_relative_to(r) else r if r.is_relative_to(k) else None
-            if cel is not None and cel not in wynik and _bez_zgody(cel):
+            if cel is None or cel in wynik:
+                continue
+            if _bez_zgody(cel):
                 wynik.append(cel)
+            else:
+                czytalne = True
+    if czytalne and not wynik:
+        dostepy.dziala("pliki")
     return wynik
 
 
@@ -163,8 +189,25 @@ def _nazwa_chronionego(k: Path) -> str:
     return k.name
 
 
+def bez_zamknietych(baza: Path, nazwy: list[str]) -> tuple[list[str], list[Path]]:
+    """Podfoldery bez tych, do których macOS nie wpuszcza. Pytamy tylko o foldery człowieka w jego folderze domowym."""
+    zamkniete = [
+        k
+        for n in nazwy
+        if baza == Path.home() and czekanie_na_system.chroniony(k := baza / n) is not None and _bez_zgody(k)
+    ]
+    return [n for n in nazwy if baza / n not in zamkniete], zamkniete
+
+
 def opis_zgody(bez: list[Path]) -> str:
-    nazwy = list(dict.fromkeys(_nazwa_chronionego(k) for k in bez))
+    czekam, czekaja = czekanie_na_system.o_czekaniu(bez)
+    bez = [k for k in bez if k not in czekaja]
+    if not bez:
+        return czekam
+    return f"{czekam} {_opis_odmowy(bez)}".strip()
+
+
+def _opis_odmowy(bez: list[Path]) -> str:
     if dysk_windows.jest():
         return (
             "Windows nie daje Kamilowi czytać: "
@@ -172,11 +215,14 @@ def opis_zgody(bez: list[Path]) -> str:
             + ". To uprawnienia tego folderu, nie usterka Kamila. Człowiek otwiera folder w Eksploratorze, klika go "
             "prawym przyciskiem › Właściwości › Zabezpieczenia i daje swojemu kontu odczyt, albo wskazuje inny folder."
         )
+    dostepy.zglos("pliki")
+    nazwy = list(dict.fromkeys(_nazwa_chronionego(k) for k in bez))
+    krok = z_obrazu_dysku.krok()
     return (
         "macOS nie pozwala Kamilowi czytać: "
         + ", ".join(f"{_nazwa_chronionego(k)} ({k})" for k in bez)
         + ". To nie usterka Kamila, tylko zgoda systemu. "
-        + JAK_ZGODA.format(nazwy=", ".join(nazwy))
+        + (str(krok) if krok else dostepy.zdanie_aktualizacji("pliki") + JAK_ZGODA.format(nazwy=", ".join(nazwy)))
     )
 
 
@@ -254,6 +300,8 @@ def sciezka(s: str, *, cel: bool = False, zajety: bool = False) -> Path:
             raise BladPamieci(
                 f"Nie ma tu „{p.name}”. Znajdź go przez dysk_lista (szukaj: słowa z nazwy) i podaj pełną ścieżkę."
             )
+        else:
+            czekanie_na_system.wejdz(p, odmowa=False)
         return p
     raise BladPamieci("Poza folderami właściciela. Sprawdź dysk_lista.")
 
@@ -305,16 +353,25 @@ class _Przejscie:
         if isinstance(e, PermissionError) and len(self.bez_zgody) < 5:
             self.bez_zgody.append(gdzie)
 
+    def _zamkniete(self, foldery: list[Path]) -> None:
+        self.pominiete += len(foldery)
+        self.bez_zgody += [k for k in foldery if k not in self.bez_zgody]
+
     def foldery(self, *, w_glab: bool):
         """(udostępniony folder, folder, nazwy w nim) po kolei; Biurko, Dokumenty i Pobrane najpierw."""
         dane = _rzeczywista(ustawienia().katalog_danych)
         for root in self.zrodla:
+            if czekanie_na_system.wpuszcza(root) is None:
+                self._zamkniete([root])
+                continue
             for baza, dirs, files in _chodz(root, self._blad):
                 widoczne = [n for n in dirs if _do_przejscia(baza / n, root) and _rzeczywista(baza / n) != dane]
                 widoczne.sort(key=lambda n: (n not in CHRONIONE, n))
                 yield root, baza, [*widoczne, *sorted(n for n in files if _plik_widoczny(baza / n))]
                 if not w_glab:
                     break
+                widoczne, zamkniete = bez_zamknietych(baza, widoczne)
+                self._zamkniete(zamkniete)
                 self.techniczne += sum(n in TECHNICZNE for n in widoczne)
                 # Folder udostępniony osobno ma swoją kolej, więc tu do niego nie schodzimy.
                 dirs[:] = [
@@ -646,6 +703,8 @@ def do_kosza(f: Path) -> Path | None:
             )
         os.rename(f, cel)
     except PermissionError as e:
+        if (krok := z_obrazu_dysku.krok()) is not None:
+            raise BladPamieci(polacz(dwa("macOS nie wpuszcza OpenKamil do Kosza."), krok, sep=" ")) from e
         raise BladPamieci(
             "macOS nie wpuszcza OpenKamil do Kosza. Człowiek otwiera Ustawienia systemowe › Prywatność i ochrona › "
             "Pliki i foldery (albo Dostęp do całego dysku) i włącza OpenKamil, potem prosi o to jeszcze raz."
@@ -770,6 +829,7 @@ def _fragment(f: Path, stan: list[int], od: int) -> str:
     return f"{tekst}\n{koniec}"
 
 
+MASOWO = 10  # tyle plików znikających naraz to już masowe usuwanie, więc zlecenie ma nazwać, co znika
 MAX_PLIKOW = 300  # plików z folderu za jednym razem; następne bierze kolejne takie samo wywołanie
 MAX_RAZEM = 300 * 1024**2
 ZAPAS_DYSKU = 2 * 1024**3  # tyle miejsca zostawiamy na Macu
@@ -803,6 +863,9 @@ def _pliki_folderu(root: Path, fraza: str, podfoldery: bool) -> tuple[list[Path]
             for n in dirs
             if _do_przejscia(baza / n, goly) and _rzeczywista(baza / n) != _rzeczywista(ustawienia().katalog_danych)
         )
+        if podfoldery:
+            dirs[:], zamkniete = bez_zamknietych(baza, dirs)
+            bez_dostepu += zamkniete
         for n in sorted(files):
             if not _plik_widoczny(baza / n) or dysk_windows.dowiazanie(baza / n):
                 continue
@@ -987,6 +1050,7 @@ def zaznacz(p: Praca, f: Path) -> None:
     from openkamil.rutyny.pochodzenie import KOMPUTER
 
     p.pochodzenie.add(f"{KOMPUTER}:{dysk_windows.krotka(f)}")
+    przeczytane.plik(p, f)
 
 
 def wez(p: Praca, s: str) -> Path:
@@ -995,6 +1059,8 @@ def wez(p: Praca, s: str) -> Path:
         if not dostep(p):
             raise BladPamieci(brak_dostepu(p))
         f = sciezka(str(Path(s).expanduser()))
+    except czekanie_na_system.CzekaNaZgode:  # plik jest, tylko czeka na człowieka: nie szukamy go gdzie indziej
+        raise
     except BladPamieci as e:
         raise pliki.SpozaMaca(str(e)) from e
     # Folder: otworz mówi, jak wziąć jego pliki. Nie bierzemy ich tu po cichu, bo narzędzie chce jednego pliku.
@@ -1120,6 +1186,8 @@ def _przygotuj(p: Praca, z: dict, zwolnione: set[str], zrodla: set[str], stare: 
         magazyn.mkdir(mode=0o700, exist_ok=True)
         kopia = magazyn / ("eksport-" + os.urandom(12).hex())
         kopiuj(f, kopia, plik(f))
+        if z["akcja"] == "nadpisz" and f in p.pliki and kodowanie_csv.to_csv(cel):
+            kodowanie_csv.ujednolic(kopia, cel)  # nowa wersja pliku człowieka zostaje w jego kodowaniu
         z["plik"], z["_kopia"], z["_stan"] = f.name, str(kopia), plik(kopia)
         return True
     if op == "przenies":
@@ -1611,6 +1679,10 @@ def _przesun(f: Path, cel: Path) -> None:
 def zatwierdz(sz: WidokSzkicu) -> str:
     if not wlaczone() or sz.osoba != WLASCICIEL:
         raise BladPamieci("Brak dostępu do dysku.")
+    # Na odpowiedź człowieka w oknie macOS czekamy przed blokadą. Gdy jej nie ma, karta wraca do czekających.
+    for z in zmiany_z(sz):
+        if s := z.get("cel") if z["akcja"] == "nadpisz" else None if z.get("_kopia") else z.get("plik"):
+            czekanie_na_system.wejdz(Path(s), odmowa=False)
     with _cofanie:  # „cofnij” poczeka, aż cała karta się wykona
         return _wykonaj_karte(sz)
 
@@ -1724,38 +1796,48 @@ def _cofnij_krok(k: dict) -> None:
         dysk_windows.zapomnij_w_koszu(jest)
 
 
+def _do_cofniecia(p: Praca, a: dict) -> tuple[WidokSzkicu, list[WidokSzkicu]]:
+    """Karta, o którą chodzi (podana numerem albo ostatnia z tego wątku), i nietknięte karty tego wątku."""
+    karty = [s for s in szkice.zrobione(p.gdzie.osoba, "dysk_zmien") if s.argumenty.get(SLAD)]
+    m = p.miejsce
+    tu = [
+        s
+        for s in karty
+        if not s.argumenty.get(COFNIETE)
+        and m is not None
+        and (s.kanal, s.rozmowa, s.watek) == (m.kanal, m.rozmowa, m.watek)
+    ]
+    prywatnie = p.gdzie.tylko_osoba()
+    if a.get("karta") is not None:
+        sz = next((s for s in karty if s.id == a["karta"]), None)
+    else:
+        sz = tu[0] if tu else None
+    if sz is None:
+        if not prywatnie:  # czytają to też inni: ta sama odpowiedź, czy inne karty są, czy nie
+            raise BladPamieci(
+                "Nie ma takiej karty w tym wątku. Listę zmian, które mogę cofnąć, pokażę osobie w rozmowie "
+                "prywatnej albo w aplikacji; tutaj cofnę zmianę, gdy poda numer karty."
+            )
+        if not karty:
+            raise BladPamieci(_dla_systemu("Nie mam zapisanych zmian na Macu, które mogę cofnąć."))
+        raise BladPamieci(
+            "Nie ma takiej karty w tym wątku. Zmiany, które mogę cofnąć (podaj numer w polu karta):\n"
+            + "\n".join(f"- {s.id}: {s.tytul}, {s.utworzono:%d.%m.%Y}" for s in karty[:10])
+        )
+    return sz, tu
+
+
 def cofnij(p: Praca, a: dict) -> str:
     if not dostep(p):
         raise BladPamieci(brak_dostepu(p))
     if not p.slowa:  # np. uruchomienie stałego zadania: nikt teraz o to nie prosi
         raise BladPamieci("Cofam tylko na prośbę osoby w rozmowie. Napisz jej, co cofnąć, a zdecyduje sama.")
+    for k in _do_cofniecia(p, a)[0].argumenty[SLAD]:  # na okno macOS czekamy przed blokadą
+        for s in (k["jest"], k.get("skad")):
+            if s:
+                czekanie_na_system.wejdz(Path(s), odmowa=False)
     with _cofanie:
-        karty = [s for s in szkice.zrobione(p.gdzie.osoba, "dysk_zmien") if s.argumenty.get(SLAD)]
-        m = p.miejsce
-        tu = [
-            s
-            for s in karty
-            if not s.argumenty.get(COFNIETE)
-            and m is not None
-            and (s.kanal, s.rozmowa, s.watek) == (m.kanal, m.rozmowa, m.watek)
-        ]
-        prywatnie = p.gdzie.tylko_osoba()
-        if a.get("karta") is not None:
-            sz = next((s for s in karty if s.id == a["karta"]), None)
-        else:
-            sz = tu[0] if tu else None
-        if sz is None:
-            if not prywatnie:  # czytają to też inni: ta sama odpowiedź, czy inne karty są, czy nie
-                raise BladPamieci(
-                    "Nie ma takiej karty w tym wątku. Listę zmian, które mogę cofnąć, pokażę osobie w rozmowie "
-                    "prywatnej albo w aplikacji; tutaj cofnę zmianę, gdy poda numer karty."
-                )
-            if not karty:
-                raise BladPamieci(_dla_systemu("Nie mam zapisanych zmian na Macu, które mogę cofnąć."))
-            raise BladPamieci(
-                "Nie ma takiej karty w tym wątku. Zmiany, które mogę cofnąć (podaj numer w polu karta):\n"
-                + "\n".join(f"- {s.id}: {s.tytul}, {s.utworzono:%d.%m.%Y}" for s in karty[:10])
-            )
+        sz, tu = _do_cofniecia(p, a)  # od nowa: ktoś mógł w tym czasie cofnąć tę kartę
         slad: list[dict] = sz.argumenty[SLAD]
         ile_bylo, zostaly, pominiete = len(slad), [], []
         for i in range(len(slad) - 1, -1, -1):
@@ -1806,6 +1888,20 @@ LISTA_ZMIAN = {
 
 def narzedzia() -> list:
     from openkamil.narzedzia import Narzedzie
+
+    def skutek(_p: Praca, a: dict) -> zgody.Skutek:
+        """Usunięte i nadpisane pliki są w Koszu, a dysk_cofnij je przywraca, więc to zwykły krok. Cały folder albo dużo
+        plików naraz to masowe usuwanie: zlecenie ma nazwać folder, rodzaj plików albo wspólną część ich nazw."""
+        znika = [z for z in a["zmiany"] if z["akcja"] in ("usun", "nadpisz")]
+        foldery = [z for z in znika if z.get("_katalog")]
+        if not foldery and len(znika) < MASOWO:
+            return zgody.Skutek(czyje=zgody.WLASCICIELA)
+        rzecz: list[tuple[str, ...]] = [(Path(z["plik"]).name,) for z in foldery]
+        if len(znika) >= MASOWO:
+            pliki_ = [Path(z.get("plik") or z["cel"]) for z in znika]
+            nazwy = {x for f in pliki_ for x in (f.parent.name, f.suffix.lstrip("."), *zgody.wyrazy_rzeczy(f.stem))}
+            rzecz = [tuple(sorted(x for x in nazwy if x))]
+        return zgody.usuwa(*rzecz, czyje=zgody.WLASCICIELA)
 
     def tylko_szkic(p: Praca, a: dict) -> str:
         raise BladPamieci("Potrzebna karta zatwierdzenia.")
@@ -1868,7 +1964,7 @@ def narzedzia() -> list:
             "dysk_zmien",
             "Zmiany na Macu właściciela: przenieś lub zmień nazwę (pliku albo całego folderu), kopiuj, nadpisz istniejący "
             "plik, usuń plik albo folder, zapisz plik ze zlecenia, utwórz folder. Wiele zmian podaj naraz w polu zmiany: "
-            "człowiek dostaje jedną kartę z listą i klika raz. Ustal więc najpierw cały porządek i od razu podaj docelowe "
+            "idą razem, najwyżej z jedną kartą, gdy znika dużo naraz. Ustal więc najpierw cały porządek i od razu podaj docelowe "
             "nazwy i miejsca; potrzebne foldery powstają same. Usunięcie i nadpisanie nie kasują na stałe: plik trafia "
             "do Kosza. Kopiuj i przenieś nie nadpisują istniejącego celu (do tego jest nadpisz). Całą kartę cofa "
             "dysk_cofnij.",
@@ -1886,6 +1982,7 @@ def narzedzia() -> list:
             "Nazwy na karcie widzi człowiek: mają mówić, co to za plik. Po kliknięciu sprawdź wynik w dysk_lista.",
             powtarzalne=True,
             podglad=podglad,
+            skutek=skutek,
             razem=razem,
             w_zakresie="zmieniać pliki na Macu",
             porzuc=porzuc,

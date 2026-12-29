@@ -19,6 +19,7 @@ import threading
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import TYPE_CHECKING
+from urllib.parse import urlsplit
 
 from openkamil.pamiec import WLASCICIEL, BladPamieci
 from openkamil.przegladarka import wlasna
@@ -146,14 +147,49 @@ def rutyny(id_: int) -> str:
 
 # --- konta: kto jest zalogowany w której przeglądarce -----------------------------------------------------------------
 def konta(id_: str) -> list[dict]:
-    """[{"strona", "login"}] od ostatnio użytego. Login może być pusty (człowiek zalogował się sam)."""
+    """[{"strona", "login"}] od ostatnio użytego. Login może być pusty (człowiek zalogował się sam). `adres` jest tylko
+    przy stronie, której sama nazwa nie otworzy (poczta.firma.pl:2096); wpisy sprzed tego pola działają jak dotąd."""
     with _blokada:
         lista = _wczytaj()["konta"].get(id_)
     return [k for k in lista if isinstance(k, dict)] if isinstance(lista, list) else []
 
 
-def zapisz_konto(id_: str, strona: str, login: str = "") -> None:
+def _otwiera(adres: str | None, strona: str) -> str | None:
+    """Początek adresu, gdy sama nazwa strony nie wystarczy, żeby ją otworzyć: inny port albo http. Pusto: wystarczy.
+    None: nie wiadomo, bo to adres innej strony (np. osobnej strony logowania) albo żaden."""
+    try:
+        u = urlsplit(adres or "")
+        port = u.port
+    except ValueError:
+        return None
+    if u.scheme not in ("http", "https") or _strona(u.hostname) != _strona(strona):
+        return None
+    if u.scheme == "https" and port in (None, 443):
+        return ""
+    return oczysc(f"{u.scheme}://{u.netloc.rpartition('@')[2]}")[:120]
+
+
+def _z_adresem(k: dict, poczatek: str | None) -> dict:
+    if poczatek is None:
+        return k
+    return {x: v for x, v in k.items() if x != "adres"} | ({"adres": poczatek} if poczatek else {})
+
+
+def do_otwarcia(k: dict) -> str:
+    """Adres, pod którym otwiera się strona tego konta."""
+    return str(k.get("adres") or f"https://{k.get('strona') or ''}")
+
+
+def zapamietany_adres(id_: str, host: str) -> str:
+    """Zapamiętany adres strony `host` w tej przeglądarce, z portem. Pusto: nie ma jej tu albo wystarczy sama nazwa."""
+    return next(
+        (str(k["adres"]) for k in konta(id_) if k.get("adres") and _strona(k.get("strona")) == _strona(host)), ""
+    )
+
+
+def zapisz_konto(id_: str, strona: str, login: str = "", adres: str | None = None) -> None:
     """Konto, na które zalogowano się w tej przeglądarce. Bez loginu nie zaciera tego, co o stronie już wiadomo."""
+    poczatek = _otwiera(adres, strona)
     strona, login = oczysc(strona)[:120], oczysc(login)[:120]
     if not strona:
         return
@@ -163,32 +199,36 @@ def zapisz_konto(id_: str, strona: str, login: str = "") -> None:
         ta = [k for k in byly if k.get("strona") == strona]
         if not login and ta:
             return
+        if poczatek is None:  # adresu teraz nie widać: zostaje ten, który już był
+            poczatek = next((k["adres"] for k in ta if k.get("adres")), None)
         d["konta"][id_] = [
-            {"strona": strona, "login": login},
+            _z_adresem({"strona": strona, "login": login}, poczatek),
             *(k for k in byly if k not in ta or (k.get("login") and k["login"].casefold() != login.casefold())),
         ][:KONT]
         _zapisz(d)
 
 
-def zauwazono_konto(id_: str, strona: str, login: str = "") -> None:
+def zauwazono_konto(id_: str, strona: str, login: str = "", adres: str | None = None) -> None:
     """Strona sama pokazała, że ktoś jest na niej zalogowany (człowiek mógł to zrobić dawno i bez nas). Taki wpis ma
     `widziane`: to pamięć, gdzie Kamil może od razu pracować, a nie podstawa zgody (zakres_strona._zalogowane)."""
-    strona, login = _strona(strona), oczysc(login)[:120]
+    strona, login, poczatek = _strona(strona), oczysc(login)[:120], _otwiera(adres, strona)
     if not strona:
         return
     with _blokada:
         d = _wczytaj()
         byly = konta(id_)
         te = [k for k in byly if _strona(k.get("strona")) == strona]
-        to = next(
+        znane = next(
             (k for k in te if not login or str(k.get("login") or "").casefold() == login.casefold()),
-            {"strona": strona, "login": login, "widziane": True},
+            None,
         )
+        to = znane or {"strona": strona, "login": login, "widziane": True}
         # Znany adres zastępuje wpis bez adresu; potwierdzone logowanie zostaje potwierdzone.
-        puste = [k for k in te if k is not to and not k.get("login")]
+        puste = [k for k in te if k is not znane and not k.get("login")]
+        to = _z_adresem({k: v for k, v in to.items() if k != "nie_dziala"}, poczatek)
         if puste and not any(k.get("widziane") for k in puste):
             to = {k: v for k, v in to.items() if k != "widziane"}
-        nowe = [to, *(k for k in byly if k not in puste and k != to and k is not to)]
+        nowe = [to, *(k for k in byly if k not in puste and k is not znane and k != to)]
         zmiana = _nazwij_skrzynki(d, id_, strona, login)
         if nowe != byly or zmiana:
             d["konta"][id_] = nowe[:KONT]
@@ -207,6 +247,33 @@ def wylogowano(id_: str, strona: str) -> None:
         wazne = [s for s in skrzynki if s.get("login") or _strona(s.get("strona")) != strona]
         if len(zostaja) != len(byly) or len(wazne) != len(skrzynki):
             d["konta"][id_], d["skrzynki"][id_] = zostaja, wazne
+            _zapisz(d)
+
+
+def nie_dziala(id_: str, strona: str) -> None:
+    """Strona, na której ktoś jest zalogowany, się nie otwiera. Zostaje w pamięci, ale z tą uwagą, żeby następne zadanie
+    nie zaczynało od niej w ciemno; znika, gdy strona znów pokaże konto."""
+    strona = _strona(strona)
+    with _blokada:
+        d = _wczytaj()
+        byly = konta(id_)
+        nowe = [k | {"nie_dziala": True} if _strona(k.get("strona")) == strona else k for k in byly]
+        if nowe != byly:
+            d["konta"][id_] = nowe
+            _zapisz(d)
+
+
+def dziala(id_: str, strona: str) -> None:
+    """Strona znów się otworzyła: uwaga `nie_dziala` znika."""
+    strona = _strona(strona)
+    with _blokada:
+        d = _wczytaj()
+        byly = konta(id_)
+        if any(k.get("nie_dziala") and _strona(k.get("strona")) == strona for k in byly):
+            d["konta"][id_] = [
+                {x: v for x, v in k.items() if x != "nie_dziala"} if _strona(k.get("strona")) == strona else k
+                for k in byly
+            ]
             _zapisz(d)
 
 
@@ -492,15 +559,17 @@ def opis_kont(id_: str, ile: int = KONT, *, wlasciciel: bool = False) -> str:
     with _blokada:
         wspolne = [s for s in _skrzynki(_wczytaj(), id_) if not s.get("komu")]
     if not wlasciciel:
-        strony = dict.fromkeys(str(x.get("strona") or "") for x in konta(id_))
-        jawne = [s for s in strony if "." in s and " " not in s and not strona_poczty(s)]
-        poczta = [s for s in strony if strona_poczty(s) and any(_pasuje(w, s, "") for w in wspolne)]
-        return ", ".join([*jawne, *(f"{s} (skrzynka zespołu)" for s in poczta)][:ile])
+        strony = {str(x.get("strona") or ""): str(x.get("adres") or x.get("strona") or "") for x in konta(id_)}
+        jawne = [a for s, a in strony.items() if "." in s and " " not in s and not strona_poczty(s)]
+        poczta = [a for s, a in strony.items() if strona_poczty(s) and any(_pasuje(w, s, "") for w in wspolne)]
+        return ", ".join([*jawne, *(f"{a} (skrzynka zespołu)" for a in poczta)][:ile])
     opisy = []
     for x in konta(id_)[:ile]:
         strona, login = str(x.get("strona")), str(x.get("login") or "")
         zespolu = ", skrzynka zespołu" if any(_pasuje(w, strona, login) for w in wspolne) else ""
-        opisy.append(f"{login} ({strona}{zespolu})" if login else strona + (f" ({zespolu[2:]})" if zespolu else ""))
+        uwagi = zespolu + (", ostatnio się nie otwierała" if x.get("nie_dziala") else "")
+        gdzie = str(x.get("adres") or strona)
+        opisy.append(f"{login} ({gdzie}{uwagi})" if login else gdzie + (f" ({uwagi[2:]})" if uwagi else ""))
     return ", ".join(opisy)
 
 
@@ -667,8 +736,54 @@ def znajace(p: Praca, host: str, lista: list[dict] | None = None) -> list[dict]:
     ]
 
 
+def pamieta(p: Praca, host: str) -> bool:
+    """Czy któraś przeglądarka tego zlecenia zna tę stronę jako zalogowaną."""
+    strona = _strona(host)
+    return any(_strona(k.get("strona")) == strona for w in widoczne(p) for k in konta(w["id"]))
+
+
+def zalogowane_strony(p: Praca, poza: str) -> list[dict]:
+    """Zapamiętane, działające strony (bez poczt) poza `poza`: [{"strona", "adres", "w", "ta_firma"}], najpierw te
+    tej samej firmy. Loginów tu nie ma, więc lista jest dobra dla każdej osoby, która widzi te przeglądarki."""
+    lista, poza = widoczne(p), _strona(poza)
+    znane: dict[str, dict] = {}
+    for w in lista:
+        for k in konta(w["id"]):
+            s = _strona(k.get("strona"))
+            if "." not in s or " " in s or s == poza or strona_poczty(s) or k.get("nie_dziala"):
+                continue
+            znane.setdefault(
+                s,
+                {
+                    "strona": s,
+                    "adres": do_otwarcia(k),
+                    "w": w["nazwa"] if len(lista) > 1 else "",
+                    "ta_firma": _domena(s) == _domena(poza),
+                },
+            )
+    return sorted(znane.values(), key=lambda x: not x["ta_firma"])
+
+
+def strona_firmy(host: str) -> str:
+    """firma.pl dla panel.firma.pl. Pusto: to już ona albo adres bez domeny (IP, localhost)."""
+    strona = _strona(host)
+    return d if (d := _domena(strona)) != strona and "." in d else ""
+
+
 def zna_poczte(id_: str, host: str) -> bool:
     return any(ta_sama_poczta(str(k.get("strona") or ""), host) for k in konta(id_))
+
+
+def swoja_poczta(p: Praca, id_: str, adres: str) -> bool:
+    """Czy na tej stronie jest poczta, z której osoba korzysta: zapisane konto, adres podany w jej słowach albo program na
+    tym komputerze. Obca strona może udawać okno maila, żeby zebrać jego treść, więc sam wygląd nie wystarcza."""
+    from openkamil import wlasne_slowa, zakres_strona
+
+    host = (urlsplit(adres).hostname or "").casefold()
+    if host in ("localhost", "127.0.0.1", "::1") or zna_poczte(id_, host):
+        return True
+    podane = {x for t in p.slowa for x in zakres_strona.z_tekstu(wlasne_slowa.wlasne(t))}
+    return bool(podane) and zakres_strona.objeta(zakres_strona.strona(adres), podane)
 
 
 def _loginy_na(lista: list[dict], host: str) -> set[str]:
@@ -765,6 +880,31 @@ def z_kontami(*, wlasciciel: bool = False) -> list[dict]:
     except Exception:  # noqa: BLE001 - lista kont to podpowiedź, zlecenie ma ruszyć i bez niej
         log.debug("lista przeglądarek niedostępna", exc_info=True)
         return []
+
+
+def poczty(p: Praca | None, poza: str = "") -> list[dict]:
+    """Konta pocztowe już zalogowane, z których to zlecenie może skorzystać, poza stroną `poza`; najpierw te, które
+    ostatnio się otwierały. Każde ma też nazwę przeglądarki, gdy jest ich kilka. Bez zlecenia: poczta właściciela."""
+    lista = z_kontami(wlasciciel=True) if p is None or _wlasciciel(p) else widoczne(p)
+    znane = [
+        k | {"w": w["nazwa"] if len(lista) > 1 else ""}
+        for w in lista
+        for k in poczta_w(w["id"])
+        if not (poza and ta_sama_poczta(str(k["strona"]), poza))
+        and (p is None or wolno_do_skrzynki(p, w["id"], str(k["strona"]), str(k.get("login") or "")))
+    ]
+    return sorted(znane, key=lambda k: bool(k.get("nie_dziala")))
+
+
+def opis_poczty(k: dict) -> str:
+    """„ania@firma.pl na https://poczta.firma.pl:2096 w „Prywatna””."""
+    login = f"{k['login']} na " if k.get("login") else ""
+    return login + do_otwarcia(k) + (f" w „{k['w']}”" if k.get("w") else "")
+
+
+def inne_poczty(p: Praca, host: str) -> list[str]:
+    """Zalogowane poczty, których można użyć zamiast `host`. Bez tych, które ostatnio się nie otwierały."""
+    return [opis_poczty(k) for k in poczty(p, host) if not k.get("nie_dziala")]
 
 
 def do_kontekstu(*, wlasciciel: bool = False) -> str:

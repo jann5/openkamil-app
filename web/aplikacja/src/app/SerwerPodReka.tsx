@@ -11,32 +11,37 @@ import { zdaniePodpowiedzi, type PodpowiedzSerweraApi } from '../onboarding/podp
 import Rama from '../onboarding/Rama';
 import { NadAplikacja } from '../onboarding/ramaKontekst';
 import { klientSerwera, Serwer } from '../onboarding/Serwer';
-import { paraSerwera, serwerZAplikacji, useOferta } from '../onboarding/serweryApi';
+import { paraSerwera, paraWlasnego, serwerZAplikacji, useOferta, useSprzedaz } from '../onboarding/serweryApi';
 import { SerwerWkrotce } from '../onboarding/SerwerWkrotce';
 import { pilotAktywny } from '../onboarding/telefon';
+import { WLASNY_SERWER } from '../onboarding/wlasnyWlaczony';
+import WlasnySerwer from '../onboarding/WlasnySerwer';
 import { HardDrives, X } from '../ui/ikony';
 
-const OtworzSerwer = createContext<() => void>(() => location.assign('?sciezka=serwer'));
-/** Otwiera ekrany serwera nad tym, co człowiek teraz robi. */
+const OtworzSerwer = createContext<(co?: unknown) => void>((co) => location.assign(`?sciezka=${co === 'wlasny' ? 'wlasny' : 'serwer'}`));
+/** Otwiera ekrany serwera nad tym, co człowiek teraz robi. Z 'wlasny' od razu okno „Własny serwer”. */
 export const useOtworzSerwer = () => useContext(OtworzSerwer);
 
 /* ---------- ekrany serwera nad aplikacją ---------- */
 
-const wHistorii = () => (history.state as { okSerwer?: boolean } | null)?.okSerwer === true;
+type CoOtwarte = true | 'wlasny';
+const wHistorii = () => (history.state as { okSerwer?: CoOtwarte } | null)?.okSerwer;
+const stanHistorii = (wlasny: boolean): { okSerwer: CoOtwarte } => ({ okSerwer: wlasny ? 'wlasny' : true });
 
 /** Osobny wpis w historii: „wstecz” w przeglądarce i gest na telefonie zamykają ekran, a powrót ze Stripe otwiera go znowu. */
 export function useNakladkaSerwera() {
-  const [otwarta, setOtwarta] = useState(wHistorii);
+  const [otwarta, setOtwarta] = useState(() => !!wHistorii());
   const skad = useRef<HTMLElement | null>(null);
   useEffect(() => {
-    const f = () => setOtwarta(wHistorii());
+    const f = () => setOtwarta(!!wHistorii());
     window.addEventListener('popstate', f);
     return () => window.removeEventListener('popstate', f);
   }, []);
-  const otworz = useCallback(() => {
+  // Podpięte też wprost pod kliknięcia, więc bywa tu zdarzenie zamiast nazwy.
+  const otworz = useCallback((co?: unknown) => {
     if (wHistorii()) return;
     skad.current = document.activeElement as HTMLElement | null;
-    history.pushState({ okSerwer: true }, '');
+    history.pushState(stanHistorii(WLASNY_SERWER && (co === 'wlasny' || paraWlasnego() !== null)), '');
     setOtwarta(true);
   }, []);
   const zamknij = useCallback(() => {
@@ -55,7 +60,7 @@ export function useNakladkaSerwera() {
   return { otwarta, otworz, zamknij };
 }
 
-export function SerwerPodReka({ otworz, children }: { otworz: () => void; children: ReactNode }) {
+export function SerwerPodReka({ otworz, children }: { otworz: (co?: unknown) => void; children: ReactNode }) {
   return <OtworzSerwer.Provider value={otworz}>{children}</OtworzSerwer.Provider>;
 }
 
@@ -74,6 +79,14 @@ export function EkranSerwera({ ciemny, zamknij }: { ciemny: boolean; zamknij: ()
 
 function Srodek({ zamknij }: { zamknij: () => void }) {
   const oferta = useOferta(true);
+  const [wlasny, setWlasny] = useState(() => WLASNY_SERWER && wHistorii() === 'wlasny');
+  /** Przyszedł z płatnego serwera, więc „wstecz” oddaje tamten ekran. */
+  const [zPlatnego, setZPlatnego] = useState(false);
+  const przejdz = (na: 'platny' | 'wlasny') => {
+    history.replaceState(stanHistorii(na === 'wlasny'), '');
+    setZPlatnego(na === 'wlasny');
+    setWlasny(na === 'wlasny');
+  };
   // Kto już wszedł do planów albo do swojego serwera, zostaje tam, nawet gdy sprzedaż zmieni się w trakcie.
   const [wszedl, setWszedl] = useState(klientSerwera);
   const sprzedajemy = oferta !== null && oferta.sprzedaz !== 'wylaczona';
@@ -83,11 +96,13 @@ function Srodek({ zamknij }: { zamknij: () => void }) {
     const t = window.setTimeout(() => setDlugo(true), 1200);
     return () => clearTimeout(t);
   }, []);
+  if (wlasny) return <WlasnySerwer onWroc={zPlatnego && !paraWlasnego() ? () => przejdz('platny') : zamknij} onPlatny={() => przejdz('platny')} />;
   if (wszedl || sprzedajemy)
     return (
       <Serwer
         oferta={oferta}
         onWroc={zamknij}
+        onWlasny={() => przejdz('wlasny')}
         onAi={() => {
           history.replaceState(null, '');
           location.reload();
@@ -98,7 +113,7 @@ function Srodek({ zamknij }: { zamknij: () => void }) {
   if (!oferta) return <Rama ekran={dlugo ? 'serwer/sprawdzam' : 'serwer/czekam'} tytul={dlugo ? T.serwer.wejscia.sprawdzam : ''} pusta={!dlugo} />;
   return (
     <Rama ekran="serwer/wkrotce" tytul={T.kreator.serwerKrok.tytul} intro={T.kreator.serwerKrok.intro}>
-      <SerwerWkrotce onBack={zamknij} />
+      <SerwerWkrotce onBack={zamknij} onWlasny={() => przejdz('wlasny')} />
     </Rama>
   );
 }
@@ -130,16 +145,22 @@ export function WejscieSerwera({ stale }: { /** To na dole panelu, nie w spisie 
   );
 }
 
-/** Pod godziną stałego zadania: kiedy to naprawdę zadziała. Na serwerze zbędne. */
+/** Pod godziną stałego zadania: kiedy to naprawdę zadziała, i link do serwera, gdy da się go kupić. Na serwerze zbędne. */
 export function ZdanieOPorze() {
   const otworz = useOtworzSerwer();
+  const sprzedaz = useSprzedaz();
   if (paraSerwera()) return null;
   return (
     <>
-      {pilotAktywny() ? T.serwer.podReka.pora.telefon : T.serwer.podReka.pora.komputer}{' '}
-      <button type="button" className="ks-link" onClick={otworz}>
-        {T.serwer.wejscia.calaDobe}
-      </button>
+      {pilotAktywny() ? T.serwer.podReka.pora.telefon : T.serwer.podReka.pora.komputer}
+      {sprzedaz && (
+        <>
+          {' '}
+          <button type="button" className="ks-link" onClick={otworz}>
+            {T.serwer.wejscia.calaDobe}
+          </button>
+        </>
+      )}
     </>
   );
 }

@@ -380,7 +380,7 @@ def ponaglenie(odpowiedz: str, *, komputer: bool = False) -> str:
         return (
             f"Twoja poprzednia odpowiedź brzmiała: „{krotko}”. Masz jednak własny komputer: narzędzie kod_uruchom "
             "uruchamia program w Pythonie z matplotlib i pandas, powloka_uruchom pobiera pliki i instaluje pakiety "
-            "(pip, npm), a pliki z do_watku/ idą do wątku (patrz <kamil_kontekst>). Zrób to teraz i dokończ "
+            "(pip, npm), a gotowe pliki oddajesz przez plik_wyslij (patrz <kamil_kontekst>). Zrób to teraz i dokończ "
             "zlecenie. Jeśli program zwróci błąd, popraw go."
         )
     return (

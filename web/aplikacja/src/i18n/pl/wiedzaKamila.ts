@@ -88,8 +88,15 @@ export const wiedzaKamila = {
     zapomnijCo: (tekst: string) => `Zapomnij: ${tekst}`,
     zapomnij: 'Zapomnij',
     zapomnial: 'Kamil zapomniał ten wpis.',
+    przypiety: 'przypięty',
+    przypieto: 'Przypięte. Kamil przeczyta to w każdym zleceniu.',
+    odpieto: 'Odpięte. Wpis zostaje w pamięci.',
     przywrocone: 'Przywrócone.',
     przywroc: 'Przywróć',
+    oPytaniu: (co: 'bez_pytania' | 'pozniejsza_zgoda'): string =>
+      co === 'bez_pytania'
+        ? 'Ten wpis nie daje zgody. Co Kamil może zrobić bez pytania, ustawisz w Ustawieniach › Na co Kamil ma zgodę'
+        : 'Masz późniejszą zgodę, więc w jej granicach Kamil już nie pyta. Zobacz Ustawienia › Na co Kamil ma zgodę',
     pokazZespolowi: 'Pokaż zespołowi',
     widziZespol: 'Teraz widzi to cały zespół.',
     tylkoDlaMnie: 'Tylko dla mnie',

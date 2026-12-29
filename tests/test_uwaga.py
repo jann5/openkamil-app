@@ -38,6 +38,7 @@ class FalszywyMost:
 def czysto(monkeypatch):
     monkeypatch.setattr(uwaga, "_prosby", {})
     monkeypatch.setattr(uwaga, "ODSTEP_S", 0.05)
+    monkeypatch.setattr(uwaga, "_watek", None)  # wątek z innego pliku testów śpi jeszcze zwykłym odstępem
     m = FalszywyMost()
     uwaga.ustaw_most(m.stan, m.koniec)
     yield m

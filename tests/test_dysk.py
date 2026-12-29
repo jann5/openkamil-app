@@ -116,6 +116,7 @@ def test_pomylona_nazwa_pola(mac):
     assert "plik (wymagane), importuj" in wynik
 
 
+@pytest.mark.usefixtures("najpierw_karta")
 @pytest.mark.parametrize("op", ["przenies", "kopiuj", "folder", "zapisz"])
 def test_karta(mac, op):
     root, p, _ = mac
@@ -144,6 +145,7 @@ def test_karta(mac, op):
         assert cel.read_text() == ("gotowy" if op == "zapisz" else "koszt;kwota\nTaxi;45")
 
 
+@pytest.mark.usefixtures("najpierw_karta")
 @pytest.mark.parametrize("wariant", ["zmiana", "kolizja", "cofniecie", "link"])
 def test_ponowna_weryfikacja(mac, wariant):
     root, p, cfg = mac
@@ -189,6 +191,7 @@ def test_nie_zastapi_istniejacego_celu(mac):
     assert a.read_text() == "A" and b.read_text() == "B"
 
 
+@pytest.mark.usefixtures("najpierw_karta")
 def test_dom(mac, monkeypatch):
     root, p, cfg = mac
     dom = root.parent / "Dom"
@@ -312,6 +315,7 @@ def kosz(mac, tmp_path, monkeypatch):
     return k
 
 
+@pytest.mark.usefixtures("najpierw_karta")
 def test_usuniecie_idzie_do_kosza_z_karta_i_da_sie_przywrocic(mac, kosz):
     root, p, _ = mac
     f = root / "Rok" / "Faktura.csv"
@@ -339,6 +343,7 @@ def test_usuniecie_folderu_i_zmiana_przed_klikiem_i_cos_poza_zakresem(mac, kosz)
         assert blad and wynik
 
 
+@pytest.mark.usefixtures("najpierw_karta")
 def test_usuniecie_pliku_zmienionego_po_podgladzie_nie_rusza_go(mac, kosz):
     root, p, _ = mac
     f = root / "Rok" / "Faktura.csv"
@@ -348,6 +353,7 @@ def test_usuniecie_pliku_zmienionego_po_podgladzie_nie_rusza_go(mac, kosz):
     assert f.read_text() == "nowa wersja" and not list(kosz.iterdir())
 
 
+@pytest.mark.usefixtures("najpierw_karta")
 def test_nadpisanie_odkłada_stary_plik_do_kosza(mac, kosz):
     root, p, _ = mac
     zrodlo, cel = root / "nowy.csv", root / "Rok" / "Faktura.csv"
@@ -365,6 +371,7 @@ def test_nadpisanie_odkłada_stary_plik_do_kosza(mac, kosz):
     assert (kosz / "Faktura.csv").read_text() == "koszt;kwota\nTaxi;45"
 
 
+@pytest.mark.usefixtures("najpierw_karta")
 def test_nadpisanie_bez_istniejacego_celu_i_gdy_cel_zmienil_sie(mac, kosz):
     root, p, _ = mac
     zrodlo, cel = root / "nowy.csv", root / "Rok" / "Faktura.csv"
@@ -397,6 +404,7 @@ def _odmawia_w(monkeypatch, gdzie, cel, *, tylko: str = ""):
     monkeypatch.setattr(*gdzie, odmowa)
 
 
+@pytest.mark.usefixtures("najpierw_karta")
 def test_nadpisanie_przy_pelnym_dysku_nie_rusza_starego_pliku(mac, kosz, monkeypatch):
     p, cel, stara = _nadpisanie(mac)
     byl_na_miejscu = []
@@ -412,6 +420,7 @@ def test_nadpisanie_przy_pelnym_dysku_nie_rusza_starego_pliku(mac, kosz, monkeyp
     assert not list(kosz.iterdir()) and [f.name for f in cel.parent.iterdir()] == [cel.name]
 
 
+@pytest.mark.usefixtures("najpierw_karta")
 def test_nadpisanie_nieudane_po_odlozeniu_starego_przywraca_go(mac, kosz, monkeypatch):
     p, cel, stara = _nadpisanie(mac)
     _odmawia_w(monkeypatch, (dysk, "przenies_bez_nadpisania"), cel, tylko=".nowe")
@@ -421,6 +430,7 @@ def test_nadpisanie_nieudane_po_odlozeniu_starego_przywraca_go(mac, kosz, monkey
     assert [f.name for f in cel.parent.iterdir()] == [cel.name]
 
 
+@pytest.mark.usefixtures("najpierw_karta")
 def test_nadpisanie_gdy_stary_nie_wraca_mowi_gdzie_jest_i_cofniecie_go_oddaje(mac, kosz, monkeypatch):
     p, cel, stara = _nadpisanie(mac)
     with monkeypatch.context() as m:
@@ -434,6 +444,7 @@ def test_nadpisanie_gdy_stary_nie_wraca_mowi_gdzie_jest_i_cofniecie_go_oddaje(ma
     assert cel.read_text() == stara
 
 
+@pytest.mark.usefixtures("najpierw_karta")
 def test_nadpisanie_bez_znanej_nazwy_w_koszu_nie_obiecuje_cofniecia(mac, kosz, monkeypatch):
     p, cel, _ = _nadpisanie(mac)
     prawdziwe = dysk.do_kosza
@@ -445,6 +456,7 @@ def test_nadpisanie_bez_znanej_nazwy_w_koszu_nie_obiecuje_cofniecia(mac, kosz, m
     assert cel.read_text() == "nowa treść"  # nowej nie wyrzucamy, skoro starej nie umiemy oddać
 
 
+@pytest.mark.usefixtures("najpierw_karta")
 def test_nieudane_cofniecie_nadpisania_mowi_gdzie_jest_stary_plik(mac, kosz):
     p, cel, _ = _nadpisanie(mac)
     assert szkice.zatwierdz(p.szkice[0], p.kto).ok
@@ -454,6 +466,7 @@ def test_nieudane_cofniecie_nadpisania_mowi_gdzie_jest_stary_plik(mac, kosz):
     assert cel.read_text() == "dopisane po zmianie"
 
 
+@pytest.mark.usefixtures("najpierw_karta")
 def test_nadpisanie_bez_kosza_nie_mowi_ze_stary_plik_jest_w_koszu(mac, kosz, monkeypatch):
     root = mac[0]
     p, cel, _ = _nadpisanie(mac)
@@ -469,6 +482,7 @@ def test_nadpisanie_bez_kosza_nie_mowi_ze_stary_plik_jest_w_koszu(mac, kosz, mon
     assert "jest w Koszu" not in odp.tekst
 
 
+@pytest.mark.usefixtures("najpierw_karta")
 def test_brak_dostepu_do_kosza_mowi_co_kliknac(mac, kosz, monkeypatch):
     root, p, _ = mac
     f = root / "Rok" / "Faktura.csv"

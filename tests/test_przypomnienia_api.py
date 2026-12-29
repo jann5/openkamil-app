@@ -89,6 +89,7 @@ def test_usunieta_lista_mowi_dlaczego_i_nie_liczy_zadan(b, okno):  # noqa: F811
     assert widac(okno, id_, **{"Accept-Language": "en"})["powod"] not in ("", o["powod"])
 
 
+@pytest.mark.usefixtures("najpierw_karta")
 def test_cala_lista_do_osoby_ktora_prosi(b, okno):  # noqa: F811
     lista(DNI)
     o = widac(okno, pilnuj(b, wszystko_do_mnie=True))

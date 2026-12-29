@@ -37,7 +37,8 @@ NARZEDZIA: list[dict] = [
         "name": "pobierz",
         "title": "Pobierz dane",
         "description": "Odczyt z API: GET pod podaną ścieżkę. Z `tresc` wysyła POST, ale tylko do wyszukiwania "
-        "(ścieżka kończy się na search) i do zapytań GraphQL bez mutacji. Inny odczyt przez POST: `wyslij`.",
+        "(ścieżka kończy się na search) i do zapytań GraphQL bez mutacji. Inny odczyt przez POST: `wyslij`. "
+        "Dużo stron albo rekordów do przeliczenia: kod_uruchom z `uslugi`.",
         "inputSchema": {
             "type": "object",
             "properties": {
@@ -166,11 +167,6 @@ def _tylko_czyta(adres: str, tresc: dict) -> bool:
     return urlsplit(adres).path.rstrip("/").rsplit("/", 1)[-1].casefold() in ("search", "_search")
 
 
-def zawsze_karta(narzedzie: str, adres: str, tresc: object) -> bool:
-    """Usunięcie i pieniądze: tylko przycisk na karcie, bez zgody słowami."""
-    return narzedzie == "usun" or skutki.nieodwracalne(adres, tresc)
-
-
 def przygotuj(baza: str, narzedzie: str, a: dict) -> tuple[str, str]:
     """(metoda, pełny adres) po sprawdzeniu argumentów. Wołane też przed kartą, żeby człowiek nie dostał złej."""
     if a.get("parametry") is not None and not isinstance(a["parametry"], dict):
@@ -191,12 +187,12 @@ def przygotuj(baza: str, narzedzie: str, a: dict) -> tuple[str, str]:
         if dzialanie:
             raise BladWiedzy(
                 f"„{dzialanie}” w adresie wygląda na działanie, nie odczyt. Użyj narzędzia `wyslij` z metodą z "
-                "dokumentacji, także GET (człowiek zatwierdzi kartę)."
+                "dokumentacji, także GET."
             )
         if not tresc:
             return "GET", adres
         if not isinstance(tresc, dict) or not _tylko_czyta(adres, tresc):
-            raise BladWiedzy("To wygląda na zmianę, nie odczyt. Użyj narzędzia `wyslij` (człowiek zatwierdzi kartę).")
+            raise BladWiedzy("To wygląda na zmianę, nie odczyt. Użyj narzędzia `wyslij`.")
         return "POST", adres
     metoda = str(a.get("metoda") or "").upper()
     if metoda == "GET" and (dzialanie or skutki.graphql_w_adresie(adres)):

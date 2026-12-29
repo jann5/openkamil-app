@@ -10,7 +10,7 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from typing import TYPE_CHECKING, Any
 
-from openkamil import listy, rutyny, tablica
+from openkamil import listy, rutyny, tablica, zgody
 from openkamil import przypomnienia_listy as pl
 from openkamil.jezyk_okna import dwa, polacz, wersja
 from openkamil.pamiec import BladPamieci
@@ -293,6 +293,16 @@ def _zasady(z: Zgoda):  # noqa: ANN202
     )
 
 
+def _skutek(p: Praca, a: dict) -> zgody.Skutek:
+    """Przypominanie samemu sobie to zwykły krok. Innych ludzi zlecenie ma nazwać: z imienia, razem albo listą."""
+    z = Zgoda.z_warunku(a["_zgoda"])
+    return (
+        zgody.do_ludzi(*inni, takze=(str(a["lista"]),))
+        if z and (inni := [zgody.imiona(x.imie, *x.nazwy) for x in z.osoby if x.id != z.pyta])
+        else zgody.BEZ_RYZYKA
+    )
+
+
 def wykonaj(p: Praca, a: dict) -> str:
     from dataclasses import replace
 
@@ -335,7 +345,7 @@ def narzedzia() -> list[Narzedzie]:
         Narzedzie(
             PRZYPOMINAJ,
             "Pilnuje terminów z listy: o stałej porze każda osoba dostaje w Slacku prywatnie swoje niezrobione zadania, "
-            "którym zbliża się termin, z polami do odhaczenia. Jedna karta zgody na całość. Jedno przypomnienie dla "
+            "którym zbliża się termin, z polami do odhaczenia. Zlecone wprost ustawia od razu. Jedno przypomnienie dla "
             "samej osoby, bez listy, to przypomnienie_ustaw.",
             {
                 "lista": ("string", True, "nazwa listy z zadaniami; nie ma jej jeszcze: najpierw lista_zaloz"),
@@ -360,7 +370,7 @@ def narzedzia() -> list[Narzedzie]:
             },
             wykonaj,
             podglad=podglad,
-            tylko_karta=True,
+            skutek=_skutek,
             wraca=False,
             kanal="slack",
             skrot="Pilnuje terminów z listy: przypomina każdej osobie prywatnie o jej zadaniach, odhaczanie kliknięciem.",

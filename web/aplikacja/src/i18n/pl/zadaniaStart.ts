@@ -11,6 +11,7 @@ export const zadaniaStart = {
   zadania: {
     przeglad: { nazwa: 'Przejrzyj moją pocztę', wynik: 'Co nowego i na co trzeba dziś odpisać', polecenie: 'Przejrzyj moją pocztę z ostatniej doby i napisz, co nowego i na co trzeba dziś odpisać.' },
     ominelo: { nazwa: 'Co mnie ominęło?', wynik: 'Kto czeka na Twoją odpowiedź i co ustalono', polecenie: 'Sprawdź, co mnie ominęło w rozmowach zespołu od poprzedniego dnia roboczego. Napisz, kto czeka na moją odpowiedź, co ustalono i co zmieniło się w moich sprawach.' },
+    spotkanie: { nazwa: 'Przygotuj mnie do spotkania', wynik: 'Z kim, co ustalono i co jest otwarte', polecenie: 'Przygotuj mnie na najbliższe spotkanie z kalendarza: kiedy i gdzie jest, z kim, co ostatnio ustaliliśmy i co jest otwarte. Krótko, z linkami. Czego nie ma, tego nie zgaduj.' },
     odpowiedzi: { nazwa: 'Przygotuj odpowiedzi na maile', wynik: 'Szkice do sprawdzenia, nic nie wyjdzie bez Ciebie', polecenie: 'Przygotuj szkice odpowiedzi na nieprzeczytane maile od klientów. Niczego nie wysyłaj bez mojej zgody.' },
     faktury: { nazwa: 'Zbierz faktury z poczty', wynik: 'Tabela w Excelu: od kogo, ile i do kiedy', polecenie: 'Znajdź w mojej poczcie faktury z ostatniego miesiąca i zrób z nich tabelę w Excelu: od kogo, na jaką kwotę i do kiedy trzeba zapłacić.' },
     zadania: {

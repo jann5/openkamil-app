@@ -33,13 +33,17 @@ PROBKA = 1500  # tyle znaków porównujemy, żeby długi mail nie zajmował proc
 MAX_OPIS = 140
 WSTECZ = timedelta(days=14)  # zlecenie czeka na konto AI najwyżej kilka dni
 WIADOMOSCI = frozenset({zgody.MAIL}) | zgody.DM | zgody.WPISY
+# Argument narzędzia z kartą w przerwanej pracy: model świadomie mówi, od których dawnych kart to inna sprawa.
+INNA_SPRAWA = "inna_sprawa_niz"
+OPIS_INNEJ_SPRAWY = "Numery dawnych kart z odpowiedzi tego narzędzia, gdy na pewno robisz co innego niż one wszystkie."
+MAX_NA_KARCIE = 3  # tyle dawnych kroków wymienia ostrzeżenie nad kartą; resztę liczy
 
 PO_KOPII = "kopia:"  # przed numerem zlecenia zamkniętego po powrocie do kopii danych (kopia_danych.py)
 MOGLO_WYJSC = "Uwaga: wróciłem do kopii danych i nie wiem, czy to już nie wyszło. Sprawdź, zanim zatwierdzisz."
 
 JESZCZE_RAZ = (
-    "Jeśli osoba wyraźnie chce {co}, wywołaj to narzędzie jeszcze raz z najpierw_pokaz=true: dostanie kartę i sama "
-    "kliknie „Zatwierdź”."
+    "Jeśli osoba wyraźnie chce {co}, wywołaj to narzędzie jeszcze raz z jej słowami w polu najpierw_pokaz: dostanie kartę i "
+    "sama kliknie „Zatwierdź”."
 )
 
 
@@ -57,6 +61,33 @@ def odcisk(argumenty: dict) -> str:
 def po_kopii(zlecenie: str | None) -> bool:
     """Kamil mógł w tym zleceniu coś wysłać, a kopia danych o tym nie wie: każdą wysyłkę zatwierdza człowiek."""
     return (zlecenie or "").startswith(PO_KOPII)
+
+
+NIEPEWNE_KARTY = (
+    "\n\n[OpenKamil: te działania zaczęły się w tym zleceniu i nie wiem, czy doszły do skutku:\n{lista}\nZanim "
+    "cokolwiek z tego powtórzysz, sprawdź stan u celu (stronę, skrzynkę, historię rozmowy albo listę). Powtórz tylko to, "
+    "co na pewno nie doszło. Gdy nie da się tego ustalić, nie powtarzaj: napisz to człowiekowi wprost i zapytaj.]"
+)
+
+
+ZROBIONE_KARTY = (
+    "\n\n[OpenKamil: przed przerwą w tym zleceniu to już zostało zrobione, nie rób tego drugi raz:\n{lista}]"
+)
+CZEKAJACE_KARTY = (
+    "\n\n[OpenKamil: te karty z tego zlecenia dalej czekają na kliknięcie, nie przygotowuj ich drugi raz:\n{lista}]"
+)
+ZANIM_POWTORZYSZ = (
+    "Przed przerwą w tym zleceniu powstały już karty z tego narzędzia:\n{lista}\nTym razem nic nie przygotowałem ani nie "
+    "zrobiłem. Porównaj to, co chcesz zrobić, z każdą z nich. Jeśli to ta sama sprawa co któraś: {ta_sama}. {inna}"
+)
+INNA_WYSTARCZY = (
+    'Jeśli na pewno inna niż wszystkie: wywołaj to narzędzie jeszcze raz z {pole}="{numery}". Gdy nie da się tego '
+    "ustalić: z najpierw_pokaz=true, a człowiek dostanie kartę i sam zdecyduje."
+)
+INNA_PRZEZ_KARTE = (
+    "Tu samo Twoje potwierdzenie nie wystarczy, bo {czemu}. Gdy mimo to trzeba to zrobić, wywołaj to narzędzie jeszcze "
+    "raz z najpierw_pokaz=true: człowiek dostanie kartę i sam kliknie „Zatwierdź”."
+)
 
 
 def _ten_sam(a: str | None, b: str | None) -> bool:
@@ -113,7 +144,7 @@ def krotko(wynik: str) -> str:
     return zdanie if len(zdanie) <= MAX_OPIS else zdanie[: MAX_OPIS - 1].rstrip() + "…"
 
 
-def z_tego_zlecenia(kto: str, zlecenie: str | None, narzedzie: str) -> list[szkice.WidokSzkicu]:
+def z_tego_zlecenia(kto: str, zlecenie: str | None, narzedzie: str | None) -> list[szkice.WidokSzkicu]:
     """Działania tego narzędzia w tym zleceniu, od najnowszego: zrobione, zaczęte i czekające na kliknięcie. Wspólna karta
     to tyle działań, ile ma pozycji, a karta przerwana zamknięciem aplikacji liczy się jako zaczęta."""
     if not zlecenie:
@@ -124,7 +155,7 @@ def z_tego_zlecenia(kto: str, zlecenie: str | None, narzedzie: str) -> list[szki
             select(Szkic)
             .where(
                 Szkic.kto == kto,
-                Szkic.narzedzie == narzedzie,
+                *([Szkic.narzedzie == narzedzie] if narzedzie else []),
                 or_(
                     Szkic.stan.in_((szkice.CZEKA, szkice.ZATWIERDZONY, szkice.WYKONANY)),
                     and_(Szkic.stan == szkice.BLAD, Szkic.wynik.startswith(karta_zbiorcza.PRZERWANE)),
@@ -142,6 +173,99 @@ def z_tego_zlecenia(kto: str, zlecenie: str | None, narzedzie: str) -> list[szki
         and w.stan != szkice.BLAD
         and (w.stan != szkice.CZEKA or w.utworzono > teraz - szkice.WAZNOSC)
     ]
+
+
+def niepewne(kto: str, zlecenie: str | None, *, wszystkie: bool = False) -> str:
+    """Dla nowej próby zlecenia: działania z kart i ze zgód, przy których program zginął w trakcie. `wszystkie`: praca
+    była przerwana, więc także to, co już zrobione, i karty, które dalej czekają."""
+    karty = list(reversed(z_tego_zlecenia(kto, zlecenie, None)))
+
+    def lista(stan: str) -> str:
+        return "\n".join(f"- {_godzina(w)} {w.tytul}" for w in karty if w.stan == stan)
+
+    tekst = NIEPEWNE_KARTY.format(lista=x) if (x := lista(szkice.ZATWIERDZONY)) else ""
+    for stan, wzor in ((szkice.WYKONANY, ZROBIONE_KARTY), (szkice.CZEKA, CZEKAJACE_KARTY)):
+        if wszystkie and (x := lista(stan)):
+            tekst += wzor.format(lista=x)
+    return tekst
+
+
+def oznacz(sz: Szkic, zlecenie: str | None) -> None:
+    """Dopisuje numer zlecenia karcie, która go nie ma (wiersz z otwartej sesji bazy)."""
+    a = json.loads(sz.argumenty)
+    pozycje_karty = a.get(karta_zbiorcza.KLUCZ)
+    for x in [p["argumenty"] for p in pozycje_karty] if isinstance(pozycje_karty, list) else [a]:
+        x.update(znacznik(zlecenie, odcisk(x)))
+    sz.argumenty = json.dumps(a, ensure_ascii=False)
+
+
+def moze_ta_sama(
+    nowe: zgody.Dzialanie | None, dawne: Iterable[tuple[szkice.WidokSzkicu, zgody.Dzialanie | None]]
+) -> list[szkice.WidokSzkicu]:
+    """Po przerwie model pisze argumenty i treść od nowa, więc odcisk i podobieństwo nie wystarczą. Na pewno inna
+    sprawa to tylko działanie wobec zupełnie innych odbiorców; resztę rozstrzyga świadomie model."""
+    return [
+        sz
+        for sz, x in dawne
+        if nowe is None or x is None or not nowe.odbiorcy or not x.odbiorcy or set(nowe.odbiorcy) & set(x.odbiorcy)
+    ]
+
+
+def _bez_potwierdzenia(dawne: list[szkice.WidokSzkicu], slad: str) -> str | None:
+    """Czemu słowo modelu „to inna sprawa” tu nie wystarczy i decyduje człowiek; None: wystarczy."""
+    if any(sz.stan == szkice.ZATWIERDZONY for sz in dawne):
+        return "wynik wcześniejszego kroku jest nieznany"
+    if (sz := taki_sam(dawne, slad)) is not None:
+        return f"to dokładnie te same dane co w karcie {karta_zbiorcza.numer(sz)}"
+    return None
+
+
+def potwierdzona_inna(dawne: list[szkice.WidokSzkicu], podane: object, slad: str) -> bool:
+    """Model wymienił w polu wszystkie dawne karty, a żaden z tych kroków nie jest niejasny."""
+    numery = {int(x) for x in re.findall(r"\d+", str(podane or ""))}
+    return _bez_potwierdzenia(dawne, slad) is None and {karta_zbiorcza.numer(sz) for sz in dawne} <= numery
+
+
+def _stan(sz: szkice.WidokSzkicu) -> str:
+    if sz.stan == szkice.CZEKA:
+        return "czeka na kliknięcie"
+    if sz.stan == szkice.WYKONANY:
+        return f"zrobione o {_godzina(sz)}"
+    return f"zaczęte o {_godzina(sz)}, wynik nieznany"
+
+
+def _co(sz: szkice.WidokSzkicu, ile: int) -> str:
+    """Tytuł i początek treści karty w jednej linii, bez wcześniejszych ostrzeżeń programu."""
+    akapity = [x for x in sz.podglad.split("\n\n") if not x.startswith(("Uwaga:", "Note:"))]
+    tresc = " ".join(" ".join(akapity).split())
+    tresc = tresc if len(tresc) <= ile else tresc[: ile - 1].rstrip() + "…"
+    return f"{sz.tytul.rstrip(' .?!:')}: {tresc}" if tresc else sz.tytul
+
+
+def zanim_powtorzysz(dawne: list[szkice.WidokSzkicu], slad: str) -> str:
+    """Co dostaje model zamiast karty, która mogłaby powtórzyć którąś sprzed przerwy: wszystkie takie karty, krótko."""
+    dawne = sorted(dawne, key=karta_zbiorcza.numer)
+    lista = "\n".join(f"- karta {karta_zbiorcza.numer(sz)} ({_stan(sz)}): {_co(sz, 160)}" for sz in dawne)
+    stany = {sz.stan for sz in dawne}
+    ta_sama = [
+        tekst
+        for stan, tekst in (
+            (szkice.WYKONANY, "zrobiony krok jest gotowy, pracuj dalej"),
+            (szkice.ZATWIERDZONY, "przy wyniku nieznanym najpierw sprawdź odczytem, czy się udało"),
+            (
+                szkice.CZEKA,
+                "przy czekającej napisz krótko, że czeka na zatwierdzenie (nowa treść zamiast niej: "
+                f"{karta_zbiorcza.ZAMIAST}=numer)",
+            ),
+        )
+        if stan in stany
+    ]
+    if (czemu := _bez_potwierdzenia(dawne, slad)) is not None:
+        inna = INNA_PRZEZ_KARTE.format(czemu=czemu)
+    else:
+        numery = ",".join(str(karta_zbiorcza.numer(sz)) for sz in dawne)
+        inna = INNA_WYSTARCZY.format(pole=INNA_SPRAWA, numery=numery)
+    return ZANIM_POWTORZYSZ.format(lista=lista, ta_sama="; ".join(ta_sama), inna=inna)
 
 
 def taki_sam(dawne: Iterable[szkice.WidokSzkicu], slad: str) -> szkice.WidokSzkicu | None:
@@ -193,6 +317,27 @@ def ostrzezenie(sz: szkice.WidokSzkicu) -> str:
     if sz.stan == szkice.WYKONANY:
         return f"Uwaga: to samo już zrobiłem w tym zleceniu o {_godzina(sz)}. „Zatwierdź” zrobi to drugi raz."
     return f"Uwaga: zacząłem to już w tym zleceniu o {_godzina(sz)} i nie wiem, czy się udało."
+
+
+def ostrzezenie_sprzed_przerwy(dawne: list[szkice.WidokSzkicu]) -> str:
+    """Początek karty, gdy nie wiadomo, czy nie powtarza czegoś sprzed przerwy. Mówi, co konkretnie wtedy było, i nie
+    twierdzi, że to to samo. Najpierw kroki o nieznanym wyniku."""
+    dawne = sorted(dawne, key=lambda x: (x.stan != szkice.ZATWIERDZONY, karta_zbiorcza.numer(x)))
+    zdania = []
+    for sz in dawne[:MAX_NA_KARCIE]:
+        if sz.stan == szkice.CZEKA:
+            zdania.append(f"Uwaga: z tego zlecenia czeka już karta „{_co(sz, 80)}”.")
+        elif sz.stan == szkice.WYKONANY:
+            zdania.append(f"Uwaga: przed przerwą w tym zleceniu zrobiłem o {_godzina(sz)}: „{_co(sz, 80)}”.")
+        else:
+            zdania.append(
+                f"Uwaga: przed przerwą w tym zleceniu zacząłem o {_godzina(sz)} i nie wiem, czy się udało: "
+                f"„{_co(sz, 80)}”."
+            )
+    if (reszta := len(dawne) - MAX_NA_KARCIE) > 0:
+        zdania.append(f"Innych wcześniejszych kart: {reszta}.")
+    zdania.append("Sprawdź, czy to nie to samo, zanim zatwierdzisz.")
+    return "\n".join(zdania)
 
 
 def _jeszcze_raz(sz: szkice.WidokSzkicu, co: str) -> str:

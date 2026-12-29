@@ -69,11 +69,11 @@ def podmien(biblioteki: Path, pakiet: str, nasze: Path) -> int:
         cel.write_bytes(dane)
         if not nazwa.endswith(".dll"):
             cel.chmod(0o755)
-            polecenie = ["patchelf", "--set-soname", nazwa, "--set-rpath", "$ORIGIN"]
-            for skad, dokad in zamiany.items():
-                if skad != dokad:
-                    polecenie += ["--replace-needed", skad, dokad]
-            subprocess.run([*polecenie, str(cel)], check=True)  # noqa: S603
+            zmiany = [["--set-soname", nazwa], ["--set-rpath", "$ORIGIN"]]
+            zmiany.append([x for z in zamiany.items() if z[0] != z[1] for x in ("--replace-needed", *z)])
+            # Każda zmiana osobno: patchelf 0.14 z Debiana, dostając je razem, wpisuje nazwy nie w te pola.
+            for zmiana in filter(None, zmiany):
+                subprocess.run(["patchelf", *zmiana, str(cel)], check=True)  # noqa: S603, S607
         nowe.append(wpis((folder / nazwa).as_posix(), cel.read_bytes()))
     zostaja = [w for w in wiersze if w.split(",", 1)[0].strip('"') not in stare]
     record.unlink()

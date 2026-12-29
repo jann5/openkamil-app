@@ -3,13 +3,17 @@
  * Serwer: `openkamil serwer` (src/openkamil/ai/api.py). W trybie dev Vite przekazuje /ai na serwer (vite.config.ts).
  * Kod z przeglądarki idzie tylko tutaj, w ciele jednego żądania. Nie zapisujemy go nigdzie po stronie aplikacji.
  */
+import type { ProsbaNaKomputerze, UrzadzenieNaKomputerze } from './kontoUrzadzenia';
 import type { Czynnosc } from '../app/czynnosci';
+import type { Klatka, Ruch } from '../app/przejecieZdalnie';
 import type { NieDodano } from '../app/dodajSlacka';
 import type { PodpowiedzSerweraApi } from './podpowiedzSerwera';
 import type { RozmowaDoZapisu, SpisRozmow, TrescRozmow, WynikZapisuRozmow } from '../app/synchronizacjaRozmow';
 import type { PowrotLogowania } from './czytajPowrot';
+import type { ParowanieLaptopa, StanDrugiegoKomputera, TrescZadania } from './drugiKomputer';
 import { komunikatBledu } from './bledyApi';
-import { T, naglowekJezyka } from '../i18n';
+import { T, naglowekJezyka, zrobToTam } from '../i18n';
+import { mostAplikacji, PORT_APLIKACJI } from './gdzie';
 
 export type ApiAi = 'claude' | 'chatgpt' | 'gemini' | 'lokalny' | 'copilot' | 'grok';
 /** Dostawcy, u których człowiek się loguje. `lokalny` (Ollama, LM Studio) nie ma konta ani logowania. */
@@ -44,6 +48,8 @@ export type KontoAi = {
   wskazowka?: string | null;
 };
 
+/** Program z modelem na innym komputerze w sieci właściciela (własny serwer). */
+export type AdresModelu = { serwer: string; nazwa: string; adres: string };
 /** Program z modelem na tym komputerze (Ollama, LM Studio): Kamil pracuje na nim bez konta i bez limitu. */
 export type ProgramLokalny = { serwer: string; nazwa: string; modele: number; polaczony: boolean; powod: string | null };
 
@@ -79,11 +85,8 @@ export type OpcjeStartu = { przegladarka?: 'lokalna' | 'zdalna'; metoda?: Metoda
 
 /** Czy przeglądarka człowieka jest na tym samym komputerze co serwer Kamila: otwarto aplikację przez localhost. Przez tunel
  *  albo adres serwera zespołu to nieprawda, nawet jeśli serwer widzi żądanie jako lokalne. */
-/** Port serwera Kamila w aplikacji na komputer (OpenKamil.app). Ten sam adres podaje ekran konfiguracji i API. */
-export const PORT_APLIKACJI = '47615';
+export { PORT_APLIKACJI, wAplikacji, wOknie } from './gdzie';
 export const ADRES_KAMILA_LOKALNIE = `http://127.0.0.1:${PORT_APLIKACJI}`;
-/** Ekran konfiguracji otwarty w aplikacji OpenKamil na komputerze (nie na stronie w internecie). */
-export const wAplikacji = () => new URLSearchParams(location.search).get('w') === 'aplikacja' || location.port === PORT_APLIKACJI;
 
 const naLocalhost = () => ['localhost', '127.0.0.1', '::1', '[::1]'].includes(location.hostname);
 
@@ -98,13 +101,15 @@ export const kamilNaKomputerze = () => gdzieKamil === 'komputer' && !naLocalhost
 const bazaApi = () => (kamilNaKomputerze() ? `${ADRES_KAMILA_LOKALNIE}/ai` : '/ai');
 
 /** Aplikacja OpenKamil (Electron) wystawia oknu jedną funkcję: pokaż okno na wierzchu, np. po zalogowaniu w przeglądarce. */
-export const naWierzch = () => (window as unknown as { openkamil?: { naWierzch?: () => void } }).openkamil?.naWierzch?.();
+export const naWierzch = () => mostAplikacji<{ naWierzch?: () => void }>()?.naWierzch?.();
 
 export const przegladarkaLokalna = () => naLocalhost() || gdzieKamil === 'komputer';
 
 /** zaloguj: hasło albo dostęp do poprawienia; poczekaj: usługa chwilowo milczy; serwery: człowiek musi podać adresy poczty.
  * Aplikacje (aplikacje/rdzen.py: krok_naprawy) mają też klucz, dane, konto, adres, inaczej i jest (już na liście). */
-const KROKI = ['zaloguj', 'wlacz', 'poczekaj', 'serwery', 'klucz', 'dane', 'konto', 'adres', 'inaczej', 'jest', 'wyglad', 'gdzie_indziej', 'siec', 'publiczny', 'kod_oauth', 'tresc', 'aktualizacja'] as const;
+/** Kody błędów konta OpenKamil (web/konto-worker). „siec” jest już niżej. */
+const KROKI_KONTA = ['email', 'zly', 'wygasl', 'proby', 'proba', 'poczta', 'wylaczone', 'wylogowano', 'nie_ma', 'za_duzo_prob', 'awaria'] as const;
+const KROKI = ['zaloguj', 'wlacz', 'poczekaj', 'serwery', 'klucz', 'dane', 'konto', 'adres', 'inaczej', 'jest', 'wyglad', 'gdzie_indziej', 'siec', 'publiczny', 'kod_oauth', 'tresc', 'aktualizacja', 'okno', 'na_komputerze', ...KROKI_KONTA] as const;
 export type KrokPolaczenia = (typeof KROKI)[number];
 const krokZ = (krok: string | null) => KROKI.find((k) => k === krok);
 
@@ -145,7 +150,13 @@ export function ustawDrogeTelefonu(d: { aktywna: () => boolean; zapytaj: Droga }
 
 async function zapytanie<T>(metoda: string, sciezka: string, cialo?: unknown): Promise<T> {
   const przezTelefon = drogaTelefonu?.aktywna() ? drogaTelefonu.zapytaj : null;
-  const r = await (przezTelefon ?? prostoDoSerwera)(metoda, sciezka, cialo);
+  return odbierz<T>(await (przezTelefon ?? prostoDoSerwera)(metoda, sciezka, cialo));
+}
+
+/** Prosto do programu na tym komputerze, także gdy okno pokazuje Kamila z innego: tylko sprawy konta i samego okna. */
+const tutaj = async <T>(metoda: string, sciezka: string, cialo?: unknown): Promise<T> => odbierz<T>(await prostoDoSerwera(metoda, sciezka, cialo));
+
+function odbierz<T>(r: OdpowiedzSerwera): T {
   if (r.status === 204) return undefined as T;
   let dane: { detail?: unknown } | null = null;
   try {
@@ -155,7 +166,8 @@ async function zapytanie<T>(metoda: string, sciezka: string, cialo?: unknown): P
   }
   if (r.status < 200 || r.status > 299) {
     // „detail” po polsku z serwera pokazujemy, techniczne teksty („Not Found”, ślady wyjątków) zastępujemy zdaniem dla kodu.
-    throw new BladApi(komunikatBledu(r.status, dane?.detail), r.status, krokZ(r.krok));
+    // Okno Kamila z innego komputera mówi, gdzie to zrobić, z nazwą tamtego komputera.
+    throw new BladApi(r.krok === 'na_komputerze' && zrobToTam ? zrobToTam : komunikatBledu(r.status, dane?.detail), r.status, krokZ(r.krok));
   }
   if (dane === null) throw new BladApi(T.bledy.nieKamil);
   return dane as T;
@@ -214,6 +226,8 @@ export function noweKonto(nazwa: string, dostawca: ApiAi): string {
  *  polacz_poczte: zlecenie o maile, a żadna skrzynka nie jest podłączona; przy odpowiedzi przycisk „Połącz Gmail / Outlook”. */
 /** Co Kamil zapamiętał w tym zleceniu: pod odpowiedzią „Cofnij” i, gdy poszło do zespołu, „Tylko dla mnie”. */
 export type ZapamietaneApi = { id: number; tekst: string; zakres: 'osoba' | 'zespol' };
+/** Program, który działa w tle na komputerze Kamila albo czeka na wolne miejsce. */
+export type ProgramApi = { id: string; opis: string; kanal: string; prosba: string; od: string; czeka: boolean };
 /** Przerwane zlecenie z komunikatora (restart aplikacji, limit konta AI): można je dokończyć z aplikacji. */
 export type PrzerwaneApi = {
   id: number;
@@ -238,10 +252,14 @@ export type WynikZlecenia = {
   pamiec?: ZapamietaneApi[];
   pliki?: PlikNaDysku[];
   prosby?: ProsbaApi[];
+  /** Formularze pod odpowiedzią: Kamil prosi o kilka rzeczy naraz (app/Formularz.tsx). */
+  formularze?: string[];
   /** Co Kamil robił: kroki, czas i model (zwijane „Jak pracował Kamil” pod odpowiedzią). */
   przebieg?: PrzebiegZlecenia | null;
   /** Zatrzymane przyciskiem „Zatrzymaj” w oknie aplikacji. */
   zatrzymane?: boolean;
+  /** Praca stanęła i ruszy sama: to jeszcze nie wynik, ten przyjdzie do rozmowy. */
+  wraca?: boolean;
   /** Zadania, które Kamil robi od teraz sam: karta z „Zmień” i „Zatrzymaj”. */
   zadania?: number[];
 };
@@ -250,9 +268,14 @@ export type ZadanieApi = { id: number; aktualne: number; opis: string; dziala: b
 export type WynikZadania = { ok: boolean; tekst: string; polecenie: string | null };
 /** `czynnosci`: co robił, z użytych narzędzi (gdy sam nie napisał kroków). */
 export type PrzebiegZlecenia = { kroki: string[]; czynnosci?: Czynnosc[]; sekundy: number; model: string | null; wysilek: string | null };
-export type PostepZlecenia = { pracuje: boolean; kroki: string[]; sekundy: number; teraz?: Czynnosc | null; zadania?: number[] };
+export type PostepZlecenia = { pracuje: boolean; kroki: string[]; sekundy: number; teraz?: Czynnosc | null; zadania?: number[]; /** Formularze, na które można odpisać już teraz: praca idzie dalej. */ formularze?: string[] };
+/** `na_zewnatrz`: Kamil nie wybierze tego sam. `odpowiedz`: po wypełnieniu; null: puste albo zdecydował Kamil. */
+export type PoleFormularza = { nazwa: string; rodzaj: string; opcje: string[]; propozycja: string; na_zewnatrz: boolean; /** Tylko „tajne”: do czego jest hasło albo klucz. */ cel?: string; /** Id usługi, gdy pole prosi o klucz, a nie o hasło do strony. */ aplikacja?: string; /** Hasło jest już w Hasłach Kamila. */ zapisane?: boolean; odpowiedz: string | null };
+/** `zdaniem`: osoba odpisała zwykłą wiadomością zamiast wypełniać. */
+export type FormularzApi = { id: string; tytul: string; stan: 'czeka' | 'gotowe' | 'wygaslo'; pola: PoleFormularza[]; zdaniem: boolean };
+export type WynikFormularza = { ok: boolean; tekst: string; bledy: { pole: number; blad: string }[]; formularz: FormularzApi };
 /** Prawdziwy plik zlecenia na tym komputerze: zrobiony przez Kamila („kamil”) albo dołączony w aplikacji („ty”). */
-export type PlikNaDysku = { klucz: string; nazwa: string; rozmiar: number; zmieniono: number; od: 'kamil' | 'ty'; zlecenie: string | null; /** „Zachowaj”: nie zniknie sam. */ zachowany?: boolean; /** Kiedy zniknie sam (sekundy unix); null: nie zniknie. */ zniknie?: number | null };
+export type PlikNaDysku = { klucz: string; nazwa: string; rozmiar: number; zmieniono: number; od: 'kamil' | 'ty'; zlecenie: string | null; /** „Zachowaj”: nie zniknie sam. */ zachowany?: boolean; /** Kiedy zniknie sam (sekundy unix); null: nie zniknie. */ zniknie?: number | null; /** Folder na ekranie „Pliki”. */ folder?: string };
 export type RodzajPlikuOdpowiedzi = 'docx' | 'pdf' | 'xlsx';
 /** Plik w „Ostatnio usunięte”: `zniknie` to chwila, od której nie da się go przywrócić (sekundy unix). */
 export type UsunietyPlik = { id: string; nazwa: string; rozmiar: number; usunieto: number; zniknie: number };
@@ -264,6 +287,8 @@ export type ProsbaApi = { id: string; tytul: string; opis: string; stan: string;
 export type StanSzkicu = 'czeka' | 'zatwierdzony' | 'wykonany' | 'odrzucony' | 'blad' | 'zastapiony' | 'wygasl';
 export type SzkicApi = {
   id: number;
+  /** Język całej karty: okna, a gdy karty w nim nie ma, jej własny. Brak: starszy komputer za telefonem. */
+  jezyk?: 'pl' | 'en';
   tytul: string;
   co: string;
   komu: string | null;
@@ -279,11 +304,15 @@ export type SzkicApi = {
   wynik: string | null;
   /** Czego brakuje, żeby ta karta zadziałała (np. skrzynki), i co kliknąć. Tylko na karcie, która czeka. */
   brak?: string | null;
+  /** Czekająca karta stoi już w podłączonym komunikatorze. Brak: starszy komputer za telefonem. */
+  w_komunikatorze?: boolean;
   /** Przyciski zamiast „Zatwierdź” (np. „Tak, zawsze”, „Tylko teraz”). Ostatni jest najwęższy. */
   wybory?: { klucz: string; nazwa: string }[];
   /** Napis zamiast „Odrzuć” na karcie z wyborem. */
   odmowa?: string;
 };
+/** Stałe zadania i przypomnienia, które Kamil zaproponował sam. */
+export type PropozycjeApi = { czekaja: SzkicApi[]; pominiete: SzkicApi[] };
 export type RozstrzygniecieSzkicu = { ok: boolean; stan: StanSzkicu; tekst: string; szkic: SzkicApi | null };
 /** zlecenie: nowa odpowiedź Kamila po „Popraw” szkicu z aplikacji; przy szkicu ze Slacka Kamil poprawia w tamtym wątku (null). */
 export type WynikPoprawki = { rozstrzygniecie: RozstrzygniecieSzkicu; zlecenie: WynikZlecenia | null };
@@ -444,7 +473,7 @@ export type ZgodaStala = {
   rodzaj: string;
   opis: string;
   odbiorcy: string[];
-  zrodlo: 'slowa' | 'przycisk' | 'rutyna';
+  zrodlo: 'slowa' | 'przycisk' | 'rutyna' | 'pamiec';
   cytat: string | null;
   rutyna: string | null;
   utworzono: string;
@@ -467,6 +496,8 @@ export type PodlaczonaAplikacja = {
   rodzaj?: 'mcp' | 'api';
   logowanie: LogowanieAplikacji;
   polaczona: boolean;
+  /** Człowiek ją wyłączył: logowanie zostaje, a Kamil z niej nie korzysta. */
+  wylaczona?: boolean;
   wygaslo: boolean;
   zespol: boolean;
   dodano: string | null;
@@ -529,7 +560,8 @@ export type RutynaApi = {
   /** Do trzech najbliższych pór (ISO); puste, gdy o uruchomieniu nie decyduje pora. */
   terminy?: string[];
   ostatnio: string | null;
-  wynik: 'ok' | 'blad' | 'bez_zmian' | null;
+  /** Jak skończyło się uruchomienie z `ostatnio`; null, dopóki trwa. */
+  wynik: 'ok' | 'blad' | 'bez_zmian' | 'zatrzymane' | null;
   bledy: number;
   /** Rusza tylko po zmianie: co Kamil obserwuje. */
   obserwuje: ObserwujApi | null;
@@ -551,6 +583,8 @@ export type RutynaApi = {
   wylaczone?: string | null;
   /** Da się zrobić kopię (nie: zadanie programu, czekanie na jedną odpowiedź, sygnał, zrobione). */
   kopiowalne?: boolean;
+  /** Rusza tyle minut przed każdym spotkaniem z Kalendarza na Macu. */
+  minut_przed?: number | null;
 };
 export type OsobaPytania = {
   imie: string;
@@ -606,7 +640,7 @@ export type PrzypominanieZListy = {
   obce: string[];
 };
 /** gdzie: bez podania serwer wybiera sam (Slack, gdy jest właściciel, inaczej „W aplikacji”). */
-export type NowaRutynaApi = { tresc: string; kiedy: string; nazwa?: string; gdzie?: 'dm' | 'kanal' | 'mail' | 'aplikacja'; kanal?: string; przypomnienie?: boolean; obserwuj?: ObserwujApi; /** Klucze plików z rozmowy, do każdego uruchomienia. */ pliki?: string[] };
+export type NowaRutynaApi = { tresc: string; kiedy: string; /** Zamiast pory: tyle minut przed każdym spotkaniem. */ minut_przed?: number; nazwa?: string; gdzie?: 'dm' | 'kanal' | 'mail' | 'aplikacja'; kanal?: string; przypomnienie?: boolean; obserwuj?: ObserwujApi; /** Klucze plików z rozmowy, do każdego uruchomienia. */ pliki?: string[] };
 /** Kanał Slacka, na którym jest Kamil. */
 export type KanalRutynyApi = { id: string; nazwa: string };
 /** Wynik stałego zadania albo przypomnienie, które czeka na pokazanie w aplikacji. */
@@ -622,6 +656,7 @@ export type WiadomoscRutynyApi = {
   szkice: SzkicApi[];
   /** Kamil czeka na pomoc przy stałym zadaniu: kafelek z „Gotowe”. */
   prosby?: ProsbaApi[];
+  formularze?: string[];
   zadania?: number[];
 };
 export type ZmianaRutynyApi = { nazwa?: string; tresc?: string; kiedy?: string };
@@ -693,6 +728,10 @@ export type FaktApi = {
   zrobione: boolean;
   stan: 'aktualny' | 'zastąpiony' | 'zapomniany' | string; // i18n-pomin: stan z serwera, nie tekst
   zmieniono: string;
+  /** Co o wpisie o pytaniu przed działaniem mówi zapis zgód: wpis nie jest zgodą albo osoba dała ją później. */
+  o_pytaniu?: 'bez_pytania' | 'pozniejsza_zgoda' | null;
+  /** Kamil czyta go w każdym zleceniu, a nie tylko w pasujących. */
+  przypiety?: boolean;
 };
 export type ProceduraApi = { nazwa: string; opis: string; tresc: string; wersja: number; zakres: ZakresPamieci };
 export type StanPamieci = { fakty: FaktApi[]; procedury: ProceduraApi[] };
@@ -709,7 +748,7 @@ export type Wynik = { opis: string };
 
 /** Umiejętność: instrukcja krok po kroku i pliki obok niej (wzory, skrypty). Każdy zapis to nowa wersja. */
 export type PlikUmiejetnosci = { sciezka: string; rozmiar: number; skrypt: boolean };
-export type UmiejetnoscApi = { id: number; nazwa: string; opis: string; tresc: string; wersja: number; zakres: ZakresPamieci; zmieniono: string; pliki: PlikUmiejetnosci[] };
+export type UmiejetnoscApi = { id: number; nazwa: string; opis: string; tresc: string; wersja: number; zakres: ZakresPamieci; zmieniono: string; pliki: PlikUmiejetnosci[]; skrocona?: boolean; /** Starszy serwer nie podaje: włączona. */ wlaczona?: boolean };
 /** Gotowa umiejętność dla biura: Kamil zna ją od razu; `etykieta`: nazwa w języku okna; `zmieniona`: masz własną wersję pod tą samą nazwą. */
 export type GotowaUmiejetnosc = { klucz: string; nazwa: string; etykieta: string; opis: string; tresc: string; pliki: PlikUmiejetnosci[]; wlaczona: boolean; zmieniona: boolean };
 /** Specjalista: gotowa rola albo założony przez firmę (`klucz` „wlasny-12”). `nazwa` po włączeniu jest taka, jaką nadała firma; `proby` to pierwsze zlecenia do wysłania. */
@@ -738,6 +777,91 @@ export type WidokListy = { szukaj: string; sortuj?: string; malejaco?: boolean }
 /** `zmiana`: numer do „Cofnij”; null, gdy nic się nie zmieniło. */
 export type ZmianaListy = { nr: number | null; zmiana: number | null };
 
+/** Panele (Panele.tsx): liczby, wykresy i tabele, które Kamil ułożył na prośbę człowieka. */
+export type PanelApi = { id: number; nazwa: string; dopisek: string; zakres: 'osoba' | 'zespol'; klopot: boolean; zmieniono: string };
+export type SpisPaneli = { panele: PanelApi[]; usuniete: PanelApi[]; dni_cofania: number };
+/** `do`: pierwszy dzień po okresie. */
+export type OkresPanelu = { rodzaj: 'dzien' | 'tydzien' | 'miesiac' | 'kwartal' | 'rok'; od: string; do: string; trwa: boolean };
+export type FiltrPanelu = { nazwa: string; jako: string; opcje: string[]; wybrane: string | null };
+export type PoleTabeli = string | number | boolean | null;
+export type KafelekPanelu = {
+  nazwa: string;
+  jednostka: string;
+  porownanie: string;
+  dobrze: 'wiecej' | 'mniej' | null;
+  tekst: string;
+  html: string;
+  przycisk: { napis: string; prosba: string } | null;
+  kiedy: string | null;
+  blad: { rodzaj: 'baza' | 'lista' | 'zadanie' | 'zadanie_stoi' | 'odczyt' | 'zapytanie'; co: string; kiedy: string | null } | null;
+  wykres: 'linia' | 'slupki' | 'paski' | null;
+  /** `bez_kwoty`: suma albo średnia pominęła wpisy, przy których nikt nie podał kwoty. */
+  dane: { bez_kwoty?: boolean } | null;
+} & (
+  | { rodzaj: 'liczba'; dane: { wartosc: number | null; porownanie?: number | null } | null }
+  | { rodzaj: 'postep'; dane: { wartosc: number | null; cel: number | null } | null }
+  | { rodzaj: 'wykres'; dane: { x: PoleTabeli[]; serie: { nazwa: string; y: (number | null)[] }[] } | null }
+  | { rodzaj: 'tabela'; dane: DaneTabeli | null }
+  | { rodzaj: 'widok'; dane: { kolumny: string[]; wiersze: PoleTabeli[][] } | null }
+  | { rodzaj: 'tekst'; dane: null }
+);
+export type DaneTabeli = {
+  kolumny: { nazwa: string; typ: string }[];
+  wiersze: PoleTabeli[][];
+  razem: number;
+  wiecej?: boolean;
+  suma?: Record<string, number>;
+};
+export type ObrazPanelu = {
+  panel: PanelApi;
+  okres: OkresPanelu | null;
+  filtry: FiltrPanelu[];
+  kafelki: KafelekPanelu[];
+  /** Rzędy kolumn; szerokość w trzecich częściach, kafelki po numerach. */
+  uklad: { szerokosc: number; kafelki: number[] }[][];
+  odczytano: string;
+  nastepna: string | null;
+  z_bazy: boolean;
+};
+/** `dzien`: dowolny dzień szukanego okresu (brak: bieżący); `filtry`: jako → wartość. */
+export type WyborPanelu = { dzien?: string; filtry: Record<string, string> };
+
+const wyborPanelu = (w: WyborPanelu, reszta: Record<string, string> = {}) => {
+  const u = new URLSearchParams(reszta);
+  if (w.dzien) u.set('dzien', w.dzien);
+  for (const [jako, v] of Object.entries(w.filtry)) u.append('filtr', `${jako}:${v}`);
+  const s = u.toString();
+  return s ? `?${s}` : '';
+};
+
+/** Karta klienta (KartaKlienta.tsx): złożona z pamięci i list, bez modelu. `nazwa` przy `lista`: nazwa tej listy. */
+export type KlientApi = { nazwa: string; po_terminie: boolean };
+export type SkadKlienta = { rodzaj: 'pamiec' | 'lista'; id: number; nazwa: string; wiersz: number | null; prywatne: boolean };
+/** `kolumna`: czym odhaczyć na liście; pusta, gdy krok jest z pamięci albo lista nie ma takiej kolumny. */
+export type KrokKlienta = { tekst: string; skad: SkadKlienta; termin: string | null; kto: string; zrobione: boolean; kolumna: string; gotowe: PoleListy; teraz: PoleListy };
+/** `zostalo` null: lista nie mówi, czy to jest zapłacone. */
+export type WplataKlienta = { nazwa: string; kwota: number; zostalo: number | null; termin: string | null; waluta: string; skad: SkadKlienta; spozniona: boolean };
+export type SumaKlienta = { waluta: string; zostalo: number; po_terminie: number; zaplacono: number };
+export type KontaktKlienta = { rodzaj: 'osoba' | 'email' | 'telefon' | 'nip' | 'adres'; wartosc: string };
+/** Wpis z pliku, który Kamil niedawno czytał. Kilka pasujących zostaje osobno. */
+export type KontaktZPliku = { pliki: string[]; wiersz: number | null; kontakt: KontaktKlienta[] };
+export type KartaKlientaApi = {
+  nazwa: string;
+  tez: string[];
+  opis: string;
+  kontakt: KontaktKlienta[];
+  z_plikow?: KontaktZPliku[];
+  z_plikow_razem?: number;
+  kroki: KrokKlienta[];
+  zrobione: KrokKlienta[];
+  wplaty: WplataKlienta[];
+  wplat_razem: number;
+  sumy: SumaKlienta[];
+  bez_statusu: number;
+  wiedza: { tekst: string; zmieniono: string; skad: SkadKlienta }[];
+  inne: { skad: SkadKlienta; razem: number; wiersze: { nr: number; pola: { nazwa: string; typ: KolumnaListy['typ']; wartosc: PoleListy }[] }[] }[];
+};
+
 /** Ekran „Firma”: dane firmy (konto i NIP zmienia tylko człowiek tutaj) i cennik z pliku. */
 export type DanaFirmy = { klucz: string; etykieta: string; wartosc: string | null; chroniona: boolean; uwagi: string[]; w_zespolach: { zespol: string; wartosc: string | null }[] };
 export type PozycjaCennika = { nazwa: string; cena: string; jednostka: string | null; vat: string | null; kod: string | null };
@@ -756,7 +880,7 @@ export type StanKopii = { folder: string; zapisano: string | null; zmienione: st
 export type StanMowy = { gotowe: boolean; pobieranie: number | null; blad: string | null };
 
 /** Gotowa odpowiedź, pod którą mają się pokazać następne kroki; konto to samo, co przy zleceniu. */
-export type PytanieCoDalej = { prosba: string; odpowiedz: string; pliki: string[]; dostawca?: ApiAi; konto?: string };
+export type PytanieCoDalej = { zlecenie: string; prosba: string; odpowiedz: string; pliki: string[]; dostawca?: ApiAi; konto?: string };
 
 export interface EmotkaOddania {
   emotka: string | null;
@@ -773,6 +897,41 @@ export interface NowoscDoWyprobowania {
   opis: string;
   wlaczona: boolean;
 }
+
+export interface ProjektApi {
+  id: string;
+  nazwa: string;
+  tytul: string;
+  adres: string;
+}
+
+/** `wlaczone: false`: ta wersja albo ten komputer nie łączy urządzeń nowym sposobem i niczego więcej nie podaje. */
+export type StanUrzadzen = { wlaczone: false } | { wlaczone: true; konto: string | null; urzadzenia: UrzadzenieNaKomputerze[]; prosby: ProsbaNaKomputerze[]; kod_s: number; zmiana?: ZmianaKonta | null; usuniecia?: DoUsuniecia[]; zalozone?: KontoZalozone | null };
+/** Konto założone na tym komputerze, z którego go wylogowano. Usunie je dalej podpisem, bez logowania, a mail zmieni, dopóki nikt go nie odłączył. */
+export type KontoZalozone = { mail: string; zmieni_mail: boolean };
+export type WynikCyfr = { ok: boolean; kod?: '' | 'zle_cyfry' | 'nie_czeka' | 'pelno'; zostalo?: number };
+/**
+ * Zmiana konta bez komputera, który mógłby ją potwierdzić, czeka 7 dni. `komputer`: ten, który założył konto, gdy prośbę
+ * złożono bez niego. `odezwal`: odezwał się po niej, więc `kiedy` już nie ma i decyduje człowiek przy tamtym komputerze.
+ */
+export type ZmianaKonta = { co: 'usun' | 'mail'; kiedy: string | null; komputer?: string | null; odezwal?: boolean };
+/** Prośba z innego urządzenia o usunięcie konta, które założono na tym komputerze. */
+export type DoUsuniecia = { konto: string; mail: string; od: number };
+export type KontoKomputera = {
+  mail: string;
+  /** Komputer, w którego oknie zmienia się mail i usuwa konto. null: konto takiego nie ma i zostaje czekanie. */
+  potwierdza?: { id: string; nazwa: string; ten: boolean } | null;
+  zmiana?: ZmianaKonta | null;
+  komputery: { id: string; nazwa: string; ostatnio: string | null; zalogowane: boolean; ten: boolean; serwer: boolean; odlaczony: boolean }[];
+  urzadzenia: { id: string; nazwa: string; rodzaj: string; ostatnio: string; zalogowane: boolean; wejscie: string | null }[];
+};
+
+/** `czeka`: data, od której zmiana zadziała, gdy nie ma komputera do potwierdzenia. */
+export type PoZmianieMaila = { mail?: string | null; czeka?: string | null };
+export type PoUsunieciuKonta = { usuniete?: boolean; czeka?: string | null };
+
+/** `gdzie`: komputer, którego oknem jest ta aplikacja. `uruchomienie` zmienia się z każdym startem programu. */
+export type StanOkna = { wlaczone: boolean; uruchomienie: string; gdzie: { id: string; nazwa: string } | null; mail: string | null; urzadzenie: string | null; usuniecia?: DoUsuniecia[]; zalozone?: KontoZalozone | null };
 
 export const apiAi = {
   /** Zlecenie z okna aplikacji: Kamil robi je na połączonym koncie AI (może potrwać do kilku minut). `odpowiedz`: wiadomość
@@ -791,6 +950,8 @@ export const apiAi = {
   zatrzymajZlecenie: (zlecenieId: string) => zapytanie<{ ok: boolean; tekst: string }>('POST', `/zlecenie/${encodeURIComponent(zlecenieId)}/zatrzymaj`),
   /** Przerwane zlecenia z komunikatorów (ostatnie dni) i „Dokończ”: to samo zlecenie wraca do kolejki, wynik idzie do jego wątku. */
   przerwane: () => zapytanie<PrzerwaneApi[]>('GET', '/zlecenia/przerwane'),
+  programy: () => zapytanie<ProgramApi[]>('GET', '/zlecenia/programy'),
+  zatrzymajProgram: (id: string) => zapytanie<{ ok: boolean; tekst: string }>('POST', `/zlecenia/programy/${encodeURIComponent(id)}/zatrzymaj`),
   dokonczZlecenie: (id: number) => zapytanie<{ ok: boolean; tekst: string }>('POST', `/zlecenia/${id}/dokoncz`),
   /** Dyktowanie: czy rozpoznawanie mowy na tym komputerze jest gotowe (przy pierwszym razie: postęp pobierania). */
   mowa: () => zapytanie<StanMowy>('GET', '/mowa'),
@@ -808,6 +969,8 @@ export const apiAi = {
   pliki: () => zapytanie<PlikNaDysku[]>('GET', '/pliki'),
   /** „Zachowaj” w „Plikach”: plik ze zlecenia nie zniknie sam. `tak: false` cofa. */
   zachowajPliki: (klucze: string[], tak: boolean) => zapytanie<{ bledy: string[] }>('POST', '/pliki/zachowaj', { klucze, tak }),
+  /** Klucz pliku i folder na ekranie „Pliki”; pusty folder wyjmuje. `wczesniej` wysłane tą samą drogą cofa. */
+  plikiDoFolderow: (zmiany: Record<string, string>) => zapytanie<{ wczesniej: Record<string, string>; bledy: string[] }>('POST', '/pliki/foldery', { zmiany }),
   /** „Usuń” w „Plikach”: przez 30 dni da się je przywrócić. */
   usunPliki: (klucze: string[]) => zapytanie<WynikUsuwania>('POST', '/pliki/usun', { klucze }),
   usunietePliki: () => zapytanie<UsunietyPlik[]>('GET', '/pliki/usuniete'),
@@ -815,6 +978,8 @@ export const apiAi = {
   usunPlikiNaZawsze: (id: string[]) => zapytanie<WynikUsuwania>('POST', '/pliki/usun-na-zawsze', { id }),
   /** Adres „Pobierz” pliku zlecenia (serwer oddaje go jako załącznik). */
   adresPobrania: (klucz: string) => `${bazaApi()}/pliki/pobierz${q({ klucz })}`,
+  /** Strona albo aplikacja zrobiona przez Kamila: adres do ramki w rozmowie (app/KartaProjektu.tsx). */
+  projekt: (id: string) => zapytanie<ProjektApi>('GET', `/projekty/${encodeURIComponent(id)}`),
   /** Co pokazać po kliknięciu pliku (app/PodgladPliku.tsx). */
   podgladPliku: (klucz: string) => zapytanie<PodgladPlikuApi>('GET', `/pliki/podglad${q({ klucz })}`),
   /** Adres obrazu jednej strony PDF-a albo zdjęcia. */
@@ -841,11 +1006,19 @@ export const apiAi = {
   polaczZProsby: (id: string, usluga: string) => zapytanie<{ adres: string }>('POST', `/prosby/${encodeURIComponent(id)}/polacz`, { usluga }),
   /** Usługa podłączona: polecenie powrotu do zadania. Dostaje je tylko pierwsze okno, które zapyta. */
   wznowProsbe: (id: string) => zapytanie<{ polecenie: string | null }>('POST', `/prosby/${encodeURIComponent(id)}/wznow`),
-  /** „Czeka na Twoją zgodę”: szkice z aplikacji i ze Slacka. Zatwierdź wykonuje dokładnie raz, Popraw = odrzuć z uwagą i nowe zadanie. */
+  /** Formularz w rozmowie: stan, wysłanie („Zdecyduj sam”: decyduj) i znak, że ktoś właśnie wypełnia. */
+  formularz: (id: string) => zapytanie<FormularzApi>('GET', `/formularze/${encodeURIComponent(id)}`),
+  wyslijFormularz: (id: string, o: { wartosci?: Record<string, string>; decyduj?: boolean; zlecenie?: string }) => zapytanie<WynikFormularza>('POST', `/formularze/${encodeURIComponent(id)}`, o),
+  wypelniamFormularz: (id: string) => zapytanie<{ ok: boolean }>('POST', `/formularze/${encodeURIComponent(id)}/wypelniam`),
+  osobyDoFormularza: () => zapytanie<string[]>('GET', '/formularze/osoby'),
+  /** Szkice, które czekają na decyzję, z aplikacji i z komunikatorów. Zatwierdź wykonuje dokładnie raz, Popraw = odrzuć z uwagą i nowe zadanie. */
   szkice: () => zapytanie<SzkicApi[]>('GET', '/szkice'),
   szkic: (id: number) => zapytanie<SzkicApi>('GET', `/szkice/${id}`),
   zatwierdzSzkic: (id: number, wybor?: string) => zapytanie<RozstrzygniecieSzkicu>('POST', `/szkice/${id}/zatwierdz${q({ wybor })}`),
   odrzucSzkic: (id: number) => zapytanie<RozstrzygniecieSzkicu>('POST', `/szkice/${id}/odrzuc`),
+  /** „Propozycje Kamila” w „Zaplanowanych”. „Pokaż jeszcze raz” daje nową kartę z tą samą treścią. */
+  propozycje: () => zapytanie<PropozycjeApi>('GET', '/propozycje'),
+  propozycjaZnowu: (id: number) => zapytanie<SzkicApi>('POST', `/propozycje/${id}/pokaz`),
   poprawSzkic: (id: number, uwaga: string) => zapytanie<WynikPoprawki>('POST', `/szkice/${id}/popraw`, { uwaga }),
   /** Zadanie, które Kamil robi sam: stan, „Zatrzymaj” (od razu, także w połowie pracy) i „Zmień” (polecenie do rozmowy). */
   zadanie: (id: number) => zapytanie<ZadanieApi>('GET', `/zadania/${id}`),
@@ -865,6 +1038,8 @@ export const apiAi = {
   wybrane: () => zapytanie<{ wybor: WyborPracy | null }>('GET', '/wybor').then((r) => r.wybor),
   wybor: (w: WyborPracy) => zapytanie<WyborPracy>('PUT', '/wybor', w),
   slack: () => zapytanie<StanSlacka>('GET', '/slack'),
+  /** Czego Slack nie dał Kamilowi do prowadzenia kanałów (starsze dodanie do Slacka). Puste: ma wszystko. */
+  uprawnieniaSlacka: () => zapytanie<{ brakuje: string[] }>('GET', '/slack/uprawnienia'),
   odlaczSlacka: () => zapytanie<StanSlacka>('DELETE', '/slack'),
   /** Adres „Dodaj do Slacka” w centrali: jedna zgoda w Slacku i Kamil sam się podłącza (token przychodzi na ten komputer). */
   dodajSlack: (osoba?: { zespol: string }) => zapytanie<{ adres: string }>('POST', '/slack/dodaj', osoba ? { tryb: 'osoba', zespol: osoba.zespol } : undefined),
@@ -885,6 +1060,55 @@ export const apiAi = {
   /** Telefon jako pilot (tylko w oknie aplikacji na komputerze): sparowane telefony, nowy kod QR, odłączenie. */
   telefon: () => zapytanie<StanTelefonu>('GET', '/telefon'),
   parujTelefon: (nazwa: string = T.telefon.domyslnaNazwa) => zapytanie<ParowanieTelefonu>('POST', '/telefon', { nazwa }),
+  /** Telefony i przeglądarki dopuszczone do tego komputera i jego konto (Ustawienia › Konto). Tylko okno na komputerze. */
+  urzadzenia: {
+    stan: () => zapytanie<StanUrzadzen>('GET', '/urzadzenia'),
+    kodQr: () => zapytanie<{ adres: string; qr_svg: string; wazny_s: number }>('POST', '/urzadzenia/kod'),
+    schowajKod: () => zapytanie<void>('DELETE', '/urzadzenia/kod'),
+    wpusc: (nr: string, cyfry: string) => zapytanie<WynikCyfr>('POST', `/urzadzenia/prosby/${nr}/wpusc`, { cyfry }),
+    toNieJa: (nr: string) => zapytanie<{ wylogowane: boolean }>('POST', `/urzadzenia/prosby/${nr}/to-nie-ja`),
+    wstrzymaj: (id: string) => zapytanie<void>('POST', `/urzadzenia/${id}/wstrzymaj`),
+    wznow: (id: string) => zapytanie<void>('POST', `/urzadzenia/${id}/wznow`),
+    zaufaj: (id: string, klucz: string) => zapytanie<void>('POST', `/urzadzenia/${id}/zaufaj`, { klucz }),
+    odlacz: (id: string) => zapytanie<void>('DELETE', `/urzadzenia/${id}`),
+    konto: () => zapytanie<KontoKomputera>('GET', '/urzadzenia/konto'),
+    kodKonta: (mail: string, jezyk: string) => tutaj<{ wazny_s: number; nowy_za_s: number }>('POST', '/urzadzenia/konto/kod', { mail, jezyk }),
+    wejscie: (kod: string, jezyk: string) => tutaj<{ mail: string }>('POST', '/urzadzenia/konto/wejscie', { kod, jezyk }),
+    wyloguj: () => zapytanie<void>('POST', '/urzadzenia/konto/wyloguj'),
+    wylogujWszedzie: () => zapytanie<void>('POST', '/urzadzenia/konto/wyloguj-wszedzie'),
+    odlaczNaKoncie: (id: string) => zapytanie<void>('POST', `/urzadzenia/konto/${id}/odlacz`),
+    // Podpisuje je program na tym komputerze, także gdy okno pokazuje Kamila z innego.
+    zmienMail: (nowy: string, jezyk: string) => tutaj<{ wazny_s: number }>('POST', '/urzadzenia/konto/mail', { nowy, jezyk }),
+    potwierdzMail: (kod: string, jezyk: string) => tutaj<PoZmianieMaila>('POST', '/urzadzenia/konto/mail/kod', { kod, jezyk }),
+    /** `mail`: konto, które człowiek widział. Ten komputer może znać ich kilka. */
+    usunKonto: (jezyk: string, mail = '') => tutaj<PoUsunieciuKonta>('POST', '/urzadzenia/konto/usun', { jezyk, mail }),
+    odwolajZmiane: () => tutaj<void>('POST', '/urzadzenia/konto/odwolaj'),
+    rozstrzygnij: (p: DoUsuniecia, usun: boolean, jezyk: string) => tutaj<PoUsunieciuKonta>('POST', '/urzadzenia/konto/decyzja', { konto: p.konto, od: p.od, usun, jezyk }),
+  },
+  /** Ta aplikacja jako okno Kamila z innego komputera (urzadzenia/okno_api.py). Konto pyta tu program, bo to on trzyma sesję. */
+  okno: {
+    stan: () => tutaj<StanOkna>('GET', '/okno'),
+    konto: <T>(metoda: 'GET' | 'POST', sciezka: string, cialo?: unknown) => tutaj<T>('POST', '/okno/konto', { metoda, sciezka, cialo }),
+    inny: (k: { id: string; nazwa: string }) => tutaj<void>('POST', '/okno/inny', k),
+    ten: () => tutaj<void>('POST', '/okno/ten'),
+  },
+  /** Drugi komputer tej samej osoby (Ustawienia › Urządzenia). Z telefonu: stan, zatrzymanie, odłączenie i „To nadal mój”. */
+  drugiKomputer: {
+    stan: () => zapytanie<StanDrugiegoKomputera>('GET', '/drugi-komputer'),
+    nowyKod: () => zapytanie<{ kod: string; wazny_s: number }>('POST', '/drugi-komputer/kod'),
+    toMojLaptop: (cyfry: string, tak: boolean) => zapytanie<void>('POST', '/drugi-komputer/cyfry', { cyfry, tak }),
+    pytajZawsze: (tak: boolean) => zapytanie<void>('PUT', '/drugi-komputer/pytaj', { tak }),
+    odlaczLaptop: (id: string) => zapytanie<void>('DELETE', `/drugi-komputer/przyjmuje/${id}`),
+    nadalMoj: (id: string) => zapytanie<void>('POST', `/drugi-komputer/przyjmuje/${id}/potwierdz`),
+    zatrzymaj: (numer?: string) => zapytanie<void>('POST', '/drugi-komputer/zadania/zatrzymaj', { numer: numer ?? null }),
+    zacznij: (numer: string) => zapytanie<void>('POST', `/drugi-komputer/zadania/${numer}/zacznij`),
+    tresc: (numer: string) => zapytanie<TrescZadania>('GET', `/drugi-komputer/zadania/${numer}`),
+    polacz: (kod: string) => zapytanie<ParowanieLaptopa>('POST', '/drugi-komputer/polacz', { kod }),
+    cyfryTeSame: (cyfry: string, tak: boolean) => zapytanie<ParowanieLaptopa>('POST', '/drugi-komputer/polacz/cyfry', { cyfry, tak }),
+    przerwijLaczenie: () => zapytanie<void>('DELETE', '/drugi-komputer/polacz'),
+    odlaczDom: (id: string) => zapytanie<void>('DELETE', `/drugi-komputer/zleca/${id}`),
+    zatrzymajZlecone: (numer: string) => zapytanie<void>('POST', `/drugi-komputer/zlecone/${numer}/zatrzymaj`),
+  },
   odlaczTelefon: (id: string) => zapytanie<void>('DELETE', `/telefon/${encodeURIComponent(id)}`),
   polaczSlack: (token_bota: string, token_aplikacji: string) => zapytanie<StanSlacka>('POST', '/slack', { token_bota, token_aplikacji }),
   status: (d: ApiAi, konto?: string) => zapytanie<KontoAi>('GET', `/${d}/status${q({ konto })}`),
@@ -900,6 +1124,10 @@ export const apiAi = {
   /** Programy z modelami, które działają na tym komputerze, i te już dodane. */
   lokalne: () => zapytanie<ProgramLokalny[]>('GET', '/lokalne'),
   dodajLokalny: (serwer: string) => zapytanie<KontoAi>('POST', `/lokalne/${encodeURIComponent(serwer)}`),
+  /* Własny serwer: program z modelem na innym komputerze w sieci właściciela. Gdzie indziej serwer odmawia. */
+  adresyModeli: () => zapytanie<AdresModelu[]>('GET', '/lokalne/adres'),
+  dodajAdresModelu: (adres: string) => zapytanie<KontoAi>('POST', '/lokalne/adres', { adres }),
+  usunAdresModelu: (serwer: string) => zapytanie<KontoAi>('DELETE', `/lokalne/adres/${encodeURIComponent(serwer)}`),
   start: (d: ApiAi, konto?: string, etykieta?: string, opcje?: OpcjeStartu) =>
     zapytanie<StartLogowania>('POST', `/${d}/logowanie${q({ konto, etykieta, przegladarka: opcje?.przegladarka, metoda: opcje?.metoda })}`),
   kod: (d: ApiAi, kod: string, konto?: string) => zapytanie<KontoAi>('POST', `/${d}/kod${q({ konto })}`, { kod }),
@@ -943,7 +1171,7 @@ export const apiAi = {
   dokonczLogowanie: (p: PowrotLogowania) => zapytanie<{ nazwa: string }>('POST', '/aplikacje/powrot', p),
   testujAplikacje: (id: string) => zapytanie<{ aplikacja: PodlaczonaAplikacja; ok: boolean; tekst: string }>('POST', `/aplikacje/${encodeURIComponent(id)}/testuj`),
   kluczAplikacji: (id: string, klucz: string, dlaInnej = false) => zapytanie<{ aplikacja: PodlaczonaAplikacja; ok: boolean; tekst: string }>('PUT', `/aplikacje/${encodeURIComponent(id)}/klucz`, { klucz, dla_innej_osoby: dlaInnej }),
-  ustawAplikacje: (id: string, u: { zespol?: boolean; nazwa?: string }) => zapytanie<PodlaczonaAplikacja>('PUT', `/aplikacje/${encodeURIComponent(id)}`, u),
+  ustawAplikacje: (id: string, u: { zespol?: boolean; nazwa?: string; wlaczona?: boolean }) => zapytanie<PodlaczonaAplikacja>('PUT', `/aplikacje/${encodeURIComponent(id)}`, u),
   odlaczAplikacje: (id: string) => zapytanie<void>('DELETE', `/aplikacje/${encodeURIComponent(id)}`),
   /** „To ja”: osoba przy komputerze wskazuje swoje konto Slack, gdy Slack tego nie wie. */
   toJa: (zespol: string, osoba: string) => zapytanie<StanZespolu>('POST', '/zespol/wlasciciel', { kanal: 'slack', zespol, osoba }),
@@ -973,6 +1201,12 @@ export const apiAi = {
   zalogujPoczteWPrzegladarce: (u: UslugaPoczty, zadanie = '') =>
     zapytanie<{ zalogowana?: PocztaWPrzegladarce | null; prosba?: ProsbaApi | null }>('POST', `/poczta/przegladarka/${u}`, { zadanie }),
   zapomnijPoczteWPrzegladarce: (u: UslugaPoczty) => zapytanie<{ ok: boolean }>('DELETE', `/poczta/przegladarka/${u}`),
+  /** „Pokaż Kamilowi”: człowiek robi zadanie w przeglądarce Kamila, a `polecenie` zaczyna rozmowę, w której Kamil się go uczy. */
+  zacznijPokaz: (adres: string) => zapytanie<{ id: string }>('POST', '/pokaz', { adres }),
+  stronaPokazu: (id: string, adres: string) => zapytanie<{ ok: boolean }>('POST', `/pokaz/${id}/strona`, { adres }),
+  obrazPokazu: (id: string, mam: string) => zapytanie<Klatka>('POST', `/pokaz/${id}/obraz`, { mam }),
+  ruchPokazu: (id: string, nr: number, ruch: Ruch) => zapytanie<{ ok: boolean }>('POST', `/pokaz/${id}/ruch`, { nr, ruch }),
+  koniecPokazu: (id: string, stan: 'zrobione' | 'anulowane') => zapytanie<{ pusty: boolean; polecenie: string | null }>('POST', `/pokaz/${id}/koniec`, { stan }),
   pocztaOauth: () => zapytanie<Record<LogowaniePoczty, boolean>>('GET', '/poczta/oauth'),
   polaczPoczte: (d: LogowaniePoczty, nazwa: string) => zapytanie<{ adres: string }>('POST', `/poczta/oauth/${d}`, { nazwa }),
   /** Kalendarz z adresu iCal: na serwerze zamiast programu Kalendarz z Maca (tam `dostepny` jest false). */
@@ -988,6 +1222,7 @@ export const apiAi = {
   cofnijFakt: (id: number) => zapytanie<Wynik>('POST', `/pamiec/fakty/${id}/cofnij`),
   przeniesFakt: (id: number, zakres: 'osoba' | 'zespol') => zapytanie<Wynik>('POST', `/pamiec/fakty/${id}/zakres`, { zakres }),
   zrobione: (id: number, zrobione: boolean) => zapytanie<Wynik>('POST', `/pamiec/fakty/${id}/zrobione`, { zrobione }),
+  przypnijFakt: (id: number, przypiety: boolean) => zapytanie<Wynik>('POST', `/pamiec/fakty/${id}/przypnij`, { przypiety }),
   historiaFaktu: (id: number) => zapytanie<HistoriaFaktu>('GET', `/pamiec/fakty/${id}/historia`),
   usunFakt: (id: number) => zapytanie<void>('DELETE', `/pamiec/fakty/${id}`),
   umiejetnosci: () => zapytanie<{ umiejetnosci: UmiejetnoscApi[] }>('GET', '/umiejetnosci').then((o) => o.umiejetnosci),
@@ -1003,6 +1238,20 @@ export const apiAi = {
   przywrocListe: (id: number) => zapytanie<ListaApi>('POST', `/listy/${id}/przywroc`),
   cofnijZmianeListy: (id: number, zmiana: number) => zapytanie<ZmianaListy>('POST', `/listy/${id}/cofnij`, { zmiana }),
 
+  panele: () => zapytanie<SpisPaneli>('GET', '/panele'),
+  panel: (id: number, w: WyborPanelu) => zapytanie<ObrazPanelu>('GET', `/panele/${id}${wyborPanelu(w)}`),
+  /** Czyta wszystko od nowa, także bazy przed ich porą. */
+  odswiezPanel: (id: number, w: WyborPanelu) => zapytanie<ObrazPanelu>('POST', `/panele/${id}/odswiez${wyborPanelu(w)}`),
+  raportPanelu: (id: number, rodzaj: 'pdf' | 'obraz', w: WyborPanelu) => zapytanie<{ nazwa: string; base64: string }>('GET', `/panele/${id}/raport${wyborPanelu(w, { rodzaj })}`),
+  usunPanel: (id: number) => zapytanie<PanelApi>('POST', `/panele/${id}/usun`),
+  przywrocPanel: (id: number) => zapytanie<PanelApi>('POST', `/panele/${id}/przywroc`),
+  /** `zmieniono`: stan, który człowiek ma przed oczami; nowszego nie cofamy. */
+  cofnijPanel: (id: number, zmieniono: string) => zapytanie<PanelApi>('POST', `/panele/${id}/cofnij`, { zmieniono }),
+
+  /** `dzis`: dzień u człowieka, od niego liczy się „po terminie”. */
+  klienci: (dzis: string) => zapytanie<KlientApi[]>('GET', `/klienci?dzis=${dzis}`),
+  klient: (nazwa: string, dzis: string) => zapytanie<KartaKlientaApi>('GET', `/klienci/karta?${new URLSearchParams({ nazwa, dzis })}`),
+
   /** cofnij: znak dla „Cofnij” (ważny godzinę). */
   usunUmiejetnosc: (id: number) => zapytanie<Wynik & { cofnij: string | null }>('DELETE', `/umiejetnosci/${id}`),
   przywrocUmiejetnosc: (znak: string) => zapytanie<Wynik>('POST', '/umiejetnosci/przywroc', { znak }),
@@ -1013,6 +1262,7 @@ export const apiAi = {
   adresPlikuUmiejetnosci: (id: number, sciezka: string) => `${bazaApi()}/umiejetnosci/${id}/plik${q({ sciezka })}`,
   gotoweUmiejetnosci: () => zapytanie<{ gotowe: GotowaUmiejetnosc[] }>('GET', '/umiejetnosci/gotowe').then((o) => o.gotowe),
   przelaczGotowa: (klucz: string, wlaczona: boolean) => zapytanie<unknown>('POST', `/umiejetnosci/gotowe/${encodeURIComponent(klucz)}`, { wlaczona }),
+  przelaczUmiejetnosc: (id: number, wlaczona: boolean) => zapytanie<Wynik>('POST', `/umiejetnosci/${id}/wlaczona`, { wlaczona }),
   gotowiSpecjalisci: () => zapytanie<{ specjalisci: GotowySpecjalista[]; poczta: boolean }>('GET', '/specjalisci/gotowi'),
   /** Kto prowadzi rozmowę z okna: nazwa specjalisty albo null, gdy zwykły Kamil. */
   ktoProwadzi: (rozmowa: string) => zapytanie<{ nazwa: string | null }>('GET', `/specjalisci/prowadzi${q({ rozmowa })}`),
@@ -1037,6 +1287,8 @@ export const apiAi = {
   /** „Zaplanowane”: rutyny tego Kamila (ze Slacka, Teams i z aplikacji). Zmiana przez POST, bo bramka nie zna PATCH. */
   rutyny: () => zapytanie<RutynaApi[]>('GET', '/rutyny'),
   nowaRutyna: (r: NowaRutynaApi) => zapytanie<RutynaApi>('POST', '/rutyny', r),
+  /** Co da się włączyć na tym komputerze, np. zadanie przed spotkaniami (Kalendarz na Macu). */
+  mozliwosciRutyn: () => zapytanie<{ przed_spotkaniem: boolean }>('GET', '/rutyny/mozliwosci'),
   kanalyRutyn: () => zapytanie<KanalRutynyApi[]>('GET', '/rutyny/kanaly'),
   wstrzymajRutyne: (id: number) => zapytanie<RutynaApi>('POST', `/rutyny/${id}/wstrzymaj`),
   wznowRutyne: (id: number) => zapytanie<RutynaApi>('POST', `/rutyny/${id}/wznow`),
@@ -1062,11 +1314,14 @@ export const apiAi = {
   wiadomosciRutyn: () => zapytanie<WiadomoscRutynyApi[]>('GET', '/rutyny/wiadomosci'),
   odebraneRutyn: (ids: number[]) => zapytanie<{ ok: boolean }>('POST', '/rutyny/wiadomosci/odebrane', { ids }),
   /** Rozmowy z listy, zapisane w bazie Kamila: te same w oknie aplikacji i na telefonie (app/synchronizacjaRozmow.ts). */
-  spisRozmow: (stan: string, ile: number) => zapytanie<SpisRozmow>('GET', `/rozmowy/spis${q({ stan, ile: String(ile) })}`),
+  spisRozmow: (stan: string, ile: number, epoka: string, widziane: string) =>
+    zapytanie<SpisRozmow>('GET', `/rozmowy/spis?${new URLSearchParams({ stan, ile: String(ile), epoka, widziane })}`),
+  /** Odpowiada, gdy zmieni się któraś rozmowa (inny `nr`), a bez zmian po 25 s. Tylko okno na tym komputerze. */
+  czekajNaRozmowy: (nr: string) => zapytanie<{ nr: string }>('GET', `/rozmowy/czekaj?od=${encodeURIComponent(nr)}`),
   trescRozmow: (ids: string[]) => zapytanie<TrescRozmow>('GET', `/rozmowy/tresc?${ids.map((id) => `id=${encodeURIComponent(id)}`).join('&')}`),
-  zapiszRozmowy: (rozmowy: RozmowaDoZapisu[]) => zapytanie<WynikZapisuRozmow>('POST', '/rozmowy', { rozmowy }),
+  zapiszRozmowy: (rozmowy: RozmowaDoZapisu[], epoka?: string) => zapytanie<WynikZapisuRozmow>('POST', '/rozmowy', { rozmowy, epoka }),
   usunRozmowe: (id: string) => zapytanie<{ ok: boolean }>('DELETE', `/rozmowy/${encodeURIComponent(id)}`),
-  /** Ustawienia › Profil: profil osoby zapisany na tym komputerze. */
+  /** Ustawienia › Konto: profil osoby zapisany na tym komputerze. */
   konto: () => zapytanie<KontoApi>('GET', '/dane/konto'),
   zapiszKonto: (k: Partial<KontoApi>) => zapytanie<KontoApi>('PUT', '/dane/konto', k),
   /** Wylogowuje konta AI na tym komputerze; pamięć i rozmowy zostają. */

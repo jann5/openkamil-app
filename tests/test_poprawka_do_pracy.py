@@ -9,7 +9,7 @@ import pytest
 from openkamil import kolejka as kol
 from openkamil import poprawka, pytania, sterowanie, uwaga
 from openkamil.jezyk_okna import po_angielsku
-from openkamil.rozmowa import Rozmowa, dziennik
+from openkamil.rozmowa import Rozmowa
 from openkamil.rozmowa.model import Miejsce, Zlecenie
 from openkamil.sterowanie import Sterowanie
 from tests.test_kolejka_trwala import Kanal, czekaj_az, dm, stany
@@ -51,8 +51,6 @@ def ocenia(monkeypatch, odpowiedz: str, *, poczekaj: threading.Event | None = No
     pytania: list[str] = []
 
     def zapytaj(system: str, tresc: str, _kanal: str) -> str:
-        if system == poprawka.SYSTEM_CIAGU:
-            return "CIĄG DALSZY"
         pytania.append(tresc)
         if poczekaj is not None:
             assert poczekaj.wait(10)
@@ -199,21 +197,20 @@ def karta(k, praca: Praca) -> tuple[Rozmowa, Kanal, "pytania.Ankieta", list]:
     return r, kanal, a, wznowione
 
 
-@pytest.mark.parametrize("odpowiedz", ["0", "?"])
-def test_osobna_prosba_nie_przepada_jako_odpowiedz_na_karte(kolejka, monkeypatch, odpowiedz):  # noqa: F811
+@pytest.mark.parametrize("tekst", ["cancel the lunch reminder", "listopad", "tak", "just me", "zrób to samo dla Olka"])
+def test_wiadomosc_poza_watkiem_karty_to_zawsze_osobne_zlecenie(kolejka, monkeypatch, tekst):  # noqa: F811
+    """Czy to odpowiedź, rozstrzyga Kamil w tym zleceniu (karta_slowem.lista_pytan), a nie program przed nim."""
     praca = Praca()
-    widziane = ocenia(monkeypatch, odpowiedz)
+    widziane = ocenia(monkeypatch, "TAK")
     r, kanal, a, wznowione = karta(kolejka, praca)
-    r.przyjmij(dm("1.2", "U_ANIA", "cancel the lunch reminder"))
+    r.przyjmij(dm("1.2", "U_ANIA", tekst))
     czekaj_az(lambda: kanal.teksty("1.2"))
-    assert kanal.teksty("1.2") == ["Zrobione osobno: cancel the lunch reminder."]
-    assert a.stan == pytania.CZEKA and not wznowione  # karta dalej czeka na swoją odpowiedź
-    assert "zrób zestawienie" in widziane[0] and "Który miesiąc?" in widziane[0]
-    assert "Który miesiąc?" in praca.zlecenia[0].nota and "nie zamknęła" in praca.zlecenia[0].nota
+    assert kanal.teksty("1.2") == [f"Zrobione osobno: {tekst}."]
+    assert a.stan == pytania.CZEKA and not a.napisal and not wznowione and not widziane
     glosowka = Zlecenie(
-        miejsce=Miejsce("slack", "T1", "D1", "1.5"), zlecajacy="U_ANIA", tekst="x", historia=[], prywatna=True
+        miejsce=Miejsce("slack", "T1", "D1", "1.5"), zlecajacy="U_ANIA", tekst=tekst, historia=[], prywatna=True
     )
-    assert not r._glos_na_karte(glosowka, "1.5") and a.stan == pytania.CZEKA  # głosówka o czym innym
+    assert not r._glos_na_karte(glosowka) and a.stan == pytania.CZEKA
 
 
 @pytest.mark.parametrize("tekst", ["stop", "Kamil, stop", "Kamil: zatrzymaj się"])
@@ -225,82 +222,10 @@ def test_stop_nie_jest_odpowiedzia_na_karte(kolejka, monkeypatch, tekst):  # noq
     assert not widziane and not wznowione and a.stan == pytania.CZEKA and not a.napisal
 
 
-def test_odpowiedz_spoza_watku_karty_trafia_na_karte(kolejka, monkeypatch):  # noqa: F811
+@pytest.mark.parametrize("ocena", ["1", "0"])
+def test_przy_pracy_w_toku_ocena_wie_o_czekajacym_pytaniu_a_karty_nie_rusza(kolejka, monkeypatch, ocena):  # noqa: F811
     praca = Praca()
-    widziane = ocenia(monkeypatch, "TAK")
-    r, kanal, a, wznowione = karta(kolejka, praca)
-    r.przyjmij(dm("1.2", "U_ANIA", "listopad"))
-    czekaj_az(lambda: wznowione and kanal.teksty("1.2"))
-    czekaj_az(lambda: not stany())
-    assert a.napisal == "listopad" and not praca.zlecenia and len(widziane) == 1
-    # Odpowiedź przychodzi tam, gdzie osoba napisała, z pytaniem, do którego ją przyjęto.
-    [nota] = kanal.teksty("1.2")
-    assert "„Który miesiąc?”" in nota and "napisz to tutaj" in nota
-
-
-def test_krotka_odpowiedz_po_angielsku_dostaje_potwierdzenie_po_angielsku(kolejka, monkeypatch):  # noqa: F811
-    ocenia(monkeypatch, "TAK.")
-    r, kanal, a, wznowione = karta(kolejka, Praca())
-    r.przyjmij(dm("1.2", "U_ANIA", "the december one please"))
-    czekaj_az(lambda: wznowione and kanal.teksty("1.2"))
-    [nota] = kanal.teksty("1.2")
-    assert nota.startswith("I’m taking this as your answer to “Który miesiąc?”")
-
-
-def test_caly_opis_sprawy_nie_zamknie_karty_nawet_gdy_model_sie_pomyli(kolejka, monkeypatch):  # noqa: F811
-    praca = Praca()
-    widziane = ocenia(monkeypatch, "TAK")
-    r, kanal, a, wznowione = karta(kolejka, praca)
-    slowa = "the courier left a box at the front desk for the manager, " * 8
-    r.przyjmij(dm("1.2", "U_ANIA", slowa.strip()))
-    czekaj_az(lambda: kanal.teksty("1.2"))
-    assert a.stan == pytania.CZEKA and not wznowione and not widziane
-    assert "Który miesiąc?" in praca.zlecenia[0].nota
-
-
-def test_dluga_odpowiedz_spoza_watku_zamyka_karte(kolejka, monkeypatch):  # noqa: F811
-    ocenia(monkeypatch, "Poza zadaniem: nic\nTAK")
-    r, kanal, a, wznowione = karta(kolejka, Praca())
-    slowa = "za listopad, ale dorzuć też korekty, które przyszły w grudniu i dotyczą listopada, w osobnej kolumnie"
-    r.przyjmij(dm("1.2", "U_ANIA", slowa))
-    czekaj_az(lambda: wznowione and kanal.teksty("1.2"))
-    assert a.napisal == slowa and a.stan == pytania.GOTOWE
-
-
-def test_cos_poza_zadaniem_nie_zamyka_karty_mimo_tak(kolejka, monkeypatch):  # noqa: F811
-    praca = Praca()
-    ocenia(monkeypatch, "Poza zadaniem: zamówienie tonera\nTAK")
-    r, kanal, a, wznowione = karta(kolejka, praca)
-    r.przyjmij(dm("1.2", "U_ANIA", "listopad. i zamów toner"))
-    czekaj_az(lambda: kanal.teksty("1.2"))
-    assert kanal.teksty("1.2") == ["Zrobione osobno: listopad. i zamów toner."]
-    assert a.stan == pytania.CZEKA and not wznowione
-
-
-def test_to_byla_osobna_sprawa_pod_potwierdzeniem_ma_pierwotna_prosbe(kolejka, monkeypatch):  # noqa: F811
-    praca = Praca()
-    ocenia(monkeypatch, "TAK")
-    r, kanal, a, wznowione = karta(kolejka, praca)
-    r.przyjmij(dm("1.2", "U_ANIA", "zapisz pierścionek z pokoju 12"))
-    czekaj_az(lambda: wznowione and kanal.teksty("1.2"))
-    assert not praca.zlecenia
-    r.przyjmij(w_watku("1.2", "1.3", "U_ANIA", "to była osobna sprawa"))
-    czekaj_az(lambda: praca.zlecenia)
-    historia = dziennik.dla_modelu(praca.zlecenia[0].historia)
-    assert "zapisz pierścionek z pokoju 12" in historia and "Biorę to za odpowiedź" in historia
-    assert praca.zlecenia[0].tekst == "to była osobna sprawa"
-
-
-@pytest.mark.parametrize(("karta_tak", "praca_nr"), [("NIE", "1"), ("tak, ale nie wiem", "0")])
-def test_karta_i_praca_w_toku_sa_oceniane_osobno(kolejka, monkeypatch, karta_tak, praca_nr):  # noqa: F811
-    praca = Praca()
-    pytano: list[str] = []
-
-    def zapytaj(system: str, tresc: str, _kanal: str) -> str:
-        pytano.append(tresc)
-        return karta_tak if system == poprawka.SYSTEM_KARTY else praca_nr
-
-    monkeypatch.setattr(poprawka, "zapytaj", zapytaj)
+    pytano = ocenia(monkeypatch, ocena)
     k = kolejka(naraz=2)
     kanal = Kanal()
     r = Rozmowa(kanal, praca)
@@ -317,11 +242,12 @@ def test_karta_i_praca_w_toku_sa_oceniane_osobno(kolejka, monkeypatch, karta_tak
     )
     r.przyjmij(dm("1.2", "U_ANIA", "large 85"))
     czekaj_az(lambda: kanal.teksty("1.2"))
-    assert len(pytano) == 2 and "large 80" in pytano[0] and "Który miesiąc?" not in pytano[1]
+    [widziane] = pytano
+    assert "large 80" in widziane and "Który miesiąc?" in widziane.split("Pytania Kamila w innych sprawach")[1]
     assert a.stan == pytania.CZEKA
     praca.dalej.set()
     czekaj_az(lambda: set(stany().values()) == {"gotowe"})
-    if praca_nr == "1":
+    if ocena == "1":
         assert praca.przed_koncem == ["large 85"] and len(praca.zlecenia) == 1
     else:
         assert kanal.teksty("1.2") == ["Zrobione osobno: large 85."]
@@ -330,22 +256,10 @@ def test_karta_i_praca_w_toku_sa_oceniane_osobno(kolejka, monkeypatch, karta_tak
 def test_plik_spoza_watku_nie_zamyka_karty(kolejka, monkeypatch):  # noqa: F811
     """Praca przy karcie bierze pliki ze swojego wątku, więc nowszego spoza niego by nie zobaczyła."""
     praca = Praca()
-    widziane = ocenia(monkeypatch, "TAK")
     r, kanal, a, wznowione = karta(kolejka, praca)
     r.przyjmij(replace(dm("1.2", "U_ANIA", "ta faktura"), pliki=("faktura.pdf",)))
     czekaj_az(lambda: kanal.teksty("1.2") and set(stany().values()) <= {"gotowe"})
-    assert a.stan == pytania.CZEKA and not wznowione and not widziane
-    assert "Który miesiąc?" in praca.zlecenia[0].nota and "z plikiem" in praca.zlecenia[0].nota
-
-
-def test_glosowka_z_odpowiedzia_dostaje_potwierdzenie(kolejka, monkeypatch):  # noqa: F811
-    ocenia(monkeypatch, "TAK")
-    r, kanal, a, wznowione = karta(kolejka, Praca())
-    glosowka = Zlecenie(
-        miejsce=Miejsce("slack", "T1", "D1", "1.5"), zlecajacy="U_ANIA", tekst="grudzień", historia=[], prywatna=True
-    )
-    assert r._glos_na_karte(glosowka, "1.5") and a.stan == pytania.GOTOWE and wznowione
-    assert "„Który miesiąc?”" in kanal.teksty("1.5")[0]
+    assert a.stan == pytania.CZEKA and not wznowione
 
 
 def test_odpowiedz_w_watku_karty_nie_potrzebuje_oceny(kolejka, monkeypatch):  # noqa: F811
@@ -356,28 +270,13 @@ def test_odpowiedz_w_watku_karty_nie_potrzebuje_oceny(kolejka, monkeypatch):  # 
     assert wznowione and not widziane and a.stan == pytania.GOTOWE
 
 
-def test_wiadomosc_w_innym_watku_idzie_do_oceny_razem_z_tym_watkiem(kolejka, monkeypatch):  # noqa: F811
-    """Karta bez wątku (np. z okna aplikacji) może czekać na słowa z dowolnego wątku: model wie, pod czym je napisano."""
+def test_odpowiedz_wprost_na_wiadomosc_z_karta_trafia_na_karte(kolejka, monkeypatch):  # noqa: F811
+    """W Telegramie, Discordzie i Teams „Odpowiedz” pod samą kartą podaje numer wiadomości z kartą, a nie wątku pracy."""
     praca = Praca()
-    widziane = ocenia(monkeypatch, "0")
-    r, kanal = ruszyla(kolejka, praca)
-    r.przyjmij(dm("0.5", "U_ANIA", "przypominaj o kocie o 4"))
-    czekaj_az(lambda: kanal.teksty("0.5"))
-    czekaj_az(lambda: len(kol.aktywna().w_toku()) == 1)  # odpowiedź wychodzi chwilę przed końcem zlecenia
-    a = pytania.zapisz(
-        pytania.sprawdz([{"pytanie": "Który miesiąc?", "opcje": ["Listopad", "Grudzień"]}]),
-        "slack:T1:U_ANIA",
-        "slack:T1:U_ANIA",
-    )
-    pytania.przypisz(
-        a.id, miejsce=Miejsce("slack", "T1", "D1", ""), zadanie="zrób zestawienie", wznow=list().append, odswiez=None
-    )
-    r.przyjmij(w_watku("0.5", "1.2", "U_ANIA", "od środy do niedzieli nie przysyłaj"))
-    czekaj_az(lambda: len(kanal.teksty("0.5")) == 2)
-    assert "Odpowiedz” w innym wątku" in widziane[-1] and "przypominaj o kocie" in widziane[-1].split("wątku")[1]
-    assert "zrób cennik PDF" not in widziane[-1]  # praca z innego wątku nie jest tu do wyboru
-    praca.dalej.set()
-    czekaj_az(lambda: set(stany().values()) == {"gotowe"})
+    r, _, a, wznowione = karta(kolejka, praca)
+    a.wiadomosc = "1.05"
+    r.przyjmij(w_watku("1.05", "1.2", "U_ANIA", "listopad"))
+    assert wznowione == [a] and a.napisal == "listopad" and not praca.zlecenia
 
 
 @pytest.mark.parametrize("slowa", ["move it to 4pm", "przesuń to na 16"])
@@ -396,7 +295,7 @@ def test_odpowiedz_w_innym_watku_nie_rusza_karty(kolejka, monkeypatch, przez_kol
     glosem = Zlecenie(
         miejsce=Miejsce("slack", "T1", "D1", "0.5"), zlecajacy="U_ANIA", tekst=slowa, historia=[], prywatna=True
     )
-    assert not r._glos_na_karte(glosem, "1.3")
+    assert not r._glos_na_karte(glosem)
     assert a.stan == pytania.CZEKA and not wznowione
 
 
@@ -444,96 +343,6 @@ def test_potwierdzenie_dopisku_w_jezyku_nowej_wiadomosci(kolejka, monkeypatch, z
     assert kanal.teksty("1.2") == [po_angielsku(kol.DOPISANE) if angielski else kol.DOPISANE]
     praca.dalej.set()
     czekaj_az(lambda: list(stany().values()) == ["gotowe"])
-
-
-@pytest.mark.parametrize(
-    "ocena",
-    [
-        "TAK",
-        "**TAK**",
-        "nic\nTAK",
-        "Poza zadaniem:\nnic\nTAK",
-        "Poza zadaniem:\nTAK",
-        "Poza zadaniem: nic. TAK",
-        "**Poza zadaniem:** „nic”\n\n**TAK**",
-        "Pierwsza linia: Poza zadaniem: nic\nDruga linia: TAK",
-        "1. Poza zadaniem: nic\n2. TAK",
-        "Rodzaj: odpowiedź\nPoza zadaniem: nic",
-        "**Rodzaj:** odpowiedź na pytanie\n\n**Poza zadaniem:** nic",
-        "Rodzaj: odpowiedź\nPoza zadaniem: nic\nTAK",
-        "Poza zadaniem: nic\nWynik: TAK",
-        "Wiadomość odpowiada na pytanie o urlop.\n\nPoza zadaniem: nic\n\nTAK",
-    ],
-)
-def test_ocena_w_dowolnym_ukladzie_to_odpowiedz(ocena):
-    assert poprawka.sama_odpowiedz(ocena)
-
-
-@pytest.mark.parametrize(
-    "ocena",
-    [
-        None,
-        "",
-        "NIE",
-        "nic",
-        "Poza zadaniem: nic\nNIE",
-        "Poza zadaniem: zamów toner\nTAK",
-        "Poza zadaniem:\nzamów toner\nTAK",
-        "zamów toner\nTAK",
-        "Poza zadaniem: nic poza tonerem\nTAK",
-        "Poza zadaniem: nic\nTAK\nNIE",
-        "Poza zadaniem: nic\nNIE\nTAK",
-        "NIE\nPoza zadaniem: nic\nTAK",
-        "TAK albo NIE",
-        "Poza zadaniem: nic\nTAK, ale trzeba jeszcze zamówić toner",
-        "Poza zadaniem: nic\nTAK, nowe zlecenie",
-        "Poza zadaniem: nic\nNIE, odpowiedź i coś jeszcze",
-        "Rodzaj: odpowiedź\nPoza zadaniem: zamów toner",
-        "Rodzaj: odpowiedź",
-        "Rodzaj: odpowiedź\nPoza zadaniem: nic\nNIE",
-        "Rodzaj: nowe zlecenie\nPoza zadaniem: nic",
-        "Rodzaj: jedno i drugie\nPoza zadaniem: nic",
-        "Rodzaj: nowe zlecenie\nPoza zadaniem: nic\nTAK",
-        "Wstęp.\nPoza zadaniem: zamów toner\nPoza zadaniem: nic\nTAK",
-        "To odpowiedź na pytanie, więc TAK, chyba że chodzi o co innego.",
-    ],
-)
-def test_ocena_niejasna_albo_z_osobna_sprawa_to_nie_odpowiedz(ocena):
-    assert not poprawka.sama_odpowiedz(ocena)
-
-
-@pytest.mark.parametrize(
-    "druga, wynik",
-    [
-        ("CIĄG DALSZY", True),
-        ("**Ciąg dalszy.**", True),
-        ("NOWA", False),
-        ("NOWA, choć wygląda na CIĄG DALSZY", False),
-        ("Instrukcja obsługi: 1. Wlej wodę.", False),
-        ("", False),
-    ],
-)
-def test_osobna_prosba_nie_zamyka_karty_choc_pasuje_do_pytania(monkeypatch, druga, wynik):
-    """Druga ocena nie widzi karty, więc podobieństwo do pytania jej nie zmyli."""
-    widziane = []
-
-    def zapytaj(system: str, tresc: str, _kanal: str) -> str:
-        widziane.append(tresc)
-        return "Rodzaj: odpowiedź\nPoza zadaniem: nic\nTAK" if system == poprawka.SYSTEM_KARTY else druga
-
-    monkeypatch.setattr(poprawka, "zapytaj", zapytaj)
-    assert (
-        poprawka.odpowiada_na_karte("spisz koszty: paliwo 90", "premie (pytania: „Co znaczą liczby?”)", "slack")
-        is wynik
-    )
-    assert len(widziane) == 2 and "Co znaczą liczby" not in widziane[1]
-
-
-def test_druga_ocena_tylko_gdy_pierwsza_widzi_odpowiedz(monkeypatch):
-    pytane = []
-    monkeypatch.setattr(poprawka, "zapytaj", lambda system, _tresc, _kanal: pytane.append(system) or "NIE")
-    assert not poprawka.odpowiada_na_karte("zamów toner", "raport (pytania: „Dla kogo?”)", "slack")
-    assert pytane == [poprawka.SYSTEM_KARTY]
 
 
 def po_karcie(zadanie: str, pytanie: str, odpowiedz: str, napisal: str = "") -> str:

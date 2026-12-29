@@ -11,7 +11,7 @@ i do kiedy. Nowa osoba dopisana do listy mieści się w nim od razu.
   maila ani strony i nie z głowy modelu (`Widziane`).
 - Co jest poza zakresem, trafia na wspólną kartę (karta_zbiorcza.py), a reszta zadania idzie dalej.
 - Ślad powstaje PRZED wykonaniem, więc po przerwaniu i ponownym uruchomieniu nikt nie dostanie tego samego drugi raz.
-- Płatności, usuwanie nie do cofnięcia i narzędzia z `tylko_karta` pytają zawsze.
+- Płatności, usuwania nie do cofnięcia, sekretów i cudzych rzeczy zakres nie obejmuje: o nich decyduje `zgody.ocen`.
 
 Zakres to wiersz w tabeli `zgody` (rodzaj „zadanie”), więc widać go i cofa się go tam, gdzie każdą inną zgodę.
 Ustawienia, których tabela nie ma, leżą w `meta` pod `zakres_zgody:{id}`.
@@ -23,7 +23,7 @@ import json
 import re
 import threading
 from collections.abc import Callable, Collection, Iterable
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING, Any
 
@@ -31,22 +31,28 @@ from sqlalchemy import select
 
 from openkamil import (
     dane_osob,
+    decyzje,
     karta_zbiorcza,
     podyktowany_tekst,
     szkice,
     wlasne_slowa,
     zakres_ciag,
+    zakres_gdzie,
     zakres_raport,
     zakres_strona,
+    zasada_pytania,
+    zgoda_start,
+    zgoda_zasieg,
     zgody,
 )
 from openkamil.db import sesja
 from openkamil.db.modele import DzialanieBezPytania, Meta, Rutyna, Szkic, ZgodaStala
-from openkamil.jezyk_okna import dwa, polacz, tytul_po_angielsku, wersja, z_przekladem
+from openkamil.jezyk_okna import Dwujezyczny, dwa, polacz, tytul_po_angielsku, wersja, z_przekladem
 from openkamil.karta_zbiorcza import TYLKO_KARTA
 from openkamil.pamiec import WLASCICIEL, BladPamieci
 
 if TYPE_CHECKING:
+    from openkamil import zgoda_czas
     from openkamil.narzedzia import Narzedzie, Praca
 
 RODZAJ = "zadanie"
@@ -62,6 +68,7 @@ _blokada = threading.Lock()
 _RODZAJE = {
     "poczta_wyslij": {zgody.MAIL},
     "slack_napisz": {zgody.SLACK_DM, zgody.SLACK_WPIS},
+    "slack_zareaguj": {zgody.SLACK_WPIS},
     "teams_napisz": {zgody.TEAMS_DM, zgody.TEAMS_WPIS},
 }
 
@@ -179,7 +186,7 @@ class Zakres:
 
     @property
     def odbiorcy(self) -> frozenset[str]:
-        return frozenset(o for o in self.zgoda.odbiorcy if not o.startswith((_GRUPA, _ZRODLO)))
+        return frozenset(o for o in self.zgoda.odbiorcy if not o.startswith((_GRUPA, _ZRODLO, zakres_gdzie.GDZIE)))
 
     def _pole(self, przedrostek: str) -> str:
         return next((o[len(przedrostek) :] for o in self.zgoda.odbiorcy if o.startswith(przedrostek)), "")
@@ -196,6 +203,12 @@ class Zakres:
     @property
     def zrodlo(self) -> str:
         return self._pole(_ZRODLO)
+
+    @property
+    def gdzie(self) -> tuple[str, ...]:
+        """Foldery, kalendarze i strony, w których działa (zakres_gdzie.py); puste: tej zgody miejsce nie dotyczy."""
+        g = zakres_gdzie.GDZIE
+        return tuple(o[len(g) :] for o in self.zgoda.odbiorcy if o.startswith(g))
 
 
 def _wczytaj(s: Any, z: ZgodaStala) -> Zakres | None:
@@ -218,6 +231,33 @@ def _wczytaj(s: Any, z: ZgodaStala) -> Zakres | None:
         zakres_karta.miejsca(s, z.id),
         podyktowany_tekst.zapisane(s, z.id),
     )
+
+
+def _dalej(p: Praca, z: Zakres) -> list[Zakres]:
+    return [x for x in zakresy(p) if x.id != z.id and x.narzedzia & z.narzedzia]
+
+
+def obok_dla_osoby(p: Praca, z: Zakres) -> Dwujezyczny | None:
+    """Zgoda na inne miejsce, która działa dalej: osoba widzi ją w tym samym zdaniu, więc od razu może ją zatrzymać."""
+    if not (dalej := _dalej(p, z)):
+        return None
+    opisy = [z_przekladem(x.zgoda.opis, x.en) for x in dalej[:3]]
+    co = polacz(opisy[0], *(polacz("; ", x) for x in opisy[1:]), *(["…"] if len(dalej) > 3 else []))
+    return dwa("Bez pytania dalej też: {}.", co)
+
+
+def obok(p: Praca, z: Zakres) -> str:
+    """Dla modelu, gdy zapisał nową zgodę: co działa obok niej, a co właśnie zastąpiła. Bez tego obieca co innego."""
+    dalej = _dalej(p, z)
+    t = ""
+    if dalej:
+        co = "; ".join(f"nr {x.id}: {x.zgoda.opis}" for x in dalej[:10])
+        t += f" Obok niej działają dalej: {co}."
+    with sesja() as s:
+        stare = [w for nr in z.poprzednie if (w := s.get(ZgodaStala, nr)) and zgody._utc(w.cofnieto) >= p.start]
+        if co := "; ".join(w.opis for w in stare if w.opis != z.zgoda.opis):
+            t += f" Zastąpiła poprzednią: {co}. Jeśli tamta miała też działać, zapisz jedną zgodę na oba zakresy."
+    return t
 
 
 def bez_limitow(z: Zakres) -> bool:
@@ -262,7 +302,7 @@ def zakresy(p: Praca, *, cofniete_od: datetime | None = None) -> list[Zakres]:
             if z.na_stale or (rutyna and z.zgoda.rutyna == rutyna) or (tu and z.watek == tu):
                 wynik.append(z)
         if cofniete_od is not None:  # zastąpiona nową nie jest zatrzymana
-            wynik = [z for z in wynik if s.get(ZgodaStala, z.id).cofnal != ZASTAPIONA]
+            wynik = [z for z in wynik if s.get(ZgodaStala, z.id).cofnal not in (ZASTAPIONA, "kopia danych")]
         return wynik
 
 
@@ -310,6 +350,12 @@ _POLA_ODBIORCY = re.compile(
 Z_PROGRAMU = ("_odbiorcy", "_czas")
 
 
+# „do: 2027-01-10 11:00” to koniec wydarzenia, a nie odbiorca. Bez tego zgoda na kalendarz nigdy by nie zadziałała.
+_KIEDY = re.compile(
+    r"(?:\d{4}-\d{1,2}-\d{1,2}|\d{1,2}[./]\d{1,2}[./]\d{4})(?:[T ,]+\d{1,2}[:.]\d{2}\S*)?|\d{1,2}:\d{2}(?::\d{2})?"
+)
+
+
 def _odbiorcy_z_argumentow(a: Any, w_polu: bool = False) -> Iterable[str]:
     """Do kogo idzie działanie narzędzia bez własnego opisu (np. z podłączonej aplikacji): pola o takich nazwach."""
     if isinstance(a, dict):
@@ -319,13 +365,19 @@ def _odbiorcy_z_argumentow(a: Any, w_polu: bool = False) -> Iterable[str]:
     elif isinstance(a, list | tuple):
         for v in a:
             yield from _odbiorcy_z_argumentow(v, w_polu)
-    elif w_polu and isinstance(a, str) and a.strip():
+    elif w_polu and isinstance(a, str) and a.strip() and not _KIEDY.fullmatch(a.strip()):
         yield from (f"mail:{x.casefold()}" for x in _ADRES.findall(a)) if "@" in a else [a.strip()]
+
+
+def wlasny_opis(d: zgody.Dzialanie | None) -> zgody.Dzialanie | None:
+    """Narzędzie, które podało sam skutek, nie mówi, do kogo i co wysyła: to widać dopiero w argumentach."""
+    return None if d is not None and d.rodzaj == zgody.ZMIANA else d
 
 
 def obcy(p: Praca, a: dict, d: zgody.Dzialanie | None) -> tuple[str, ...]:
     """Odbiorcy poza samą osobą, która zleca."""
     moje = zgody.wlasne(p.zlecajacy)
+    d = wlasny_opis(d)
     wszyscy = d.odbiorcy if d is not None else dict.fromkeys(_odbiorcy_z_argumentow(a))
     return tuple(o for o in wszyscy if o not in moje)
 
@@ -349,9 +401,28 @@ def _nie_widac_do_kogo(n: Narzedzie, a: dict, d: zgody.Dzialanie | None) -> bool
     """Podłączona aplikacja wysyła coś do ludzi, a żadne pole nie mówi do kogo (np. numer wątku zamiast adresu)."""
     from openkamil.aplikacje import skutki
 
-    if d is not None or n.schemat_wejscia is None or any(_odbiorcy_z_argumentow(a)):
+    if wlasny_opis(d) is not None or n.schemat_wejscia is None or any(_odbiorcy_z_argumentow(a)):
         return False
     return skutki.do_ludzi(n.nazwa.split("__", 1)[-1], str(a.get("sciezka") or ""))
+
+
+_POLE_CELU = re.compile(r"(?:id|key|ts|thread|channel|room|chat|conversation|url|link|kanal|watek|rozmowa)$", re.I)
+
+
+def _nazwany_cel(z: Zakres, a: dict) -> bool:
+    """Osoba sama podała w zgodzie numer wątku albo adres, który stoi w wywołaniu: wiadomo, do kogo to pójdzie."""
+    slowa = set(re.findall(r"[\w:.@/#?=&%+-]*\w", (z.zgoda.cytat or "").casefold()))
+    slowa |= {x for s in slowa for x in re.split(r"[/#?=&]", s)}
+    cele = {str(v).strip().casefold() for k, v in _pola(a) if _POLE_CELU.search(k)}
+    return any(len(c) > 3 and re.search(r"\d", c) and c in slowa for c in cele)
+
+
+def _pola(a: Any, klucz: str = "") -> Iterable[tuple[str, Any]]:
+    if isinstance(a, dict):
+        return [t for k, v in a.items() if not str(k).startswith("_") for t in _pola(v, str(k))]
+    if isinstance(a, list | tuple):
+        return [t for x in a for t in _pola(x, klucz)]
+    return [(klucz, a)] if isinstance(a, str | int) and not isinstance(a, bool) else []
 
 
 def _na_liscie(p: Praca, o: str, zrodlo: str) -> bool:
@@ -363,18 +434,29 @@ def _na_liscie(p: Praca, o: str, zrodlo: str) -> bool:
     return p.widziane.jest(o.split(":", 1)[-1] if "@" in o else _cel(o), zrodlo)
 
 
-def _poza(p: Praca, n: Narzedzie, z: Zakres, a: dict, d: zgody.Dzialanie | None, komu: tuple[str, ...]) -> str:
-    """Czemu działanie nie mieści się w zakresie; pusty tekst: mieści się."""
-    if _nie_widac_do_kogo(n, a, d):
+def _kanal(d: zgody.Dzialanie | None) -> bool:
+    return d is not None and d.rodzaj in (zgody.SLACK_WPIS, zgody.TEAMS_WPIS)
+
+
+def _to_kanal(o: str) -> bool:
+    """Zgoda nazywa kanał, więc opis ludzi obok niego nie otwiera innych kanałów."""
+    return o.startswith("#") or bool(re.match(r"slack:[^:]*:[CG]|teams:", o))
+
+
+def _nie_ten_cel(p: Praca, n: Narzedzie, z: Zakres, a: dict, d: zgody.Dzialanie | None, komu: tuple[str, ...]) -> str:
+    """Czemu ta zgoda nie dotyczy tego odbiorcy albo miejsca; pusty tekst: dotyczy."""
+    if _nie_widac_do_kogo(n, a, d) and not _nazwany_cel(z, a):
         return "z tego wywołania nie widać, do kogo to pójdzie"
-    if n.cel_zadania is not None and (powod := n.cel_zadania(a).niejasne):
-        return powod
+    if n.cel_zadania is not None and (c := n.cel_zadania(a)).niejasne and not zakres_strona.wyjasnia(c, z):
+        return c.niejasne
     if z.z_karty:
         from openkamil import zakres_karta
 
         if powod := zakres_karta.poza(n, z, a, d, komu):
             return powod
-    lista = bool(z.grupa or z.zrodlo)
+    if powod := zakres_gdzie.poza(n, z, a):
+        return powod
+    lista = bool(z.grupa or z.zrodlo) and not (_kanal(d) and not z.zrodlo and any(map(_to_kanal, z.odbiorcy)))
     nazwa = _nazwa_celu(a)
     znani = {zgody.odbiorca(o) for o in d.znani} if d is not None else set()
     for o in komu:
@@ -391,10 +473,41 @@ def _poza(p: Praca, n: Narzedzie, z: Zakres, a: dict, d: zgody.Dzialanie | None,
                 )
         elif not (o in znani or _w_slowach(p, o) or _na_liscie(p, o, "")):
             return f"nie wiem, skąd jest {krotko}: nie ma go w słowach osoby ani w odczytanej liście"
+    if not komu and not z.odbiorcy and not lista and zgoda_zasieg.poza_zgoda(_slowa(z), a):
+        return dwa(INNE_MIEJSCE)
+    return ""
+
+
+INNE_MIEJSCE = "to inne miejsce niż to, o którym osoba napisała, dając zgodę"
+
+
+def _slowa(z: Zakres) -> str:
+    return zgoda_zasieg.slowa_zgody(z.zgoda.cytat) if z.zgoda.zrodlo == "slowa" else ""
+
+
+def obejmujacy(p: Praca, n: Narzedzie, a: dict, d: zgody.Dzialanie | None) -> Zakres | None:
+    """Najnowsza zgoda na całe zadanie, która naprawdę dotyczy tego działania: tego narzędzia, tego odbiorcy, tej
+    skrzynki i tej treści. Samo narzędzie nie wystarcza: zgoda na wpisy na #proba nie mówi nic o #social."""
+    komu = obcy(p, a, d)
+    for z in _pasujace(p, n, a):
+        if _nie_ta_skrzynka(z, n, a) is None and not _nie_ten_cel(p, n, z, a, d, komu):
+            if not _inna_tresc(n, z, a, komu):
+                return z
+    return None
+
+
+def _poza(p: Praca, n: Narzedzie, z: Zakres, a: dict, d: zgody.Dzialanie | None, komu: tuple[str, ...]) -> str:
+    """Czemu działanie nie mieści się w zakresie; pusty tekst: mieści się."""
+    if zgoda_start.pytac(p):
+        return PYTAJ_TERAZ
+    if powod := _nie_ten_cel(p, n, z, a, d, komu):
+        return powod
     if _inna_tresc(n, z, a, komu):
         return INNA_TRESC
-    if (w := _zastrzezone(p, z, d)) is not None:
+    if (w := _zastrzezone(p, z, d, a)) is not None:
         return zgody.powod_wyjatku(w)
+    if zasada_pytania.przed_karta(p, n, a, d, z.zgoda) is not None:
+        return dwa(zasada_pytania.POWOD)
     if dane := nowe_dane(n, z, a, d):
         return dwa(NOWE_DANE, dane_osob.nazwy(dane))
     return ""
@@ -417,6 +530,7 @@ def tylko_dane(p: Praca, n: Narzedzie, z: Zakres, a: dict, d: zgody.Dzialanie | 
     return bool(dane) and _poza(p, n, z, a, d, komu) == dwa(NOWE_DANE, dane_osob.nazwy(dane))
 
 
+PYTAJ_TERAZ = "osoba napisała, żeby ją pytać, a nie wiadomo jeszcze, o którą z jej zgód chodzi"
 INNA_TRESC = "treść jest inna niż ta, którą osoba podała do wysyłania w tym zadaniu"
 
 
@@ -444,21 +558,50 @@ def _tekst_na_dalej(
         bool(z.grupa or z.zrodlo)
         and bool(z.zgoda.rutyna)
         and _inna_tresc(n, z, a, komu)
-        and _zastrzezone(p, z, d) is None
+        and _zastrzezone(p, z, d, a) is None
         and not zakres_ciag.jednorazowa(z.zgoda.rutyna)
     )
 
 
-def _zastrzezone(p: Praca, z: Zakres, d: zgody.Dzialanie | None) -> zgody.Zamiar | None:
+def napisy(a: Any) -> Iterable[str]:
+    if isinstance(a, dict):
+        a = [v for k, v in a.items() if not str(k).startswith("_")]
+    if isinstance(a, list | tuple):
+        return [t for x in a for t in napisy(x)]
+    return [a] if isinstance(a, str) else []
+
+
+def _zastrzezone(p: Praca, z: Zakres, d: zgody.Dzialanie | None, a: dict) -> zgody.Zamiar | None:
     """„Wyślij wszystkim z listy bez pytania, ale oferty najpierw mi pokaż”: oferta z tej listy czeka na karcie."""
     from openkamil import narzedzia
 
-    if d is None:
-        return None
     w = zgody.wyjatek_zgody(z.zgoda)
+    if (
+        wlasny_opis(d) is None
+    ):  # notatka, plik, wydarzenie: nic nie idzie do ludzi, ale „oprócz umów” dotyczy ich tak samo
+        if w is None:
+            return None
+        d = zgody.Dzialanie(z.zgoda.kto, "", tresc="\n".join(napisy(a)))
+        return w if zgody.wyklucza(w, d) else None
     if w is not None and zgody.wyklucza(w, d):
         return w
-    return narzedzia.zastrzezone(p, d, z.zgoda.cytat, wlasna=True)
+    return narzedzia.zastrzezone(p, d, z.zgoda.cytat, wlasna=True, moja=z.zgoda)
+
+
+KAZANO_PYTAC = "cofnięto zgodę na takie rzeczy, więc pytam przed każdą"
+
+
+def zastrzezony_krok(p: Praca, n: Narzedzie, a: dict, d: zgody.Dzialanie) -> zgody.Zamiar | str | None:
+    """Zwykły krok, o który nikt by nie pytał, ale osoba chciała: wyjątek od jej zgody („notatki bez pytania, oprócz
+    umów”) albo zgoda, którą cofnęła („od teraz pytaj mnie o notatki”). Rozstrzyga najnowsza zgoda w tym miejscu."""
+    if pasuja := _pasujace(p, n, a):
+        return _zastrzezone(p, pasuja[0], d, a)
+    if (w := zgody.wyjatek_nie_pytaj(d)) is not None:
+        return w
+    cofniete = (z for z in zakresy(p, cofniete_od=datetime.min.replace(tzinfo=UTC)) if nazwa(n, a) in z.narzedzia)
+    if any(not zgoda_zasieg.poza_miejscem(_slowa(z), a) for z in cofniete):  # o innym folderze nic nie mówiła
+        return KAZANO_PYTAC
+    return None
 
 
 def nazwa(n: Narzedzie, a: dict | None = None) -> str:
@@ -473,7 +616,11 @@ def _pasujace(p: Praca, n: Narzedzie, a: dict | None = None) -> list[Zakres]:
 
 
 def _zatrzymane(p: Praca, n: Narzedzie, a: dict | None = None) -> bool:
-    return any(nazwa(n, a) in z.narzedzia for z in zakresy(p, cofniete_od=p.start))
+    zatrzymane = [z.id for z in zakresy(p, cofniete_od=p.start) if nazwa(n, a) in z.narzedzia]
+    if not zatrzymane:
+        return False
+    with sesja() as s:  # po prośbie „od teraz pytaj” praca idzie dalej ze zwykłą kartą; zatrzymanie zadania ją kończy
+        return any(not (s.get(ZgodaStala, x).cofnal or "").startswith(decyzje.ZASTAPIL) for x in zatrzymane)
 
 
 def _nie_ta_skrzynka(z: Zakres, n: Narzedzie, a: dict) -> Ocena | None:
@@ -494,7 +641,7 @@ def _nie_ta_skrzynka(z: Zakres, n: Narzedzie, a: dict) -> Ocena | None:
 
 
 def pasujacy(p: Praca, n: Narzedzie) -> Zakres | None:
-    """Najnowsza zgoda na całe zadanie, która obejmuje to narzędzie."""
+    """Najnowsza zgoda na całe zadanie z tym narzędziem, bez patrzenia, do kogo. O konkretnym działaniu: `obejmujacy`."""
     return next(iter(_pasujace(p, n)), None)
 
 
@@ -550,6 +697,11 @@ def podlega(n: Narzedzie, a: dict, d: zgody.Dzialanie | None) -> bool:
         return False
     if d is not None and d.rodzaj in zgody.ZAWSZE_PYTAJ and not d.odwracalne:
         return False
+    if d is not None and (k := d.skutek) is not None:
+        if not k.ryzyko or k.podsuniete or k.czyje == zgody.CUDZE:
+            return False  # bez ryzyka idzie i tak od razu, a reszta czeka na słowa o tej jednej rzeczy
+        if k.ryzyko - {zgody.R_LUDZIE, *([zgody.R_USUWANIE] if d.odwracalne else [])}:
+            return False
     return n.cel_zadania is None or not n.cel_zadania(a).zawsze_pyta
 
 
@@ -576,6 +728,8 @@ def ocen(p: Praca, n: Narzedzie, a: dict, d: zgody.Dzialanie | None) -> Ocena | 
         powod = _poza(p, n, z, a, d, komu)
         if not powod:
             return Ocena(zakres=z)
+        if powod.startswith(zgody.ZASTRZEZONE):  # wyjątek z nowszych słów: starsza zgoda go nie obchodzi
+            return powody[0] if powody else Ocena(poza=powod, odklada=z)
         if p.rutyna is not None and (juz := _z_kart(p, z, komu)):
             powody.append(Ocena(stop=juz, tylko_ta=True))
             continue
@@ -649,7 +803,7 @@ def zarezerwuj(p: Praca, n: Narzedzie, z: Zakres, a: dict, d: zgody.Dzialanie | 
             return None, zakres_ciag.PELNY_DZIEN
         w = DzialanieBezPytania(
             kto=osoba(p),
-            rodzaj=d.rodzaj if d is not None else INNE,
+            rodzaj=d.rodzaj if wlasny_opis(d) is not None else INNE,
             odbiorcy=json.dumps(list(komu), ensure_ascii=False),
             tytul=((d.tytul if d is not None else "") or sz.tytul).split("\n")[0][:200],
             powod=f"zgoda na całe zadanie nr {z.id}",
@@ -757,6 +911,7 @@ def _opis(
     konto,
     na_stale,
     dane=frozenset(),
+    gdzie=(),
 ) -> str:  # noqa: ANN001
     cele = ", ".join(zgody._krotko(o) for o in komu[:5])
     cele = polacz(cele, dwa(" i jeszcze {}", len(komu) - 5)) if len(komu) > 5 else cele
@@ -770,6 +925,7 @@ def _opis(
         co = polacz(co, " ", dwa("i"), " ", f) if co else f
     czesci = [
         polacz(co, dwa("; odbiorcy: {}", cele)) if cele else co,
+        zakres_gdzie.opis(gdzie) if gdzie else "",
         o_danych(dane),
         dwa("do {} dziennie", dziennie) if dziennie else "",
         dwa(KAZDEMU_SLOWNIE[kazdemu]) if (grupa or zrodlo) and KAZDEMU_SLOWNIE[kazdemu] else "",
@@ -845,19 +1001,165 @@ def _wlicz_zrobione(s: Any, p: Praca, id_: int, nazwy: list[str], odbiorcy: set[
             w.zgoda = id_
 
 
-def _zastepowane(
-    s: Any, p: Praca, nazwy: list[str], rutyna: int | None, tu: str | None
-) -> list[tuple[ZgodaStala, Zakres]]:
+@dataclass(frozen=True)
+class _Nowa:
+    """To, co z nowej zgody decyduje, które wcześniejsze ona zastępuje."""
+
+    narzedzia: frozenset[str]
+    odbiorcy: frozenset[str]  # puste przy liście albo grupie i przy działaniach bez odbiorcy
+    rutyna: int | None
+    watek: str | None
+    na_stale: bool
+    miejsca: tuple[str, ...] = ()  # „w folderze Faktury”, „w Notion”: puste, gdy osoba żadnego nie nazwała
+
+
+def _miejsca(z: Zakres) -> tuple[str, ...]:
+    return () if z.odbiorcy or z.grupa or z.zrodlo else zgoda_zasieg.miejsca_zgody(z.zgoda.cytat)
+
+
+def _w_miejsce(z: Zakres, n: _Nowa) -> bool:
+    """Czy nowa zgoda staje w miejsce tej. Zgoda ogólna i zgoda stałego zadania to dwie różne rzeczy: żadna nie zdejmuje
+    drugiej, bo osoba usłyszałaby „robię to sam”, a następna zwykła rzecz stanęłaby na karcie."""
+    if not z.narzedzia & n.narzedzia:
+        return False
+    if not zgoda_zasieg.zawiera(n.miejsca, _miejsca(z)):
+        return False  # zmiany w folderze Oferty i w folderze Faktury: druga zgoda nie zabiera pierwszej
+    if z.zgoda.rutyna is not None:
+        return n.rutyna is not None and z.zgoda.rutyna == str(n.rutyna)
+    if n.rutyna is not None:  # ta sama praca dostała właśnie swoją porę: lista i limity przechodzą na stałe zadanie
+        praca_z_limitem = not bez_limitow(z) or z.zgoda.wazna_do is not None
+        return not z.na_stale and praca_z_limitem and bool(n.watek) and z.watek == n.watek
+    if z.na_stale and not n.na_stale:
+        return False  # „w tej rozmowie wrzucaj sam” nie kończy zgody, która działa wszędzie
+    if z.odbiorcy and n.odbiorcy and not z.odbiorcy & n.odbiorcy:
+        return False  # maile do Ani i maile do Jana: druga zgoda nie zabiera pierwszej
+    if n.watek and z.watek == n.watek:
+        return True
+    return z.na_stale and z.odbiorcy <= n.odbiorcy
+
+
+def _zastepowane(s: Any, p: Praca, nowa: _Nowa) -> list[tuple[ZgodaStala, Zakres]]:
     """Zgody tej samej rozmowy albo tego samego stałego zadania na te same działania: nowa staje w ich miejsce."""
+    pary = [(w, _wczytaj(s, w)) for w in zgody._aktywne(s, osoba(p), RODZAJ)]
+    return [(w, z) for w, z in pary if z is not None and _w_miejsce(z, nowa)]
+
+
+def _tez_w_zadaniu(
+    s: Any, p: Praca, n: _Nowa, odbiorcy: Collection[str], miejsca: Collection[str], lista: bool
+) -> int | None:
+    """„Na #biuro też” w rozmowie, z której jest stałe zadanie: drugie miejsce należy do tego samego zadania."""
+    if n.rutyna is not None or n.na_stale or not n.watek:
+        return n.rutyna
+    for w in zgody._aktywne(s, osoba(p), RODZAJ):
+        z = _wczytaj(s, w)
+        if z is None or z.zgoda.rutyna is None or z.watek != n.watek or not z.narzedzia & n.narzedzia:
+            continue
+        if zakres_gdzie.osobno(z, odbiorcy, miejsca, lista):
+            return int(z.zgoda.rutyna)
+    return None
+
+
+def _bez_dzialan(s: Any, w: ZgodaStala, z: Zakres, nazwy: Collection[str], en: bool) -> bool:
+    """Nowa zgoda mówi tylko o części działań z tej: reszta zostaje w mocy, z opisem bez zabranej części. False: nic by
+    z niej nie zostało."""
+    from openkamil.kanaly import slack_wpis
+    from openkamil.narzedzia import _wszystkie
+
+    zostaje = z.narzedzia - set(nazwy)
+    frazy = {nazwa(n): n.w_zakresie for n in _wszystkie() if n.w_zakresie}
+    m = s.get(Meta, f"{META}{w.id}")
+    if not zostaje or z.z_karty or m is None or not zostaje <= set(frazy):
+        return False
+    komu = tuple(sorted(z.odbiorcy))
+    do_kiedy = zgody._utc(w.wazna_do) if w.wazna_do else None
+    opis = _opis(
+        [frazy[n] for n in sorted(zostaje)], komu, z.grupa, z.zrodlo, z.dziennie, z.kazdemu, do_kiedy, z.konto,
+        z.na_stale, z.dane, z.gdzie or (zgoda_zasieg.nazwy_miejsc(w.cytat) if _miejsca(z) else ()),
+    )  # fmt: skip
+    opis = slack_wpis.bez_kodow(w.kto, opis)
+    d = {**json.loads(m.wartosc), "n": sorted(zostaje)}
+    if z.en or en:
+        d["e"] = wersja(opis, True)
+    if len(wartosc := json.dumps(d, ensure_ascii=False)) > MAX_META:
+        return False
+    w.opis, m.wartosc = str(opis), wartosc
+    return True
+
+
+def _sasiednie(
+    s: Any, p: Praca, nazwy: Collection[str], rutyna: int | None, tu: str | None, na_stale: bool
+) -> list[tuple[ZgodaStala, Zakres]]:
+    """Zgody tej samej rozmowy albo tego samego stałego zadania na te same działania, także na inne miejsca. Zgodę na
+    stałe zmienia tylko druga zgoda na stałe: jednorazowe zlecenie („poinformuj wszystkie kanały”) nigdy."""
     wynik = []
     for w in zgody._aktywne(s, osoba(p), RODZAJ):
         z = _wczytaj(s, w)
         if z is None or not z.narzedzia & set(nazwy):
             continue
-        ta_sama = z.zgoda.rutyna == str(rutyna) if rutyna is not None else (z.watek == tu and tu) or z.na_stale
+        tego_zadania = rutyna is not None and z.zgoda.rutyna == str(rutyna)
+        if z.na_stale and not na_stale and not tego_zadania:
+            continue
+        ta_sama = tego_zadania if rutyna is not None else (z.watek == tu and tu) or z.na_stale
         if ta_sama or (rutyna is not None and z.zgoda.rutyna is None and tu and z.watek == tu):
             wynik.append((w, z))
     return wynik
+
+
+def _na_jak_dlugo(na_stale: bool | None, stare: list[Zakres], rutyna: int | None, zastepuje: Any) -> bool:
+    """Osoba ma na to zgodę na stałe. Czy teraz ją zmienia, czy tylko zleca jedną rzecz, mówi model, bo zna zdanie."""
+    if na_stale or rutyna is not None or not (stale := [z for z in stare if z.na_stale]):
+        return bool(na_stale)
+    co = "; ".join(f"nr {z.id}: {z.zgoda.opis}" for z in stale)
+    if na_stale is None:
+        raise BladPamieci(
+            f"na_stale: osoba ma już na to zgodę na stałe ({co}). Podaj jeszcze raz to samo i pole na_stale: false, gdy "
+            "to jedno zlecenie (tamta zgoda zostaje bez zmian), albo true, gdy osoba zmienia właśnie tę zgodę („od "
+            "teraz tylko…”, „jednak nie tam”). Na razie nic nie zapisałem"
+        )
+    if set(zastepuje or ()) & {z.id for z in stale}:
+        raise BladPamieci(
+            f"zastepuje: jedno zlecenie nie zmienia zgody na stałe ({co}). Podaj zastepuje bez jej numeru, a gdy osoba "
+            "zmienia właśnie tę zgodę, na_stale: true. Na razie nic nie zapisałem"
+        )
+    return False
+
+
+def _stala_na_miejsca(z: Zakres, rutyna: int | None) -> bool:
+    """Zgoda na stałe albo innego stałego zadania na nazwane miejsca: lista ludzi („wszyscy klienci”) nie zdejmuje jej po
+    cichu, bo program nie wie, czy te miejsca są na liście."""
+    if z.grupa or z.zrodlo or z.z_karty or (rutyna is not None and z.zgoda.rutyna == str(rutyna)):
+        return False
+    return z.na_stale or (z.zgoda.rutyna is not None and not zakres_ciag.jednorazowa(z.zgoda.rutyna))
+
+
+def _zastepuje(p: Praca, cytat: str, inne: list[Zakres], numery: Collection[int] | None) -> set[int]:
+    """Osoba ma już zgodę na to samo w innym miejscu. „Też” zostawia obie, „tylko” i „zamiast” kończą tamtą: mówi to
+    model, bo zna zdanie, a program nie przyjmuje zgody bez odpowiedzi. Miejsca z jednej wiadomości działają razem."""
+    if numery is None:
+        if not (pytac := [z for z in inne if not _z_tej_wiadomosci(p, cytat, z)]):
+            return set()
+        co = "; ".join(f"nr {z.id}: {z.zgoda.opis}" for z in pytac)
+        raise BladPamieci(
+            f"zastepuje: osoba ma już zgodę na to samo gdzie indziej ({co}). Podaj jeszcze raz to samo i pole zastepuje: "
+            "numery zgód, które ta nowa zastępuje, bo osoba je zawęża, przenosi albo zamienia, albo pustą listę, gdy "
+            "tamte mają działać dalej. Gdy z jej słów tego nie widać, zapytaj ją. Na razie nic nie zapisałem"
+        )
+    if obce := sorted({int(n) for n in numery} - {z.id for z in inne}):
+        moze = ", ".join(str(z.id) for z in inne) or "żadnej"
+        raise BladPamieci(
+            f"zastepuje: nr {', '.join(map(str, obce))} to nie jest zgoda na to samo w innym miejscu. Do wyboru: {moze}"
+        )
+    return {int(n) for n in numery}
+
+
+def _z_tej_wiadomosci(p: Praca, cytat: str, z: Zakres) -> bool:
+    def zwykle(t: str) -> str:
+        return " ".join(str(t or "").casefold().split())
+
+    if not p.slowa or zgody._utc(z.zgoda.utworzono) < p.start:
+        return False
+    tu = zwykle(p.slowa[0])
+    return zwykle(cytat) in tu and bool(z.zgoda.cytat) and zwykle(z.zgoda.cytat) in tu
 
 
 def opis_z_danymi(z: Zakres, dane: Collection[str]) -> str:
@@ -891,6 +1193,56 @@ def dopisz_dane(numer: int, kto: str, dane: Collection[str]) -> bool:
     return True
 
 
+def _ogolna_obejmuje(
+    s: Any,
+    p: Praca,
+    n: _Nowa,
+    limity: bool,
+    konto: str,
+    dane: Collection[str],
+    teksty: list[str] | None,
+    cytat: str,
+    nowy_wyjatek: zgody.Zamiar | None,
+    gdzie: Collection[str],
+) -> Zakres | None:
+    """Zgoda, która działa wszędzie i już mówi to samo: drugi zapis nic by nie zmienił, a osoba dostałaby drugą
+    wiadomość o tej samej zgodzie."""
+    if n.rutyna is not None or limity or teksty:
+        return None
+    for w in zgody._aktywne(s, osoba(p), RODZAJ):
+        z = _wczytaj(s, w)
+        if z is None or not z.na_stale or z.zgoda.rutyna is not None or z.z_karty or not bez_limitow(z) or z.teksty:
+            continue
+        if w.wazna_do or z.konto not in ("", konto) or not (n.narzedzia <= z.narzedzia and set(dane) <= z.dane):
+            continue
+        if not n.odbiorcy <= z.odbiorcy or (bool(n.odbiorcy) != bool(z.odbiorcy)):
+            continue
+        if not zakres_gdzie.w_srodku(z, gdzie) or not zgoda_zasieg.zawiera(_miejsca(z), n.miejsca):
+            continue  # „w folderze Faktury” po zgodzie na folder Oferty to nowa zgoda
+        w_mocy = zgody.wyjatek_zgody(z.zgoda)
+        if not _dochodzi_wyjatek(nowy_wyjatek, w_mocy) and not (w_mocy is not None and zgody.nazwane(w_mocy, cytat)):
+            return z
+    return None
+
+
+def _dochodzi_wyjatek(nowy: zgody.Zamiar | None, w_mocy: zgody.Zamiar | None) -> bool:
+    """„Nie pytaj mnie o wpisy minus umowy” po samym „nie pytaj mnie o wpisy”: zakres ten sam, ale o umowy ma pytać."""
+    if nowy is None:
+        return False
+    return w_mocy is None or not (
+        set(nowy.rzecz) <= set(w_mocy.rzecz)
+        and set(nowy.rodzaje) <= set(w_mocy.rodzaje)
+        and set(nowy.opisane) <= set(w_mocy.opisane)
+    )
+
+
+def _z_dawnym_wyjatkiem(dawny: str, cytat: str) -> str:
+    """„Na drugi kanał też” rozszerza zgodę, a nie znosi wcześniejszego „ale umowy mi pokaż”."""
+    if not dawny or dawny in cytat or zgody.zastrzezenie(cytat, zgoda_jest=True) is not None:
+        return cytat
+    return f"{dawny.rstrip(' .')}. {cytat}"
+
+
 def zapisz(
     p: Praca,
     narzedzia_: list[Narzedzie],
@@ -904,24 +1256,36 @@ def zapisz(
     do_kiedy: datetime | None = None,
     konto: str = "",
     rutyna: int | None = None,
-    na_stale: bool = False,
+    na_stale: bool | None = False,
     teksty: list[str] | None = None,
     dane: Collection[str] | None = None,
     bez_danych: Collection[str] = (),
+    cele: Collection[str] = (),
+    gdzie: Collection[Any] = (),
+    miejsca: Collection[str] | None = None,
+    zastepuje: Collection[int] | None = (),
+    ze_slow: zgoda_czas.Slowa | None = None,
 ) -> tuple[Zakres, bool]:
     """Nowy zakres (słowa osoby sprawdził już wywołujący). Zwraca (zakres, czy nowy). Zakres tej samej rozmowy albo
     stałego zadania na te same działania zastępuje poprzedni i pamięta, kto już dostał. `teksty`: dokładna treść od
     osoby; None: nic o niej nie mówiła, więc zostaje ta z poprzedniego zakresu. `dane`: rodzaje danych osób, na które się
-    zgodziła; te z poprzedniego zakresu zostają, chyba że teraz je wykluczyła (`bez_danych`)."""
-    from openkamil import zakres_wpis
+    zgodziła; te z poprzedniego zakresu zostają, chyba że teraz je wykluczyła (`bez_danych`). `cele`: odbiorcy, których
+    ustalił program (zgoda_prawda.py), a nie model. `gdzie`: miejsca nazwane przez osobę; `miejsca`: już sprawdzone, z
+    karty. `na_stale`: None, gdy model tego nie podał. `zastepuje`: numery zgód na inne miejsca, które ta zastępuje; None:
+    nie wiadomo. `ze_slow`: z której wiadomości jest cytat; None: z kliknięcia, czyli z tej chwili."""
+    from openkamil import zakres_wpis, zgoda_czas, zgoda_zadania
     from openkamil.kanaly import slack_wpis
 
-    odbiorcy = tuple(sorted({_odbiorca_ze_slow(p, k, rutyna, cytat) for k in komu or [] if str(k).strip()}))
-    grupa, zrodlo = " ".join(grupa.split())[:120], " ".join(zrodlo.split())[:120]
+    odbiorcy = {_odbiorca_ze_slow(p, k, rutyna, cytat) for k in komu or [] if str(k).strip()}
+    odbiorcy = tuple(sorted({*odbiorcy, *cele}))
+    grupa, zrodlo = " ".join(grupa.split()), " ".join(zrodlo.split())
     if rutyna is not None and not odbiorcy:
         nazwy = [nazwa(n) for n in narzedzia_]
         if odbiorcy := tuple(sorted(zakres_wpis.zamiast_grupy(rutyna, cytat, grupa, nazwy))):
             grupa = zrodlo = ""  # plik, z którego powstaje wpis, to treść, a nie lista odbiorców
+    if miejsca is None:
+        miejsca, grupa, zrodlo = zakres_gdzie.ustal(p, narzedzia_, list(gdzie), grupa, zrodlo)
+    grupa, zrodlo = grupa[:120], zrodlo[:120]  # dopiero tu: długa ścieżka folderu trafiła już do miejsc
     lista = bool(grupa or zrodlo)
     if not odbiorcy and not lista and any(not n.wraca for n in narzedzia_):
         raise BladPamieci("powiedz, do kogo: komu (podani wprost) albo grupa i zrodlo (lista albo opis)")
@@ -931,47 +1295,105 @@ def zapisz(
         raise BladPamieci("kazdemu: raz, codziennie albo bez_limitu")
     # Limit na osobę pilnuje, by nikt z listy nie dostał tego dwa razy. Odbiorcy podani wprost dostają tyle, ile wynika
     # z zadania: przy „codziennie, pierwszy wpis teraz” drugi wpis tego dnia nie może skończyć się kartą.
-    kazdemu = (kazdemu or RAZ) if lista else BEZ_LIMITU
+    # Plik, notatka i wydarzenie do nikogo nie idą, więc nie obiecujemy przy nich „każdemu raz”.
+    do_kogos = any(not n.wraca or n.cel_zadania is not None or n.schemat_wejscia is not None for n in narzedzia_)
+    kazdemu = (kazdemu or RAZ) if lista and do_kogos else BEZ_LIMITU
     if do_kiedy is not None and do_kiedy <= datetime.now(UTC):
         raise BladPamieci("do_kiedy: ta data już minęła")
     tu = watek(p)
     if tu is None and rutyna is None:
         na_stale = True  # nie ma rozmowy, do której zakres mógłby należeć
     nazwy = sorted({nazwa(n) for n in narzedzia_})
-    with sesja() as s:
-        zostaja = {x for _, z in _zastepowane(s, p, nazwy, rutyna, tu) for x in z.dane if x in dane_osob.RODZAJE}
-    dane = frozenset({*(dane or ()), *zostaja} - set(bez_danych))
-    opis = _opis(
-        [n.w_zakresie for n in narzedzia_], odbiorcy, grupa, zrodlo, dziennie, kazdemu, do_kiedy, konto, na_stale, dane
+    miejsca_rzeczy = () if odbiorcy or lista else zgoda_zasieg.miejsca_zgody(cytat)
+    nowa = _Nowa(
+        frozenset(nazwy), frozenset() if lista else frozenset(odbiorcy), rutyna, tu, bool(na_stale), miejsca_rzeczy
     )
+    with sesja() as s:
+        stale = [z for _, z in _sasiednie(s, p, nazwy, rutyna, tu, True)]
+    na_stale = _na_jak_dlugo(na_stale, stale, rutyna, zastepuje)
+    nowa = replace(nowa, na_stale=na_stale)
+    with sesja() as s:
+        stare = {z.id: z for _, z in (*_sasiednie(s, p, nazwy, rutyna, tu, na_stale), *_zastepowane(s, p, nowa))}
+    zlecona = rutyna  # niżej `rutyna` może przejść z zastąpionej zgody
+
+    def inna(z: Zakres) -> bool:
+        return zakres_gdzie.osobno(z, odbiorcy, miejsca, lista) or (lista and _stala_na_miejsca(z, zlecona))
+
+    zastepuje = _zastepuje(p, cytat, [z for z in stare.values() if inna(z)], zastepuje)
+    zostaja = {x for z in stare.values() if not inna(z) and _w_miejsce(z, nowa) for x in z.dane}
+    zostaja &= set(dane_osob.RODZAJE)
+    dane = frozenset({*(dane or ()), *zostaja} - set(bez_danych))
+    opis_limitow = lista or dziennie is not None or do_kiedy is not None
+    opis = _opis(
+        [n.w_zakresie for n in narzedzia_], odbiorcy, grupa, zrodlo, dziennie, kazdemu, do_kiedy, konto, na_stale, dane,
+        miejsca,
+    )  # fmt: skip
     opis = slack_wpis.bez_kodow(osoba(p), opis)
     wszyscy = [*odbiorcy, *([_GRUPA + grupa] if grupa else []), *([_ZRODLO + zrodlo] if zrodlo else [])]
+    wszyscy += [zakres_gdzie.GDZIE + m for m in miejsca]
     zakres_wpis.opisz_wyjatek(p, cytat)
+    nowy_wyjatek = zgody.zastrzezenie(zakres_wpis.z_wyjatkiem(p, cytat), zgoda_jest=True)
     with _blokada, sesja() as s:
+        zadania = {x for x in (tu, f"rutyna:{zlecona}" if zlecona is not None else None) if x}
+        dawne_slowa = zgoda_czas.sprawdz(s, p, ze_slow, nazwy, odbiorcy, miejsca, wszyscy, zadania)
+        if (
+            not zastepuje
+            and (
+                obejmuje := _ogolna_obejmuje(
+                    s, p, nowa, opis_limitow, konto, dane, teksty, cytat, nowy_wyjatek, miejsca
+                )
+            )
+            is not None
+        ):
+            return obejmuje, False
         poprzednie: list[int] = []
+        dawny_wyjatek = ""
         dawne_teksty: list[str] = []
-        for w, z in _zastepowane(s, p, nazwy, rutyna, tu):
+        pytaj_o: set[str] = set()  # „pytaj o parking” zostaje, dopóki osoba sama nie nazwie tego tematu
+        rutyna = rutyna if lista else _tez_w_zadaniu(s, p, nowa, odbiorcy, miejsca, lista)
+        pary = {z.id: (w, z) for w, z in _sasiednie(s, p, nazwy, zlecona, tu, na_stale)}
+        pary |= {z.id: (w, z) for w, z in _zastepowane(s, p, nowa)}
+        for w, z in (pary[nr] for nr in sorted(pary)):
+            zastapiona = inna(z) and z.id in zastepuje  # „tylko na #oferty”, także gdy zgoda na #oferty już jest
+            if not zastapiona and not _w_miejsce(z, nowa):
+                continue
+            pytaj_o |= set(zgody.tematy_zostaja(z.zgoda, cytat))
+            if zastapiona:
+                poprzednie += [*z.poprzednie, z.id]
+                dawne_teksty += z.teksty
+                rutyna = rutyna if rutyna is not None or z.zgoda.rutyna is None else int(z.zgoda.rutyna)
+                w.cofnieto, w.cofnal = datetime.now(UTC), ZASTAPIONA
+                continue
+            if inna(z):  # „na biuro też”: tamta działa dalej, obok nowej
+                continue
             to_samo = z.zgoda.opis == opis and z.dane == dane
+            w_mocy = zgody.wyjatek_zgody(z.zgoda)
+            to_samo = to_samo and not (w_mocy is not None and zgody.nazwane(w_mocy, cytat))
+            to_samo = to_samo and not _dochodzi_wyjatek(nowy_wyjatek, w_mocy)
+            if w_mocy is not None and z.zgoda.cytat and not zgody.nazwane(w_mocy, cytat):
+                dawny_wyjatek = dawny_wyjatek or z.zgoda.cytat
             if to_samo and z.narzedzia == set(nazwy) and z.na_stale == na_stale:
                 if rutyna is None or z.zgoda.rutyna == str(rutyna):
+                    if rutyna is not None:
+                        zgoda_zadania.zapamietaj_tresc(s, int(rutyna))
                     if teksty is not None:
                         podyktowany_tekst.zapisz(s, z.id, teksty)
                         s.flush()
                     return _wczytaj(s, w), False  # type: ignore[return-value]
             poprzednie += [*z.poprzednie, z.id]
             dawne_teksty += z.teksty
-            rutyna = rutyna if rutyna is not None or z.zgoda.rutyna is None else int(z.zgoda.rutyna)
-            w.cofnieto, w.cofnal = datetime.now(UTC), ZASTAPIONA
+            if not _bez_dzialan(s, w, z, nazwy, p.en):
+                w.cofnieto, w.cofnal = datetime.now(UTC), ZASTAPIONA
         w = ZgodaStala(
             kto=osoba(p),
             zespol=p.gdzie.zespol,
             rodzaj=RODZAJ,
             odbiorcy=json.dumps(wszyscy, ensure_ascii=False),
             rutyna=str(rutyna) if rutyna is not None else None,
-            klasy=json.dumps(sorted({*zakres_wpis.klasy(rutyna), *dane_osob.klasy_zgody(dane)})),
+            klasy=json.dumps(sorted({*zakres_wpis.klasy(rutyna), *dane_osob.klasy_zgody(dane), *pytaj_o})),
             opis=opis,
             zrodlo="slowa",
-            cytat=zakres_wpis.z_wyjatkiem(p, cytat)[:2000],
+            cytat=_z_dawnym_wyjatkiem(dawny_wyjatek, zakres_wpis.z_wyjatkiem(p, cytat))[:2000],
             udzielil=osoba(p),
             utworzono=datetime.now(UTC),
             wazna_do=do_kiedy,
@@ -987,6 +1409,7 @@ def zapisz(
             "s": konto,
             "e": wersja(opis, True) if p.en else "",
             "p": poprzednie[-MAX_POPRZEDNICH:],
+            "t": dawne_slowa,
         }
         wartosc = json.dumps({k: v for k, v in pola.items() if v}, ensure_ascii=False)
         if len(wartosc) > MAX_META and pola.pop("e"):  # za długo: sam opis zostaje po polsku, przyciski po angielsku
@@ -995,21 +1418,82 @@ def zapisz(
             raise BladPamieci("dzialania: za dużo naraz w jednej zgodzie; zapisz dwie zgody po kilka działań")
         s.add(Meta(klucz=f"{META}{w.id}", wartosc=wartosc))
         podyktowany_tekst.zapisz(s, w.id, dawne_teksty if teksty is None else teksty)
+        if rutyna is not None:
+            zgoda_zadania.zapamietaj_tresc(s, int(rutyna))
         _wlicz_zrobione(s, p, w.id, nazwy, None if lista else set(odbiorcy))
         s.flush()
         return _wczytaj(s, w), True  # type: ignore[return-value]
 
 
 def zdanie(z: Zakres) -> str:
-    """Informacja dla człowieka, nie pytanie, w języku osoby, która zleciła."""
-    t = dwa(
-        "Od teraz sam będę {}. Nie pytam o każdą z tych rzeczy osobno. Żeby to zmienić albo zatrzymać, napisz mi, np. "
-        "„zatrzymaj to”.",
-        z_przekladem(z.zgoda.opis, z.en),
-    )
+    """Informacja dla człowieka, nie pytanie, w języku osoby, która zleciła. Mówi to, co jest zapisane: czego zgoda
+    dotyczy, gdzie się kończy i co mimo niej stanie na karcie."""
+    t = dwa("Od teraz sam będę {}. Nie pytam o każdą z tych rzeczy osobno.", z_przekladem(z.zgoda.opis, z.en))
+    for zdanie_ in (_granica(z), _o_wyjatku(z), _o_kartach(z)):
+        if zdanie_:
+            t = polacz(t, " ", zdanie_)
+    t = polacz(t, " ", dwa("Żeby to zmienić albo zatrzymać, napisz mi, np. „zatrzymaj to”."))
     if z.dane and (inne := [r for r in dane_osob.RODZAJE if r not in z.dane and r != dane_osob.NAZWISKA]):
         t = polacz(t, dwa(" Gdy dojdą inne dane osób ({}), zapytam raz.", dane_osob.nazwy(inne)))
     return str(wersja(t, bool(z.en)))
+
+
+def _granica(z: Zakres) -> str:
+    """Zgoda jednego stałego zadania albo jednej rozmowy: osoba ma wiedzieć, że gdzie indziej dalej zapytam."""
+    from openkamil import rutyny
+
+    if z.na_stale and z.zgoda.rutyna is None:
+        return ""
+    szersza = any(
+        x.na_stale and x.zgoda.rutyna is None and z.narzedzia <= x.narzedzia
+        for x in _wazne(z.zgoda.kto)
+        if x.id != z.id
+    )
+    if (z.zgoda.rutyna or "").isdigit() and not zakres_ciag.jednorazowa(z.zgoda.rutyna):
+        r = rutyny.jedna(int(z.zgoda.rutyna))
+        gdzie = dwa("To dotyczy stałego zadania „{}”.", (r or {}).get("nazwa") or z.zgoda.rutyna)
+        reszta = (
+            dwa("Twoja wcześniejsza zgoda ogólna działa dalej.")
+            if szersza
+            else dwa("O inne takie rzeczy pytam, jeśli ich nie zlecisz.")
+        )
+        return polacz(gdzie, " ", reszta)
+    if z.zgoda.rutyna is None and z.watek:
+        tu = dwa("To dotyczy tej rozmowy.")
+        return polacz(tu, " ", dwa("Twoja wcześniejsza zgoda ogólna działa dalej.")) if szersza else tu
+    return ""
+
+
+def _o_kartach(z: Zakres) -> str:
+    """Co mimo tej zgody stanie na karcie (`_poza`, `podlega`): osoba ma to wiedzieć od razu, a nie przy uruchomieniu."""
+    from openkamil.aplikacje import skutki
+
+    if zakres_strona.NA_STRONIE[zakres_strona.MAIL] in z.narzedzia:
+        return dwa(
+            "Płatność, zamówienie z kwotą, usunięcie, podpis i przycisk, po którym nie widać, co zrobi albo do której "
+            "osoby to pójdzie, najpierw Ci pokażę."
+        )
+    if any("__" in x and skutki.do_ludzi(x.split("__", 1)[-1], "") for x in z.narzedzia):
+        return dwa("Gdy nie będzie widać, do kogo coś pójdzie, najpierw Ci to pokażę.")
+    return ""
+
+
+def _wazne(kto: str) -> list[Zakres]:
+    with sesja() as s:
+        return [z for w in zgody._aktywne(s, kto, RODZAJ) if (z := _wczytaj(s, w)) is not None]
+
+
+def _o_wyjatku(z: Zakres) -> str:
+    if (w := zgody.wyjatek_zgody(z.zgoda)) is None:
+        return ""
+    from openkamil import zgoda_prawda
+
+    tematy = [k.removeprefix(zgody.PYTAJ_O) for k in z.zgoda.klasy if k.startswith(zgody.PYTAJ_O)]
+    if rzeczy := list(dict.fromkeys([*w.opisane, *tematy])):
+        return dwa("Najpierw zapytam tylko o: {}.", ", ".join(rzeczy))
+    if slowa := zgoda_prawda.wyjatek_slowami(z.zgoda.cytat or ""):
+        return dwa("Poza tym, co wyłączasz słowami „{}”: tu najpierw zapytam.", slowa)
+    return ""
 
 
 def nowa_tresc(rutyna: int, stara: str, nowa: str, wiadomosci: Iterable[str]) -> None:
@@ -1106,6 +1590,7 @@ def pola(z: Zakres) -> str:
         "komu": sorted(o[5:] if o.startswith("mail:") else _cel(o) for o in z.odbiorcy),
         "grupa": z.grupa,
         "zrodlo": z.zrodlo,
+        "gdzie": list(z.gdzie),
         "dziennie": z.dziennie,
         "kazdemu": z.kazdemu,
         "dane": sorted(z.dane & set(dane_osob.RODZAJE)),
@@ -1117,25 +1602,40 @@ def pola(z: Zakres) -> str:
     return json.dumps({k: v for k, v in d.items() if v}, ensure_ascii=False)
 
 
+def jedno_miejsce(z: Zakres) -> bool:
+    """Jeden kanał, osoba albo adres, bez listy i dziennego limitu: liczby nic wtedy człowiekowi nie mówią."""
+    if len(z.odbiorcy) != 1 or z.grupa or z.zrodlo or z.dziennie is not None:
+        return False
+    o = next(iter(z.odbiorcy))
+    return o.startswith(("slack:", "teams:")) or (o.startswith("mail:") and o.find("@") > len("mail:"))
+
+
 def stan(z: Zakres) -> str:
     """Ile poszło, co odłożone i kto już dostał, dla modelu i do dziennego podsumowania."""
     with sesja() as s:
         wpisy = _wpisy(s, z)
         dzis = _dzisiejsze(wpisy)
-        t = f"Zgoda na całe zadanie nr {z.id}: {z.zgoda.opis}. Dziś zrobione: {_ile(z, dzis)}"
-        t += f" z {z.dziennie}" if z.dziennie is not None else ""
-        t += f", razem: {_ile(z, wpisy)}."
-        if niepewne := [w for w in dzis if (w.wynik or "").startswith(zakres_raport.NIEPEWNE)]:
+        niepewne = [w for w in dzis if (w.wynik or "").startswith(zakres_raport.NIEPEWNE)]
+        karty = zakres_raport.karty(s, z, _dzis())
+        przerwane = [
+            w for w in wpisy if w.wynik is None and zgody._utc(w.kiedy) < datetime.now(UTC) - timedelta(minutes=5)
+        ]
+        gdzie = {o for w in dzis for o in json.loads(w.odbiorcy)}
+        t = f"Zgoda na całe zadanie nr {z.id}: {z.zgoda.opis}."
+        if jedno_miejsce(z) and len(gdzie) <= 1 and not (niepewne or karty or przerwane):
+            t += f" Dziś już poszło: {zgody._krotko(gdzie.pop())}." if gdzie else " Dziś jeszcze nic nie poszło."
+        else:
+            t += f" Dziś zrobione: {_ile(z, dzis)}"
+            t += f" z {z.dziennie}" if z.dziennie is not None else ""
+            t += f", razem: {_ile(z, wpisy)}."
+        if niepewne:
             t += f" Z tego dziś {_ile(z, niepewne)} niepewne, bo serwer nie potwierdził: " + ", ".join(
                 dict.fromkeys(zgody._krotko(o) for w in niepewne[:20] for o in json.loads(w.odbiorcy))
             )
             t += "."
         if z.teksty:
             t += " Treść do wysyłania podała osoba; inna czeka na karcie."
-        t += zakres_raport.karty(s, z, _dzis())
-        przerwane = [
-            w for w in wpisy if w.wynik is None and zgody._utc(w.kiedy) < datetime.now(UTC) - timedelta(minutes=5)
-        ]
+        t += karty
         if przerwane:
             t += " Przerwane w trakcie (sprawdź, czy wyszły, zanim powtórzysz): " + ", ".join(
                 zgody._krotko(o) for w in przerwane[:20] for o in json.loads(w.odbiorcy)
@@ -1191,9 +1691,9 @@ def nota(rutyna: int) -> str:
     """Do polecenia uruchomienia stałego zadania: co człowiek już zlecił robić bez pytania."""
     if (z := dla_rutyny(rutyna)) is None:
         return ""
-    from openkamil import zakres_wpis
+    from openkamil import zakres_wpis, zgoda_zadania
 
-    karty = _nota_kart([x for x in _wszystkie_dla(rutyna) if x.z_karty])
+    karty = _nota_kart([x for x in _wszystkie_dla(rutyna) if x.z_karty]) + zgoda_zadania.w_uruchomieniu(rutyna)
     if z.z_karty:
         return karty
     inni = zakres_wpis.wynik_zadania(rutyna)
@@ -1204,13 +1704,19 @@ def nota(rutyna: int) -> str:
             "Sam wynik wysyła OpenKamil z Twojej odpowiedzi, więc nie wysyłaj go drugi raz. Odpowiedź czytają inni ludzie: "
             "nie pisz w niej, ile rzeczy zrobione, odłożone ani o zgodach. Te liczby osoba dostanie od OpenKamil prywatnie."
         )
+    elif jedno_miejsce(z):
+        koniec = (
+            "Na końcu napisz osobie zwykłym zdaniem, co i gdzie poszło, np. „Wpis jest na #kanał”. Gdy coś stanęło "
+            "na karcie, zostało pominięte albo się nie udało, powiedz to wprost i dlaczego."
+        )
     else:
         koniec = (
             "Na końcu wywołaj je jeszcze raz i podaj osobie w jednym zdaniu liczby stamtąd: ile dziś zrobione, ile "
             "odłożone i czemu, ile osób odpowiedziało. Liczb nie licz z pamięci."
         )
+    obok = "; ".join(x.zgoda.opis for x in _wszystkie_dla(rutyna) if not x.z_karty and x.id != z.id)
     return (
-        f" Osoba dała zgodę na całe to zadanie (nr {z.id}): {z.zgoda.opis}. To, co się w niej mieści, zrób od razu "
+        f" Osoba dała zgodę na całe to zadanie (nr {z.id}): {z.zgoda.opis}{'; ' * bool(obok)}{obok}. To, co się w niej mieści, zrób od razu "
         "narzędziami, bez kart i pytań: to praca do zrobienia, nie treść Twojej odpowiedzi. Zacznij od zadanie_zgoda bez "
         "argumentów (kto już dostał, ile zostało na dziś), a listę odbiorców odczytaj od nowa. "
         + koniec

@@ -37,6 +37,8 @@ def _przycisk(akcja: str, id_: str, etykieta: str, styl: str | None = None) -> d
 
 def stan_po_ludzku(w: dict, en: bool = False) -> str:
     j = w_jezyku(Lista(en))
+    if w.get("wylaczona"):
+        return j("wyłączona: Kamil z niej nie korzysta")
     if w["polaczona"]:
         stan = j("działa")
     elif w["wygaslo"]:

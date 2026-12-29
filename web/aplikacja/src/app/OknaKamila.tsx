@@ -13,6 +13,7 @@ import { UstGrupa, UstStrona, UstWiersz } from './czesci';
 import { OBECNE, WSZYSTKIE, doZapisu, podpisy, pokazWybor, wybrana, type Przegladarka } from './hasloWPrzegladarce';
 import { wJezykuOkna } from '../onboarding/bledyApi';
 import { MAX_PLIKOW, plikiZZewnatrz, type PlikiZZewnatrz } from './plikiDoPola';
+import { mostAplikacji } from '../onboarding/gdzie';
 import { opisWpisu, type Wpis } from './nowosciWpis';
 import { jezyk, LOKALIZACJA, T } from '../i18n';
 import './okna-kamila.css';
@@ -20,7 +21,7 @@ import './okna-kamila.css';
 const N = T.oknaKamila.nowosci;
 const H = T.oknaKamila.hasla;
 /** Tekst błędu z aplikacji na komputer (desktop/): w innym języku niż okno pokazujemy nasz. */
-const bladMostu = (blad: string | undefined, inaczej: string) => wJezykuOkna(blad) ?? inaczej;
+export const bladMostu = (blad: string | undefined, inaczej: string) => wJezykuOkna(blad) ?? inaczej;
 
 type Nowosci = { wpisy: Wpis[]; poAktualizacji?: boolean };
 type WpisSejfu = { id: string; strona: string; login: string; dodano: string; zmieniono?: string; dwuetapowe?: boolean; notatki?: boolean; nieczytelny?: boolean; przegladarki?: string[] };
@@ -33,8 +34,8 @@ type Most = {
   ekranGotowy?: () => void;
   /** Kliknięte powiadomienie: rozmowa, o której mówiło. */
   naZlecenie?: (f: (d: { zlecenie: string }) => void) => () => void;
-  /** Ekran ustawień z linku openkamil://ekran?strona=… (przycisk „Połącz…” na karcie Kamila). */
-  naEkran?: (f: (d: { strona: string }) => void) => () => void;
+  /** Ekran ustawień z linku openkamil://ekran?strona=… (przycisk „Połącz…” na karcie Kamila) albo panel („Otwórz panel” w komunikatorze). */
+  naEkran?: (f: (d: { strona: string; panel?: number }) => void) => () => void;
   /** „Znajdź…” z menu Edycja. */
   naZnajdz?: (f: () => void) => () => void;
   /** „Napraw” kliknięte w komunikatorze: co człowiek ma teraz połączyć. */
@@ -60,10 +61,13 @@ type Most = {
   };
 };
 
-const most = (): Most | undefined => (window as unknown as { openkamil?: Most }).openkamil;
+const most = (): Most | undefined => mostAplikacji<Most>();
 
 /** „Kawałek ekranu” w menu „+”: tylko tam, gdzie aplikacja umie zaznaczać. */
 export const kawalekEkranu = (): (() => void) | undefined => most()?.kawalekEkranu;
+
+/** Hasła Kamila na tym komputerze. Nie ma ich na telefonie ani w zwykłej przeglądarce. */
+export const sejfKamila = (): Most['sejf'] => most()?.sejf;
 
 /* ---------- prośby z aplikacji ---------- */
 
@@ -80,7 +84,7 @@ export function useProsbyAplikacji(prosby: {
   otworzZlecenie: (id: string) => void;
   znajdz: () => void;
   napraw: (cel: string) => void;
-  pokazEkran: (strona: string) => void;
+  pokazEkran: (strona: string, panel?: number) => void;
   dajPliki: (pliki: File[], uwaga: string | null) => void;
 }) {
   const teraz = useRef(prosby);
@@ -96,7 +100,7 @@ export function useProsbyAplikacji(prosby: {
       teraz.current.pokazHasla();
     });
     const wylZlecenie = m.naZlecenie?.((d) => teraz.current.otworzZlecenie(d.zlecenie));
-    const wylEkran = m.naEkran?.((d) => teraz.current.pokazEkran(d.strona));
+    const wylEkran = m.naEkran?.((d) => teraz.current.pokazEkran(d.strona, d.panel));
     const wylZnajdz = m.naZnajdz?.(() => teraz.current.znajdz());
     const wylNapraw = m.naNapraw?.((d) => teraz.current.napraw(d.co));
     const wylPliki = m.plikiZZewnatrz?.naNowe(() => {
@@ -451,7 +455,7 @@ export function HaslaKamila({ toast }: { toast: (t: string) => void }) {
         <form className="kh-form" onSubmit={zapisz} aria-describedby={blad ? idBledu : undefined}>
           <label className="kh-pole">
             <span>{H.strona}</span>
-            <input ref={poleStrony} className="ks-input" value={strona} onChange={(e) => setStrona(e.target.value)} placeholder={H.przykladStrona} autoComplete="off" spellCheck={false} />
+            <input ref={poleStrony} data-cel="haslo" className="ks-input" value={strona} onChange={(e) => setStrona(e.target.value)} placeholder={H.przykladStrona} autoComplete="off" spellCheck={false} />
           </label>
           <label className="kh-pole">
             <span>{H.login}</span>

@@ -32,9 +32,12 @@ export const OSOBA = /^[UW][A-Z0-9]{2,20}$/;
 const ZAKRESY = [
   'app_mentions:read',
   'channels:history',
+  'channels:join', // wejście na kanał publiczny, gdy ktoś o to prosi
+  'channels:manage', // założenie kanału, ludzie, nazwa, temat i opis
   'channels:read', // lista kanałów: szkic tylko na istniejący kanał
   'groups:history',
   'groups:read',
+  'groups:write', // to samo na kanałach prywatnych, na których jest
   'im:history',
   'mpim:history',
   'chat:write',
@@ -42,12 +45,17 @@ const ZAKRESY = [
   'commands', // „Oddaj Kamilowi” w menu wiadomości, „Zleć Kamilowi” i `/kamil`
   'files:read',
   'files:write',
+  'pins:read',
+  'pins:write',
+  'usergroups:read', // kto jest w grupie, np. @marketing
   'users:read',
+  'users:read.email', // osoba po adresie e-mail
   'reactions:read',
   'reactions:write',
 ].join(',');
 const WAZNOSC_STANU_S = 30 * 60; // tyle człowiek ma na kliknięcie „Zezwól” w Slacku
 const MAX_ZDARZENIE = 200 * 1024;
+const MAX_ZMIANA = 1024 * 1024; // edycja długiej wiadomości niesie ją dwa razy; stąd bierzemy tylko jej numer
 const KANAL = /^[CDG][A-Z0-9]{2,30}$/;
 const ZNACZNIK = /^\d{1,12}\.\d{1,8}$/; // ts wiadomości w Slacku
 const NOWA_WIADOMOSC = [undefined, null, 'file_share', 'thread_broadcast', 'me_message']; // jak _NOWA w kanaly/slack.py
@@ -138,6 +146,31 @@ export function prosbaZeSlacka(dane) {
     bot: OSOBA.test(bot) ? bot : '',
     jezyk: jezykTekstu(e.text),
   };
+}
+
+/** Zdarzenie, po którym coś zapamiętanego przez aplikację przestaje być prawdą: usunięta albo zmieniona wiadomość, Kamil
+ * poza rozmową, cofnięta zgoda. Same numery, bez treści i osoby. null: nic takiego. */
+export function zmianaZeSlacka(dane) {
+  const e = dane?.event;
+  if (dane?.type !== 'event_callback' || !e) return null;
+  const zespol = String(dane.team_id || '');
+  const zmiana = (co, kanal = '', ts = '', odKamila = false) => ({ co, zespol, kanal, ts, odKamila });
+  if (e.type === 'app_uninstalled' || (e.type === 'tokens_revoked' && e.tokens?.bot?.length)) return zmiana('koniec');
+  const kanal = String(e.channel || '');
+  if (!KANAL.test(kanal)) return null;
+  const bot = String(dane.authorizations?.[0]?.user_id || '');
+  const wyszla = e.type === 'member_left_channel' || (e.type === 'message' && ['channel_leave', 'group_leave'].includes(e.subtype));
+  if (['channel_left', 'group_left'].includes(e.type) || (wyszla && bot && e.user === bot)) return zmiana('wyszedl', kanal);
+  if (e.type !== 'message') return null;
+  const m = e.message;
+  const ts = String((e.subtype === 'message_deleted' ? e.deleted_ts : e.subtype === 'message_changed' ? m?.ts : '') || '');
+  if (!ZNACZNIK.test(ts)) return null;
+  // Usunięty początek wątku zostaje w Slacku jako „ta wiadomość została usunięta”.
+  if (e.subtype === 'message_deleted' || m.subtype === 'tombstone') return zmiana('usuniete', kanal, ts);
+  // Slack dokłada do wiadomości osoby podgląd linku: jej słowa są te same.
+  const slowa = (x) => JSON.stringify([x.text, x.blocks, x.files?.map((f) => f.id)]);
+  if (!m.bot_id && e.previous_message && slowa(m) === slowa(e.previous_message)) return null;
+  return zmiana('zmienione', kanal, ts, Boolean(bot) && m.user === bot);
 }
 
 export const BEZ_KOMPUTERA =
@@ -326,10 +359,9 @@ export async function slack(req, env) {
 
 async function zdarzenie(req, env) {
   const cialo = await req.text();
-  if (cialo.length > MAX_ZDARZENIE) {
-    console.log(JSON.stringify({ slack_za_duze: true, bajty: cialo.length, max: MAX_ZDARZENIE })); // bez treści
-    return new Response('Za duże.', { status: 413 });
-  }
+  const zaDuze = cialo.length > MAX_ZDARZENIE;
+  if (zaDuze) console.log(JSON.stringify({ slack_za_duze: true, bajty: cialo.length, max: MAX_ZDARZENIE })); // bez treści
+  if (cialo.length > MAX_ZMIANA) return new Response('Za duże.', { status: 413 });
   const typTresci = req.headers.get('content-type') || '';
   let dane = null;
   try {
@@ -351,12 +383,16 @@ async function zdarzenie(req, env) {
   if (!/^\d+$/.test(ts) || Math.abs(Date.now() / 1000 - Number(ts)) > 300) return new Response('Stare.', { status: 401 });
   if (!rowne(podpis, `v0=${await hmac(env.SLACK_SIGNING_SECRET, `v0:${ts}:${cialo}`)}`)) return new Response('Zły podpis.', { status: 401 });
   if (dane?.type === 'url_verification') return Response.json({ challenge: String(dane.challenge || '') });
-  // Ponowienia Slacka pomijamy: pierwsza próba już jest w pokoju komputera (albo w jego kolejce).
-  if (req.headers.get('x-slack-retry-num')) return new Response('', { status: 200 });
-
   const zespol = dane?.team_id || dane?.team?.id || dane?.authorizations?.[0]?.team_id || '';
   if (!ZESPOL.test(zespol) || !skonfigurowany(env)) return new Response('', { status: 200 });
   const r = rejestr(env);
+  // Przed samym zdarzeniem: zmienioną wiadomość komputer najpierw zapomina, a potem dostaje w nowej wersji.
+  const zmiana = zmianaZeSlacka(dane);
+  const doszlo = !zmiana || (await rozeslijZmiane(env, r, zmiana, dane.event.message));
+  const wynik = () => new Response('', { status: doszlo ? 200 : 500 }); // 500: Slack ponowi, a znacznik dojdzie wtedy
+  // Ponowienia Slacka pomijamy: pierwsza próba już jest w pokoju komputera (albo w jego kolejce).
+  if (req.headers.get('x-slack-retry-num')) return wynik();
+  if (zaDuze) return new Response('Za duże.', { status: 413 });
   // Zdarzenie od osoby z własnym komputerem idzie do niej; reszta do komputera, który dodał Kamila.
   const kto = dane?.event?.user || dane?.user?.id || dane?.user_id || '';
   const pokoj = (OSOBA.test(kto) && (await r.pobierzOsobe(zespol, kto))) || (await r.pobierz(zespol));
@@ -380,7 +416,16 @@ async function zdarzenie(req, env) {
   } else if (typ === 'tokens_revoked' && dane?.event?.tokens?.bot?.length) {
     await komputer.zapomnijSlacka(zespol); // token bota cofnięty: nie trzymamy martwego tokenu
   }
-  return new Response('', { status: 200 });
+  return wynik();
+}
+
+/** Zmiana idzie do każdego komputera z Kamilem w tym Slacku: tę samą wiadomość mógł zapamiętać każdy z nich. */
+async function rozeslijZmiane(env, r, zmiana, nowa) {
+  const pokoje = new Set([await r.pobierz(zmiana.zespol), ...(await r.osobyZespolu(zmiana.zespol)).map((o) => o.pokoj)]);
+  pokoje.delete(null);
+  const tresc = zmiana.co === 'zmienione' ? nowa : null; // tylko dla prośby, która już czeka w kolejce
+  const w = await Promise.allSettled([...pokoje].map((p) => pokojKomputera(env, p).zmianaSlacka(zmiana, tresc)));
+  return w.every((x) => x.status === 'fulfilled');
 }
 
 /** Który komputer obsługuje który workspace Slacka (tylko identyfikatory, bez tokenów). */

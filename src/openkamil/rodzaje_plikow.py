@@ -120,12 +120,13 @@ def kodowanie(dane: bytes) -> str:
     except UnicodeDecodeError:
         pass
     probka = bytes(b for b in dane[: 1 << 20] if b > 127)[:20000]
+    # przy remisie Windows: najczęstsze
+    return max(("cp1250", "iso8859_2", "cp852"), key=lambda kod: ocena(probka.decode(kod, errors="replace")))
 
-    def ocena(kod: str) -> int:
-        znaki = probka.decode(kod, errors="replace")
-        return sum(2 if z in _POLSKIE else 0 if z in _ZWYKLE else -1 for z in znaki)
 
-    return max(("cp1250", "iso8859_2", "cp852"), key=ocena)  # przy remisie Windows: najczęstsze
+def ocena(tekst: str) -> int:
+    """Jak bardzo tekst wygląda na dobrze odczytany: polskie litery na plus, krzaczki na minus."""
+    return sum(2 if z in _POLSKIE else 0 if z in _ZWYKLE else -1 for z in tekst if not z.isascii())
 
 
 def dekoduj(dane: bytes) -> str:

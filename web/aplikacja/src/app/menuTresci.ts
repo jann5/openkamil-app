@@ -83,7 +83,7 @@ export function doMiejsca<M extends Wiadomosc>(msgs: readonly M[], id: number, n
 }
 
 type Rozmowa<M> = { tytul: string; status: string; msgs: M[]; usuniete?: number[] };
-type Slady = { poczta?: unknown; prosby?: unknown };
+type Slady = { poczta?: unknown; prosby?: unknown; formularze?: unknown };
 /**
  * „Usuń” przy wiadomości. Z prośbą znika to, co ją powtarza: zadanie zapisane pod odpowiedzią na nią („Zaloguj się”,
  * prośby Kamila) i tytuł wzięty z jej słów. `usuniete` to same numery: po nich komputer odkłada załączniki tej
@@ -97,8 +97,8 @@ export function bezWiadomosci<M extends Wiadomosc, R extends Rozmowa<M>>(r: R, i
   const msgs = r.msgs.flatMap((x, j) => {
     if (j === i) return [];
     const s = x as Slady;
-    if (m.kto !== 'ty' || x.kto !== 'kamil' || j < i || (nastepna > 0 && j > nastepna) || (typeof s.poczta !== 'object' && !s.prosby)) return [x];
-    return [{ ...x, poczta: typeof s.poczta === 'object' ? undefined : s.poczta, prosby: undefined }];
+    if (m.kto !== 'ty' || x.kto !== 'kamil' || j < i || (nastepna > 0 && j > nastepna) || (typeof s.poczta !== 'object' && !s.prosby && !s.formularze)) return [x];
+    return [{ ...x, poczta: typeof s.poczta === 'object' ? undefined : s.poczta, prosby: undefined, ...(s.formularze ? { formularze: undefined } : {}) }];
   });
   const zTresci = m.kto === 'ty' && !!m.tekst?.trim() && r.tytul === tytulZ(m.tekst);
   const inna = msgs.find((x) => x.kto === 'ty' && x.tekst?.trim())?.tekst;
@@ -115,7 +115,7 @@ export function zWiadomoscia<M extends Wiadomosc, R extends Rozmowa<M>>(teraz: R
   return {
     msgs: przywroc(teraz.msgs, bylo.msgs, id).map((m) => {
       const s = dawne.get(m.id) as (M & Slady) | undefined;
-      return s && zmienione.has(m.id) ? { ...m, poczta: s.poczta, prosby: s.prosby } : m;
+      return s && zmienione.has(m.id) ? { ...m, poczta: s.poczta, prosby: s.prosby, ...(s.formularze ? { formularze: s.formularze } : {}) } : m;
     }),
     usuniete: reszta?.length ? reszta : undefined,
     ...(zmiana.tytul !== undefined && teraz.tytul === zmiana.tytul ? { tytul: bylo.tytul } : {}),

@@ -231,7 +231,9 @@ def test_ta_sama_zasada_zgody_co_na_macu():
     win = narzedzie()
     for cecha in ("tylko_karta", "powtarzalne", "czyta", "samo"):
         assert getattr(win, cecha, None) == getattr(mac, cecha, None), cecha
-    assert set(win.parametry) == set(mac.parametry)
+    assert win.skutek and mac.skutek
+    # Hasło administratora na Macu wpisuje się w oknie macOS; na Windowsie pyta o to sam system.
+    assert set(win.parametry) == set(mac.parametry) - {"administrator"}
     assert win.podglad and win.bez_karty and win.doslownie
 
 
@@ -254,23 +256,22 @@ def test_odczyt_bez_karty_zmiana_z_karta(ps):
         assert not bez({"polecenie": s}), s
 
 
-def test_karta_pokazuje_calosc_i_ostrzega():
-    s = "$m = $o.CreateItem(0)\n$m.Send()"
-    p = wa._podglad(None, {"polecenie": s, "co": "wyślę potwierdzenie"})
-    assert p.tytul == "Polecenie w PowerShellu na Twoim komputerze"
-    assert str(p.tekst).startswith("wyślę potwierdzenie") and s in p.tekst and "wysyła wiadomość" in p.tekst
-    assert "This command sends a message." in p.tekst.en and s in p.tekst.en
-    for skrypt, slowo in (
-        ("Remove-Item x", "usuwa"),
-        ("gi x | ri ", "usuwa"),
-        ("Stop-Process -Name x", "Niezapisana praca"),
-        ("$d.PrintOut()", "drukuje"),
-        ("& $x", "nie pokazuje wszystkiego"),
-        ("iex $x", "nie pokazuje wszystkiego"),
-        ("[scriptblock]::Create($x)", "nie pokazuje wszystkiego"),
-    ):
-        assert slowo in wa._podglad(None, {"polecenie": skrypt, "co": "x"}).tekst, skrypt
-    assert "To polecenie" not in wa._podglad(None, {"polecenie": "$d.Save()", "co": "x"}).tekst
+def test_karta_pyta_o_skutek_a_calosc_pokazuje_tylko_gdy_go_nie_widac():
+    p = SimpleNamespace(start=None)
+
+    def karta(polecenie, co="wyślę potwierdzenie"):
+        return wa._podglad(p, {"polecenie": polecenie, "co": co})
+
+    s = "$m = $o.CreateItem(0)\n$m.To = 'ania@firma.pl'\n$m.Send()"
+    k = karta(s)
+    assert k.tytul == "Wysłać wiadomość do ania@firma.pl?" and k.tytul.en == "Send a message to ania@firma.pl?"
+    assert "wyślę potwierdzenie" in k.tekst and s not in k.tekst
+    assert "Usunąć" in karta("Remove-Item x").tytul and "Usunąć" in karta("gi x | ri ").tytul
+    for skrypt in ("& $x", "iex $x", "[scriptblock]::Create($x)"):
+        k = karta(skrypt)
+        assert "nie pokazuje wszystkiego" in k.tekst and skrypt in k.tekst and skrypt in k.tekst.en, skrypt
+    zwykla = karta("$d.Save()", "zapiszę arkusz")
+    assert zwykla.tytul == "Zapiszę arkusz" and "$d.Save()" not in zwykla.tekst
 
 
 @pytest.mark.parametrize(

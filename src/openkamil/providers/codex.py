@@ -151,8 +151,8 @@ class CodexAdapter(ProviderAdapter):
                 "-c",
                 'mcp_servers.kamil.bearer_token_env_var="KAMIL_MCP_TOKEN"',
                 "-c",
-                # Narzędzia Kamila pracują do 2 min (polecenie na komputerze, czekanie na pomocników).
-                "mcp_servers.kamil.tool_timeout_sec=180",
+                # Narzędzia Kamila pracują do 10 min (czekanie na program na komputerze, na pomocników).
+                "mcp_servers.kamil.tool_timeout_sec=660",
                 "-c",
                 "mcp_servers.kamil.enabled_tools=[" + ",".join(f'"{t}"' for t in req.mcp_tools) + "]",
                 # codex exec nie ma kogo zapytać o zgodę i bez tego odrzuca każde wywołanie naszego MCP. Nasze narzędzia
@@ -199,7 +199,8 @@ class CodexAdapter(ProviderAdapter):
                 return [Event("tool_result", tool=tool, data={"is_error": item.get("status") == "failed"})]
             if it in ("command_execution", "file_change", "web_search") and t == "item.started":
                 # wbudowane narzędzie nie powinno się pojawić: sygnał dla testów i alarmu
-                return [Event("tool_call", tool=it, data={"builtin": True})]
+                co = item.get("command") or item.get("query") or item.get("changes")
+                return [Event("tool_call", tool=it, data={"builtin": True, "co": co})]
             return [Event("raw", data={"type": t, "item": it})]
         if t == "turn.completed":
             u = j.get("usage") or {}

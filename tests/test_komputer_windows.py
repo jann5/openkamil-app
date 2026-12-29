@@ -14,7 +14,7 @@ from pathlib import Path
 
 import pytest
 
-from openkamil import config, komputer, pamiec_procesow
+from openkamil import config, komputer, komputer_stan, pamiec_procesow
 from openkamil import komputer_windows as w
 
 
@@ -151,6 +151,22 @@ def test_program_dostaje_prawa_tylko_do_swoich_folderow(system, tmp_path):
     assert w.ZAPIS & 0x000C0000 == 0  # program nie zmieni uprawnień ani właściciela
 
 
+def test_kopia_robocza_ma_osobna_zgode_a_pakiety_wspolna_z_katalogiem_tymczasowym(system, tmp_path):
+    zespol = tmp_path / "zespol"
+    praca, tmp, pakiety = zespol / ".stanowiska" / "z1", tmp_path / "tmp", zespol / ".pakiety"
+    for k in (praca, tmp):
+        k.mkdir(parents=True)
+    with w.Piaskownica(praca, tmp, [], [], python=PYTHON, pakiety=pakiety) as p:
+        zapis, wspolna = p.zdolnosci
+    with w.Piaskownica(zespol / ".stanowiska" / "z1", tmp, [], [], python=PYTHON, pakiety=pakiety) as p:
+        assert p.zdolnosci == [zapis, wspolna]
+    assert zapis != wspolna and pakiety.is_dir()
+    assert system.zgody[str(praca)] == {zapis: (w.ZAPIS, True)}
+    assert system.zgody[str(tmp)] == system.zgody[str(pakiety)] == {wspolna: (w.ZAPIS, True)}
+    # Prawdziwy folder zespołu zmieni dopiero Kamil, gdy zlecenie się skończy.
+    assert str(zespol) not in system.zgody and str(zespol / ".stanowiska") not in system.zgody
+
+
 def test_plik_przeniesiony_do_folderu_dostaje_zgode(system, tmp_path):
     praca, tmp = tmp_path / "praca", tmp_path / "tmp"
     (praca / "a" / "b").mkdir(parents=True)
@@ -235,6 +251,8 @@ def test_plik_startowy_podmienia_adres_posrednika_i_naprawia_katalogi(tmp_path):
     """Pliki, które na Windowsie wykona Python w kontenerze, wykonujemy naprawdę."""
     env = {
         **w.srodowisko({"HTTPS_PROXY": f"http://127.0.0.1:{w.PORT}"}, tmp_path, tmp_path, []),
+        "SKLEP_ADRES": f"http://127.0.0.1:{w.PORT}/znak/sklep",
+        "OBCY": f"http://127.0.0.1:{w.PORT}0/x",
         "INNE": "1",
         "TMPDIR": str(tmp_path),
     }
@@ -245,6 +263,8 @@ def test_plik_startowy_podmienia_adres_posrednika_i_naprawia_katalogi(tmp_path):
         "k = tempfile.mkdtemp()\n"
         "print(stat.S_IMODE(os.stat(k).st_mode) & 0o077 != 0, os.path.dirname(k) == os.environ['TEMP'])\n"
         "print(os.environ['HTTPS_PROXY'], os.environ['INNE'], sys.argv, 'zażółć')\n"
+        "assert os.environ['SKLEP_ADRES'] == os.environ['HTTPS_PROXY'] + '/znak/sklep', os.environ['SKLEP_ADRES']\n"
+        f"assert os.environ['OBCY'] == 'http://127.0.0.1:{w.PORT}0/x'\n"
         "open('p.txt', 'w').write('gęślą')\n",
         encoding="utf-8",
     )
@@ -503,6 +523,36 @@ def test_skrypt_powloki_ma_polskie_znaki_i_polecenia(tmp_path):
     assert "Set-Location sprawdza" in tekst and "$global:KamilOk = $?" in tekst
     for a, b in ("{}", "()", "[]"):
         assert tekst.count(a) == tekst.count(b)
+
+
+@pytest.mark.parametrize("stan", [False, True])
+def test_powloka_zapisuje_folder_i_zmienne_tylko_gdy_ma_je_pamietac(tmp_path, stan):
+    w.skrypt_powloki("cd dane", tmp_path, tmp_path, {}, stan)
+    tekst = (tmp_path / "start.ps1").read_text("utf-8-sig")
+    assert ("if (-not $true)" in tekst) is stan and ("if (-not $false)" in tekst) is not stan
+
+
+def test_nastepne_polecenie_pamieta_folder_i_zmienne_po_windowsowemu(monkeypatch, tmp_path):
+    monkeypatch.setattr(komputer_stan, "WINDOWS", True)
+    dom, tmp, nowy = (tmp_path / n for n in ("dom", "t1", "t2"))
+    for k in (dom / "dane", tmp, nowy):
+        k.mkdir(parents=True)
+    przed = {"Path": "C:\\a", "UserProfile": str(dom), "Zbedna": "1", "https_proxy": "http://127.0.0.1:50001"}
+    po = {**przed, "PATH": f"C:\\a;{tmp}", "USERPROFILE": "C:\\cudze", "Klient": "Żuk"}
+    po |= {"https_proxy": "http://127.0.0.1:50002"}
+    for nazwa, zmienne in (
+        ("env_przed", przed),
+        ("env_po", {k: v for k, v in po.items() if k not in ("Path", "Zbedna")}),
+    ):
+        (tmp / nazwa).write_bytes("".join(f"{k}={v}\0" for k, v in zmienne.items()).encode())
+    (tmp / "cwd").write_text(str(dom / "dane"), encoding="utf-8")
+    komputer_stan.zapomnij()
+    komputer_stan.zapisz(dom, "r1", tmp, dom)
+    s = komputer_stan.stan(dom, "r1")
+    env = komputer_stan.nalozony(s, {"Path": "C:\\a", "Zbedna": "1", "UserProfile": str(dom)}, nowy, dom)
+    komputer_stan.zapomnij()
+    assert env == {"PATH": f"C:\\a;{nowy}", "USERPROFILE": str(dom), "KLIENT": "Żuk"}
+    assert komputer_stan.folder(s, dom) == (dom / "dane").resolve()
 
 
 def test_shimy_dla_programow_ktore_same_wolaja_pythona(tmp_path):

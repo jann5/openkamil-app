@@ -27,7 +27,9 @@ NOWA_APLIKACJA = "https://api.slack.com/apps?new_app=1&manifest_json="
 def link_nowej_aplikacji() -> str:
     """Link, który otwiera w Slacku tworzenie aplikacji z gotowym manifestem Kamila."""
     manifest = yaml.safe_load(MANIFEST.read_text(encoding="utf-8"))
-    return NOWA_APLIKACJA + urllib.parse.quote(json.dumps(manifest, separators=(",", ":"), ensure_ascii=False))
+    tekst = json.dumps(manifest, separators=(",", ":"), ensure_ascii=False)
+    # Dwukropek, przecinek i ukośnik są w tej części adresu dozwolone, a zakodowane zajmują trzy razy więcej miejsca.
+    return NOWA_APLIKACJA + urllib.parse.quote(tekst, safe=":,/")
 
 
 @dataclass

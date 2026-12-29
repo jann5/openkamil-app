@@ -133,6 +133,15 @@ def chromium(tmp_path, monkeypatch):
     return o
 
 
+def test_powod_awarii_chromium_jest_z_takiego_samego_startu_jak_prawdziwy(chromium):
+    """Bez wskazanego profilu Chromium pada wcześniej i na czym innym, więc opiekun szukałby nie tam."""
+    chromium.binarka.write_text(
+        '#!/bin/sh\ncase "$*" in *--user-data-dir=/*) echo "brakuje biblioteki" >&2; echo "Try --help" >&2;; *) echo "zly trop" >&2;; esac\nexit 1\n'
+    )
+    chromium.binarka.chmod(0o755)
+    assert chromium._czemu_nie() == "brakuje biblioteki | Try --help"
+
+
 def test_gdy_czlowiek_pomaga_kamil_nie_rusza_tej_karty(chromium):
     r = chromium.przejmij("k1", "logowanie")
     assert r["id"] and r["formularz"] and chromium.stan_przejecia(r["id"]) == uwaga.CZEKA

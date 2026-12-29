@@ -75,7 +75,7 @@ def test_prosba_o_zamowienie_konczy_sie_karta_z_kwota(monkeypatch, slowa, przyci
     for podane in ("", slowa):
         t, blad = _zatwierdz_klik(p, co="zamówię dwie paczki kawy", slowa=podane)
         assert not blad and "czeka na zgodę" in t and a.klikniete == [], t
-    assert "płatności zawsze czekają" in t
+    assert "Płatność zawsze pokazuje kwotę" in t
     sz = szkice.szkic(p.szkice[-1])
     assert sz.stan == szkice.CZEKA
     assert all(k in sz.podglad for k in kwoty), sz.podglad
@@ -121,9 +121,12 @@ def test_kazdy_zakup_platnosc_i_usuniecie_pyta_zawsze(monkeypatch, przycisk, rod
     sz = szkice.szkic(p.szkice[-1])
     n = narzedzia._po_nazwie("przegladarka_zatwierdz_klik")
     assert narzedzia._dzialanie(p, n, dict(sz.argumenty)).rodzaj == rodzaj
-    # Narzędzie do zatwierdzania czekających słowami też go nie ominie.
+    # Zakupu nie ominie też zatwierdzanie czekających słowami. Usunięcie człowiek może potwierdzić słowem.
     t, _ = wywolaj(_praca("zatwierdzam"), "szkice_zatwierdz", szkice=[sz.id], **{narzedzia.ZGODA: "zatwierdzam"})
-    assert "czekają na „Zatwierdź” na karcie" in t and a.klikniete == [], t
+    if rodzaj == KUP:
+        assert "czeka na „Zatwierdź” na karcie, na której stoi kwota" in t and a.klikniete == [], t
+    else:
+        assert "Zatwierdzone 1 z 1" in t and len(a.klikniete) == 1, t
 
 
 def test_bez_kwoty_na_stronie_karta_mowi_to_wprost(monkeypatch):

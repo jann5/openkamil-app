@@ -40,11 +40,16 @@ export const menuElementow = {
     skad: 'Skąd to wiem i historia',
     przywroc: 'Przywróć',
     zapomnij: 'Zapomnij',
+    przypnij: 'Zawsze pamiętaj',
+    przypnijOpis: 'Kamil przeczyta to w każdym zleceniu',
+    odepnij: 'Odepnij',
   },
   umiejetnosc: {
     uzyj: 'Użyj w rozmowie',
     podglad: 'Zobacz treść',
     wersje: 'Historia zmian',
+    wylacz: 'Wyłącz',
+    wlacz: 'Włącz',
     przywrocono: 'Umiejętność wróciła.',
   },
   lista: {
@@ -55,6 +60,7 @@ export const menuElementow = {
     przypomnijWiersz: (wiersz: string, lista: string) => `Przypomnij mi o „${wiersz}” z listy „${lista}”. Kiedy: `,
   },
   polaczenie: {
+    polacz: 'Połącz',
     sprawdz: 'Sprawdź połączenie',
     ponownie: 'Połącz ponownie',
     domyslne: 'Ustaw jako domyślne',

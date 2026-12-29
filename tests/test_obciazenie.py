@@ -198,9 +198,9 @@ def test_proces_zabity_w_polowie_dziesieciu_zlecen(tmp_path):
             w = s.query(ZlecenieWKolejce).order_by(ZlecenieWKolejce.id).all()
             if len(w) < 10:  # serwer jeszcze przyjmuje zlecenia: to, czego nie zapisał, nie mogłoby wrócić
                 return False
-            # Odpowiedź wychodzi chwilę przed zapisem „gotowe”, więc samo „trzy pracują” bywa prawdą, zanim ruszy 5.
-            stany_w = ["gotowe", "pracuje", "gotowe", "gotowe", "pracuje", "pracuje", *["czeka"] * 4]
-            return [x.stan for x in w] == stany_w and '"odpowiedziane": true' in w[1].dane
+            # Które trzy, nie ile: zlecenie 3 ma odpowiedź w pliku, zanim zwolni miejsce, a dopiero wtedy rusza 5.
+            pracuja = [i for i, x in enumerate(w) if x.stan == "pracuje"]
+            return pracuja == [1, 4, 5] and '"odpowiedziane": true' in w[1].dane
 
     p = uruchom("pierwszy")
     try:

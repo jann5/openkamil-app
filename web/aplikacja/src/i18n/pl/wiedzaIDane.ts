@@ -14,6 +14,8 @@ export const wiedzaIDane = {
     odlaczPytanie: 'Odłączyć folder z notatkami? Notatki zostają nietknięte, Kamil tylko przestanie do nich zaglądać.',
     odlaczono: 'Kamil nie zagląda już do notatek Obsidian.',
     obciete: (n: number) => `Ponad ${n} notatek: Kamil przegląda tylko część.`,
+    bezZgody:
+      'Mac nie wpuścił jeszcze OpenKamil do tego folderu. Włącz go w Ustawienia systemowe › Prywatność i ochrona › Pliki i foldery › OpenKamil.',
     notatek: (n: number) => `Notatek: ${n}.`,
     nieSejf: ' To nie jest folder z Obsidiana, ale Kamil przeczyta notatki, które w nim są.',
     zmienFolder: 'Zmień folder',

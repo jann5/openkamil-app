@@ -19,7 +19,8 @@ if TYPE_CHECKING:
 
 log = logging.getLogger(__name__)
 ODDANIE = (
-    "Plik trafi do wątku razem z Twoją odpowiedzią. Poprawka: wywołaj jeszcze raz z tą samą nazwą, plik się podmieni."
+    "Plik jest u Ciebie; gdy to on jest wynikiem dla człowieka, wskaż go przez plik_wyslij. Poprawka: wywołaj jeszcze raz "
+    "z tą samą nazwą, plik się podmieni."
 )
 WYKRES = {
     "type": "object",
@@ -114,7 +115,7 @@ def narzedzia() -> list[Narzedzie]:
         Narzedzie(
             "wykres_utworz",
             "Zrób wykres PNG z podanych liczb: słupki, linia, obszar, koło, punkty. Dostajesz gotowy obraz do obejrzenia i "
-            "policzone fakty (największa, najmniejsza, suma, zmiana), a plik idzie do wątku z odpowiedzią.",
+            "policzone fakty (największa, najmniejsza, suma, zmiana), a plik do wskazania w plik_wyslij.",
             {
                 "tytul": ("string", True, "najlepiej wniosek, np. „Czerwiec był najlepszym miesiącem”"),
                 "dane": (WYKRES, True, "liczby i rodzaj wykresu"),

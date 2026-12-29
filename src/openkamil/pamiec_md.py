@@ -42,6 +42,7 @@ from openkamil import pliki as pl
 from openkamil.config import ustawienia
 from openkamil.db import sesja
 from openkamil.db.modele import Encja, Fakt, FaktEncja, ImportCennika, Powiazanie, Procedura, WpisProfilu
+from openkamil.ludzki_tekst import ludzki, z_powrotem
 from openkamil.pamiec import AKTUALNY, WLASCICIEL, BladPamieci, Gdzie
 from openkamil.zdania_serwera import tu
 
@@ -183,10 +184,10 @@ def _zbierz(gs: list[Gdzie]) -> _Zbior:
     return z
 
 
-def _linia(f: Fakt, linki: dict[str, str], *, prywatny_plik: bool = False) -> str:
-    tekst = _z_linkami(_jedna(f.tekst), linki)
+def _linia(f: Fakt, linki: dict[str, str], pokaz: Callable[[str], str], *, prywatny_plik: bool = False) -> str:
+    tekst = _z_linkami(pokaz(_jedna(f.tekst)), linki)
     if f.rodzaj == "ustalenie":
-        meta = [f"kto: {f.kto_obiecal}" if f.kto_obiecal else "", f"do {_dzien(f.termin)}" if f.termin else ""]
+        meta = [f"kto: {pokaz(f.kto_obiecal)}" if f.kto_obiecal else "", f"do {_dzien(f.termin)}" if f.termin else ""]
         tekst = ("[x] " if f.zrobione else "[ ] ") + tekst + "".join(f" · {m}" for m in meta if m)
     if f.zakres == "osoba" and not prywatny_plik:
         tekst += f" {TAG_PRYWATNE}"
@@ -195,7 +196,13 @@ def _linia(f: Fakt, linki: dict[str, str], *, prywatny_plik: bool = False) -> st
     return f"- {tekst} ^f{f.id}"
 
 
-def _sekcje(fakty: list[Fakt], linki: Callable[[Fakt], dict[str, str]], *, prywatny_plik: bool = False) -> list[str]:
+def _sekcje(
+    fakty: list[Fakt],
+    linki: Callable[[Fakt], dict[str, str]],
+    pokaz: Callable[[str], str],
+    *,
+    prywatny_plik: bool = False,
+) -> list[str]:
     linie: list[str] = []
     for rodzaj, tytul in (
         *_NAGLOWKI_RODZAJU.items(),
@@ -204,7 +211,7 @@ def _sekcje(fakty: list[Fakt], linki: Callable[[Fakt], dict[str, str]], *, prywa
     ):
         grupa = [f for f in fakty if (f.rodzaj or "fakt") == rodzaj]
         if grupa or rodzaj == "fakt":
-            linie += ["", f"## {tytul}", *(_linia(f, linki(f), prywatny_plik=prywatny_plik) for f in grupa)]
+            linie += ["", f"## {tytul}", *(_linia(f, linki(f), pokaz, prywatny_plik=prywatny_plik) for f in grupa)]
     return linie
 
 
@@ -230,8 +237,15 @@ def _unikalna(sciezka: str, zajete: set[str]) -> str:
     return kandydat
 
 
-def eksport(gs: list[Gdzie]) -> dict[str, str]:
-    """Pliki .md (ścieżka względna → treść) z całą wiedzą widoczną dla tych tożsamości."""
+def eksport(gs: list[Gdzie], *, do_pobrania: bool = False) -> dict[str, str]:
+    """Pliki .md (ścieżka względna → treść) z całą wiedzą widoczną dla tych tożsamości.
+
+    `do_pobrania`: czyta je człowiek, więc zamiast kodu kanału stoi jego nazwa; `wczytaj` przywraca kody. Kopia
+    w katalogu danych zostaje dokładna, bo z niej odtwarzamy pamięć."""
+
+    def pokaz(t: str) -> str:
+        return ludzki(gs[0].osoba, t) if do_pobrania else t
+
     z = _zbierz(gs)
     zajete = {x.casefold() for x in (SPIS, FIRMA, ZESPOL, USTALENIA, LEKCJE, PRYWATNE)}
     pliki: dict[str, str] = {}
@@ -271,14 +285,14 @@ def eksport(gs: list[Gdzie]) -> dict[str, str]:
         }
         linie = [f"# {e.nazwa}"]
         if e.opis:
-            linie += ["", _jedna(e.opis)]
+            linie += ["", pokaz(_jedna(e.opis))]
         if z.sasiedzi.get(eid):
             linie += ["", "## Powiązane"]
             linie += [f"- {r}: [[{linki_encji[x.id]}]]" for r, x in z.sasiedzi[eid]]
         # fakty zapisane w pliku innej encji, które dotyczą też tej
         wspomniane = [f for f in z.fakty.values() if eid in z.encje_faktu.get(f.id, [])[1:]]
         # w pliku encji jej własna nazwa zostaje zwykłym tekstem (bez linku do samej siebie)
-        linie += _sekcje(fakty_e, lambda f, _e=e: {n: p for n, p in linki(f).items() if n != _e.nazwa})
+        linie += _sekcje(fakty_e, lambda f, _e=e: {n: p for n, p in linki(f).items() if n != _e.nazwa}, pokaz)
         if wspomniane:
             linie += ["", "## Wspomniane też w"]
             linie += sorted({f"- [[{linki_encji[z.encje_faktu[f.id][0]]}]]" for f in wspomniane})
@@ -295,9 +309,9 @@ def eksport(gs: list[Gdzie]) -> dict[str, str]:
         }
         linie = [f"# {tytul}", "", opis]
         if sciezka in (USTALENIA, LEKCJE):
-            linie += [""] + [_linia(f, linki(f), prywatny_plik=prywatny) for f in fakty]
+            linie += [""] + [_linia(f, linki(f), pokaz, prywatny_plik=prywatny) for f in fakty]
         else:
-            linie += _sekcje(fakty, linki, prywatny_plik=prywatny)
+            linie += _sekcje(fakty, linki, pokaz, prywatny_plik=prywatny)
         pliki[sciezka] = _naglowek(nagl) + "\n".join(linie) + "\n"
 
     zespolowe = [f for f in wolne if f.zakres != "osoba"]
@@ -344,10 +358,10 @@ def eksport(gs: list[Gdzie]) -> dict[str, str]:
             "source": ZRODLO,
             "kamil_id": f"procedura-{p.id}",
             "zakres": p.zakres,
-            "opis": p.opis,
+            "opis": pokaz(p.opis or ""),
             "wersja": p.wersja,
         }
-        pliki[sciezka] = _naglowek(nagl) + f"# {p.nazwa}\n\n{p.tresc.strip()}\n"
+        pliki[sciezka] = _naglowek(nagl) + f"# {p.nazwa}\n\n{pokaz(p.tresc.strip())}\n"
 
     pliki[FIRMA] = _firma(gs[0])
     pliki[SPIS] = _spis(z, sciezki_encji, sciezki_procedur)
@@ -639,6 +653,7 @@ class _Import:
         if stan != AKTUALNY:
             self.w.pomin(sciezka, f"wpis ^f{x.id} jest zapomniany; przywróć go na ekranie Pamięć")
             return
+        tekst = z_powrotem(_jedna(obecny), _jedna(tekst))  # pobrany plik ma „#social” zamiast kodu kanału
         zmiana = False
         try:
             if _jedna(tekst) != _jedna(obecny):
@@ -664,7 +679,7 @@ class _Import:
         if self.nowych >= MAX_NOWYCH:
             self.w.uwaga(f"Wczytałem pierwsze {MAX_NOWYCH} nowych wpisów. Resztę wczytaj osobno.")
             return
-        if x.rodzaj == "lekcja" and uczenie.o_zgodzie(x.tekst):
+        if x.rodzaj == "lekcja" and uczenie.daje_zgode(x.tekst):
             self.w.pomin(
                 sciezka, f"„{x.tekst[:60]}”: to zgoda na działanie bez pytania, nie lekcja; daje ją osoba w rozmowie"
             )
@@ -796,6 +811,8 @@ class _Import:
                 self.w.uwaga(f"Nazwę procedury „{p.nazwa}” zmienisz w aplikacji; z pliku wczytałem tylko treść.")
         if not tresc:
             return
+        if p is not None:
+            tresc, opis = z_powrotem(p.tresc.strip(), tresc), z_powrotem(p.opis, opis)
         if p is not None and tresc == p.tresc.strip() and (not opis or opis == p.opis):
             self.w.bez_zmian += 1
             return

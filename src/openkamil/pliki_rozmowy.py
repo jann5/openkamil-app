@@ -38,6 +38,7 @@ class Pochodzenie:
     autor: str = ""
     wiadomosc: str = ""
     do_zadania: bool = False  # dał go OpenKamil do tego zadania (np. wynik zadania w tle), nie człowiek w rozmowie
+    niewyslany: bool = False  # zrobił go Kamil i został u niego: człowiek go nie widział
 
 
 @dataclass
@@ -256,6 +257,8 @@ def _opis(nazwa: str, p: Pochodzenie, zlecajacy: str, numer: str = "") -> str:
         czesci.append(datetime.fromtimestamp(p.kiedy).strftime("%d.%m.%Y %H:%M"))
     if p.autor:
         czesci.append("od osoby, która teraz zleca" if p.autor == zlecajacy else f"od {p.autor}")
+    if p.niewyslany:
+        czesci.append("został u Ciebie, człowiek go nie dostał")
     if numer:
         czesci.append(f"numer {numer}")
     return f"{nazwa} ({', '.join(czesci)})" if czesci else nazwa

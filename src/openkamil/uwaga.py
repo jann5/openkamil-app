@@ -77,6 +77,7 @@ class Prosba:
     zapis: Callable[[], None] | None = None  # stan karty przy zleceniu, żeby przetrwała restart (karty_po_restarcie.py)
     usluga: str = ""  # czego brakuje (polaczenia.py: „poczta”, „notion”, „aplikacja:<id>”): karta ma „Połącz…”
     bylo: tuple[str, ...] = ()  # co było podłączone w chwili prośby; coś nowego = człowiek właśnie podłączył
+    czego: str = ""  # usługa albo narzędzie: po „Gotowe” sprawdzamy, czy już jest (także gdy karta nie ma „Połącz…”)
     rozmowa: str = ""  # rozmowa z okna aplikacji albo telefonu, z której jest prośba
     podlaczona: bool = False  # zamknęła się sama po podłączeniu, bez „Gotowe”
     odebrana: bool = False  # okno aplikacji wzięło już polecenie: drugie okno nie zacznie tej pracy jeszcze raz
@@ -143,10 +144,20 @@ def zapisz(
         return p
 
 
-def mozliwosc(co: str, jak: str, kto: str, osoba: str, en: bool = False, usluga: str = "", rozmowa: str = "") -> Prosba:
+def mozliwosc(
+    co: str,
+    jak: str,
+    kto: str,
+    osoba: str,
+    en: bool = False,
+    usluga: str = "",
+    rozmowa: str = "",
+    czego: str = "",
+) -> Prosba:
     """Prośba o możliwość: „co” w tytule karty, „jak” (czemu i co kliknąć) w treści. Ta sama prośba w tej samej rozmowie
     nie tworzy drugiej karty. `usluga`: to, co człowiek podłączy przyciskiem „Połącz…” (polaczenia.py). `rozmowa`:
-    rozmowa z okna aplikacji; każda ma własną prośbę, bo po podłączeniu każda wraca do swojego zadania."""
+    rozmowa z okna aplikacji; każda ma własną prośbę, bo po podłączeniu każda wraca do swojego zadania.
+    `czego`: usługa albo narzędzie do sprawdzenia po „Gotowe”."""
     from openkamil import polaczenia
 
     bylo = tuple(polaczenia.stan(usluga)) if usluga else ()
@@ -155,12 +166,12 @@ def mozliwosc(co: str, jak: str, kto: str, osoba: str, en: bool = False, usluga:
         for p in _prosby.values():
             ta_sama = p.powod == MOZLIWOSC and p.strona == co and p.kto == kto and p.rozmowa == rozmowa
             if ta_sama and p.stan == CZEKA and p.miejsce is None:
-                p.opis = jak
+                p.opis, p.czego = jak, czego
                 if p.usluga != usluga:
                     p.usluga, p.bylo = usluga, bylo
                 return p
         p = Prosba(f"m{secrets.token_hex(6)}", MOZLIWOSC, jak, co, kto, osoba, time.time(), en=en)
-        p.usluga, p.bylo, p.rozmowa = usluga, bylo, rozmowa
+        p.usluga, p.bylo, p.rozmowa, p.czego = usluga, bylo, rozmowa, czego
         _prosby[p.id] = p
         return p
 
@@ -275,17 +286,42 @@ def sprawdz(id_: str, kto: str) -> Wynik:
         return Wynik(True, "", p)
 
 
+def _nie_twoja(p: Prosba | None, kto: str) -> Wynik | None:
+    """Odmowa, gdy tej prośby nie ma, nie jest tej osoby albo jest już zamknięta."""
+    if p is None:
+        return Wynik(False, NIE_MA)
+    if kto not in (p.kto, p.osoba):
+        return Wynik(False, "Tę prośbę może zamknąć tylko osoba, która zleciła zadanie.", p)
+    if p.stan != CZEKA:
+        return Wynik(False, f"Ta prośba jest już zamknięta: {STAN_PO_LUDZKU.get(p.stan, p.stan).lower()}.", p)
+    return None
+
+
+def _nadal_brakuje(p: Prosba) -> str:
+    """Co powiedzieć po „Gotowe”, gdy dalej nie widać tego, o co prosił Kamil; pusty napis: można pracować dalej."""
+    from openkamil import polaczenia, zgody
+    from openkamil.jezyk_okna import wersja
+
+    brak = polaczenia.nadal_brakuje(p.czego or p.usluga)
+    if brak is None:
+        return ""
+    mailem = p.miejsce is not None and p.miejsce.kanal == "email"
+    return wersja(brak.po_gotowe(zgody._jest_wlascicielem(p.kto), mailem), p.en)
+
+
 def rozstrzygnij(id_: str, stan: str, kto: str) -> Wynik:
-    """Klik „Gotowe” albo „Anuluj” na karcie czatu. Działa raz i tylko dla osoby, która zleciła zadanie."""
+    """Klik „Gotowe” albo „Anuluj” na karcie czatu. Działa raz i tylko dla osoby, która zleciła zadanie. „Gotowe” bez
+    podłączenia niczego nie zamyka: karta czeka dalej, a człowiek czyta, czego nie widać."""
     stan = ZROBIONE if stan == ZROBIONE else ANULOWANE
     with _blokada:
         p = _prosby.get(id_)
-        if p is None:
-            return Wynik(False, NIE_MA)
-        if kto not in (p.kto, p.osoba):
-            return Wynik(False, "Tę prośbę może zamknąć tylko osoba, która zleciła zadanie.", p)
-        if p.stan != CZEKA:
-            return Wynik(False, f"Ta prośba jest już zamknięta: {STAN_PO_LUDZKU.get(p.stan, p.stan).lower()}.", p)
+        if (nie := _nie_twoja(p, kto)) is not None:
+            return nie
+    if stan == ZROBIONE and not p.z_przegladarki and (nadal := _nadal_brakuje(p)):  # odczyt usług poza blokadą
+        return Wynik(False, nadal, p)
+    with _blokada:
+        if (nie := _nie_twoja(p, kto)) is not None:  # w tym czasie prośbę mogło zamknąć samo podłączenie
+            return nie
         p.stan, p.rozstrzygnal = stan, kto
     if _koniec_mostu is not None and p.z_przegladarki:
         try:

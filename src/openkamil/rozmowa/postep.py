@@ -25,6 +25,8 @@ log = logging.getLogger(__name__)
 
 ZNAK_ZYCIA_S = 45.0  # po tylu sekundach pracy bez słowa Kamila wiadomość i tak się pojawia
 TIK_S = 60.0  # co tyle odświeżamy licznik minut
+PLAN = "📋 "  # linia planu długiego zadania: jedna, każda nowa zastępuje poprzednią
+KROK_TERAZ = (" Teraz: ", " Now: ")  # tym zaczyna się w linii planu pierwszy niezrobiony krok
 
 
 class Stan(StrEnum):
@@ -98,10 +100,13 @@ class Postep:
         teraz: Callable[[], float] = time.monotonic,
         znak_zycia_s: float = ZNAK_ZYCIA_S,
         tik_s: float | None = TIK_S,
+        utrwal: Callable[[dict], None] | None = None,  # stan wiadomości, żeby restart go nie zgubił
     ):
         self.kanal = kanal
         self.miejsce = miejsce
         self.zapisz = zapisz
+        self.utrwal = utrwal
+        self.przedtem = 0.0  # sekundy pracy z wcześniejszych prób tego zlecenia (restart, limit)
         self.teraz = teraz
         self.znak_zycia_s = znak_zycia_s
         self.tik_s = tik_s
@@ -111,6 +116,7 @@ class Postep:
         self.en = False
         self.stan = Stan.PRACUJE
         self._czynnosc = ""
+        self._plan_wyslany = False
         self._start: float | None = None
         self._stop: float | None = None  # koniec pracy: czekanie na kliknięcie nie liczy się do minut
         self._pokazany: Widok | None = None
@@ -142,6 +148,11 @@ class Postep:
     def dodaj(self, tekst: str) -> None:
         """Nowe zdanie Kamila o tym, co zrobił i co robi teraz."""
         if not self.zywa:
+            # Bez edytowanej wiadomości plan poszedłby nową wiadomością po każdym kroku: tylko pierwszy.
+            if tekst.startswith(PLAN):
+                if self._plan_wyslany:
+                    return
+                self._plan_wyslany = True
             nr = self.kanal.odpisz(self.miejsce, tekst, None)
             if nr and self.zapisz is not None:
                 self.zapisz(nr, tekst)
@@ -149,7 +160,11 @@ class Postep:
         with self._blokada:
             if self._start is None:
                 self._start = self.teraz()
-            self.linie.append(tekst)
+            stary = next((i for i, x in enumerate(self.linie) if tekst.startswith(PLAN) and x.startswith(PLAN)), None)
+            if stary is None:
+                self.linie.append(tekst)
+            else:
+                self.linie[stary] = tekst
             self._pokaz()
 
     def czynnosc(self, tekst: str) -> None:
@@ -173,6 +188,9 @@ class Postep:
                 return
             self.stan = stan
             self._stop = self.teraz()
+            if stan is Stan.ODPOWIEDZ:
+                # Plan z niezrobionym krokiem pod gotową odpowiedzią to licznik, który nie nadążył: znika.
+                self.linie = [x for x in self.linie if not (x.startswith(PLAN) and any(t in x for t in KROK_TERAZ))]
             if self.nr is not None and not self._do_usuniecia():
                 self._pokaz()
 
@@ -218,9 +236,23 @@ class Postep:
             if self.nr is not None:
                 self._pokaz()
 
-    def widok(self) -> Widok:
+    def zamknij_stara(self, nr: str, linie: list[str]) -> None:
+        """Wiadomość po próbie, która zniknęła razem z programem, wciąż mówi „pracuje” i ma „Zatrzymaj”. Zamykamy
+        ją: praca idzie dalej w nowej."""
+        if not self.zywa:
+            return
+        try:
+            w = Widok(Stan.KROK, int(self.przedtem // 60), tuple(linie), en=self.en)
+            self.kanal.pokaz_postep(self.miejsce, w, nr)  # type: ignore[attr-defined]
+        except Exception:
+            log.exception("zamknięcie starej wiadomości o postępie")
+
+    def _sekundy(self) -> float:
         teraz = self.teraz() if self._stop is None else self._stop
-        sekundy = 0.0 if self._start is None else teraz - self._start
+        return self.przedtem + (0.0 if self._start is None else teraz - self._start)
+
+    def widok(self) -> Widok:
+        sekundy = self._sekundy()
         zatrzymaj = self.zatrzymaj if self.stan is Stan.PRACUJE else None
         co = self._czynnosc if self.stan is Stan.PRACUJE else ""
         return Widok(self.stan, int(sekundy // 60), tuple(self.linie), zatrzymaj, co, self.en)
@@ -249,5 +281,8 @@ class Postep:
         nowa = self.nr is None and bool(nr)
         self.nr = self.nr or nr
         self._pokazany = w
+        if self.utrwal is not None and self.nr:
+            zywa = w.stan is Stan.PRACUJE
+            self.utrwal({"nr": self.nr, "s": int(self._sekundy()), "linie": list(w.linie), "zywa": zywa})
         if nowa and self.zapisz is not None and self.nr:
             self.zapisz(self.nr, w.tekst())

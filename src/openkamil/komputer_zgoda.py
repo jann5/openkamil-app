@@ -18,7 +18,7 @@ from dataclasses import replace
 from pathlib import Path, PurePosixPath
 from typing import TYPE_CHECKING
 
-from openkamil import komputer, komputer_windows
+from openkamil import komputer, komputer_windows, zgody
 from openkamil.config import ustawienia
 from openkamil.jezyk_okna import dwa, polacz, wersja
 from openkamil.pamiec import BladPamieci
@@ -304,4 +304,7 @@ def narzedzie() -> Narzedzie:
         wlaczone=wlaczone,
         dla=_komputer_wlasciciela,
         tylko_karta=True,
+        skutek=zgody.Skutek(
+            wybor="ten program ruszy bez ochrony, z dostępem do Twoich plików, więc zgadzasz się na niego na karcie"
+        ),
     )

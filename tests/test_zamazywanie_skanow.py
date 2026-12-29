@@ -209,7 +209,30 @@ def test_odczyt_zawiodl(tmp_path, monkeypatch):
         zamazywanie.zamaz(tmp_path / "a.pdf", tmp_path / "b.pdf", ["Tomczyk"], [], [])
 
 
+# Samo rozpoznawanie tekstu macOS, bez kodu Kamila: czy system w tej chwili w ogóle czyta ten obraz.
+_SAM_MACOS = """
+ObjC.import('Vision');
+function run([sciezka]) {
+  const prosba = $.VNRecognizeTextRequest.alloc.init;
+  const obraz = $.VNImageRequestHandler.alloc.initWithURLOptions($.NSURL.fileURLWithPath(sciezka), $({}));
+  return obraz.performRequestsError($([prosba]), null) ? 'czyta' : 'nie czyta';
+}
+"""
+
+
+def _macos_nie_czyta(obraz):
+    r = subprocess.run(  # noqa: S603 - stałe argv i obraz z folderu tymczasowego
+        ["/usr/bin/osascript", "-l", "JavaScript", "-e", _SAM_MACOS, str(obraz)],
+        capture_output=True,
+        text=True,
+        timeout=120,
+        check=True,  # błąd w samej próbie to nie awaria systemu
+    )
+    return r.stdout.strip() == "nie czyta"
+
+
 @pytest.mark.skipif(not PRAWDZIWE_MOZNA(), reason="rozpoznawanie tekstu jest tylko na Macu")
+@pytest.mark.naprawde_na_macu
 def test_prawdziwy_mac_krzywy_skan(tmp_path, monkeypatch):
     monkeypatch.setattr(tekst_skanu, "mozna", PRAWDZIWE_MOZNA)
     _umowa(tmp_path / "o.pdf", ("Umowa z Łukaszem i Zofią", "Łukasz Żółkiewski", f"konto {KONTO}", "Kwota 2 800,00"))
@@ -217,7 +240,16 @@ def test_prawdziwy_mac_krzywy_skan(tmp_path, monkeypatch):
     kartka = dok[0].render(scale=2).to_pil().convert("L")
     dok.close()
     kartka.rotate(2, expand=True, fillcolor=255).save(tmp_path / "a.pdf", "PDF", resolution=144)
-    w = zamazywanie.zamaz(tmp_path / "a.pdf", tmp_path / "b.pdf", ["Łukasz Żółkiewski"], ["numer konta"], [])
+    try:
+        w = zamazywanie.zamaz(tmp_path / "a.pdf", tmp_path / "b.pdf", ["Łukasz Żółkiewski"], ["numer konta"], [])
+    except BladPamieci as e:
+        # macOS czasem przez chwilę nie wczytuje swojego modelu (E5RT, Code: 13). Pomijam tylko wtedy, gdy Kamil otwarcie
+        # odmówił i nic nie oddał, a sam system też nie czyta. Gdy system czyta, a Kamil nie, test jest czerwony.
+        kartka.rotate(2, expand=True, fillcolor=255).save(tmp_path / "proba.png")
+        odmowil = "system nie umiał odczytać" in str(e) and not (tmp_path / "b.pdf").exists()
+        if odmowil and _macos_nie_czyta(tmp_path / "proba.png"):
+            pytest.skip(f"macOS teraz sam nie rozpoznaje tekstu, a Kamil odmówił i nic nie zamazał: {e}")
+        raise
     assert len(w.znalezione) == 2, w
     dok = podglad_plikow._otworz_pdf(tmp_path / "b.pdf")
     tekst = json.dumps(tekst_skanu.gdzie_slowa_na(dok[0].render(scale=2).to_pil()).odczyty, ensure_ascii=False)

@@ -104,6 +104,7 @@ def _gmail_z_outlookiem(*teksty: str) -> None:
 def test_bez_skrzynki_z_przegladarka_szukanie_mowi_jak_czytac_poczte_w_przegladarce(monkeypatch):
     monkeypatch.setattr(zachowanie, "_przegladarka", lambda: True)
     monkeypatch.setattr(np, "wlaczone", lambda: True)
+    monkeypatch.setattr(np, "w_aplikacji", lambda: True)
     k = zachowanie.kontekst(narzedzia=True, internet=True, wlasciciel=True)
     assert zachowanie.POCZTA_NA_STRONIE in k and zachowanie.POCZTA_BRAK not in k
     assert "przegladarka_" not in zachowanie.POCZTA_NA_STRONIE

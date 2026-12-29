@@ -13,9 +13,13 @@ import pytest
 # Tylko te mają prawo się nie wczytać: rysują okna Maca albo pilnują serwera na Linuksie.
 NIE_DLA_WINDOWSA = {
     "openkamil.ekran.mac",
+    "openkamil.ekran.mac_okna",
     "openkamil.ekran.nagrywanie",
     "openkamil.ekran.status_okno",
     "openkamil.ekran.zgoda_okno",
+    "openkamil.serwer_wlasny.instalator",  # własny serwer działa na Linuksie
+    "openkamil.serwer_wlasny.maszyna",
+    "openkamil.serwer_wlasny.polecenia",
 }
 
 SKRYPT = r"""

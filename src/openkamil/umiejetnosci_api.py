@@ -19,8 +19,9 @@ from pydantic import BaseModel, Field
 from openkamil import pamiec
 from openkamil import umiejetnosci as um
 from openkamil.ai.api import tylko_lokalnie
+from openkamil.ludzki_tekst import ludzki
 from openkamil.pamiec import BladPamieci, Gdzie, WidokProcedury
-from openkamil.pamiec_api import _blad, _data, _ja, _znajdz_procedure, z_okna
+from openkamil.pamiec_api import _blad, _data, _ja, _znajdz_procedure, jak_zapisane, z_okna
 
 router = APIRouter(prefix="/ai", tags=["umiejętności"], dependencies=[Depends(tylko_lokalnie), Depends(z_okna)])
 MAX_BASE64 = um.MAX_PACZKA * 4 // 3 + 8
@@ -41,6 +42,8 @@ class UmiejetnoscApi(BaseModel):
     zakres: Literal["osoba", "zespol"]
     zmieniono: datetime | str
     pliki: list[PlikApi]
+    skrocona: bool = Field(False, description="w treści jest kod kanału albo nazwa narzędzia; tu jej nie widać")
+    wlaczona: bool = Field(True, description="wyłączona zostaje zapisana, ale Kamil z niej nie korzysta")
 
 
 class ListaUmiejetnosci(BaseModel):
@@ -151,14 +154,16 @@ def lista():
             UmiejetnoscApi(
                 id=p.id,
                 nazwa=p.nazwa,
-                opis=p.opis,
-                tresc=p.tresc,
+                opis=ludzki(g.osoba, p.opis),
+                tresc=(tresc := ludzki(g.osoba, p.tresc)),
                 wersja=p.wersja,
                 zakres=p.zakres,
                 zmieniono=_data(p.zmieniono) or "",
                 pliki=_pliki_api({s: r for s, (_, r) in p.pliki.items()}),
+                skrocona=tresc != p.tresc,
+                wlaczona=p.wlaczona,
             )
-            for _, p in sorted(_moje().values(), key=lambda x: x[1].nazwa.casefold())
+            for g, p in sorted(_moje().values(), key=lambda x: x[1].nazwa.casefold())
         ]
     )
 
@@ -167,7 +172,9 @@ def lista():
 def zapisz(n: NowaUmiejetnosc):
     """Nowa umiejętność albo nowa wersja (ta sama nazwa i zakres). Pliki niewymienione zostają."""
     nowe = {p.sciezka: _base64(p.dane) for p in n.pliki}
-    return _zapisz(n.nazwa, n.tresc, n.opis, n.zakres, nowe, n.usun_pliki, "zmienione w aplikacji")
+    g = _znajdz_procedure(n.nazwa, n.zakres) or _ja()[0]
+    tresc, opis = jak_zapisane(g, n.nazwa, n.zakres, n.tresc, n.opis)
+    return _zapisz(n.nazwa, tresc, opis, n.zakres, nowe, n.usun_pliki, "zmienione w aplikacji")
 
 
 @router.get("/umiejetnosci/gotowe", response_model=ListaGotowych)
@@ -182,7 +189,7 @@ def gotowe(accept_language: Annotated[str, Header(alias="Accept-Language")] = ""
                 nazwa=p.nazwa,
                 etykieta=p.pokaz(en)[0],
                 opis=p.pokaz(en)[1],
-                tresc=p.tresc,
+                tresc=ludzki(None, p.tresc),
                 pliki=_pliki_api({s: len(b) for s, b in p.pliki.items()}),
                 wlaczona=k not in bez,
                 zmieniona=p.nazwa.casefold() in wlasne,
@@ -198,6 +205,12 @@ def gotowa(klucz: str, p: Przelacznik):
         return Wynik(opis=um.przelacz(klucz, p.wlaczona))
     except BladPamieci as e:
         raise HTTPException(404, "Nie ma takiej gotowej umiejętności.") from e
+
+
+@router.post("/umiejetnosci/{id_}/wlaczona", response_model=Wynik)
+def wlaczona(id_: int, p: Przelacznik):
+    """Wyłączona własna umiejętność zostaje na liście i w całości, a Kamil z niej nie korzysta."""
+    return Wynik(opis=um.przelacz_wlasna(_jedna(id_)[1], p.wlaczona))
 
 
 @router.post("/umiejetnosci/import", response_model=Zapisana)
