@@ -14,7 +14,7 @@ export const listy = {
   zespol: 'cały zespół',
   zmieniono: (kiedy: string) => `zmiana ${kiedy}`,
   pusto: 'Nie masz jeszcze żadnej listy',
-  pustoOpis: 'Kamil poprowadzi za Ciebie reklamacje, zgłoszenia, sprzęt albo zapisy na szkolenie. Powiedz mu raz, co ma być w tabeli, a potem dopisuj zwykłym zdaniem, w aplikacji albo na Slacku.',
+  pustoOpis: 'Kamil poprowadzi za Ciebie reklamacje, zgłoszenia, sprzęt albo zapisy na szkolenie.',
   zaloz: 'Załóż listę z Kamilem',
   zalozTekst: 'Załóż listę reklamacji: data, klient, czego dotyczy, kwota i status (nowa, w toku, załatwiona).',
   zRozmow: 'Listy z prywatnych kanałów i zamkniętych rozmów są widoczne tylko tam.',

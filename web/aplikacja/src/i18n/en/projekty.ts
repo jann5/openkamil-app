@@ -1,7 +1,7 @@
 import type { Slownik } from '../pl/index.ts';
 
 export const projekty: Slownik['projekty'] = {
-  podpis: 'A page made by Kamil. It runs on this computer.',
+  podpis: 'A page made by Kamil.',
   uruchom: 'Start the preview',
   odNowa: 'Reload',
   powieksz: 'Enlarge',

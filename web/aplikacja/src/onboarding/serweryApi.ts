@@ -189,7 +189,7 @@ function naProbe(): boolean {
   if (p !== null) zapisz(K_NA_PROBE, p || null);
   return p ?? czytaj<boolean>(K_NA_PROBE) === true;
 }
-/** Oferta raz na wczytanie strony. Brak odpowiedzi = sprzedaż wyłączona, czyli dzisiejszy zapis na listę. */
+/** Oferta raz na wczytanie strony. Brak odpowiedzi = sprzedaż wyłączona, czyli o serwerze nie ma mowy. */
 function oferta(): Promise<Oferta> {
   pytanieOOferte ??= pytaj(`/oferta?jezyk=${jezyk}`)
     .then((d) => ofertaDla(czytajOferte(d), naProbe()))

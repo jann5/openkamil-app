@@ -1,6 +1,6 @@
 """GitHub Copilot CLI (`copilot`). Logowanie robi sam program (`copilot login`, przeglądarka), a pracę, modele, stan konta i
-limit czyta most z oficjalną biblioteką (copilot_most.py). Zachowanie potwierdzone w źródłach biblioteki 2.0.16 i dokumentacji
-GitHuba, na podstawionym programie; na prawdziwym koncie jeszcze nie sprawdzone.
+limit czyta most z oficjalną biblioteką (copilot_most.py). Zamknięcie sprawdzone na prawdziwym programie 1.0.129 z
+podstawionym modelem, błędy na podstawionym programie; na prawdziwym koncie jeszcze nie sprawdzone.
 
 Konto należy do jednej osoby (warunki GitHuba: nie udostępniaj swojego dostępu), patrz `Policy.tylko_wlasciciel`."""
 
@@ -24,6 +24,11 @@ _FIRMA = re.compile(
     r"denied by .{0,30}\bpolicy|\bpolicy settings?\b|"
     r"(organi[sz]ation|enterprise|administrator|admin)\b.{0,40}\bpolic(y|ies)\b|(disabled|restricted|blocked|not (enabled|allowed)) by (your|the) (organi[sz]ation|enterprise|admin)|"
     r"(organi[sz]ation|enterprise|administrator).{0,60}(disabled|restrict|block|not (enabled|allow))",
+    re.I,
+)
+# Konto GitHub bez Copilota albo z planem, który tego nie obejmuje. Prawdziwe komunikaty programu 1.0.129.
+_PLAN = re.compile(
+    r"not[ -]licensed|subscription does not include|need a copilot subscription|trials have been (temporarily )?paused",
     re.I,
 )
 
@@ -50,13 +55,15 @@ def _kategoria(j: dict) -> str:
         return z_tresci
     if rodzaj == "policy" or (_FIRMA.search(opis) and rodzaj != "authentication"):
         return "policy"
+    if _PLAN.search(kod) or _PLAN.search(opis):
+        return "billing"
     if "model" in kod:
         return "model"
     if rodzaj == "authentication" or j.get("naprawa") in ("sign_in", "switch_account") or status == 401:
         return "auth"
     if rodzaj == "capacity" or (isinstance(status, int) and status >= 500):
         return "overloaded"
-    return z_tresci
+    return "billing" if status == 403 and z_tresci == "other" else z_tresci
 
 
 def okna(j: dict) -> list[dict]:

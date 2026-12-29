@@ -1,5 +1,5 @@
-"""Grok Build (`grok`), oficjalny program xAI; jest w nim też dawny Cursor. Zachowanie odczytane ze źródeł i dokumentacji
-wersji 1.0.116 i sprawdzone na podstawionym programie; na prawdziwym koncie jeszcze nie sprawdzone.
+"""Grok Build (`grok`), oficjalny program xAI, logowanie kontem Groka. Zamknięcie sprawdzone na prawdziwym programie 1.0.116
+z podstawionym modelem; na prawdziwym koncie jeszcze nie sprawdzone. Konto Cursora w tym samym programie: cursor.py.
 
 Model dostaje tylko narzędzia Kamila. Program chowa je za dwoma własnymi (`search_tool` szuka, `use_tool` woła), a reszta
 wbudowanych (powłoka, pliki, strony, pomocnicy) jest odcięta listą `--tools`. Konto należy do jednej osoby, patrz
@@ -20,7 +20,6 @@ from .base import ProviderAdapter, RunRequest, Status
 from .events import Event, classify, error_event
 
 SERWER = "kamil"
-_POSREDNICY = ("search_tool", "use_tool")
 # Adres i token zadania program podstawia ze środowiska procesu: na dysku nie ma tokenu, a zlecenia naraz na jednym koncie
 # nie nadpisują sobie pliku. Domyślny adres (port 9, nikt tam nie słucha) jest dla poleceń bez zadania.
 USTAWIENIA = f"""\
@@ -59,6 +58,9 @@ WYLACZNIKI = {
 
 _MODEL = re.compile(r"couldn't set model|unknown model|requires a grok subscription", re.I)
 _LIMIT = re.compile(r"free.usage", re.I)
+_TRESC = re.compile(r"violates? (our |the )?usage guidelines", re.I)
+# Konto bez prawa do pracy: „API error (status 403 Forbidden): permission-denied: …” (grok 1.0.116).
+_ODMOWA = re.compile(r"permission.denied|\b403\b", re.I)
 _LINIA_MODELU = re.compile(r"^\s+[*-]\s+(\S+)(\s+\(default\))?\s*$")
 _WYSILEK = re.compile(r"[a-z]{1,20}")
 
@@ -66,7 +68,12 @@ _WYSILEK = re.compile(r"[a-z]{1,20}")
 def _kategoria(opis: str) -> str:
     if _MODEL.search(opis):
         return "model"
-    return "rate_limit" if _LIMIT.search(opis) else classify(opis)
+    if _LIMIT.search(opis):
+        return "rate_limit"
+    if _TRESC.search(opis):
+        return "content"
+    kategoria = classify(opis)
+    return "billing" if kategoria == "other" and _ODMOWA.search(opis) else kategoria
 
 
 def _wysilki(info: dict) -> tuple[list[dict], str | None]:
@@ -86,7 +93,7 @@ def _wysilki(info: dict) -> tuple[list[dict], str | None]:
 def _narzedzie(j: dict) -> tuple[str, bool] | None:
     """(nazwa, czy obce) z wywołania narzędzia. None: szukanie w spisie narzędzi, które niczego nie robi."""
     nazwa = str(j.get("toolName") or j.get("title") or "")
-    if nazwa == "search_tool":
+    if nazwa in ("search_tool", "GetMcpTools"):
         return None
     if nazwa == "use_tool":
         we = j.get("rawInput")
@@ -105,6 +112,8 @@ class GrokAdapter(ProviderAdapter):
         "pola pokaże `search_tool`, przeczytaj je przed pierwszym użyciem narzędzia."
     )
     wlasny_program = True
+    posrednicy = ("search_tool", "use_tool")
+    zawsze_odciete: tuple[str, ...] = ()
 
     def default_binary(self) -> str:
         return "grok"
@@ -218,8 +227,8 @@ class GrokAdapter(ProviderAdapter):
         ]
         if req.mcp_url:
             a += [x for n in req.mcp_tools for x in ("--allow", f"MCPTool({SERWER}__{n})")]
-        else:
-            a += ["--disallowed-tools", ",".join(_POSREDNICY)]
+        if odciete := (*self.zawsze_odciete, *(() if req.mcp_url else self.posrednicy)):
+            a += ["--disallowed-tools", ",".join(odciete)]
         if req.system:
             a += ["--system-prompt-override", req.system]
         if req.model:

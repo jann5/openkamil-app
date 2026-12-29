@@ -165,6 +165,8 @@ function uruchomKamila() {
     OPENKAMIL_KATALOG_CLI: path.join(dane(), 'programy'),
     OPENKAMIL_INSTALUJ_PROGRAMY: 'true',
     OPENKAMIL_TRYB_DOSTAWCOW: 'client_runtime',
+    // Dodatkowe konta AI: tylko tu, na komputerze właściciela konta, nigdy na serwerze. Cursor czeka na próbę z kontem.
+    OPENKAMIL_DODATKOWE_AI: 'copilot,gemini,grok',
     OPENKAMIL_URUCHOMIENIE: URUCHOMIENIE,
     ...(DEV ? {} : { OPENKAMIL_KATALOG_UI: zasob('ui') }),
     DISABLE_AUTOUPDATER: '1',

@@ -21,7 +21,6 @@ export function OknoDodajTelefon({ qrSvg, zostalo, polaczony, bezKonta, blad, on
         <header className="ka-dlg-head">
           <div>
             <h2 id="kn-tel">{P.tytul}</h2>
-            {!polaczony && !bezKonta && <p>{P.podtytul}</p>}
           </div>
           <button type="button" className="ka-ib" onClick={onClose} aria-label={T.wspolne.zamknij}>
             <X size={18} />
@@ -31,7 +30,6 @@ export function OknoDodajTelefon({ qrSvg, zostalo, polaczony, bezKonta, blad, on
           <div className="kt-kod kn-udalo" role="status">
             <Check size={28} weight="bold" />
             <b>{P.polaczony(polaczony)}</b>
-            <p>{P.polaczonyOpis}</p>
             <button type="button" className="ka-pill" onClick={onClose}>
               {T.wspolne.gotowe}
             </button>
@@ -80,7 +78,7 @@ export function OknoDodajTelefon({ qrSvg, zostalo, polaczony, bezKonta, blad, on
 }
 
 export const EkranLaczenia = () => (
-  <Rama ekran="konto/telefon-laczy" tytul={T.kontoKamila.telefon.lacze} intro={T.kontoKamila.telefon.laczeIntro} komputer auto>
+  <Rama ekran="konto/telefon-laczy" tytul={T.kontoKamila.telefon.lacze} komputer auto>
     <p role="status" className="ok-sr-czekam">
       <Spinner /> {T.wspolne.laczy}
     </p>
@@ -91,7 +89,7 @@ export const EkranLaczenia = () => (
 export function EkranZmianyKomputera({ tenSam, onZmien, onZostaw }: { /** Kod jest z komputera, z którym ten telefon już jest połączony. */ tenSam: boolean; onZmien: () => void; onZostaw: () => void }) {
   const Q = T.kontoKamila.telefon;
   return (
-    <Rama ekran="konto/telefon-zmiana" tytul={tenSam ? Q.tenSamTytul : Q.zmianaTytul} intro={tenSam ? Q.tenSamOpis : Q.zmianaOpis} komputer auto>
+    <Rama ekran="konto/telefon-zmiana" tytul={tenSam ? Q.tenSamTytul : Q.zmianaTytul} intro={tenSam ? undefined : Q.zmianaOpis} komputer auto>
       <div className="ok-actions">
         <button type="button" className="ok-later" onClick={onZostaw}>
           {Q.zostaw}

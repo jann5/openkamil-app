@@ -11,7 +11,7 @@ export const przejmij = {
   /** Wiadomość człowieka w wątku po „Gotowe”. */
   poGotowe: 'Gotowe, zrobione w przeglądarce Kamila.',
   czeka: 'Wymaga uwagi · ważne 10 minut',
-  jak: '„Przejmij przeglądarkę” pokaże tę stronę na żywo. Hasło wpisujesz Ty, Kamil go nie zobaczy. Potem kliknij „Gotowe”.',
+  jak: '„Przejmij przeglądarkę” pokaże tę stronę na żywo. Potem kliknij „Gotowe”.',
   /** Prośba o możliwość (poczta, foldery, Notion…): bez przeglądarki. */
   jakMozliwosc: 'Gdy to włączysz, kliknij „Gotowe”: Kamil sprawdzi, czy już może, i dokończy zlecenie.',
   przejmij: 'Przejmij przeglądarkę',
@@ -20,7 +20,7 @@ export const przejmij = {
   strona: 'Strona w przeglądarce Kamila',
   /** Kamil na serwerze: okno z obrazem jego karty (app/PrzejmijZdalnie.tsx). */
   zdalnie: {
-    jak: 'Klikaj i pisz jak na zwykłej stronie. Kamil w tym czasie nie patrzy i nie zapisuje hasła.',
+    jak: 'Klikaj i pisz jak na zwykłej stronie.',
     lacze: 'Łączę z przeglądarką Kamila…',
     wpisz: 'Wpisz tekst i kliknij „Wyślij”',
     tekst: 'Tekst do wpisania na stronie',
@@ -53,7 +53,6 @@ export const przejmij = {
   },
   /** Kafelek „Połącz…”: do zadania brakuje usługi. */
   polacz: {
-    jak: 'Gdy to podłączysz, Kamil sam dokończy zadanie.',
     otwarte: 'Zaloguj się na stronie, która się otworzyła. Potem Kamil sam dokończy zadanie.',
     poczte: 'Połącz pocztę',
     baze: 'Połącz bazę',

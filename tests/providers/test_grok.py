@@ -191,6 +191,9 @@ def test_za_dlugo_zatrzymuje_program_i_zostawia_rozmowe_do_wznowienia(konto):
         ("You are out of credits or over your spending limit.", "billing"),
         ("Model is temporarily overloaded. Please try again.", "overloaded"),
         ("Not signed in. To authenticate without a browser, run:", "auth"),
+        ("API error (status 403 Forbidden): permission-denied: Access denied for this account", "billing"),
+        ("API error (status 402 Payment Required): payment-required: Your subscription has ended", "billing"),
+        ("API error (status 403 Forbidden): Content violates usage guidelines.", "content"),
     ],
 )
 def test_kategoria_bledu(opis, kategoria):

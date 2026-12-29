@@ -92,13 +92,14 @@ class Account:
 class AccountStore:
     """Tworzy konta i buduje środowiska procesów. Nie zna tokenów."""
 
-    # Zmienna wskazująca katalog stanu dostawcy. Gemini (agy) nie ma takiej zmiennej:
-    # tam izolacja wymaga osobnego HOME, a docelowo osobnego kontenera.
+    # Zmienna wskazująca katalog stanu dostawcy. Gemini (agy) nie ma takiej zmiennej: stan leży w HOME konta, osobnym dla
+    # każdego, a u nas na serwerze dodatkowo w osobnym kontenerze (policy.py).
     STATE_ENV = {
         "claude": "CLAUDE_CONFIG_DIR",
         "codex": "CODEX_HOME",
         "lokalny": "CODEX_HOME",  # model na komputerze osoby prowadzi ten sam program Codex
         "grok": "GROK_HOME",
+        "cursor": "GROK_HOME",  # ten sam program w nowszej wersji, osobne logowanie
         "copilot": "COPILOT_HOME",
         "gemini": None,
     }

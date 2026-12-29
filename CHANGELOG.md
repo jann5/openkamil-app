@@ -6,6 +6,14 @@ Historia wydań aplikacji OpenKamil, prostym językiem. Najnowsze wydanie jest n
 - **Wersja testowa** trafia najpierw do testów (przycisk „Aktualizuj” w aplikacji testowej). **Wersja publiczna** trafia do wszystkich.
 - Te same nowości aplikacja pokazuje po aktualizacji w oknie „Co nowego” (plik `desktop/nowosci.json`).
 
+## 29 grudnia 2026 · wydanie 1798530925 · Mac, wersja publiczna
+
+**Nowe**
+- W Slacku Kamil zakłada kanały, dodaje osoby, przypina wiadomości i sam wchodzi na publiczne kanały. Aby to włączyć, otwórz Ustawienia › Komunikatory › Slack, kliknij „Odśwież w Slacku”, a potem „Allow”.
+
+**Ulepszone**
+- Gdy Kamil ma do Ciebie pytanie, pokazuje je od razu i w tym czasie robi resztę zadania.
+
 ## 28 grudnia 2026 · wydanie 1798393887 · Mac, wersja publiczna
 
 **Nowe**

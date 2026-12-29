@@ -73,9 +73,11 @@ export function DostepMaca({ onDone }: { onDone: () => void }) {
           </li>
         ))}
       </ul>
-      <p className={stan?.przenies ? 'ok-dostep-info is-wazne' : 'ok-dostep-info'} role={stan?.przenies ? 'alert' : undefined}>
-        {stan?.przenies ? D.przenies : D.pyta}
-      </p>
+      {stan?.przenies && (
+        <p className="ok-dostep-info is-wazne" role="alert">
+          {D.przenies}
+        </p>
+      )}
       {blad && <p role="alert">{D.blad}</p>}
       <div className="ok-actions">
         {(trwa || zalatwi || (stan === null && !blad)) && (

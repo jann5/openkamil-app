@@ -166,12 +166,15 @@ class ProviderAdapter(ABC):
     cale_wiadomosci = False
     # Program tylko w wersji pobranej przez Kamila (innej, znalezionej na komputerze, nasze połączenie nie obsłuży)
     wlasny_program = False
+    # Ile bajtów wyniku narzędzia program podaje modelowi, zanim go sam utnie; resztę model bierze częściami
+    # (wynik_w_czesciach.py). None: program przyjmuje całe wyniki.
+    limit_wyniku: int | None = None
     # Co ma włączyć administrator firmy, gdy blokuje ten program (błąd „policy”); pełne zdanie bez kropki
     zgoda_administratora = ""
     # CLI, które musi działać w osobnym kontenerze, bo nie ma zmiennej katalogu stanu (patrz AccountStore)
     needs_container_isolation = False
     # Ile zleceń naraz na jednym koncie (każde w osobnym procesie i sesji CLI). Dostawca, którego CLI czyta wspólny plik
-    # konfiguracji z katalogu konta (agy), ma tu 1. Zmienia to `ustaw_rownolegle` (ustawienie aplikacji).
+    # konfiguracji z katalogu konta, ma tu 1. Zmienia to `ustaw_rownolegle` (ustawienie aplikacji).
     rownolegle_max = 4
     rownolegle = 2
     # Komunikaty na stderr, które oznaczają brak logowania. CLI potrafią się wtedy zawiesić na czekaniu
@@ -254,6 +257,11 @@ class ProviderAdapter(ABC):
     @staticmethod
     def steruje_na_zywo(ad: ProviderAdapter, req: RunRequest) -> bool:
         return ad.na_zywo and req.dopiski is not None
+
+    def katalog_procesu(self, req: RunRequest, acct: Account) -> str:  # noqa: ARG002  (hak)
+        """Katalog, w którym rusza program. Domyślnie katalog pracy zlecenia; dostawca, którego program sam bierze
+        stamtąd cudze reguły i serwery, dostaje własny pusty katalog."""
+        return req.cwd
 
     def cleanup(self, req: RunRequest, acct: Account) -> None:  # noqa: B027  (hak, domyślnie pusty)
         """Sprzątanie plików zadania (np. konfiguracji MCP z tokenem zadania)."""
@@ -419,7 +427,7 @@ class ProviderAdapter(ABC):
             proc = subprocess.Popen(  # noqa: S603  (argv z adaptera, bez powłoki, środowisko z allowlisty)
                 pamiec_procesow.ustepujace(argv, pamiec_procesow.USTEPUJE_ZLECENIE),  # brak pamięci: ono, nie Kamil
                 env={**self._env(acct), **self.run_env(req)},
-                cwd=req.cwd,
+                cwd=self.katalog_procesu(req, acct),
                 stdout=subprocess.PIPE,
                 stderr=subprocess.PIPE,
                 stdin=subprocess.DEVNULL if wejscie is None else subprocess.PIPE,

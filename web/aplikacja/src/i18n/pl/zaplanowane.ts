@@ -23,16 +23,12 @@ export const zaplanowane = {
   przykladKiedy: 'Np. codziennie o 7:45, jutro o 10, za 10 minut',
   kiedyPole: 'Kiedy',
   wAplikacji: 'W aplikacji',
-  wAplikacjiOpisBezSlacka: 'Wpis w zleceniach i powiadomienie na Twoim komputerze. Działa bez Slacka.',
-  wAplikacjiOpis: 'Wpis w zleceniach i powiadomienie na Twoim komputerze.',
   doMnie: (chat: string) => `Do mnie w ${chat}`,
   doMnieOpis: 'Wiadomość prywatna od Kamila.',
   mailemDoMnie: 'Mailem do mnie',
-  mailemDoMnieOpis: 'Na Twoją skrzynkę z Ustawień › Aplikacje i poczta.',
   naKanal: (chat: string) => `Na kanał w ${chat}`,
   naKanalOpis: 'Każdy w kanale widzi wynik.',
   mailemDoWybranych: 'Mailem do wybranych osób',
-  mailemDoWybranychOpis: 'Z Twojej skrzynki, podpisane Twoim imieniem.',
   /** Dalszy ciąg zdania „Kamil zrobi to sam i …”. */
   odda: {
     dm: (chat: string) => `wyśle wynik Tobie w ${chat}`,
@@ -58,7 +54,6 @@ export const zaplanowane = {
   /** Gotowe zadania włączane jednym kliknięciem; polecenie idzie do Kamila słowo w słowo. */
   gotowe: {
     tytul: 'Gotowe do włączenia',
-    opis: 'Jedno kliknięcie. Porę i treść zmienisz potem.',
     wlacz: 'Włącz',
     wlaczone: 'Włączone',
     skrot: {
@@ -82,7 +77,7 @@ export const zaplanowane = {
     kiedyIDokad: (chat: string | null) =>
       `Przed każdym spotkaniem z Kalendarza na Macu Kamil napisze ${chat ? `Ci w ${chat}` : 'Ci w aplikacji'}: z kim, co ustalono i co jest otwarte.`,
     ilePole: 'Ile wcześniej',
-    ileOpis: 'Kamil co kilka minut zagląda do kalendarza. Gdy działa na Macu, Mac musi być wtedy włączony.',
+    ileOpis: 'Gdy działa na Macu, Mac musi być wtedy włączony.',
     minut: (n: number) => `${n} min`,
     godzin: (n: number) => `${n} godz.`,
     nastepne: 'Przed najbliższym spotkaniem',
@@ -140,13 +135,13 @@ export const zaplanowane = {
   pliki: {
     tytul: 'Pliki do każdego uruchomienia',
     dalej: 'Pracuje dalej na',
-    dalejOpis: 'To gotowy plik z poprzedniego razu. Następnym razem Kamil zacznie od niego i odda nowszą wersję. Żeby zaczął od nowa, usuń ten plik w Plikach.',
+    dalejOpis: 'Następnym razem Kamil zacznie od niego i odda nowszą wersję. Żeby zaczął od nowa, usuń ten plik w Plikach.',
     otworz: 'Otwórz',
     otworzPlik: (nazwa: string) => `Otwórz plik ${nazwa}`,
-    opis: 'Na przykład wzór pisma, cennik albo lista klientów. Kamil dostaje ich kopię za każdym razem; plik o tej samej nazwie podmienia poprzedni.',
-    puste: 'Brak plików. Kamil korzysta z tego, co jest w opisie.',
+    opis: 'Kamil dostaje ich kopię za każdym razem; plik o tej samej nazwie podmienia poprzedni.',
+    puste: 'Brak plików.',
     zRozmowy: 'Z tej rozmowy. Zadanie dostanie taką wersję, jaka jest teraz.',
-    propozycja: 'Jest w tej rozmowie. Dołącz, jeśli zadanie ma z niego korzystać.',
+    propozycja: 'Dołącz, jeśli zadanie ma z niego korzystać.',
     dolacz: 'Dołącz',
     dolaczPlik: (nazwa: string) => `Dołącz plik ${nazwa} do zadania`,
     dodaj: 'Dodaj plik',
@@ -160,7 +155,7 @@ export const zaplanowane = {
   ostatnie: 'Ostatnie',
   jeszczeNie: 'Jeszcze się nie uruchomiło.',
   nieZapisano: 'Nie udało się zapisać stałego zadania.',
-  noweOpis: 'Napisz, co Kamil ma robić o stałej porze. Zgodę dajesz raz, teraz. Potem robi to sam.',
+  noweOpis: 'Zgodę dajesz raz, teraz. Potem robi to sam.',
   coMaRobic: 'Co ma robić',
   nazwaPrzyklad: 'Nazwa, np. Poranny przegląd skrzynki',
   nazwaPole: 'Nazwa stałego zadania',
@@ -186,20 +181,19 @@ export const zaplanowane = {
   /** „Kamil obserwuje”: rusza dopiero po zmianie strony, nowym mailu albo zmianie pliku (app/NoweObserwowanie.tsx). */
   propozycje: {
     tytul: 'Propozycje Kamila',
-    opis: 'Stałe zadania i przypomnienia, które Kamil zaproponował sam. Ruszają dopiero, gdy je zatwierdzisz.',
+    opis: 'Ruszają dopiero, gdy je zatwierdzisz.',
     pominiete: 'Pominięte',
-    pominieteOpis: 'Kamil nie zapyta o nie drugi raz. Możesz do nich wrócić, kiedy chcesz.',
     pokaz: 'Pokaż jeszcze raz',
     odrzucona: (kiedy: string) => `Odrzucona ${kiedy}`,
     wygasla: (kiedy: string) => `Bez odpowiedzi od ${kiedy}`,
-    pusto: 'Nie ma teraz żadnych propozycji. Gdy Kamil zauważy, że prosisz o coś regularnie, zaproponuje to tutaj i w rozmowie.',
+    pusto: 'Nie ma teraz żadnych propozycji.',
     czeka: (n: number) => `Czeka na decyzję: ${n}`,
   },
   obserwuje: {
     grupa: 'Kamil obserwuje',
     nowe: 'Nowe obserwowanie',
     tytul: 'Co Kamil ma obserwować?',
-    opis: 'Kamil zagląda sam i odzywa się dopiero, gdy coś się zmieni. Samo zaglądanie nie zużywa limitu konta AI.',
+    opis: 'Kamil zagląda sam i odzywa się dopiero, gdy coś się zmieni.',
     rodzaje: {
       strona: { nazwa: 'Strona w internecie', opis: 'Cennik, przetarg, regulamin' },
       poczta: { nazwa: 'Nowy mail', opis: 'Od wybranej osoby albo na dany temat' },
@@ -208,7 +202,7 @@ export const zaplanowane = {
     coObserwowac: 'Co obserwować',
     podpowiedz: {
       strona: 'Strona musi być widoczna dla każdego, bez logowania.',
-      poczta: 'Nowe maile w skrzynce z Ustawień › Aplikacje i poczta. Puste pola oznaczają każdy nowy mail.',
+      poczta: 'Puste pola oznaczają każdy nowy mail.',
       plik: 'Plik albo folder na komputerze, na którym działa Kamil.',
     },
     adres: 'Adres strony',
@@ -230,7 +224,6 @@ export const zaplanowane = {
     /** Pory po polsku rozumie serwer (rutyny/pora.py): w innych językach ta sama kolejność. */
     jakCzesto: ['Co 15 minut', 'Co godzinę', 'Codziennie o 9:00'],
     jakCzestoPole: 'Jak często zagląda',
-    jakCzestoOpis: 'Gdy nic się nie zmieniło, Kamil milczy.',
     zacznij: 'Obserwuj',
     sprawdza: 'Sprawdzam…',
     najpierw: { strona: 'Najpierw wpisz adres strony.', plik: 'Najpierw wskaż plik albo folder.' },

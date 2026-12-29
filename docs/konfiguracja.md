@@ -99,9 +99,9 @@ Następny etap: własny adres na `openkamil.com` przez Cloudflare Email Routing,
 > Wersja próbna: na serwerze zespołu w Dockerze (`compose.yml`) konto AI łączy polecenie `openkamil podlacz ai`, ale całej
 > drogi w Dockerze jeszcze nie sprawdziliśmy.
 
-Kamil pracuje na subskrypcji osoby (Claude albo ChatGPT), a jego praca liczy się w limicie jej planu. Gemini jest w tym
-wydaniu wyłączone: jego programu nie da się ograniczyć do narzędzi Kamila. Uwagi o Gemini niżej dotyczą adaptera, który
-zostaje w kodzie. Logowanie robi oficjalny
+Kamil pracuje na subskrypcji osoby (Claude albo ChatGPT), a jego praca liczy się w limicie jej planu. Aplikacja na
+komputer łączy też GitHub Copilot, Gemini i Grok (lista w `OPENKAMIL_DODATKOWE_AI`). Na prawdziwych kontach jeszcze ich nie
+sprawdziliśmy. Cursor jest gotowy w kodzie, ale wyłączony, a na serwerze nie działa żadne z tych czterech. Logowanie robi oficjalny
 program dostawcy (`claude`, `codex`, `agy`) uruchomiony przez Kamila. Kamil nie widzi hasła ani tokenu i nie czyta plików z poświadczeniami.
 
 Na serwerze zespołu, bez aplikacji na komputer, uruchom `openkamil podlacz ai` obok działającego serwera (w Dockerze:
@@ -139,7 +139,7 @@ jest domyślny), z poziomami wysiłku i domyślnym poziomem modelu. ChatGPT: `co
 z `visibility == "list"`, posortowane po `priority`. Claude: pełne identyfikatory (Claude Code nie
 ma katalogu, więc znane modele są w `providers/claude.py`), do tego nowe nazwy z opisu `--model` i poziomy z `--effort`
 w `claude --help`. Dawne skróty (`plan`, `opus`, `sonnet`, `haiku`, `fable`) działają dalej, a w odpowiedzi mają `zapisany: true`.
-Gemini: pusta lista (model z planu). Wynik jest trzymany 5 minut na konto, `?odswiez=true` pyta od nowa. `POST /ai/zlecenie` przyjmuje `dostawca`, `konto`, `model`
+Gemini: `agy models` na koncie osoby. Wynik jest trzymany 5 minut na konto, `?odswiez=true` pyta od nowa. `POST /ai/zlecenie` przyjmuje `dostawca`, `konto`, `model`
 i `wysilek`. Do programu idzie: Codex `-m <slug>` i `-c model_reasoning_effort="<poziom>"`,
 Claude `--model <model>` i `--effort <poziom>`. Wybranego modelu Kamil nie podmienia: gdy konto go nie przyjmie, człowiek dostaje
 komunikat z nazwą modelu. Poziom spoza modelu daje domyślny.
@@ -159,7 +159,7 @@ Tylko odczyt statusu u programu dostawcy, nie zakłada katalogu konta. Dotychcza
 Ustawienia (`OPENKAMIL_…`): `TRYB_DOSTAWCOW` (`client_runtime` domyślnie albo `kamil_hosted`), `KONTENER_DEDYKOWANY`, `KATALOG_CLI` (katalog z
 `bin/claude`, `bin/codex`, `bin/agy`, gdy programów nie ma w PATH), `INSTALUJ_PROGRAMY` (przy pierwszym logowaniu pobiera oficjalny
 program dostawcy do `KATALOG_CLI`), `POLECENIE_AI` (serwer zespołu: polecenie, które Kamil podaje w Slacku, gdy konta AI brakuje albo
-logowanie wygasło; w aplikacji na komputer puste). `compose.yml` ustawia trzy ostatnie. Grok jest świadomie wyłączony.
+logowanie wygasło; w aplikacji na komputer puste). `compose.yml` ustawia trzy ostatnie. `DODATKOWE_AI`: id dodatkowych dostawców po przecinku (`copilot`, `gemini`, `cursor`, `grok`), domyślnie puste; aplikacja na komputer ustawia `copilot,gemini,grok`.
 `PLIK_KLUCZA_DANYCH`: ścieżka do pliku z kluczem do haseł (dokładnie 32 bajty) poza katalogiem danych, na serwerze prowadzonym przez opiekuna. Gdy jest
 ustawiona, plik jest obowiązkowy: bez niego albo z innym kluczem Kamil nie startuje (kod 77) i nie tworzy nowego. Na komputerze pusta.
 

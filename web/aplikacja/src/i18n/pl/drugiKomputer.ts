@@ -1,14 +1,12 @@
 /* Ustawienia › Urządzenia: drugi komputer tej samej osoby (app/DrugiKomputer.tsx). */
 export const drugiKomputer = {
   tytul: 'Urządzenia',
-  opis: 'Poproś Kamila na jednym komputerze, a zrobi to na drugim, na przykład na tym w domu.',
   wylaczone: 'Drugi komputer jest na razie wyłączony.',
   /** Ten komputer przyjmuje zadania. */
   tutaj: {
     tytul: 'Zadania z innego komputera',
     opis: (nazwa: string) => `Twój laptop prosi, a Kamil pracuje tutaj, na komputerze „${nazwa}”.`,
     dodaj: 'Dodaj mój drugi komputer',
-    dodajOpis: 'Pokażę kod do wklejenia na drugim komputerze.',
     pokaz: 'Pokaż kod',
     kod: 'Kod drugiego komputera',
     kopiuj: 'Kopiuj kod',
@@ -33,7 +31,6 @@ export const drugiKomputer = {
   /** Ten komputer prosi inny. */
   stad: {
     tytul: 'Mój komputer w domu',
-    opis: 'Tutaj piszesz prośbę, a Kamil robi ją na tamtym komputerze i oddaje wynik do tej rozmowy.',
     polacz: 'Połącz z moim komputerem',
     polaczOpis: 'Wklej kod z tamtego komputera: Ustawienia, Urządzenia, „Dodaj mój drugi komputer”.',
     pole: 'Kod, zaczyna się od OK2-',

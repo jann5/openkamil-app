@@ -11,8 +11,7 @@ import { zdaniePodpowiedzi, type PodpowiedzSerweraApi } from '../onboarding/podp
 import Rama from '../onboarding/Rama';
 import { NadAplikacja } from '../onboarding/ramaKontekst';
 import { klientSerwera, Serwer } from '../onboarding/Serwer';
-import { paraSerwera, paraWlasnego, serwerZAplikacji, useOferta, useSprzedaz } from '../onboarding/serweryApi';
-import { SerwerWkrotce } from '../onboarding/SerwerWkrotce';
+import { paraPlatnego, paraSerwera, paraWlasnego, serwerZAplikacji, useOferta, useSprzedaz } from '../onboarding/serweryApi';
 import { pilotAktywny } from '../onboarding/telefon';
 import { WLASNY_SERWER } from '../onboarding/wlasnyWlaczony';
 import WlasnySerwer from '../onboarding/WlasnySerwer';
@@ -91,6 +90,11 @@ function Srodek({ zamknij }: { zamknij: () => void }) {
   const [wszedl, setWszedl] = useState(klientSerwera);
   const sprzedajemy = oferta !== null && oferta.sprzedaz !== 'wylaczona';
   if (sprzedajemy && !wszedl) setWszedl(true);
+  // Sprzedaż wyłączona, a człowiek nie ma serwera (np. stary link): nie ma tu nic do zrobienia, więc wraca do Kamila.
+  const nicTuNieMa = !wlasny && !wszedl && oferta !== null && !sprzedajemy;
+  useEffect(() => {
+    if (nicTuNieMa) zamknij();
+  }, [nicTuNieMa, zamknij]);
   const [dlugo, setDlugo] = useState(false);
   useEffect(() => {
     const t = window.setTimeout(() => setDlugo(true), 1200);
@@ -110,37 +114,34 @@ function Srodek({ zamknij }: { zamknij: () => void }) {
         onOtworz={zamknij}
       />
     );
-  if (!oferta) return <Rama ekran={dlugo ? 'serwer/sprawdzam' : 'serwer/czekam'} tytul={dlugo ? T.serwer.wejscia.sprawdzam : ''} pusta={!dlugo} />;
-  return (
-    <Rama ekran="serwer/wkrotce" tytul={T.kreator.serwerKrok.tytul} intro={T.kreator.serwerKrok.intro}>
-      <SerwerWkrotce onBack={zamknij} onWlasny={() => przejdz('wlasny')} />
-    </Rama>
-  );
+  const widac = dlugo && !nicTuNieMa;
+  return <Rama ekran={widac ? 'serwer/sprawdzam' : 'serwer/czekam'} tytul={widac ? T.serwer.wejscia.sprawdzam : ''} pusta={!widac} />;
 }
 
 /* ---------- stałe wejście ---------- */
 
 /** Serwer połączony z tą przeglądarką albo kupiony z tej aplikacji. */
-const maSerwer = () => paraSerwera() !== null || serwerZAplikacji();
+const maSerwer = () => paraPlatnego() !== null || paraWlasnego() !== null || serwerZAplikacji();
 /** Nazwa wejścia: kto ma serwer, wchodzi do „Twój serwer”. */
 export const nazwaWejscia = () => (maSerwer() ? T.serwer.wejscia.twoj : T.serwer.wejscia.calaDobe);
 export const slowaWejscia = () => `${T.serwer.wejscia.twoj} ${T.serwer.wejscia.calaDobe} ${T.serwer.wejscia.slowa}`;
 
-/** Zawsze na miejscu: „Nie pokazuj” przy podpowiedzi ani wyłączona sprzedaż go nie chowają. */
+/** Wejście jest dla tego, kto ma serwer albo może go kupić. Przy wyłączonej sprzedaży nie zapowiadamy go ani nie zbieramy maili. */
+export function useWejscieSerwera(): boolean {
+  const sprzedaz = useSprzedaz();
+  return sprzedaz || maSerwer();
+}
+
+/** „Nie pokazuj” przy podpowiedzi go nie chowa. */
 export function WejscieSerwera({ stale }: { /** To na dole panelu, nie w spisie Ustawień. */ stale?: boolean }) {
   const otworz = useOtworzSerwer();
-  const oferta = useOferta();
-  const W = T.serwer.wejscia;
-  const pod = maSerwer() ? null : oferta?.sprzedaz === 'wylaczona' ? W.wkrotce : W.podCalaDobe;
+  if (!useWejscieSerwera()) return null;
   return (
-    <button type="button" className={`ka-chat${pod ? ' is-two' : ''}${stale ? ' ka-serwer' : ''}`} onClick={otworz} data-wejscie-serwera>
+    <button type="button" className={`ka-chat${stale ? ' ka-serwer' : ''}`} onClick={otworz} data-wejscie-serwera>
       <span className="ka-chat-st">
         <HardDrives size={18} />
       </span>
-      <span>
-        {pod ? <b>{nazwaWejscia()}</b> : nazwaWejscia()}
-        {pod && <small>{pod}</small>}
-      </span>
+      <span>{nazwaWejscia()}</span>
     </button>
   );
 }

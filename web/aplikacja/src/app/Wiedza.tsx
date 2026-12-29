@@ -21,7 +21,7 @@ export type StronaWiedzy = Extract<StronaUst, 'pamiec' | 'ustalenia' | 'listy' |
 /** Ikona sekcji w kolumnie ikon. */
 export const IKONA_WIEDZY = <Brain size={20} />;
 
-type PozWiedzy ={ id: StronaWiedzy; nazwa: string; krotko: string; opis: string; slowa: string; ikona: ReactNode };
+type PozWiedzy ={ id: StronaWiedzy; nazwa: string; krotko: string; slowa: string; ikona: ReactNode };
 
 /** Spis w panelu obok kolumny ikon (i trafienia w wyszukiwarce). */
 export const WIEDZA_NAV: PozWiedzy[] = [
@@ -66,10 +66,10 @@ export function WiedzaStrona({ strona, c, lista }: { strona: StronaWiedzy; c: Us
   // Podgląd bez prawdziwego Kamila: przykładowa pamięć, styl i instrukcje (jak dawniej w „Personalizacji”).
   if (poz.id === 'pamiec' && !naZywo()) return <Personalizacja c={c} />;
   // Otwarta lista ma własny tytuł i szerszą stronę.
-  if (poz.id === 'listy') return <Listy lista={lista} toast={toast} zacznij={c.zacznij} tytul={poz.nazwa} opis={poz.opis} />;
+  if (poz.id === 'listy') return <Listy lista={lista} toast={toast} zacznij={c.zacznij} tytul={poz.nazwa} />;
   return (
     // Każda strona od nowa (z przewijaniem na górze), także między trzema widokami pamięci.
-    <UstStrona key={poz.id} tytul={poz.nazwa} opis={poz.opis}>
+    <UstStrona key={poz.id} tytul={poz.nazwa}>
       {poz.id === 'pamiec' && <PamiecKamila toast={toast} widok="pamiec" />}
       {poz.id === 'ustalenia' && <PamiecKamila toast={toast} widok="ustalenia" />}
       {poz.id === 'instrukcje' && <Umiejetnosci toast={toast} zacznij={c.zacznij} pokazKamilowi={c.pokazKamilowi} />}

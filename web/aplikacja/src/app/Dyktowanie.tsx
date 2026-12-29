@@ -369,7 +369,6 @@ export function UwagaDyktowania({ d, onPlik }: { d: Dyktowanie; onPlik?: (f: Fil
             <button
               type="button"
               className="ka-pill is-ghost is-sm"
-              title={D.dolaczNagranieOpis}
               onClick={() => {
                 onPlik(new File([nagranie.blob], nazwaNagrania(nagranie.blob.type, nagranie.kiedy), { type: nagranie.blob.type }));
                 d.zamknij();

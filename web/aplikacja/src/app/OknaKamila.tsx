@@ -7,7 +7,7 @@
  * - pliki upuszczone na ikonę aplikacji albo otwarte w niej z Findera: trafiają do pola wiadomości.
  */
 import { useCallback, useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from 'react';
-import { CircleNotch, DownloadSimple, Globus, Iskry, Klucz, Lock, Naprawa, Oko, OkoZamkniete, PencilSimple, Tarcza, Trash, Wzrost, X } from '../ui/ikony';
+import { CircleNotch, DownloadSimple, Globus, Iskry, Klucz, Lock, Naprawa, Oko, OkoZamkniete, PencilSimple, Trash, Wzrost, X } from '../ui/ikony';
 import { tloZamyka, useOkno } from '../onboarding/parts';
 import { UstGrupa, UstStrona, UstWiersz } from './czesci';
 import { OBECNE, WSZYSTKIE, doZapisu, podpisy, pokazWybor, wybrana, type Przegladarka } from './hasloWPrzegladarce';
@@ -397,11 +397,9 @@ export function HaslaKamila({ toast }: { toast: (t: string) => void }) {
     toast(I.usunPlik(czesci.join(', ') || I.nic));
   };
 
-  const opis = H.opis;
-
   if (!sejf) {
     return (
-      <UstStrona tytul={H.tytul} opis={opis}>
+      <UstStrona tytul={H.tytul}>
         <p className="kh-info">
           <Lock size={16} />
           {H.tylkoWAplikacji}
@@ -415,7 +413,7 @@ export function HaslaKamila({ toast }: { toast: (t: string) => void }) {
   const nieczytelne = stan?.nieczytelne ?? wpisy.filter((w) => w.nieczytelny).length;
 
   return (
-    <UstStrona tytul={H.tytul} opis={opis}>
+    <UstStrona tytul={H.tytul}>
       {stan?.dziala === false && (
         <p className="kh-info is-blad" role="alert">
           <Lock size={16} />
@@ -539,14 +537,9 @@ export function HaslaKamila({ toast }: { toast: (t: string) => void }) {
             </button>
           )}
           <div className="kh-akcje">
-            {blad ? (
+            {blad && (
               <p id={idBledu} className="kh-blad" role="alert">
                 {blad}
-              </p>
-            ) : (
-              <p className="kh-cicho">
-                <Lock size={14} />
-                {stan?.rodzaj === 'plik' ? H.szyfrPlik : H.szyfrSystem}
               </p>
             )}
             <span className="kh-przyciski">
@@ -577,7 +570,6 @@ export function HaslaKamila({ toast }: { toast: (t: string) => void }) {
             </span>
             <p>
               <b>{H.brakHasel}</b>
-              {H.brakHaselOpis}
             </p>
           </div>
         ) : (
@@ -644,10 +636,6 @@ export function HaslaKamila({ toast }: { toast: (t: string) => void }) {
               {H.wybierzPlik}
             </button>
           </UstWiersz>
-          <p className="kh-cicho kh-pod">
-            <Tarcza size={14} />
-            {H.plikTylkoTu}
-          </p>
         </UstGrupa>
       )}
 

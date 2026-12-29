@@ -7,7 +7,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { apiAi, type ParowanieTelefonu, type StanTelefonu } from '../onboarding/apiAi';
 import { tloZamyka, useOkno } from '../onboarding/parts';
 import { adresPolaczenia } from '../onboarding/serwery';
-import { paraSerwera } from '../onboarding/serweryApi';
+import { paraSerwera, useSprzedaz } from '../onboarding/serweryApi';
 import { zapomnijParowanie, type StanPilota } from '../onboarding/telefon';
 import { PytaniePowrotu } from '../konto/KamilWOknie';
 import { wOknie } from '../onboarding/apiAi';
@@ -114,7 +114,6 @@ export function OknoTelefonu({ onClose }: { onClose: () => void }) {
         <header className="ka-dlg-head">
           <div>
             <h2 id="kt-t">{P.tytul}</h2>
-            <p>{P.podtytul}</p>
           </div>
           <button type="button" className="ka-ib" onClick={onClose} aria-label={T.wspolne.zamknij}>
             <X size={18} />
@@ -146,7 +145,6 @@ export function OknoTelefonu({ onClose }: { onClose: () => void }) {
           </div>
         ) : (
           <div className="kt-start">
-            <p>{P.jakDziala}</p>
             <button type="button" className="ka-pill" onClick={pokazKod} disabled={trwa}>
               <Telefon size={16} /> {lista.length ? P.kolejny : P.pokazKod}
             </button>
@@ -193,6 +191,7 @@ export function PasekPilota({ stan }: { stan: StanPilota }) {
   const [otwarty, setOtwarty] = useState(false);
   const [wraca, setWraca] = useState(false);
   const otworzSerwer = useOtworzSerwer();
+  const sprzedaz = useSprzedaz();
   const o = opisStanu(stan);
   // Okno Kamila z innego komputera stale mówi, gdzie on pracuje, bo wygląda tak samo jak Kamil tutaj.
   const naInnym = wOknie() ? innyKomputer : null;
@@ -207,7 +206,7 @@ export function PasekPilota({ stan }: { stan: StanPilota }) {
       {otwarty && (
         <div className="kt-pilot-pop" role="status">
           <p>{o.dlugo}</p>
-          {o.plany && !naInnym && !paraSerwera() && (
+          {o.plany && sprzedaz && !naInnym && !paraSerwera() && (
             <p>
               {T.telefon.pilot.planyPrzed}{' '}
               <button type="button" className="ks-link" onClick={otworzSerwer}>
@@ -261,11 +260,11 @@ function DodajDoEkranu() {
   const [, odswiez] = useState(0);
   useEffect(() => subskrybujInstalacje(() => odswiez((n) => n + 1)), []);
   const rada = podpowiedzEkranu();
-  if (!rada) return null;
+  if (!rada && !jestPrzyciskInstalacji()) return null;
   return (
     <div className="kt-pilot-ekran">
       <b>{T.telefon.ekran.tytul}</b>
-      <p>{rada}</p>
+      {rada && <p>{rada}</p>}
       {jestPrzyciskInstalacji() && (
         <button type="button" className="ka-pill is-sm" onClick={() => void zainstaluj()}>
           <Telefon size={14} /> {T.telefon.ekran.dodaj}
@@ -283,6 +282,7 @@ function Powiadomienia() {
   const odswiez = useCallback(() => void sprawdzPowiadomienia().then(setStan, () => undefined), []);
   useEffect(odswiez, [odswiez]);
   if (!stan) return null;
+  const opis = opisPowiadomien(stan.opisSrodowiska);
   const zrob = async (f: () => Promise<void>) => {
     setPracuje(true);
     setBlad(null);
@@ -298,7 +298,7 @@ function Powiadomienia() {
   return (
     <div className="kt-pilot-ekran" data-powiadomienia={stan.stan}>
       <b>{T.telefon.powiadomienia.tytul}</b>
-      <p>{opisPowiadomien(stan.opisSrodowiska)}</p>
+      {opis && <p>{opis}</p>}
       <p>{T.telefon.powiadomienia.uspionyKomputer}</p>
       {stan.stan === 'mozna' && (
         <button type="button" className="ka-pill is-sm" disabled={pracuje} onClick={() => void zrob(wlaczPowiadomienia)}>

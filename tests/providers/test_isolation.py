@@ -228,11 +228,11 @@ class Runtime(unittest.TestCase):
         ad.stop(acct)
         t.join(5)
 
-    def test_agy_one_task_per_account(self):
+    def test_agy_kilka_zlecen_na_jednym_koncie(self):
         store = new_store()
         ad = fake_adapter("gemini", store)
         ad.ustaw_rownolegle(4)
-        self.assertEqual(ad.miejsca(), 1)
+        self.assertEqual(ad.miejsca(), 4)  # każde zlecenie ma własny plik agenta ze swoim tokenem
 
     def test_time_limit_kills_process(self):
         store = new_store()

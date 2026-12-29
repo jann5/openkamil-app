@@ -21,7 +21,7 @@ import tempfile
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from openkamil import pliki_rozmowy
+from openkamil import nazwy_plikow, pliki_rozmowy
 from openkamil.pamiec import BladPamieci
 
 OBRAZY = {".jpg", ".jpeg", ".png", ".webp", ".gif", ".heic", ".heif", ".tif", ".tiff", ".bmp"}
@@ -305,9 +305,9 @@ def na_start(wejscie: Path | None, cwd: Path, ile: int = NA_START) -> NaStart:
             w.bledy.append(f"Nie otworzyłem obrazu: {e}.")
             continue
         nazwa, nr = p.stem + o.rozszerzenie, 2
-        while nazwa.lower() in zajete:
+        while nazwy_plikow.klucz(nazwa) in zajete:
             nazwa, nr = f"{p.stem}-{nr}{o.rozszerzenie}", nr + 1
-        zajete.add(nazwa.lower())
+        zajete.add(nazwy_plikow.klucz(nazwa))
         cel = cwd / KATALOG / nazwa
         cel.parent.mkdir(parents=True, exist_ok=True)
         cel.write_bytes(o.dane)

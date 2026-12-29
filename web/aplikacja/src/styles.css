@@ -468,11 +468,6 @@ ul.ok-pierwsze button > svg {
     box-shadow 140ms ease;
 }
 
-.ok-list > .is-pick:hover,
-.ok-list > .ok-option:hover {
-  border-color: rgb(12 16 48 / 0.24);
-}
-
 .ok-list > .is-selected,
 .ok-list > .is-selected:hover {
   border-color: var(--ink);
@@ -484,10 +479,6 @@ ul.ok-pierwsze button > svg {
   outline-offset: 2px;
 }
 
-.ok-option > .ok-row {
-  border: 0;
-}
-
 .ok-row {
   min-height: 64px;
   display: flex;
@@ -495,10 +486,6 @@ ul.ok-pierwsze button > svg {
   gap: 14px;
   box-sizing: border-box;
   padding: 11px 14px 11px 12px;
-}
-
-.ok-row.is-pick {
-  cursor: pointer;
 }
 
 .ok-row.is-later {
@@ -513,39 +500,6 @@ ul.ok-pierwsze button > svg {
   height: 1px;
   margin: 0;
   opacity: 0;
-}
-
-.ok-check {
-  width: 20px;
-  height: 20px;
-  display: grid;
-  place-items: center;
-  flex: none;
-  box-sizing: border-box;
-  border: 1.5px solid rgb(12 16 48 / 0.2);
-  border-radius: 999px;
-  color: #fff;
-  transition:
-    background-color 140ms ease,
-    border-color 140ms ease;
-}
-
-.ok-check svg {
-  opacity: 0;
-  transform: scale(0.6);
-  transition:
-    opacity 140ms ease,
-    transform 180ms var(--ease);
-}
-
-.is-selected .ok-check {
-  border-color: var(--ink);
-  background: var(--ink);
-}
-
-.is-selected .ok-check svg {
-  opacity: 1;
-  transform: none;
 }
 
 /* Kafelek ze znakiem, jak ikona aplikacji. */
@@ -766,21 +720,6 @@ ul.ok-pierwsze button > svg {
   margin-top: 8px;
 }
 
-/* Aplikacja przy kroku komunikatora: dopisek, nie wybór. */
-.ok-aside {
-  display: flex;
-  align-items: center;
-  gap: 9px;
-  margin: 18px 2px 0;
-  color: var(--ink-3);
-  font-size: var(--text-sm);
-  line-height: 1.4;
-}
-
-.ok-aside .mark-tile {
-  flex: none;
-}
-
 /* Wyjście awaryjne: można iść dalej bez komunikatora, ale to nie jest główna droga. */
 .ok-later {
   min-height: 48px;
@@ -796,6 +735,11 @@ ul.ok-pierwsze button > svg {
   transition:
     border-color 160ms ease,
     background-color 160ms ease;
+}
+
+.ok-later:disabled {
+  cursor: default;
+  color: var(--ink-3);
 }
 
 .ok-later:hover:not(:disabled) {
@@ -1337,6 +1281,9 @@ a.ok-small.ok-pobierz {
   max-width: 460px;
 }
 
+.ok-nie-dziala .ok-field {
+  margin-top: 12px;
+}
 .ok-nie-dziala .ok-wsieci-wpis {
   display: flex;
   align-items: center;
@@ -1598,6 +1545,10 @@ a.ok-small.ok-pobierz {
 }
 
 /* Prosty ekran /start/ na stronie: pierwsze otwarcie aplikacji bez podpisu Apple (usunąć po podpisaniu) */
+.ok-inst-tresc p.ok-start-samo {
+  margin-top: 10px;
+}
+
 .ok-inst-tresc h3.ok-start-h {
   margin: 18px 0 2px;
   font-size: var(--text-md);
@@ -1732,61 +1683,6 @@ ul.ok-pierwsze {
   margin-top: 28px;
 }
 
-.ok-pierwsze-lokalne {
-  display: grid;
-  gap: 8px;
-}
-
-.ok-pierwsze-lead {
-  margin: 0;
-  color: var(--ink-2, #3b3f58);
-  font-size: var(--text-sm);
-  line-height: 19px;
-}
-
-.ok-pierwsze-btn {
-  min-height: 64px;
-  display: flex;
-  align-items: center;
-  gap: 14px;
-  box-sizing: border-box;
-  width: 100%;
-  padding: 11px 14px 11px 12px;
-  border: 1px solid var(--border);
-  border-radius: 14px;
-  background: #fff;
-  color: var(--ink);
-  font: inherit;
-  text-align: left;
-  cursor: pointer;
-}
-
-.ok-pierwsze-btn.is-glowny {
-  border-color: var(--ink);
-  box-shadow: inset 0 0 0 0.5px var(--ink), 0 6px 18px rgb(12 16 48 / 0.07);
-}
-
-.ok-pierwsze-btn:disabled {
-  cursor: default;
-  opacity: 0.7;
-}
-
-.ok-pierwsze-inne {
-  display: grid;
-  gap: 8px;
-}
-
-.ok-lokalne-info {
-  margin: 4px 0 0;
-  color: var(--k-3, var(--ink-3));
-  font-size: 13px;
-}
-
-.ok-pierwsze-serwer {
-  margin: 14px 0 0;
-  color: var(--ink-3);
-}
-
 /* Ten sam ekran na pulpicie aplikacji, dopóki żadne konto AI nie jest połączone. */
 .ka-pierwsze {
   display: grid;
@@ -1798,12 +1694,6 @@ ul.ok-pierwsze {
   margin-bottom: 0;
 }
 
-.ka-pierwsze-intro {
-  margin: 0 0 6px;
-  color: var(--k-2, inherit);
-  text-align: center;
-}
-
 /* „Serwer w UE wkrótce”: lista oczekujących zamiast konfiguracji serwera. */
 .ok-serwer-punkty {
   display: grid;
@@ -1813,22 +1703,6 @@ ul.ok-pierwsze {
   color: var(--ink-2);
   font-size: var(--text-md);
   line-height: 1.45;
-}
-
-.ok-serwer-form {
-  display: grid;
-  gap: 14px;
-  margin-top: 20px;
-}
-
-/* Pole-pułapka na automaty: niewidoczne dla człowieka i czytnika ekranu, ale obecne w formularzu. */
-.ok-pulapka {
-  position: absolute;
-  left: -10000px;
-  width: 1px;
-  height: 1px;
-  overflow: hidden;
-  opacity: 0;
 }
 
 .ok-zgoda {
@@ -1850,10 +1724,6 @@ ul.ok-pierwsze {
 .ok-zgoda a {
   color: inherit;
   text-decoration: underline;
-}
-
-.ok-turnstile {
-  min-height: 65px;
 }
 
 /* Palec na ekranie dotykowym: pasek strony i małe przyciski mają co najmniej 44 px. */
@@ -1890,13 +1760,8 @@ ul.ok-pierwsze {
   margin-top: 22px;
 }
 
-.ok-auto .ok-serwer-punkty,
-.ok-serwer-wkrotce .ok-serwer-punkty {
+.ok-auto .ok-serwer-punkty {
   list-style: disc;
-}
-
-.ok-serwer-wkrotce .ok-serwer-punkty {
-  margin-top: 18px;
 }
 
 .ok-auto .ok-serwer-punkty ::marker {
@@ -2127,6 +1992,18 @@ ul.ok-pierwsze {
   margin-top: 22px;
 }
 
+/* Dwa obok siebie, żeby przyciski pod nimi mieściły się w oknie. Na wąskim ekranie jedno pod drugim. */
+@media (min-width: 720px) {
+  .ok-wl-polecenia.is-pary {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .ok-wl-polecenia.is-pary .ok-wl-kod {
+    padding-inline: 10px;
+    font-size: 12px;
+  }
+}
+
 .ok-wl-polecenie > p {
   margin-bottom: 7px;
   color: var(--ink-2);
@@ -2225,14 +2102,6 @@ ul.ok-pierwsze {
   justify-content: flex-start;
 }
 
-.ok-wl-prawo {
-  text-align: right;
-}
-
-.ok-setup > .ok-wl-prawo {
-  margin-top: 8px;
-}
-
 .ok-wl-procent {
   color: var(--ink-3);
   font-weight: 400;
@@ -2255,8 +2124,7 @@ ul.ok-pierwsze {
   transition: transform 0.4s ease-out;
 }
 
-.ok-wl-uwaga,
-.ok-wl-dobrze {
+.ok-wl-uwaga {
   display: grid;
   grid-template-columns: auto minmax(0, 1fr);
   gap: 10px;
@@ -2270,13 +2138,8 @@ ul.ok-pierwsze {
   line-height: 1.5;
 }
 
-.ok-wl-uwaga svg,
-.ok-wl-dobrze svg {
+.ok-wl-uwaga svg {
   margin-top: 2px;
-}
-
-.ok-wl-dobrze svg {
-  color: var(--ok);
 }
 
 .ok-wl-kroki {
@@ -2478,13 +2341,6 @@ a.ok-zakup-mam {
   outline: none;
 }
 
-.ok-zakup-intro {
-  margin-top: 10px;
-  color: var(--ink-2);
-  font-size: 16px;
-  text-wrap: balance;
-}
-
 .ok-zakup-cena-telefon {
   display: none;
 }
@@ -2556,14 +2412,9 @@ a.ok-zakup-mam {
   margin-top: 24px;
   border-top: 1px solid var(--line);
   padding-top: 20px;
-  color: var(--ink-2);
+  color: var(--ink);
   font-size: 14px;
   text-wrap: pretty;
-}
-
-.ok-zakup-konto b {
-  color: var(--ink);
-  font-weight: 600;
 }
 
 .ok-zakup h2 {
@@ -2620,37 +2471,6 @@ a.ok-zakup-mam {
 
 .ok-zakup h2 + .ok-zakup-drobne {
   margin: -6px 0 14px;
-}
-
-.ok-zakup-kroki {
-  display: grid;
-  gap: 8px;
-  margin: 22px 0 0;
-  padding: 0;
-  list-style: none;
-  color: var(--ink-2);
-  font-size: 14px;
-}
-
-.ok-zakup-kroki li {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-}
-
-.ok-zakup-kroki span {
-  width: 22px;
-  height: 22px;
-  display: grid;
-  flex: none;
-  place-items: center;
-  box-sizing: border-box;
-  border: 1px solid var(--line);
-  border-radius: 50%;
-  background: var(--bg);
-  color: var(--accent);
-  font-size: 12px;
-  font-weight: 600;
 }
 
 /* Zgody i przycisk trzymają się dołu, gdy lewa strona jest wyższa. */
@@ -2718,11 +2538,6 @@ a.ok-zakup-mam {
   outline: none;
 }
 
-.ok-zakup-pod {
-  margin-top: -4px;
-  text-align: center;
-}
-
 /* Zakup zaczęty w aplikacji: opis serwera już był, zostają kwota, zgody i zapłata. */
 .ok-zakup.is-krotki .ok-zakup-karta {
   grid-template-columns: minmax(0, 1fr);
@@ -2739,10 +2554,6 @@ a.ok-zakup-mam {
 
 .ok-zakup.is-krotki h1 {
   font-size: 28px;
-}
-
-.ok-zakup.is-krotki .ok-zakup-intro {
-  margin-bottom: 24px;
 }
 
 .ok-zakup.is-krotki .ok-zakup-wiersz + .ok-zakup-drobne {
@@ -2809,10 +2620,6 @@ a.ok-zakup-mam {
     padding-block: 30px 28px;
   }
 
-  .ok-zakup-kroki {
-    margin-top: 18px;
-  }
-
   .ok-zakup-dol {
     padding-top: 20px;
   }
@@ -2856,10 +2663,6 @@ a.ok-zakup-mam {
 
   .ok-zakup h1 {
     font-size: 28px;
-  }
-
-  .ok-zakup-intro {
-    font-size: 15px;
   }
 
   .ok-zakup-cena-telefon {
@@ -3119,23 +2922,13 @@ html:has(.ok-ciemny):not(:has(.ok-nad)) {
 }
 
 .ok-ciemny .ok-small.is-dark,
-.ok-ciemny .ok-done svg,
-.ok-ciemny .ok-check {
+.ok-ciemny .ok-done svg {
   color: #14172a;
 }
 
 .ok-ciemny .ok-save:disabled {
   background: rgb(255 255 255 / 0.1);
   color: rgb(255 255 255 / 0.45);
-}
-
-.ok-ciemny .ok-check {
-  border-color: rgb(255 255 255 / 0.3);
-}
-
-.ok-ciemny .ok-list > .is-pick:hover,
-.ok-ciemny .ok-list > .ok-option:hover {
-  border-color: rgb(255 255 255 / 0.34);
 }
 
 .ok-ciemny .ok-tile {
@@ -3149,7 +2942,7 @@ html:has(.ok-ciemny):not(:has(.ok-nad)) {
   color: var(--zle);
 }
 
-.ok-ciemny .ok-pierwsze-btn {
+.ok-ciemny .ok-ai-kafel {
   border-color: var(--border-strong);
   background: var(--surface);
   color: var(--ink);

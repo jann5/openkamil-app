@@ -13,7 +13,6 @@ export const pliki = {
     znikna: 'Niedługo znikną',
     usuniete: 'Ostatnio usunięte',
   },
-  opis: 'Pliki ze wszystkich Twoich zleceń. Kamil też może do nich sięgnąć, gdy o nie poprosisz.',
   szukaj: 'Szukaj plików',
   odKamila: 'Kamil',
   odCiebie: 'Ty',
@@ -45,7 +44,7 @@ export const pliki = {
   /** Foldery: nazwa przy pliku, plik na dysku nie zmienia miejsca. */
   foldery: {
     naglowek: 'Foldery',
-    opis: 'Pliki w folderze nie znikają same. Reszty też nie musisz układać ręcznie: poproś Kamila.',
+    opis: 'Pliki w folderze nie znikają same.',
     menu: 'Przenieś do folderu…',
     doFolderu: 'Przenieś do folderu',
     przenies: 'Przenieś',
@@ -73,7 +72,7 @@ export const pliki = {
     zaznaczWszystkie: 'Zaznacz wszystkie',
     odznaczWszystkie: 'Odznacz wszystkie',
     zakoncz: 'Zakończ',
-    opis: 'Kamil nie korzysta z tych plików. Każdy możesz przywrócić, a po 30 dniach od usunięcia znika na zawsze.',
+    opis: 'Każdy możesz przywrócić, a po 30 dniach od usunięcia znika na zawsze.',
     pusto: 'Nie ma tu żadnych plików.',
     zniknie: (dni: number) => (dni > 0 ? `zniknie za ${liczba(dni, 'dzień', 'dni', 'dni')}` : 'zniknie dziś'),
     usuniete: (kiedy: string) => `usunięty ${kiedy}`,
@@ -93,7 +92,6 @@ export const pliki = {
     wczytuje: 'Otwieram plik…',
     zamknij: 'Zamknij podgląd',
     doZlecenia: 'Pokaż zlecenie',
-    otworzOpis: 'Otwiera plik w programie na tym komputerze, na przykład w Wordzie albo Excelu',
     brakProgramu: 'Na tym komputerze nie ma programu do takich plików. Plik możesz pokazać w folderze albo pobrać i wysłać dalej.',
     stronIRozmiar: (stron: number, rozmiar: string) => `Strony: ${stron} · ${rozmiar}`,
     strona: (nr: number, z: number) => `Strona ${nr} z ${z}`,

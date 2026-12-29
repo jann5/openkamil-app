@@ -91,7 +91,7 @@ export function GdziePracujeWiersz({ zmiana }: { zmiana: boolean }) {
   if (!wOknie() || (!innyKomputer && !zmiana)) return null;
   return (
     <UstGrupa>
-      <UstWiersz ikona={<Desktop size={18} />} nazwa={innyKomputer ? O.pracujeNa(innyKomputer.nazwa) : O.pracujeTutaj} opis={innyKomputer ? O.pracujeNaOpis : O.pracujeTutajOpis}>
+      <UstWiersz ikona={<Desktop size={18} />} nazwa={innyKomputer ? O.pracujeNa(innyKomputer.nazwa) : O.pracujeTutaj} opis={innyKomputer ? O.pracujeNaOpis : undefined}>
         <div className="kn-akcje">
           {innyKomputer && (
             <button type="button" className="ka-pill is-ghost is-sm" onClick={() => setPyta(true)}>

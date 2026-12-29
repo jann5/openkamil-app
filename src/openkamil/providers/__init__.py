@@ -3,6 +3,7 @@ from .base import Busy, ProviderAdapter, RunRequest, Status
 from .claude import ClaudeAdapter
 from .codex import CodexAdapter
 from .copilot import CopilotAdapter
+from .cursor import CursorAdapter
 from .egress_proxy import EgressProxy
 from .events import Event
 from .gemini_agy import AgyAdapter
@@ -23,6 +24,7 @@ __all__ = [
     "ClaudeAdapter",
     "CodexAdapter",
     "CopilotAdapter",
+    "CursorAdapter",
     "GrokAdapter",
     "AgyAdapter",
     "LokalnyAdapter",

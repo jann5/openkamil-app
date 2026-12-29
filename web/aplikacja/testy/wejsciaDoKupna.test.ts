@@ -1,30 +1,38 @@
 /* Do kupna serwera zapraszamy tylko wtedy, gdy centrala sprzedaje. Ekrany są prawdziwe, narysowane bez przeglądarki. */
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import { after, before, test } from 'node:test';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { createServer, type ViteDevServer } from 'vite';
 
 import { serwer as pl } from '../src/i18n/pl/serwer.ts';
-import { wlasnySerwer as wl } from '../src/i18n/pl/wlasnySerwer.ts';
 
 const zrodlo = (p: string) => readFileSync(new URL(`../src/${p}`, import.meta.url), 'utf8');
 const OFERTA = { sprzedaz: 'zywa', wolne: true, vat: 'zwolniony', plany: [{ id: 'm', nazwa: 'Co miesiąc', cena_netto: 12345, waluta: 'PLN', okres: 'miesiac' }] };
 const zwykly = globalThis.fetch;
 let vite: ViteDevServer;
-let rysuj: () => { wlasny: string; pora: string };
+let rysuj: () => string;
+let wejscie: () => string;
+let telefon: () => string;
 let centrala: (oferta: object) => Promise<unknown>;
 
 before(async () => {
   vite = await createServer({ server: { middlewareMode: true, ws: false, watch: null }, appType: 'custom', logLevel: 'error', optimizeDeps: { noDiscovery: true } });
-  const { Stopka } = await vite.ssrLoadModule('/src/onboarding/WlasnySerwer.tsx');
-  const { ZdanieOPorze } = await vite.ssrLoadModule('/src/app/SerwerPodReka.tsx');
+  const { WejscieSerwera, ZdanieOPorze } = await vite.ssrLoadModule('/src/app/SerwerPodReka.tsx');
   const { odswiezOferte } = await vite.ssrLoadModule('/src/onboarding/serweryApi.ts');
-  rysuj = () => ({
-    wlasny: renderToStaticMarkup(createElement(Stopka, { onPlatny: () => undefined })),
-    pora: renderToStaticMarkup(createElement(ZdanieOPorze)),
-  });
+  const { UruchomKamila } = await vite.ssrLoadModule('/src/onboarding/kamilLokalnie.tsx');
+  rysuj = () => renderToStaticMarkup(createElement(ZdanieOPorze));
+  wejscie = () => renderToStaticMarkup(createElement(WejscieSerwera));
+  telefon = () => {
+    const nav = Object.getOwnPropertyDescriptor(globalThis, 'navigator')!;
+    Object.defineProperty(globalThis, 'navigator', { configurable: true, value: { userAgent: 'iPhone', maxTouchPoints: 5 } });
+    try {
+      return renderToStaticMarkup(createElement(UruchomKamila, { onSerwer: () => {} }));
+    } finally {
+      Object.defineProperty(globalThis, 'navigator', nav);
+    }
+  };
   centrala = (oferta) => {
     Object.assign(globalThis, { location: { search: '', origin: 'https://openkamil.com', pathname: '/start/' } });
     globalThis.fetch = (async () => Response.json(oferta)) as typeof fetch;
@@ -38,11 +46,13 @@ after(async () => {
 });
 
 const bezKupna = () => {
-  const { wlasny, pora } = rysuj();
-  assert.ok(wlasny.includes(wl.wspolne.odpowiedzialnosc), 'kto za co odpowiada, zostaje zawsze');
-  assert.ok(!wlasny.includes(wl.wspolne.platny) && !wlasny.includes(wl.wspolne.platnyLink));
+  const pora = rysuj();
   assert.ok(pora.includes(pl.podReka.pora.komputer));
   assert.ok(!pora.includes('<button'));
+  assert.equal(wejscie(), '', 'bez serwera i bez sprzedaży nie ma wejścia ani „Wkrótce”');
+  const t = telefon();
+  assert.match(t, /<ol/);
+  assert.doesNotMatch(t, /<button|<a |[Ww]krótce|serwer/i);
 };
 
 test('dopóki nie wiadomo i gdy sprzedaż jest wyłączona, nie ma drogi do kupna', async () => {
@@ -51,11 +61,26 @@ test('dopóki nie wiadomo i gdy sprzedaż jest wyłączona, nie ma drogi do kupn
   bezKupna();
 });
 
-test('przy włączonej sprzedaży link do naszego serwera wraca', async () => {
+test('przy włączonej sprzedaży zaproszenie do kupna wraca', async () => {
   await centrala(OFERTA);
-  const { wlasny, pora } = rysuj();
-  assert.ok(wlasny.includes(wl.wspolne.platny) && wlasny.includes(wl.wspolne.platnyLink));
+  const pora = rysuj();
   assert.ok(pora.includes(pl.wejscia.calaDobe));
+  assert.match(wejscie(), /<button/);
+  assert.ok(telefon().includes(pl.wejscia.naSerwerze));
+});
+
+test('nigdzie nie ma listy oczekujących ani zapowiedzi serwera', () => {
+  const src = new URL('../src', import.meta.url);
+  for (const p of readdirSync(src, { recursive: true }) as string[])
+    if (/\.tsx?$/.test(p)) assert.doesNotMatch(zrodlo(p), /SerwerWkrotce|\/zgloszenia|[Dd]amy znać, gdy ruszy|(Serwer w UE|EU server)[^'\n]*(wkrótce|coming soon)/, p);
+});
+
+test('stary link do serwera przy wyłączonej sprzedaży wraca na pierwszy ekran', () => {
+  const k = zrodlo('onboarding/Konfiguracja.tsx');
+  assert.match(k, /const bezSprzedazy = serwerDlaNowego && oferta !== null && !sprzedajemy;/);
+  assert.match(k, /if \(!bezSprzedazy\) return;\s*if \(!wAplikacji\(\)\) set\(\{ path: null \}\);\s*zSerwera\(\);/);
+  assert.match(zrodlo('onboarding/WyborPlanu.tsx'), /if \(bezSprzedazy\) wroc\.current\(\);/);
+  assert.match(zrodlo('app/SerwerPodReka.tsx'), /if \(nicTuNieMa\) zamknij\(\);/);
 });
 
 test('„Twój serwer” zaprasza do kupna tylko przy sprzedaży, a zaczętą płatność da się dokończyć zawsze', () => {

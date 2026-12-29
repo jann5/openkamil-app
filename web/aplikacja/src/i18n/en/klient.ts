@@ -52,7 +52,7 @@ export const klient: Slownik['klient'] = {
   tylkoTy: 'only you',
   zdnia: (kiedy) => `saved ${kiedy}`,
   reszta: (n) => `See all in the list (${n})`,
-  malo: 'Kamil only knows the name so far. The card fills in by itself when you talk about this client or when they appear in a list.',
+  malo: 'Kamil only knows the name so far.',
   sprawdz: 'Check email, chat and files',
   sprawdzTekst: (nazwa) => `What’s going on with the client ${nazwa}? Check email, chat and files too, and save any agreements you don’t have yet.`,
   dopisz: (nazwa) => `Add something or ask: ${nazwa}`,

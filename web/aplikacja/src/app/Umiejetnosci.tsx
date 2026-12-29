@@ -197,7 +197,7 @@ function Ekran({ toast, zacznij, pokazKamilowi }: Props) {
       <GotowiSpecjalisci szukaj={szukaj} toast={toast} zacznij={zacznij} />
 
       {biurowe.length > 0 && (
-        <UstGrupa tytul={t.gotowe} opis={t.gotoweOpis}>
+        <UstGrupa tytul={t.gotowe}>
           {biurowe.map((g) => (
             <Gotowa key={g.klucz} g={g} zrob={zrob} onUzyj={() => uzyj(g.etykieta)} />
           ))}
@@ -442,7 +442,7 @@ function Edycja({ u, g, zrob, onKoniec }: { u?: UmiejetnoscApi; g?: GotowaUmieje
         <button type="button" className="ka-pill is-ghost is-sm" onClick={onKoniec}>
           {T.wspolne.anuluj}
         </button>
-        <label className="ka-pill is-ghost is-sm kp-plik" title={t.form.plikiOpis}>
+        <label className="ka-pill is-ghost is-sm kp-plik">
           <Paperclip size={14} /> {t.form.dodajPliki}
           <input
             type="file"
