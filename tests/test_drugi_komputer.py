@@ -386,6 +386,26 @@ def test_odlaczenie_w_domu_zatrzymuje_i_kasuje_klucz(para):
     assert "klucz" not in str(para.dom._pary)
 
 
+@pytest.mark.parametrize("co", ["blad", "odpowiedz"])
+def test_spozniona_odpowiedz_nie_zmienia_przerwanego_zadania(para, monkeypatch, co):
+    """Pytanie o stan było w drodze, gdy komputery się odłączyły. Zadanie zostaje przerwane, a nie z błędem albo w toku."""
+    para.sparuj()
+    para.praca.trzymaj.clear()
+    numer = para.laptop.zlec(para.urz, "Zadanie", ["x"])
+    czekaj_na(lambda: para.laptop.zadanie(numer)["stan"] == "trwa" and not para.laptop._wysylane)
+
+    def zapytaj(urz, typ, **_pola):
+        assert para.laptop.odlacz(urz)
+        if co == "blad":
+            raise Blad("odlaczony")
+        return {"zlecenie": {"numer": numer, "stan": "trwa"}}
+
+    monkeypatch.setattr(para.laptop, "zapytaj", zapytaj)
+    para.laptop._dopilnuj(numer)
+    z = para.laptop.zadanie(numer)
+    assert z["stan"] == "przerwane" and "odłączone" in z["tekst"] and "kod" not in z
+
+
 def test_odlaczenie_z_laptopa(para):
     para.sparuj()
     assert para.laptop.odlacz(para.urz)

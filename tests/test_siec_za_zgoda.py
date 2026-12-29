@@ -13,6 +13,7 @@ from openkamil import komputer_siec as ks
 from openkamil.__main__ import migruj
 from openkamil.pamiec import Gdzie
 
+from .system import NA_WINDOWS
 from .test_komputer_siec import _pobierz, serwer  # noqa: F401  (fixture)
 
 GDZIE = Gdzie("wlasciciel", "slack:T1", autor="UANIA")
@@ -297,16 +298,30 @@ def test_nieczytelne_zgody_to_brak_zgody(echo):
         s.close()
 
 
-def test_szyfrowane_polaczenie_z_kluczem_tez_sie_zamyka(echo):
+def test_szyfrowane_polaczenie_z_kluczem_tez_sie_zamyka():
     """Połączenie z kluczem zmienia się po drodze w szyfrowane: zgoda idzie za nim, a nie zostaje przy starym."""
-    zgody = {f"localhost:{echo}"}
-    with ks.Posrednik(rozwiaz=_na("127.0.0.1"), dozwolone=lambda: set(zgody)) as p:
-        s, _ = p._polacz("localhost", echo, "https")
+    cel = socket.create_server(("127.0.0.1", 0))
+    port = cel.getsockname()[1]
+    zgody = {f"localhost:{port}"}
+    with cel, ks.Posrednik(rozwiaz=_na("127.0.0.1"), dozwolone=lambda: set(zgody)) as p:
+        s, _ = p._polacz("localhost", port, "https")
+        usluga, _ = cel.accept()
+        usluga.settimeout(3)
         nowe = p._otwarte_gniazdo(socket.socket(fileno=s.detach()), zamiast=s)
-        assert _odbija(nowe) and list(p._za_zgoda) == [nowe] and s not in p._otwarte
+        nowe.sendall(b"ping")
+        assert usluga.recv(10) == b"ping" and list(p._za_zgoda) == [nowe] and s not in p._otwarte
         zgody.clear()
-        assert nowe.recv(10) == b""
+        assert usluga.recv(10) == b"", "usługa po drugiej stronie ma dostać koniec połączenia"
+        # U nas gniazdo jest zamknięte w obie strony: Mac i Linux oddają wtedy pusty odczyt, Windows błąd 10058.
+        if NA_WINDOWS:
+            with pytest.raises(BrokenPipeError):
+                nowe.recv(10)
+        else:
+            assert nowe.recv(10) == b""
+        with pytest.raises(BrokenPipeError):
+            nowe.sendall(b"x")
         nowe.close()
+        usluga.close()
         p._zapomnij(nowe)
         assert not p._za_zgoda and not p._otwarte
 

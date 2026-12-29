@@ -16,6 +16,7 @@ from openkamil import komputer
 from openkamil.dokad_powershell import _ZMIENNA, z_powershella
 from openkamil.dokad_wychodzi import NIEZNANY
 from openkamil.ekran import skutek_polecenia as sp
+from openkamil.ekran import wlasne_windows
 from openkamil.jezyk_okna import dwa, polacz
 from openkamil.zgody import R_DOSTEP, R_LUDZIE, R_SEKRETY, R_USUWANIE, WLASCICIELA, Skutek
 
@@ -197,13 +198,15 @@ def _ustawienia(z: sp._Zbior, co: list[str]) -> None:
 def _kasuj(z: sp._Zbior, sciezki: list[str], od: datetime | None, czesc: bool = False) -> None:
     nieznane = [x for x in sciezki if not x.replace("$?/", "").strip("/") or re.fullmatch(r"\$[\w?:.]+", x)]
     stare: list[str] = []
-    zostaja = [x for x in sciezki if x not in nieznane and (".." in x or not _TYMCZASOWE.search(x))]
+    zostaja = [x for x in sciezki if x not in nieznane and (".." in x or z.przenosi or not _TYMCZASOWE.search(x))]
     if ustawienia := [x for x in zostaja if _REJESTR.search(x)]:
         _ustawienia(z, ustawienia)
         zostaja = [x for x in zostaja if x not in ustawienia]
     niepewne = [x for x in zostaja if _NIEPEWNE.search(x)]
-    grupy = sp._usuwane([x for x in zostaja if x not in niepewne], od, set(), z.folder, stare)
-    grupy += sp._usuwane(niepewne, None, set(), None, stare)
+    pewne = [x for x in zostaja if x not in niepewne]
+    ile = {"wlasne": wlasne_windows.z_tego_zadania, "odtwarzalne": not z.przenosi}
+    grupy = sp._usuwane(pewne, od, set(), z.folder, stare, **ile)
+    grupy += sp._usuwane(niepewne, None, set(), None, stare, **ile)
     if nieznane or not sciezki:
         z.dodaj(
             R_USUWANIE,
@@ -437,10 +440,8 @@ def przejrzyj(polecenie: str, od: datetime | None = None) -> sp._Zbior:
     t = _prosty(polecenie)
     if re.search(rf"{_PRZED}(?:set-location|push-location|cd|chdir|sl|pushd)(?![\w-])|currentdirectory", t, re.I):
         z.folder = None  # nie wiadomo, w którym folderze polecenie teraz stoi
-    if re.search(
-        rf"{_PRZED}(?:move-item|rename-item|mi|move|mv|rni|ren|new-psdrive|subst|mklink)(?![\w-])|\.move\w*\(", t, re.I
-    ):
-        od = None  # pod tą ścieżką może leżeć przeniesiona stara rzecz
+    if wlasne_windows.STARE_POD_NOWA_NAZWA.search(t):
+        od, z.przenosi = None, True  # pod tą ścieżką, także wśród plików tymczasowych, może leżeć stara rzecz
     kawalki = _kawalki(t)
     _obcy(z, t, kawalki)
     _usuwanie(z, kawalki, od)

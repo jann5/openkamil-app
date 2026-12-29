@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import re
 import shlex
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
@@ -196,17 +197,25 @@ def _z_tego_zadania(stan: Path, od: datetime) -> bool:
 
 
 def _usuwane(
-    sciezki: list[str], od: datetime | None, nowe: set[str], folder: Path | None, stare: list[str] | None = None
+    sciezki: list[str],
+    od: datetime | None,
+    nowe: set[str],
+    folder: Path | None,
+    stare: list[str] | None = None,
+    *,
+    wlasne: Callable[[Path, datetime], bool] = _z_tego_zadania,
+    odtwarzalne: bool = True,
 ) -> list[_Grupa]:
+    """`wlasne`: jak poznać rzecz z tego zadania. `odtwarzalne`: czy foldery w rodzaju node_modules idą bez pytania."""
     grupy: list[_Grupa] = []
     for s in sciezki:
-        if _ODTWARZALNE.search(s) and ".." not in s:
+        if odtwarzalne and _ODTWARZALNE.search(s) and ".." not in s:
             continue
         pelna = str(_w_folderze(folder, s) or "")
         if ".." not in s and any(pelna == n or pelna.startswith(n + "/") for n in nowe):
             continue
         if od is not None and (stan := _w_folderze(folder, s)):
-            if _z_tego_zadania(stan, od):
+            if wlasne(stan, od):
                 continue
         if stare is not None:
             stare.append(s)
