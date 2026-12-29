@@ -6,9 +6,9 @@ import { useContext, useEffect, useRef, type ReactNode } from 'react';
 import { CaretLeft } from '@phosphor-icons/react';
 import tloGory from '../assets/tlo-gory.webp';
 import tloWydmy from '../assets/tlo-wydmy.webp';
-import { Tile } from '../ui/Logo';
+import { Mark } from '../ui/Logo';
 import { T } from '../i18n';
-import { wAplikacji } from './apiAi';
+import { wOknie } from './apiAi';
 import PasekStrony from './PasekStrony';
 import { NadAplikacja, useCiemny } from './ramaKontekst';
 
@@ -22,6 +22,8 @@ export type OpisRamy = {
   children?: ReactNode;
   wstecz?: (() => void) | null;
   licznik?: string | null;
+  /** Prawy górny róg karty zamiast licznika, np. wybór języka. */
+  rog?: ReactNode;
   /** Tło: komputer = wydmy, serwer i start = góry. */
   komputer?: boolean;
   /** Ekran umie ciemny wygląd (serwer i wybór, styles.css: .ok-auto). */
@@ -43,7 +45,8 @@ export function useTytul(ekran: string, pusta = false) {
     else ostatniEkran = ekran;
     // Strona dopiero się wczytała: fokus zostaje na początku. Ekran otwarty nad aplikacją bierze go od razu.
     if (poprzedni === null && !slad) return;
-    h.current?.focus({ preventScroll: true });
+    // Pole, które nowy ekran już wskazał (np. kod z maila), zostaje: człowiek od razu pisze.
+    if (!(document.activeElement instanceof HTMLInputElement)) h.current?.focus({ preventScroll: true });
     (h.current?.closest('.ok-nad') ?? window).scrollTo({ top: 0 });
   }, [ekran, pusta, slad]);
   return h;
@@ -57,17 +60,19 @@ export const Tlo = ({ komputer = false }: { komputer?: boolean }) => (
   </>
 );
 
-export default function Rama({ ekran, tytul, intro, children, wstecz, licznik, komputer, auto, pusta, okno }: OpisRamy) {
+export default function Rama({ ekran, tytul, intro, children, wstecz, licznik, rog, komputer, auto, pusta, okno }: OpisRamy) {
   const h = useTytul(ekran, pusta);
   const nad = useContext(NadAplikacja);
   const ciemny = useCiemny();
+  // Ekrany konta mają jedno pole albo jedno pytanie, więc ich karta jest węższa (konto/konto.css).
+  const konto = ekran.startsWith('konto/');
   const cofnij = wstecz ?? nad?.zamknij;
   return (
     <main className={`ok-screen${auto || nad ? ` ok-auto${ciemny ? ' ok-ciemny' : ''}` : ''}`}>
       <Tlo komputer={komputer} />
-      {!nad && !wAplikacji() && <PasekStrony />}
+      {!nad && !wOknie() && <PasekStrony />}
       {!pusta && (
-        <section className="ok-setup" key={ekran} aria-labelledby="ok-title">
+        <section className={`ok-setup${konto ? ' is-konto' : ''}`} key={ekran} aria-labelledby="ok-title">
           <header className="ok-header">
             <div className="ok-account-row">
               {cofnij ? (
@@ -75,9 +80,9 @@ export default function Rama({ ekran, tytul, intro, children, wstecz, licznik, k
                   <CaretLeft size={18} />
                 </button>
               ) : (
-                <Tile size={22} />
+                <Mark size={30} />
               )}
-              {licznik && <span className="ok-count">{licznik}</span>}
+              {(rog || licznik) && <span className="ok-count">{rog || licznik}</span>}
             </div>
             <h1 id="ok-title" ref={h} tabIndex={-1}>
               {tytul}

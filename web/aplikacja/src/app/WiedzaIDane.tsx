@@ -15,6 +15,7 @@ import { useDoNaprawy } from './Rozlaczone';
 import { kartaLogowania } from '../onboarding/powrotLogowania';
 import { useTuUstawiasz } from '../onboarding/powrotKomputera';
 import { trescBledu } from '../onboarding/bledyApi';
+import { mostAplikacji } from '../onboarding/gdzie';
 import { T } from '../i18n';
 
 const t = T.wiedzaIDane;
@@ -47,7 +48,7 @@ GRANT SELECT, SHOW VIEW ON ${tf.przykladBaza}.* TO 'kamil_odczyt'@'%';`,
 };
 
 type Most = { wiedza?: { wybierzPlikBazy?: () => Promise<string | null>; wybierzFolderObsidian?: () => Promise<string | null> } };
-const most = () => (window as unknown as { openkamil?: Most }).openkamil?.wiedza;
+const most = () => mostAplikacji<Most>()?.wiedza;
 
 const blad = (e: unknown, inaczej: string) => (trescBledu(e, inaczej));
 
@@ -160,7 +161,11 @@ function Obsidian({ toast }: Props) {
               <>
                 {folder}
                 <br />
-                {stan.obciete ? t.obsidian.obciete(stan.notatek ?? 0) : t.obsidian.notatek(stan.notatek ?? 0)}
+                {stan.notatek == null
+                  ? t.obsidian.bezZgody
+                  : stan.obciete
+                    ? t.obsidian.obciete(stan.notatek)
+                    : t.obsidian.notatek(stan.notatek)}
                 {!stan.sejf_obsidian && t.obsidian.nieSejf}
               </>
             }

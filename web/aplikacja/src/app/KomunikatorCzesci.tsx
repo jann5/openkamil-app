@@ -128,6 +128,7 @@ export function KodBota({ id, przyklad, polacz }: { id: 'telegram' | 'discord'; 
         <b>{slowa.token}</b>
         <input
           className="ks-input is-wide"
+          data-cel="polacz"
           type="password"
           autoComplete="off"
           spellCheck={false}

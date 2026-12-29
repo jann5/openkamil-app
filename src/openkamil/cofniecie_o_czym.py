@@ -28,6 +28,8 @@ _WSTEP = _WARUNEK | set("przed o zanim przy odnosnie ws before about for regardi
 _OGOLNE = _WYPELNIACZ | set(
     "a i oraz lub albo ani w we z ze na do od po za u to tym tego te ta ten tej tych o co cos cokolwiek nic niczego "
     "wszystko wszystkie wszystkim wszystkich wszystkiego kazdy kazda kazde kazdym kazdej kazdego kazdorazowo raz razem "
+    "czegokolwiek czegos kogokolwiek komukolwiek kogos komus jakiegokolwiek jakiejkolwiek jakichkolwiek "
+    "anyone anybody anything someone somebody something everyone everybody everything nothing "
     "rzecz rzeczy sprawe zrobisz robisz robic rob zrobic zaczniesz chcesz chcialbys mozesz masz musisz bedziesz sie "
     "zdanie pozwolenie zgode zgody zgoda zgod potwierdzenie zatwierdzenie akceptacje pytanie dzialanie dzialaniem "
     "dzialania dzialaj dzialac sam sama samodzielnie alone yourself act acting nigdy nie krok krokiem kroki "
@@ -209,6 +211,38 @@ def _o_wysylce(s: list[str], i: int) -> bool:
 
 def _ma_tresc(s: list[str], i: int) -> bool:
     return s[i] not in _BEZ_TRESCI | _KONIEC_TEMATU and not s[i].isdigit() and not _o_wysylce(s, i)
+
+
+_TYLKO_POSTAC = re.compile(  # „przed wysłaniem pliku”: tyle nie mówi, o czym on jest
+    r"^(?:plik|zalaczni|dokument|tekst|odpowied|tresc|formularz|zgloszeni|zdjec|obraz|notat|file|attachment|document|"
+    r"form|picture|photo|image|klien|kontrahen|dostawc|odbiorc|osob|zespol|ludzi|kogo|custom|client|supplier|"
+    r"people|someone|now[aey]|kolejn|nastepn|kazd|zadn|wazn|jakikolw|jakiekolw|extern|zewn|obc)\w*$"
+)
+
+
+def sama_postac(slowa_: list[str]) -> bool:
+    """„Formularz”, „plik”: mówi, jaką postać to ma, a nie o czym jest."""
+    return all(_TYLKO_POSTAC.match(x) for x in slowa_)
+
+
+def co_wysyla(fraza: str) -> tuple[str, ...]:
+    """Co ma być wysłane: „przed wysłaniem [oferty] do klienta”. Puste, gdy osoba powiedziała tylko, jak albo komu."""
+    s, zbiera = slowa(_ADRES.sub(" , ", fraza)), False
+    wynik: list[list[str]] = [[]]
+    for i, x in enumerate(s):
+        if _wysyla(s, i) and not any(wynik):
+            zbiera = True
+        elif x in _KONIEC_TEMATU | _DO_KOGO and x not in _O_TEMACIE:
+            zbiera = False
+        elif _WYSYLKI.match(x) or x in _WYSYLA_LUB_RZECZ:
+            if not x.endswith(("em", "ami")):  # „ważnego maila”: to był opis maila; „oferty mailem”: nie był
+                wynik = [[]]
+            zbiera = zbiera and x.endswith(("em", "ami"))
+        elif x in _ROZDZIELA:
+            wynik.append([])
+        elif zbiera and x not in _BEZ_TRESCI and not x.isdigit() and not x.endswith("om"):
+            wynik[-1] += [] if _TYLKO_POSTAC.match(x) or len(x) < 4 else [x]
+    return tuple(dict.fromkeys(" ".join(x) for x in wynik if x))
 
 
 def _nazwy_tematow(czesci: list[list[str]]) -> tuple[str, ...]:

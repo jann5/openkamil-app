@@ -140,7 +140,7 @@ def test_wynik_ktorego_komunikator_nie_dostarczy_niesie_do_aplikacji_takze_pytan
 
 
 def test_wykonawca_aplikacji_oddaje_prosby_i_pytania(monkeypatch):
-    w = wykonawca.Wynik(True, "Czekam.", prosby=("p1",), pytania=("a1",))
+    w = wykonawca.Wynik("Czekam.", prosby=("p1",), pytania=("a1",))
     monkeypatch.setattr(wykonawca, "wykonaj_tekst", lambda *a, **k: w)
     o = aplikacja.wykonawca_aplikacji()(Zlecenie(aplikacja.miejsce("z7"), TY, TRESC, [], True, slowa=SLOWA))
     assert isinstance(o, Odpowiedz) and (o.prosby, o.pytania) == (("p1",), ("a1",))

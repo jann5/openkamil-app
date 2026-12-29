@@ -1,3 +1,4 @@
+require('./miejsce-testow');
 const test = require('node:test');
 const assert = require('node:assert');
 const fs = require('node:fs');

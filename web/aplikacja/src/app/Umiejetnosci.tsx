@@ -6,7 +6,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { apiAi, BladApi, type GotowaUmiejetnosc, type PlikUmiejetnosci, type UmiejetnoscApi, type WersjaProcedury } from '../onboarding/apiAi';
 import { trescBledu } from '../onboarding/bledyApi';
-import { CaretRight, CircleNotch, DownloadSimple, FileText, MagnifyingGlass, Paperclip, PencilSimple, Plus, Rozdzka, Trash } from '../ui/ikony';
+import { CaretRight, CircleNotch, DownloadSimple, FileText, MagnifyingGlass, Oko, Paperclip, PencilSimple, Plus, Rozdzka, Trash } from '../ui/ikony';
 import { pasujeDo } from '../ui/szukanie';
 import { T } from '../i18n';
 import { BladWczytania } from './BladWczytania';
@@ -26,14 +26,14 @@ import { pilotAktywny } from '../onboarding/telefon';
 const t = T.umiejetnosci;
 const MAX_PACZKI = 10 * 1024 * 1024;
 
-type Props = { toast: UstCtx['toast']; zacznij: UstCtx['zacznij'] };
+type Props = { toast: UstCtx['toast']; zacznij: UstCtx['zacznij']; pokazKamilowi?: UstCtx['pokazKamilowi'] };
 type Zrob = (akcja: () => Promise<unknown>, komunikat?: string) => Promise<boolean>;
 
 /** Umiejętności, z których Kamil teraz korzysta: własne i włączone gotowe (menu „+” w polu wpisu). */
 export async function wlaczoneUmiejetnosci(): Promise<{ nazwa: string; opis: string }[]> {
   const [wlasne, gotowe] = await Promise.all([apiAi.umiejetnosci(), apiAi.gotoweUmiejetnosci()]);
   return [
-    ...wlasne.map(({ nazwa, opis }) => ({ nazwa, opis })),
+    ...wlasne.filter((u) => u.wlaczona !== false).map(({ nazwa, opis }) => ({ nazwa, opis })),
     ...gotowe.filter((g) => g.wlaczona && !g.zmieniona).map((g) => ({ nazwa: g.etykieta, opis: g.opis })),
   ];
 }
@@ -42,7 +42,7 @@ export function Umiejetnosci(p: Props) {
   return naZywo() ? <Ekran {...p} /> : <p>{t.tylkoWAplikacji}</p>;
 }
 
-function Ekran({ toast, zacznij }: Props) {
+function Ekran({ toast, zacznij, pokazKamilowi }: Props) {
   const [wlasne, setWlasne] = useState<UmiejetnoscApi[] | null>(null);
   const [gotowe, setGotowe] = useState<GotowaUmiejetnosc[]>([]);
   const [blad, setBlad] = useState<string | null>(null);
@@ -147,6 +147,11 @@ function Ekran({ toast, zacznij }: Props) {
                 <FileText size={14} /> {t.wczytaj}
                 <input type="file" accept=".zip,.md" onChange={(e) => void wczytaj(e.target.files?.[0]).finally(() => (e.target.value = ''))} />
               </label>
+              {pokazKamilowi && (
+                <button type="button" className="ka-pill is-ghost is-sm" onClick={pokazKamilowi}>
+                  <Oko size={14} /> {T.pokaz.nazwa}
+                </button>
+              )}
               {!nowa && (
                 <button type="button" className="ka-pill is-ghost is-sm" onClick={() => setNowa(true)}>
                   <Plus size={14} /> {t.nowa}
@@ -179,6 +184,11 @@ function Ekran({ toast, zacznij }: Props) {
               <button type="button" className="ka-pill is-sm" onClick={() => zacznij({ tekst: t.pokazTekst })}>
                 {t.pokaz}
               </button>
+              {pokazKamilowi && (
+                <button type="button" className="ka-pill is-ghost is-sm" onClick={pokazKamilowi}>
+                  <Oko size={14} /> {T.pokaz.nazwa}
+                </button>
+              )}
             </div>
           )}
         </UstGrupa>
@@ -229,7 +239,9 @@ function Pliki({ pliki, adres }: { pliki: PlikUmiejetnosci[]; adres?: (sciezka: 
 function Wlasna({ u, zrob, onUzyj, onUsun }: { u: UmiejetnoscApi; zrob: Zrob; onUzyj: () => void; onUsun: () => void }) {
   const [tryb, setTryb] = useState<'zwinieta' | 'szczegoly' | 'edycja' | 'wersje'>('zwinieta');
   const przelacz = (n: typeof tryb) => setTryb((x) => (x === n ? 'zwinieta' : n));
-  const meta = [t.wersja(u.wersja), u.zakres === 'osoba' ? t.tylkoTy : t.zespol, u.pliki.length ? t.plikow(u.pliki.length) : null].filter(Boolean).join(' · ');
+  const wlaczona = u.wlaczona !== false;
+  const ustaw = (v: boolean) => void zrob(() => apiAi.przelaczUmiejetnosc(u.id, v));
+  const meta = [wlaczona ? null : t.wylaczona, t.wersja(u.wersja), u.zakres === 'osoba' ? t.tylkoTy : t.zespol, u.pliki.length ? t.plikow(u.pliki.length) : null].filter(Boolean).join(' · ');
   return (
     <div className="kp-fakt">
       <UstWiersz
@@ -242,9 +254,12 @@ function Wlasna({ u, zrob, onUzyj, onUsun }: { u: UmiejetnoscApi; zrob: Zrob; on
           </>
         }
       >
-        <button type="button" className="ka-pill is-sm" aria-label={t.uzyjCo(u.nazwa)} onClick={onUzyj}>
-          {t.uzyj}
-        </button>
+        {wlaczona && (
+          <button type="button" className="ka-pill is-sm" aria-label={t.uzyjCo(u.nazwa)} onClick={onUzyj}>
+            {t.uzyj}
+          </button>
+        )}
+        <Przelacznik wl={wlaczona} onZmien={ustaw} etykieta={t.wlacz(u.nazwa)} />
         <button type="button" className="ka-ib" aria-label={t.zmienCo(u.nazwa)} title={t.zmien} onClick={() => przelacz('edycja')}>
           <PencilSimple size={16} />
         </button>
@@ -256,7 +271,8 @@ function Wlasna({ u, zrob, onUzyj, onUsun }: { u: UmiejetnoscApi; zrob: Zrob; on
           pozycje={() =>
             zIkonami(
               menuUmiejetnosci({
-                uzyj: onUzyj,
+                uzyj: wlaczona && onUzyj,
+                [wlaczona ? 'wylacz' : 'wlacz']: () => ustaw(!wlaczona),
                 popraw: () => setTryb('edycja'),
                 podglad: () => setTryb('szczegoly'),
                 wersje: () => setTryb('wersje'),

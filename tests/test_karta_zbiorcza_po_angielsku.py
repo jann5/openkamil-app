@@ -17,6 +17,8 @@ from . import test_wiele_zmian
 from .test_seria_maili import baza, wyslane  # noqa: F401
 from .test_wiele_zmian import biurko, probne  # noqa: F401
 
+pytestmark = pytest.mark.usefixtures("najpierw_karta")
+
 POLSKIE = re.compile(
     r"[ąćęłńóśźż]|\b(z|(?-i:i)|dla|jest|nie|bez|folderu|plik|maile|zmian[ay]?|wiersz|Temat|Udało|Zrobione|dziennie)\b",
     re.I,
@@ -130,7 +132,7 @@ def test_wspolna_karta_innych_narzedzi(probne, en, monkeypatch):  # noqa: F811
     assert zrobione == ["raz", "trzy"]
     r = slowa_kart.po_decyzji(szkice.szkic(sz.id))
     assert r.glowa == ("Partly done." if en else "Zrobione częściowo.")
-    assert ("Done: 2 of 3. These failed:" in r.reszta) is en and "nie da się" in r.reszta
+    assert ("Done: 2 of 3. These failed:" in r.reszta) is en and ("can’t be done" if en else "nie da się") in r.reszta
 
 
 def test_seria_maili(baza, wyslane, en):  # noqa: F811

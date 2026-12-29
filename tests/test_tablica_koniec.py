@@ -12,6 +12,8 @@ from tests.test_rutyny import swiat  # noqa: F401
 from tests.test_tablica import KANAL, b, idz, lista, praca, tresc, wolaj, wystaw, zmien  # noqa: F401
 from tests.test_zbieranie import biuro, blad  # noqa: F401
 
+pytestmark = pytest.mark.usefixtures("najpierw_karta")
+
 KONIEC = "Nie jest już odświeżana"
 
 

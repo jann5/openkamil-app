@@ -21,7 +21,7 @@ STRONA = '<html><body><p>Kwota <b>120 zł</b></p><img src="cid:logo"></body></ht
 
 
 def popros(p: narzedzia.Praca, nazwa: str = "poczta_wyslij", **a) -> szkice.WidokSzkicu:
-    wynik, blad = narzedzia.wywolaj(p, nazwa, {narzedzia.POKAZ: True, **a})
+    wynik, blad = narzedzia.wywolaj(p, nazwa, {narzedzia.POKAZ: p.slowa[0], **a})
     assert not blad, wynik
     return szkice.szkic(p.szkice[-1])
 

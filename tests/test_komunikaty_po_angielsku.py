@@ -10,10 +10,10 @@ from types import SimpleNamespace
 import pytest
 
 import openkamil
-from openkamil import dwa_teksty, zgody
+from openkamil import dostepy, dwa_teksty, zgody
 from openkamil.db import sesja
-from openkamil.ekran import mac_apki, zgody_mac
-from openkamil.ekran.narzedzia_ekranu import brak_zgody, prosba_o_zgode
+from openkamil.ekran import dostepy_mac, mac_apki, zgody_mac
+from openkamil.ekran.narzedzia_ekranu import brak_zgody
 from openkamil.jezyk_okna import dwa, miejsce_w_aplikacji
 from openkamil.narzedzia import Praca
 from openkamil.rozmowa import Rozmowa, dziennik, obsluga
@@ -67,7 +67,7 @@ def test_kazde_zdanie_w_dwoch_jezykach_ma_angielska_wersje():
 @pytest.mark.parametrize("zgoda", sorted(zgody_mac.ZGODY))
 def test_brak_zgody_macos_mowi_po_angielsku_gdzie_kliknac(zgoda):
     nazwa_en = zgody_mac.ZGODY[zgoda].en[0]
-    pelny, prosba = brak_zgody(zgoda).en, prosba_o_zgode(zgoda).en
+    pelny, prosba = brak_zgody(zgoda).en, dostepy.prosba(dostepy_mac.dostep(zgoda)).en
     assert f"zgoda={zgoda}" in pelny  # model wie, co wywołać
     na_karcie = dwa_teksty.bez_wskazowek(pelny, ["ekran_popros_o_zgode"])
     assert "ekran_popros" not in na_karcie

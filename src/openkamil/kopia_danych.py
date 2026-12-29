@@ -399,10 +399,11 @@ def _zamknij_zlecenia(s: Session, teraz: datetime, nowsze: dict[int, sqlite3.Row
 def _zamknij_stare(
     teraz: datetime, nowsze: dict[int, sqlite3.Row]
 ) -> tuple[int, list[str], list[str], list[str], list[str], list[str], list[tuple[str, str, bool]]]:
-    from openkamil import przypomnienia_listy, szkice, tablica, wysylka_pozniej, zbieranie
-    from openkamil.db.modele import Rutyna, Szkic, ZgodaStala
+    from openkamil import decyzje, przypomnienia_listy, szkice, tablica, wysylka_pozniej, zbieranie
+    from openkamil.db.modele import DecyzjaZgody, Rutyna, Szkic, ZgodaStala
     from openkamil.db.polaczenie import sesja
     from openkamil.rutyny import czytelna_pora, warunki
+    from openkamil.zgody import PYTAJ
 
     minely, dalej, pliki, pytania = [], [], [], []
     with sesja() as s:
@@ -428,8 +429,15 @@ def _zamknij_stare(
             )
         )
         zgody = s.execute(
-            update(ZgodaStala).where(ZgodaStala.cofnieto.is_(None)).values(cofnieto=teraz, cofnal="kopia danych")
+            update(ZgodaStala)
+            .where(ZgodaStala.cofnieto.is_(None), ZgodaStala.rodzaj != PYTAJ)  # „zawsze pytaj” zostaje
+            .values(cofnieto=teraz, cofnal="kopia danych")
         ).rowcount
+        s.execute(
+            update(DecyzjaZgody)
+            .where(DecyzjaZgody.koniec.is_(None), DecyzjaZgody.decyzja == decyzje.NIE_PYTAJ)  # „pytaj” i zakaz zostają
+            .values(koniec=teraz, zakonczyl="kopia danych")
+        )
         # Zgoda na wysyłanie pliku osobie siedzi w samym zadaniu, a ktoś mógł je usunąć po zapisaniu kopii.
         for r in s.scalars(select(Rutyna).where(Rutyna.aktywna.is_(True))).all():
             if (warunki.z_tekstu(r.warunek) or {}).get("dla"):

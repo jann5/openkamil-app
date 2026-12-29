@@ -1,0 +1,162 @@
+<!doctype html>
+<html lang="pl">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'self' 'unsafe-inline'; img-src 'self'">
+<meta name="color-scheme" content="light dark">
+<title>OpenKamil</title>
+<style>
+  /* Okienko obok Ustawień systemowych: ikonę OpenKamil przeciąga się stąd na listę zgód. Barwy jak w podpowiedz.html. */
+  :root {
+    --biel: #ffffff; --atrament: #0d0d0d; --drugi: #5d5d5d; --slaby: #6e6e6e; --linia: rgb(0 0 0 / 0.1); --hover: rgb(0 0 0 / 0.05);
+    --akcent: #2340e8; --akcent-tlo: #eef1fe; --ok: #16a34a; --cien: 0 8px 22px rgb(0 0 0 / 0.18), 0 1px 2px rgb(0 0 0 / 0.1);
+    --ease: cubic-bezier(0.22, 1, 0.36, 1);
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --biel: #1f1f1f; --atrament: #ececec; --drugi: #b4b4b4; --slaby: #9a9a9a; --linia: rgb(255 255 255 / 0.14); --hover: rgb(255 255 255 / 0.08);
+      --akcent: #6d82ff; --akcent-tlo: #262b45; --ok: #4ade80; --cien: 0 8px 22px rgb(0 0 0 / 0.55), 0 1px 2px rgb(0 0 0 / 0.4);
+    }
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; background: transparent; color: var(--atrament); overflow: hidden; user-select: none; cursor: default;
+    font: 13px/1.4 -apple-system, system-ui, Helvetica, Arial, sans-serif; -webkit-font-smoothing: antialiased; }
+  [hidden] { display: none !important; }
+
+  /* Karta zostawia miejsce na strzałkę od strony Ustawień; z pozostałych stron mieści się cień. */
+  .karta { position: absolute; inset: 70px 20px 24px; display: flex; align-items: center; gap: 20px; padding: 0 22px 0 20px;
+    background: var(--biel); border: 1px solid var(--linia); border-radius: 18px; box-shadow: var(--cien); animation: wejscie 260ms var(--ease); }
+  [data-strzalka='lewo'] .karta { inset: 47px 20px 47px 70px; }
+  [data-strzalka='prawo'] .karta { inset: 47px 70px 47px 20px; flex-direction: row-reverse; padding: 0 20px 0 22px; }
+  @keyframes wejscie { from { opacity: 0; transform: scale(0.97); } }
+
+  .kafel { position: relative; flex: none; display: grid; place-items: center; width: 112px; height: 112px; border-radius: 18px;
+    background: var(--akcent-tlo); outline: 2px dashed var(--akcent); outline-offset: -2px; cursor: grab; }
+  .kafel:active { cursor: grabbing; }
+  .kafel img { width: 84px; height: 84px; transition: transform 160ms var(--ease); -webkit-user-drag: none; }
+  .kafel:hover img { transform: scale(1.06); }
+  .tekst { flex: 1; min-width: 0; }
+  .krok { margin: 0 0 3px; padding-right: 22px; color: var(--slaby); font-size: 12px; }
+  h1 { margin: 0; font-size: 18px; line-height: 1.25; font-weight: 650; letter-spacing: -0.01em; }
+  .opis { margin: 6px 0 0; color: var(--drugi); font-size: 12.5px; }
+  .opis.wazne { color: var(--atrament); font-weight: 550; }
+  .otworz { margin-top: 10px; height: 30px; padding: 0 14px; border: 0; border-radius: 15px; background: var(--akcent); color: #fff; font: inherit; font-weight: 600; }
+  .x { position: absolute; top: 8px; right: 8px; display: grid; place-items: center; width: 26px; height: 26px; padding: 0; border: 0; border-radius: 13px;
+    background: none; color: var(--slaby); }
+  [data-strzalka='prawo'] .x { left: 6px; right: auto; top: 6px; width: 22px; height: 22px; }
+  .x:hover { background: var(--hover); color: var(--atrament); }
+  button:focus-visible { outline: 2px solid var(--akcent); outline-offset: 2px; }
+  svg { display: block; fill: none; stroke: currentColor; stroke-linecap: round; stroke-linejoin: round; }
+
+  /* Strzałka wychodzi z ikony i czubkiem leży na oknie Ustawień. */
+  .strzalka { position: absolute; left: 64px; top: 2px; width: 64px; height: 88px; color: var(--akcent); pointer-events: none;
+    filter: drop-shadow(0 0 2px var(--biel)) drop-shadow(0 0 2px var(--biel)); }
+  .strzalka svg { width: 100%; height: 100%; stroke-width: 7; animation: ciagnie 1.5s ease-in-out infinite; }
+  [data-strzalka='lewo'] .strzalka { left: 14px; top: 81px; transform: rotate(-90deg); }
+  [data-strzalka='prawo'] .strzalka { left: auto; right: 14px; top: 81px; transform: rotate(90deg); }
+  @keyframes ciagnie { 0%, 100% { transform: translateY(5px); } 50% { transform: translateY(-1px); } }
+
+  /* Duch ikony jedzie za strzałką: widać ruch, zanim ktokolwiek przeczyta tekst. */
+  .duch { position: absolute; left: 66px; top: 96px; width: 60px; height: 60px; opacity: 0; pointer-events: none; animation: duch-gora 2.8s var(--ease) 0.6s infinite; }
+  [data-strzalka='lewo'] .duch { left: 116px; top: 95px; animation-name: duch-lewo; }
+  [data-strzalka='prawo'] .duch { left: auto; right: 116px; top: 95px; animation-name: duch-prawo; }
+  @keyframes duch-gora { 0% { opacity: 0; } 15% { opacity: 0.85; transform: none; } 60% { opacity: 0.85; transform: translateY(-92px) scale(0.72); } 75%, 100% { opacity: 0; transform: translateY(-92px) scale(0.72); } }
+  @keyframes duch-lewo { 0% { opacity: 0; } 15% { opacity: 0.85; transform: none; } 60% { opacity: 0.85; transform: translateX(-108px) scale(0.72); } 75%, 100% { opacity: 0; transform: translateX(-108px) scale(0.72); } }
+  @keyframes duch-prawo { 0% { opacity: 0; } 15% { opacity: 0.85; transform: none; } 60% { opacity: 0.85; transform: translateX(108px) scale(0.72); } 75%, 100% { opacity: 0; transform: translateX(108px) scale(0.72); } }
+  .ciagnie .duch { display: none; }
+
+  /* OpenKamil już jest na liście, wystarczy przełącznik. */
+  .przelacznik { position: relative; width: 76px; height: 44px; border-radius: 22px; background: var(--slaby); animation: wlacza-tlo 2.4s ease-in-out infinite; }
+  .przelacznik::after { content: ''; position: absolute; left: 4px; top: 4px; width: 36px; height: 36px; border-radius: 18px; background: #fff;
+    box-shadow: 0 1px 3px rgb(0 0 0 / 0.3); animation: wlacza 2.4s ease-in-out infinite; }
+  @keyframes wlacza { 0%, 30% { transform: none; } 50%, 90% { transform: translateX(32px); } 100% { transform: none; } }
+  @keyframes wlacza-tlo { 0%, 30% { background: var(--slaby); } 50%, 90% { background: var(--ok); } 100% { background: var(--slaby); } }
+  .bez-ciagniecia .kafel { outline: 0; background: none; cursor: default; }
+  .bez-ciagniecia .duch { display: none; }
+
+  .ptak { display: grid; place-items: center; width: 72px; height: 72px; border-radius: 36px; background: var(--ok); color: var(--biel); animation: jest 320ms var(--ease); }
+  .ptak svg { width: 38px; height: 38px; stroke-width: 3; }
+  @keyframes jest { from { transform: scale(0.5); opacity: 0; } }
+  .gotowe .strzalka, .gotowe .duch, .bez-ustawien .strzalka, .bez-ustawien .duch { display: none; }
+  .gotowe .kafel { outline: 0; background: none; cursor: default; }
+
+  @media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after { animation: none !important; transition: none !important; }
+    .przelacznik { background: var(--ok); }
+    .przelacznik::after { transform: translateX(32px); }
+  }
+</style>
+</head>
+<body>
+<main class="karta" id="karta">
+  <div class="kafel" id="kafel">
+    <img id="ikona" src="zasoby/ikona.png" alt="OpenKamil">
+    <div class="przelacznik" id="przelacznik" hidden></div>
+    <div class="ptak" id="ptak" hidden><svg viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></div>
+  </div>
+  <div class="tekst">
+    <p class="krok" id="krok"></p>
+    <h1 id="tytul" aria-live="polite"></h1>
+    <p class="opis" id="opis"></p>
+    <button class="otworz" id="otworz" hidden></button>
+  </div>
+  <button class="x" id="zamknij"><svg viewBox="0 0 24 24" width="13" height="13" stroke-width="2.4"><path d="M5 5l14 14M19 5 5 19"/></svg></button>
+</main>
+<div class="strzalka" aria-hidden="true"><svg viewBox="0 0 64 88"><path d="M32 82V10M10 32 32 9l22 23"/></svg></div>
+<img class="duch" src="zasoby/ikona.png" alt="" aria-hidden="true">
+<script>
+  const $ = (id) => document.getElementById(id);
+  let stan = null;
+  let probaCiagniecia = false; // ikona była upuszczona, a zgody dalej nie ma
+  let czeka = 0;
+
+  function rysuj() {
+    const { teksty: t, jak, gotowe, bezUstawien, strzalka, nr, ile, id } = stan;
+    const ciaga = jak === 'przeciagnij';
+    const zapas = jak === 'przelacznik'; // nie ma OpenKamil na liście: kartę też da się tam przeciągnąć
+    document.documentElement.lang = t.jezyk;
+    document.body.dataset.strzalka = strzalka;
+    document.body.classList.toggle('gotowe', gotowe);
+    document.body.classList.toggle('bez-ustawien', bezUstawien && !gotowe);
+    document.body.classList.toggle('bez-ciagniecia', !ciaga);
+    $('ikona').hidden = gotowe || !ciaga;
+    $('przelacznik').hidden = gotowe || ciaga;
+    $('ptak').hidden = !gotowe;
+    $('krok').textContent = ile > 1 ? `${t.nazwy[id]} · ${t.licznik.replace('{nr}', nr).replace('{ile}', ile)}` : t.nazwy[id];
+    $('tytul').textContent = gotowe ? t.gotowe : bezUstawien ? t.zamkniete : ciaga ? (strzalka === 'gora' ? t.przeciagnijGora : t.przeciagnijBok) : t.wlacz;
+    $('opis').textContent = gotowe || bezUstawien ? '' : ciaga && probaCiagniecia ? t.sprawdzPrzelacznik : ciaga ? t.haslo : zapas ? t.nieMaNaLiscie : t.wlaczOpis;
+    $('opis').classList.toggle('wazne', ciaga && probaCiagniecia);
+    $('otworz').hidden = gotowe || !bezUstawien;
+    $('otworz').textContent = t.otworzUstawienia;
+    $('zamknij').title = t.zamknij;
+    $('zamknij').setAttribute('aria-label', t.zamknij);
+    $('karta').draggable = (ciaga || zapas) && !gotowe;
+  }
+
+  $('karta').addEventListener('dragstart', (e) => {
+    e.preventDefault();
+    zgodyMaca.ciagnij();
+    document.body.classList.add('ciagnie');
+    clearTimeout(czeka);
+    czeka = setTimeout(() => {
+      probaCiagniecia = true;
+      document.body.classList.remove('ciagnie');
+      rysuj();
+    }, 6000);
+  });
+  $('otworz').addEventListener('click', () => zgodyMaca.ustawienia());
+  $('zamknij').addEventListener('click', () => zgodyMaca.zamknij());
+  addEventListener('keydown', (e) => e.key === 'Escape' && zgodyMaca.zamknij());
+  zgodyMaca.naStan((s) => {
+    if (!stan || stan.id !== s.id || s.gotowe) {
+      clearTimeout(czeka);
+      probaCiagniecia = false;
+      document.body.classList.remove('ciagnie');
+    }
+    stan = s;
+    rysuj();
+  });
+  zgodyMaca.gotowe();
+</script>
+</body>
+</html>

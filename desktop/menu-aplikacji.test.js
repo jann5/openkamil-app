@@ -45,9 +45,9 @@ test('autostart: najpierw pytanie, bez włączania po cichu przy pierwszym uruch
   assert.strictEqual(m.pytanieAutostart().cancelId, 1);
   assert.match(m.pytanieAutostart(SLOWNIKI.en.start).message, /when your computer starts\?/);
   const main = fs.readFileSync(path.join(__dirname, 'main.js'), 'utf8');
-  // Jedyne włączenia: odpowiedź na pytanie i ręczne przełączenie w menu ikony.
+  // Jedyne włączenia: odpowiedź na pytanie, ręczne przełączenie w menu ikony i „Ten Mac pracuje całą dobę” (cala-dobe.js).
   const wlaczenia = main.match(/setLoginItemSettings\(\{ openAtLogin: [^,]+/g) ?? [];
-  assert.deepStrictEqual(wlaczenia.sort(), ['setLoginItemSettings({ openAtLogin: i.checked', 'setLoginItemSettings({ openAtLogin: response === menu.AUTOSTART_TAK'].sort());
+  assert.deepStrictEqual(wlaczenia.sort(), ['setLoginItemSettings({ openAtLogin: wlacz', 'setLoginItemSettings({ openAtLogin: i.checked', 'setLoginItemSettings({ openAtLogin: response === menu.AUTOSTART_TAK'].sort());
 });
 
 test('„Znajdź…” w menu Edycja ze skrótem ⌘F', () => {

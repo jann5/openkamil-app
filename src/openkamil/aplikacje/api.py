@@ -42,6 +42,7 @@ class Aplikacja(BaseModel):
     rodzaj: Literal["mcp", "api"] = "mcp"
     logowanie: Logowanie
     polaczona: bool = Field(description="działa: publiczna, z kluczem albo zalogowana")
+    wylaczona: bool = Field(False, description="człowiek ją wyłączył: logowanie zostaje, Kamil z niej nie korzysta")
     wygaslo: bool = Field(False, description="logowanie wygasło albo cofnięte: trzeba zalogować ponownie")
     zespol: bool = Field(False, description="korzysta cały zespół (inaczej tylko osoba, która podłączyła)")
     dodano: str | None = None
@@ -110,6 +111,7 @@ class Zaloguj(BaseModel):
 
 class UstawAplikacje(BaseModel):
     zespol: bool | None = None
+    wlaczona: bool | None = Field(None, description="false: Kamil przestaje korzystać, logowanie zostaje")
     nazwa: str | None = Field(None, max_length=60)
 
 
@@ -263,7 +265,7 @@ async def klucz(id_: str, k: Klucz):
 def ustaw(id_: str, u: UstawAplikacje):
     _jedna(id_)
     try:
-        return Aplikacja(**rdzen.ustaw(id_, zespol=u.zespol, nazwa=u.nazwa))
+        return Aplikacja(**rdzen.ustaw(id_, zespol=u.zespol, nazwa=u.nazwa, wlaczona=u.wlaczona))
     except BladWiedzy as e:
         raise _blad(e) from None
 

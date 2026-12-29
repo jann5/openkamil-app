@@ -43,6 +43,12 @@ PL: dict[str, tuple[str, str, str]] = {
         "Sprawdź, co mnie ominęło w rozmowach zespołu od poprzedniego dnia roboczego. Napisz, kto czeka na moją "
         "odpowiedź, co ustalono i co zmieniło się w moich sprawach.",
     ),
+    "spotkanie": (
+        "Przygotuj mnie do spotkania",
+        "Z kim, co ustalono i co jest otwarte",
+        "Przygotuj mnie na najbliższe spotkanie z kalendarza: kiedy i gdzie jest, z kim, co ostatnio ustaliliśmy i co "
+        "jest otwarte. Krótko, z linkami. Czego nie ma, tego nie zgaduj.",
+    ),
     "odpowiedzi": (
         "Przygotuj odpowiedzi na maile",
         "Szkice do sprawdzenia, nic nie wyjdzie bez Ciebie",
@@ -136,6 +142,12 @@ EN: dict[str, tuple[str, str, str]] = {
         "Check what I missed in the team’s conversations since the previous working day. Tell me who’s waiting "
         "for my reply, what was agreed and what changed in my work.",
     ),
+    "spotkanie": (
+        "Prepare me for my meeting",
+        "Who’s coming, what was agreed and what’s open",
+        "Prepare me for the next meeting in my calendar: when and where it is, who’s coming, what we agreed last time "
+        "and what’s still open. Keep it short, with links. If something isn’t there, don’t guess.",
+    ),
     "odpowiedzi": (
         "Prepare email replies",
         "Drafts to review, nothing goes out without you",
@@ -228,10 +240,14 @@ def dostepne(
     en: bool,
     umiejetnosc: tuple[str, str] | None = None,
     zespol: bool = False,
+    kalendarz: bool = False,
 ) -> list[Zadanie]:
     """Wszystkie pasujące, od najlepiej dobranych. `umiejetnosc`: (nazwa, opis) własnej umiejętności osoby; staje
-    zaraz za zadaniami z podłączonych aplikacji. `zespol`: Kamil widzi rozmowy zespołu (Slack albo Teams)."""
-    dzialaja = [a for a in aplikacje if a.get("polaczona") and not a.get("wygaslo") and a.get("katalog")]
+    zaraz za zadaniami z podłączonych aplikacji. `zespol`: Kamil widzi rozmowy zespołu (Slack albo Teams).
+    `kalendarz`: Kalendarz na Macu, na którym działa Kamil; tylko dla jego właściciela."""
+    dzialaja = [
+        a for a in aplikacje if a.get("polaczona") and not (a.get("wygaslo") or a.get("wylaczona")) and a.get("katalog")
+    ]
     z_aplikacji = []
     for id_, katalog in PASUJE:
         a = next((x for x in dzialaja if x["katalog"] in katalog), None)
@@ -245,6 +261,7 @@ def dostepne(
     return [
         *([_zadanie("przeglad", en)] if poczta else []),
         *([_zadanie("ominelo", en)] if zespol else []),
+        *([_zadanie("spotkanie", en)] if kalendarz else []),
         *z_aplikacji,
         *wlasna,
         *([_zadanie("odpowiedzi", en), _zadanie("faktury", en)] if poczta else []),

@@ -13,7 +13,7 @@ import os
 import subprocess
 import sys
 import threading
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 
 log = logging.getLogger(__name__)
@@ -21,6 +21,7 @@ log = logging.getLogger(__name__)
 _lock = threading.Lock()
 _ile = 0
 _koniec_blokady = None  # funkcja zdejmująca blokadę, gdy jest założona
+po_pracy: list[Callable[[], None]] = []  # co zrobić, gdy Kamil skończył ostatnie trwające zlecenie (szybkie)
 
 
 def _zaloz():
@@ -74,9 +75,15 @@ def praca() -> Iterator[None]:
     finally:
         with _lock:
             _ile -= 1
-            if _ile == 0 and _koniec_blokady is not None:
+            koniec = _ile == 0
+            if koniec and _koniec_blokady is not None:
                 zdejmij, _koniec_blokady = _koniec_blokady, None
                 try:
                     zdejmij()
                 except Exception:
                     log.warning("nie udało się zdjąć blokady zasypiania", exc_info=True)
+        for zrob in po_pracy if koniec else ():
+            try:
+                zrob()
+            except Exception:
+                log.warning("sprzątanie po pracy", exc_info=True)

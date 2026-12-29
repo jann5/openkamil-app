@@ -4,9 +4,12 @@ Skończona praca nie przyjmuje już dopisków („uwzględnię to” po wysłany
 zajęte miejsce („jest w kolejce jako nr 1” o zleceniu, które rusza za ułamek sekundy, też)."""
 
 import threading
+import time
+from contextlib import contextmanager
 
 import pytest
 
+from openkamil import kolejka as kol
 from openkamil.rozmowa import Rozmowa
 from openkamil.sterowanie import Sterowanie
 from tests.test_kolejka_trwala import Kanal, czekaj_az, dm, stany
@@ -59,6 +62,53 @@ def test_wiadomosc_w_chwili_konczenia_daje_tylko_dwie_odpowiedzi(kolejka, monkey
 
         monkeypatch.setattr(Sterowanie, "zamknij", po)
     r.przyjmij(dm("1.1", "U_ANIA", "zrób cennik"))
+    czekaj_az(wszystko_gotowe)
+    assert [tekst for _, tekst in kanal.wyslane] == DWIE
+
+
+def test_praca_konczaca_sie_w_trakcie_liczenia_kolejki_nie_daje_zapowiedzi(kolejka, monkeypatch):  # noqa: F811
+    """To samo, co wyżej, bez liczenia na szczęście: pierwsza praca kończy się dokładnie między odczytem kolejki
+    z bazy a sprawdzeniem, czy właśnie się kończy. Wcześniej druga prośba dostawała wtedy „jest w kolejce”."""
+    k = kolejka(naraz=1)
+    kanal = Kanal()
+    r = Rozmowa(kanal, lambda z: f"Zrobione: {z.tekst}.")
+    k.zarejestruj(r)
+    zamknieta, dalej = threading.Event(), threading.Event()
+    zamknij = Sterowanie.zamknij
+
+    def stoi_po_zamknieciu(self):
+        reszta = zamknij(self)
+        zamknieta.set()
+        dalej.wait(10)
+        return reszta
+
+    monkeypatch.setattr(Sterowanie, "zamknij", stoi_po_zamknieciu)
+    liczy = threading.local()
+    zapowiedz, sesja = k._zapowiedz_kolejke, kol.sesja
+
+    def zapowiedz_z_podgladem(*a):
+        liczy.teraz = True
+        try:
+            zapowiedz(*a)
+        finally:
+            liczy.teraz = False
+
+    @contextmanager
+    def sesja_z_podgladem():
+        with sesja() as s:
+            yield s
+        if getattr(liczy, "teraz", False) and zamknieta.is_set() and not dalej.is_set():
+            dalej.set()  # odczyt już jest: niech pierwsza praca kończy teraz
+            koniec = time.monotonic() + 1
+            while k._sterowania and time.monotonic() < koniec:
+                time.sleep(0.01)
+
+    monkeypatch.setattr(k, "_zapowiedz_kolejke", zapowiedz_z_podgladem)
+    monkeypatch.setattr(kol, "sesja", sesja_z_podgladem)
+    r.przyjmij(dm("1.1", "U_ANIA", "zrób cennik"))
+    assert zamknieta.wait(10)
+    r.przyjmij(druga("watek"))
+    assert dalej.is_set()  # podgląd trafił w odczyt kolejki
     czekaj_az(wszystko_gotowe)
     assert [tekst for _, tekst in kanal.wyslane] == DWIE
 

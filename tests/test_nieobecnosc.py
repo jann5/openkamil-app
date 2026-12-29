@@ -290,6 +290,7 @@ def test_idzie_dokladnie_to_co_na_karcie_i_tylko_raz(biuro, spis):
     assert "przekazane na czas nieobecności" in czesc(sprawdz(praca()), nieobecnosc.SPRAWY)
 
 
+@pytest.mark.usefixtures("najpierw_karta")
 def test_prywatne_tylko_na_slowa_wlasciciela(biuro, spis):
     sprawy = [{"klucz": spis.prywatne, "opis": "Zadzwonić do księgowej"}]
     t, blad, sz = karta(praca(), sprawy=sprawy, prywatne_slowa="przekaż Ani też telefon do księgowej")

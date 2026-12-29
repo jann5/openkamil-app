@@ -39,6 +39,11 @@ _ERR = {
 }
 
 
+# Ile Claude Code czeka na jedno nasze narzędzie. Bez tego urywa je po 60 s („The operation timed out”), wynik ginie,
+# a model zaczyna od nowa. Najdłużej celowo trzymamy polecenie w programie na ekranie (do 10 min), więc 11 min. To pole
+# przy serwerze podnosi też limit bezczynności dla HTTP (domyślnie 5 min). Sprawdzone na żywo na 2.1.296.
+CZAS_NARZEDZIA_MS = 660_000
+
 # Wyszukiwanie i otwieranie stron (zweryfikowane na żywo: Claude Code otwiera stronę i streszcza ją).
 NARZEDZIA_INTERNETU = "WebSearch,WebFetch"
 
@@ -123,7 +128,7 @@ class ClaudeAdapter(ProviderAdapter):
             return
         run_dir = acct.root / "run"
         run_dir.mkdir(mode=0o700, exist_ok=True)
-        cfg = {"mcpServers": {"kamil": {"type": "http", "url": req.mcp_url}}}
+        cfg = {"mcpServers": {"kamil": {"type": "http", "url": req.mcp_url, "timeout": CZAS_NARZEDZIA_MS}}}
         if req.mcp_token:
             cfg["mcpServers"]["kamil"]["headers"] = {"Authorization": f"Bearer {req.mcp_token}"}
         # Osobny plik na zadanie: na jednym koncie może pracować kilka zleceń naraz, każde z własnym tokenem.

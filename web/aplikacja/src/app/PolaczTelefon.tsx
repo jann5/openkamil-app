@@ -9,6 +9,9 @@ import { tloZamyka, useOkno } from '../onboarding/parts';
 import { adresPolaczenia } from '../onboarding/serwery';
 import { paraSerwera } from '../onboarding/serweryApi';
 import { zapomnijParowanie, type StanPilota } from '../onboarding/telefon';
+import { PytaniePowrotu } from '../konto/KamilWOknie';
+import { wOknie } from '../onboarding/apiAi';
+import { innyKomputer } from '../onboarding/gdzie';
 import { opisStanu } from '../onboarding/telefonStan';
 import { jestPrzyciskInstalacji, podpowiedzEkranu, subskrybujInstalacje, zainstaluj } from '../onboarding/telefonPwa';
 import { Check, Dzwonek, Kopiuj, Odlacz, Telefon, X } from '../ui/ikony';
@@ -188,19 +191,23 @@ export function OknoTelefonu({ onClose }: { onClose: () => void }) {
 
 export function PasekPilota({ stan }: { stan: StanPilota }) {
   const [otwarty, setOtwarty] = useState(false);
+  const [wraca, setWraca] = useState(false);
   const otworzSerwer = useOtworzSerwer();
   const o = opisStanu(stan);
+  // Okno Kamila z innego komputera stale mówi, gdzie on pracuje, bo wygląda tak samo jak Kamil tutaj.
+  const naInnym = wOknie() ? innyKomputer : null;
   const bezKonta = stan.komputer === 'online' && stan.konta !== null && !stan.konta.some((k) => k.zalogowany);
   return (
     <div className="kt-pilot">
       <button type="button" className={`kt-pilot-btn ${o.klasa}`} onClick={() => setOtwarty((x) => !x)} aria-expanded={otwarty}>
         <i aria-hidden="true" />
-        {o.krotko}
+        {naInnym ? `${T.kontoKamila.okno.pracujeNa(naInnym.nazwa)}${stan.komputer === 'online' ? '' : ` (${o.krotko})`}` : o.krotko}
       </button>
+      {wraca && <PytaniePowrotu onNie={() => setWraca(false)} />}
       {otwarty && (
         <div className="kt-pilot-pop" role="status">
           <p>{o.dlugo}</p>
-          {o.plany && !paraSerwera() && (
+          {o.plany && !naInnym && !paraSerwera() && (
             <p>
               {T.telefon.pilot.planyPrzed}{' '}
               <button type="button" className="ks-link" onClick={otworzSerwer}>
@@ -222,6 +229,12 @@ export function PasekPilota({ stan }: { stan: StanPilota }) {
               )}
             </p>
           )}
+          {naInnym ? (
+            <button type="button" className="ka-pill is-ghost is-sm" onClick={() => (setOtwarty(false), setWraca(true))}>
+              {T.kontoKamila.okno.wroc}
+            </button>
+          ) : (
+            <>
           <DodajDoEkranu />
           <Powiadomienia />
           <button
@@ -235,6 +248,8 @@ export function PasekPilota({ stan }: { stan: StanPilota }) {
           >
             <Odlacz size={14} /> {T.telefon.pilot.odlaczTen}
           </button>
+            </>
+          )}
         </div>
       )}
     </div>

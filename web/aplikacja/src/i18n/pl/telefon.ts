@@ -58,6 +58,7 @@ export const telefon = {
     bezOdpowiedzi: 'Komputer nie odpowiedział. Spróbuj jeszcze raz za chwilę.',
     niedostepny: 'Komputer z Kamilem jest teraz niedostępny (uśpiony albo bez internetu). Spróbuj, gdy wróci.',
     lacze: 'Łączę się z komputerem. Spróbuj jeszcze raz za chwilę.',
+    wstrzymany: 'Dostęp tego urządzenia jest wstrzymany. Przywrócisz go na komputerze z Kamilem albo na innym zaufanym urządzeniu.',
     brakInternetu: 'Brak internetu na telefonie.',
     staraAplikacja: 'Zaktualizuj aplikację OpenKamil na komputerze, żeby używać tego na telefonie.',
     zaDuze: 'To jest za duże, żeby wysłać z telefonu. Zrób to w aplikacji OpenKamil na komputerze.',

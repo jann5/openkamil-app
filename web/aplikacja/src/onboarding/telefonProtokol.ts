@@ -39,6 +39,9 @@ export function wynikZWiadomosci(t: Record<string, unknown>): WynikZlecenia {
   const prosby = Array.isArray(t.prosby) ? (t.prosby as ProsbaApi[]).filter((p) => p && typeof p.id === 'string') : [];
   if (pliki.length) w.pliki = pliki;
   if (prosby.length) w.prosby = prosby;
+  const formularze = Array.isArray(t.formularze) ? t.formularze.filter((f): f is string => typeof f === 'string') : [];
+  if (formularze.length) w.formularze = formularze;
+  if (t.wraca === true) w.wraca = true;
   return w;
 }
 

@@ -103,6 +103,7 @@ def rutyna(id_: int) -> Rutyna:
 
 
 # --- zgoda ----------------------------------------------------------------------------------------------------------
+@pytest.mark.usefixtures("najpierw_karta")
 def test_karta_mowi_komu_kiedy_i_o_czym_a_bez_zgody_nic_nie_wychodzi(b):  # noqa: F811
     lista(DNI)
     t = prosba().podglad
@@ -131,6 +132,7 @@ def test_karta_po_angielsku_jest_cala_po_angielsku(b, monkeypatch):  # noqa: F81
         assert polskie not in sz.podglad, sz.podglad
 
 
+@pytest.mark.usefixtures("najpierw_karta")
 def test_kazdy_dostaje_raz_tylko_swoje_a_reszte_widzi_ten_kto_prosi(b):  # noqa: F811
     lista(DNI)
     pilnuj(b)
@@ -176,6 +178,7 @@ def test_imiona_z_komorki(komorka, ma_byc):
     assert pl.imiona(komorka) == ma_byc
 
 
+@pytest.mark.usefixtures("najpierw_karta")
 def test_tylko_do_mnie_i_tylko_wybrani(b):  # noqa: F811
     lista(DNI)
     id_ = pilnuj(b, wszystko_do_mnie=True)
@@ -189,6 +192,7 @@ def test_tylko_do_mnie_i_tylko_wybrani(b):  # noqa: F811
     assert {w["channel"] for w in b.slack.wiadomosci} == {"D_U_BOB"}
 
 
+@pytest.mark.usefixtures("najpierw_karta")
 def test_niejasne_imie_pokazuje_droge_dalej(b):  # noqa: F811
     lista([*DNI, {"Zadanie": "Kawa", "Kto": "biuro", "Do kiedy": "2026-12-16", "Zrobione": False}])
     w = nie()
@@ -227,6 +231,7 @@ def test_osoba_spoza_firmy_i_wylaczone_konto_nic_nie_dostaja(b):  # noqa: F811
     assert "wyłączone" not in tresc(b.slack.u("U_SZEF")[1])  # raz wystarczy
 
 
+@pytest.mark.usefixtures("najpierw_karta")
 def test_nowa_osoba_na_liscie_nie_dostaje_nic_bez_nowej_zgody(b):  # noqa: F811
     w = lista(DNI)
     pilnuj(b)
@@ -240,6 +245,7 @@ def test_nowa_osoba_na_liscie_nie_dostaje_nic_bez_nowej_zgody(b):  # noqa: F811
 
 
 # --- odhaczanie -----------------------------------------------------------------------------------------------------
+@pytest.mark.usefixtures("najpierw_karta")
 def test_odhaczenie_zmienia_liste_i_te_sama_wiadomosc(b):  # noqa: F811
     w = lista(DNI)
     pilnuj(b)
@@ -257,6 +263,7 @@ def test_odhaczenie_zmienia_liste_i_te_sama_wiadomosc(b):  # noqa: F811
     assert b.slack.szeptem == []
 
 
+@pytest.mark.usefixtures("najpierw_karta")
 def test_dwie_osoby_klikaja_naraz_i_nic_nie_ginie(b):  # noqa: F811
     w = lista(DNI)
     pilnuj(b)
@@ -268,6 +275,7 @@ def test_dwie_osoby_klikaja_naraz_i_nic_nie_ginie(b):  # noqa: F811
     assert zrobione(w) == {1, 3, 4, 5}
 
 
+@pytest.mark.usefixtures("najpierw_karta")
 def test_obcy_i_zadanie_ktore_zmienilo_osobe(b):  # noqa: F811
     w = lista(DNI)
     pilnuj(b)
@@ -285,6 +293,7 @@ def test_obcy_i_zadanie_ktore_zmienilo_osobe(b):  # noqa: F811
     assert zrobione(w) == {1, 4} and b.slack.szeptem.pop() == ("U_ANIA", pl.NIE_DA_SIE)
 
 
+@pytest.mark.usefixtures("najpierw_karta")
 def test_stara_wiadomosc_nie_odhacza_zadania_ktore_przeszlo_do_kogos_innego(b):  # noqa: F811
     w = lista(DNI)
     pilnuj(b)
@@ -302,6 +311,7 @@ def test_stara_wiadomosc_nie_odhacza_zadania_ktore_przeszlo_do_kogos_innego(b): 
     assert zrobione(w) == {2, 4, 5} and b.slack.szeptem == []
 
 
+@pytest.mark.usefixtures("najpierw_karta")
 def test_stary_przycisk_po_nowej_zgodzie_nic_nie_zmienia(b):  # noqa: F811
     w = lista(DNI)
     pilnuj(b)
@@ -314,6 +324,7 @@ def test_stary_przycisk_po_nowej_zgodzie_nic_nie_zmienia(b):  # noqa: F811
 
 
 # --- wyłączanie -----------------------------------------------------------------------------------------------------
+@pytest.mark.usefixtures("najpierw_karta")
 def test_kto_nie_chce_wylacza_u_siebie_i_moze_wrocic(b):  # noqa: F811
     lista(DNI)
     pilnuj(b)
@@ -332,6 +343,7 @@ def test_kto_nie_chce_wylacza_u_siebie_i_moze_wrocic(b):  # noqa: F811
     assert len(b.slack.u("U_ANIA")) == 2
 
 
+@pytest.mark.usefixtures("najpierw_karta")
 @pytest.mark.parametrize("co", ["poza firmą", "poza rozmową", "nie wiadomo"])
 def test_bez_dostepu_wylaczy_przypomnienia_ale_nowej_tresci_nie_zobaczy(b, monkeypatch, co):  # noqa: F811
     w = lista(DNI)
@@ -356,6 +368,7 @@ def test_bez_dostepu_wylaczy_przypomnienia_ale_nowej_tresci_nie_zobaczy(b, monke
 
 
 # --- awarie ---------------------------------------------------------------------------------------------------------
+@pytest.mark.usefixtures("najpierw_karta")
 def test_urwana_odpowiedz_slacka_nie_daje_drugiej_wiadomosci(b):  # noqa: F811
     lista(DNI)
     pilnuj(b)
@@ -366,6 +379,7 @@ def test_urwana_odpowiedz_slacka_nie_daje_drugiej_wiadomosci(b):  # noqa: F811
     assert "Zrobione* (1)" in tresc(b.slack.u("U_ANIA")[0])
 
 
+@pytest.mark.usefixtures("najpierw_karta")
 def test_bez_polaczenia_probuje_dalej_a_w_nocy_odpuszcza(b):  # noqa: F811
     lista(DNI)
     id_ = pilnuj(b)
@@ -384,6 +398,7 @@ def test_bez_polaczenia_probuje_dalej_a_w_nocy_odpuszcza(b):  # noqa: F811
     assert len(b.slack.u("U_ANIA")) == 2
 
 
+@pytest.mark.usefixtures("najpierw_karta")
 @pytest.mark.parametrize("co", ["lista", "kolumna", "zakres"])
 def test_gdy_nie_ma_juz_z_czego_przypominac_mowi_i_konczy(b, co):  # noqa: F811
     w = lista(DNI)
@@ -404,6 +419,7 @@ def test_gdy_nie_ma_juz_z_czego_przypominac_mowi_i_konczy(b, co):  # noqa: F811
     assert not rutyna(id_).aktywna
 
 
+@pytest.mark.usefixtures("najpierw_karta")
 def test_nowa_nazwa_kolumny_niczego_nie_psuje(b):  # noqa: F811
     lista(DNI)
     pilnuj(b)
@@ -414,6 +430,7 @@ def test_nowa_nazwa_kolumny_niczego_nie_psuje(b):  # noqa: F811
 
 
 # --- sterowanie jak każdym stałym zadaniem --------------------------------------------------------------------------
+@pytest.mark.usefixtures("najpierw_karta")
 def test_pauza_wznowienie_i_pora_tylko_z_nowa_zgoda(b):  # noqa: F811
     lista(DNI)
     id_ = pilnuj(b)
@@ -428,6 +445,7 @@ def test_pauza_wznowienie_i_pora_tylko_z_nowa_zgoda(b):  # noqa: F811
     assert len(b.slack.u("U_ANIA")) == 1
 
 
+@pytest.mark.usefixtures("najpierw_karta")
 def test_po_powrocie_do_kopii_czeka_na_czlowieka(b):  # noqa: F811
     lista(DNI)
     id_ = pilnuj(b)
@@ -435,6 +453,7 @@ def test_po_powrocie_do_kopii_czeka_na_czlowieka(b):  # noqa: F811
     assert "Terminy z listy: Targi" in wynik[4] and not rutyna(id_).aktywna
 
 
+@pytest.mark.usefixtures("najpierw_karta")
 def test_usuniete_dane_osoby_znikaja_z_cudzej_zgody(b):  # noqa: F811
     lista(DNI)
     id_ = pilnuj(b)
@@ -460,6 +479,7 @@ def test_piecdziesiat_dlugich_zadan_miesci_sie_w_slacku(b):  # noqa: F811
     assert "Zrobione* (1)" in tresc(w)
 
 
+@pytest.mark.usefixtures("najpierw_karta")
 def test_prywatna_lista_mowi_na_karcie_co_zobacza_inni(b):  # noqa: F811
     lista(DNI, zakres="osoba")
     assert "Ta lista jest prywatna. Każda z tych osób zobaczy z niej tylko swoje" in prosba().podglad
@@ -469,6 +489,7 @@ def test_prywatna_lista_mowi_na_karcie_co_zobacza_inni(b):  # noqa: F811
     assert "Zamówić stoły" not in tresc(b.slack.u("U_ANIA")[0]) + tresc(b.slack.u("U_BOB")[0])
 
 
+@pytest.mark.usefixtures("najpierw_karta")
 def test_wiadomosc_po_angielsku(b, monkeypatch):  # noqa: F811
     monkeypatch.setattr(narzedzia.Praca, "en", True)
     lista(DNI)
@@ -480,6 +501,7 @@ def test_wiadomosc_po_angielsku(b, monkeypatch):  # noqa: F811
     assert "Przypominam" not in t and "Nie przypominaj" not in przyciski(b.slack.u("U_ANIA")[0])
 
 
+@pytest.mark.usefixtures("najpierw_karta")
 def test_o_koniec_przypomnien_z_listy_narzedzie_mowi_co_zamiast(b):  # noqa: F811
     lista(DNI)
     id_ = pilnuj(b)

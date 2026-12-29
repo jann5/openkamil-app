@@ -22,6 +22,9 @@ PLIKI = (
     "slack_centrala.json",
     "teams_centrala.json",
     "telefon.json",
+    "urzadzenia.json",
+    "drugie_komputery.json",
+    "moje_komputery.json",
     "vapid.pem",
     "zaczep.json",
     "kalendarze.json",  # tajne adresy kalendarzy (kalendarz_adres.py)

@@ -2,6 +2,7 @@
 export const naprawy = {
   napraw: 'Napraw',
   naprawCo: (nazwa: string) => `Napraw: ${nazwa}`,
+  sprawdz: 'Sprawdź jeszcze raz',
   sprawdzam: 'Sprawdzam…',
   dziala: 'Już działa.',
   nieSprawdzono: 'Nie udało się tego sprawdzić. Kliknij „Napraw” jeszcze raz.',

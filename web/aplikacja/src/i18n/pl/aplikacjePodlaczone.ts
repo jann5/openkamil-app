@@ -9,6 +9,7 @@ export const aplikacjePodlaczone = {
   stan: {
     dziala: 'Kamil może z niej korzystać w Twoich zleceniach.',
     dzialaZespol: 'Kamil może z niej korzystać w zleceniach całego zespołu.',
+    wylaczona: 'Kamil z niej nie korzysta. Logowanie zostaje, więc włączysz ją jednym kliknięciem.',
     loguje: 'Zaloguj się na stronie, która się otworzyła, i wróć tutaj.',
     brakLogowania: 'Został jeden krok: zaloguj się.',
     brakKlucza: 'Został jeden krok: wklej klucz z tej aplikacji.',
@@ -26,6 +27,7 @@ export const aplikacjePodlaczone = {
   wpiszKlucz: 'Wpisz klucz',
   nowyKlucz: 'Wklej nowy klucz',
   poprosKamila: 'Poproś Kamila',
+  korzystaZ: (nazwa: string) => `Kamil korzysta z ${nazwa}`,
   odlacz: (nazwa: string) => `Odłącz ${nazwa}`,
   odlaczPytanie: (nazwa: string) => `Odłączyć ${nazwa}? Twoje dane w tej aplikacji zostają. Kamil straci tylko dostęp.`,
   odlaczono: (nazwa: string) => `Odłączono ${nazwa}.`,

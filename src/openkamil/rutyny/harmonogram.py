@@ -29,6 +29,8 @@ from sqlalchemy import select, update
 
 from openkamil import (
     dostep_na_starcie,
+    historia_pracy,
+    panele,
     podpowiedz_serwera,
     przypomnienia_listy,
     rutyny,
@@ -40,6 +42,7 @@ from openkamil import (
 from openkamil.db import sesja
 from openkamil.db.modele import Meta, Rutyna, ZlecenieWKolejce
 from openkamil.jezyk_okna import Dwujezyczny, dwa, po_angielsku, polacz, wersja, z_bledu, z_przekladem
+from openkamil.kanaly import slack_rozmowa
 from openkamil.rozmowa import spoznienie
 from openkamil.rozmowa.model import Miejsce, Zlecenie
 from openkamil.rutyny import (
@@ -219,6 +222,10 @@ class Harmonogram:
             tablica.krok(teraz)
         except Exception:  # tablice nie zatrzymują stałych zadań
             log.exception("tablice")
+        try:
+            panele.krok(teraz)
+        except Exception:
+            log.exception("panele")
         with sesja() as s:
             ids = s.scalars(
                 select(Rutyna.id).where(Rutyna.aktywna.is_(True), Rutyna.nastepna <= teraz).order_by(Rutyna.nastepna)
@@ -226,12 +233,15 @@ class Harmonogram:
         n = 0
         for id_ in ids:
             try:
-                n += self._uruchom(k, id_, teraz)
+                with historia_pracy.pora(id_, teraz, lambda kanal: k.rozmowa_kanalu(kanal) is not None):
+                    n += self._uruchom(k, id_, teraz)
             except Exception:
                 log.exception("rutyna %s", id_)
         return n
 
     def _uruchom(self, k: KolejkaZlecen, id_: int, teraz: datetime) -> int:
+        _prawdziwa_rozmowa(k, id_)
+        wlasna = _wlasna_rozmowa(k, id_)
         with sesja() as s:
             r = s.get(Rutyna, id_)
             if r is None or not r.aktywna or r.nastepna is None or rutyny.czytelna_pora(r) is None:
@@ -256,7 +266,7 @@ class Harmonogram:
             sam_tekst = (
                 Miejsce(r.kanal, r.zespol, r.rozmowa, r.watek or ""),
                 r.tresc,
-                None if r.prywatna else r.wlasciciel,
+                None if r.prywatna and wlasna else r.wlasciciel,
                 r.wlasciciel,
                 r.bledy or 0,
                 _o_nieudanych(r.warunek_stan, plan),
@@ -267,7 +277,7 @@ class Harmonogram:
                 tekst=r.tresc,
                 slowa=rutyny.slowa(s, id_),
                 historia=[],
-                prywatna=r.prywatna,
+                prywatna=r.prywatna and wlasna,
                 nota=NOTA_RUTYNY.format(nazwa=r.nazwa, kiedy=_kiedy_rusza(r, pora), dokad=rutyny.dokad(r))
                 + (NOTA_MAILA.format(komu=", ".join(mail)) if (mail := rutyny.adresy_mail(r)) else "")
                 + _nota_warunku(r.warunek)
@@ -303,7 +313,7 @@ class Harmonogram:
         if wysyla:
             return wysylka_pozniej.krok(rozmowa, id_, plan_surowy, teraz)
         if czeka:
-            return czekanie.sprawdz(rozmowa, id_, plan_surowy, teraz)
+            return czekanie.sprawdz(rozmowa, id_, plan_surowy, teraz, wlasna)
 
         def zajmij(**wartosci) -> bool:
             with sesja() as s:
@@ -494,6 +504,43 @@ class Harmonogram:
         return 1
 
 
+def _prawdziwa_rozmowa(k: KolejkaZlecen, id_: int) -> None:
+    """Zadanie „do mnie” zapisane na numer osoby dostaje numer jej rozmowy, gdy komunikator go zna: wątek, pliki, karty
+    i odpowiedzi tej osoby są wtedy w jednym miejscu. Kłopot nie zatrzymuje zadania."""
+    try:
+        with sesja() as s:
+            r = s.get(Rutyna, id_)
+            if r is None or r.kanal != "slack" or not r.prywatna or r.rozmowa != r.wlasciciel:
+                return
+            osoba = r.rozmowa
+        otworz = getattr(getattr(k.rozmowa_kanalu("slack"), "kanal", None), "rozmowa_prywatna", None)
+        if otworz is not None and (numer := otworz(osoba)) and numer != osoba:
+            with sesja() as s:
+                s.execute(update(Rutyna).where(Rutyna.id == id_, Rutyna.rozmowa == osoba).values(rozmowa=numer))
+    except Exception:  # noqa: BLE001
+        log.warning("rozmowa zadania %s", id_, exc_info=True)
+
+
+def _wlasna_rozmowa(k: KolejkaZlecen, id_: int) -> bool:
+    """Czy zadanie zapisane jako prywatne pisze naprawdę do rozmowy swojego właściciela. Zadania z prośby innej osoby
+    zapisywały się kiedyś jako prywatne, choć czyta je ona: takie przestaje być prywatne na stałe i dalej działa, ale
+    bez prywatnej pamięci i zamkniętych kanałów właściciela. Gdy nie wiadomo, czyja to rozmowa, tak samo jest tylko w
+    tym uruchomieniu."""
+    with sesja() as s:
+        r = s.get(Rutyna, id_)
+        if r is None or r.kanal != "slack" or not r.prywatna or not r.rozmowa.startswith("D"):
+            return True  # numer innej osoby sam mówi, czyja to rozmowa
+        dm, osoba = r.rozmowa, r.wlasciciel
+    client = getattr(getattr(k.rozmowa_kanalu("slack"), "kanal", None), "client", None)
+    if client is None:
+        return True  # Slack niepodłączony: zadanie i tak czeka
+    jej = slack_rozmowa.jej(client, dm, osoba)
+    if jej is False:
+        with sesja() as s:
+            s.execute(update(Rutyna).where(Rutyna.id == id_, Rutyna.rozmowa == dm).values(prywatna=False))
+    return bool(jej)
+
+
 def po_uruchomieniu(
     id_: int,
     *,
@@ -510,6 +557,7 @@ def po_uruchomieniu(
     `cicho`: Kamil sprawdził i nie było o czym pisać. `w_drodze`: praca zrobiona, a wynik czeka na łącze: licznik
     porażek zmieni dopiero to, czy dojdzie."""
     alarm, skonczone = None, False
+    historia_pracy.wynik_zadania(id_, ok=ok, blad=blad, cicho=cicho, w_drodze=w_drodze)
     with sesja() as s:
         r = s.get(Rutyna, id_)
         if r is None:

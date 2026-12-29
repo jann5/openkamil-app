@@ -20,6 +20,15 @@ export const konta = {
   geminiBezLimitu: 'Gemini nie podaje limitu',
   bezLimitu: 'limit nieznany',
   sprawdzamLimit: 'sprawdzam limit…',
+  /** Własny serwer: model na innym komputerze w sieci właściciela (onboarding/ModelWSieci.tsx). */
+  wSieci: {
+    tytul: 'Mam własny model (Ollama albo LM Studio)',
+    opis: 'Kamil może pracować na modelu z innego komputera w Twojej sieci. Bez konta i bez limitu, ale zwykle słabiej i wolniej niż na Claude i ChatGPT.',
+    pole: 'Adres tego komputera',
+    przyklad: '192.168.1.20:11434',
+    odlacz: 'Odłącz',
+    odlaczNazwe: (program: string) => `Odłącz ${program}`,
+  },
   /** Model na komputerze człowieka (Ollama, LM Studio): bez konta, logowania i limitu. */
   lokalny: {
     nazwa: 'Model na komputerze',

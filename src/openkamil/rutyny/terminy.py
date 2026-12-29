@@ -218,6 +218,87 @@ def wybierz(terminy: list[Termin], fragment: str, tekst: str, teraz: datetime, s
     return next((x for x in terminy if x.klucz in chwile), None)
 
 
+# --- godzina na raz czy stała --------------------------------------------------------------------------------------------
+
+_CYKL = re.compile(
+    r"\b(?:codzien\w*|dziennie|tygodniowo|miesiecznie|kazd\w+|daily|weekly|monthly|nightly|every|each|weekdays|weekends"
+    r"|co\s+(?:dzien|noc|tydzien|miesiac|rok|godzin\w*|rano|wieczor|weekend|pol|kwadrans|drug\w+|pare|kilka|\d+|dwa|trzy)"
+    r"|raz\s+(?:w|we|na)\s+(?:dzien|dobe|tygodniu|tydzien|miesiacu|miesiac|roku|rok)|once\s+(?:a|an|per|every)"
+    r"|w\s+dni\s+(?:robocze|powszednie)|weekendy|poniedzialki|wtorki|srody|czwartki|piatki|soboty|niedziele"
+    r"|(?:mon|tues|wednes|thurs|fri|satur|sun)days)\b"
+)
+_RAZ = re.compile(  # „raz, o 15”, ale nie „jeszcze raz” ani „raz w miesiącu”
+    r"(?<!jeszcze )\b(?:raz|jednorazow\w*|once|one[- ](?:off|time))\b(?!\s+(?:jeszcze|w|we|na|dziennie|a|an|per|every)\b)"
+)
+_ZAKRES = re.compile(r"\b(?:od|do|from|until|till|since|starting|przed|before|po|after)\s+$")  # „od 28.12”: początek
+_POCZATEK_ZDANIA = re.compile(
+    r"(?:^|[.!?;:,\n]|\b(?:a|i|and|oraz|natomiast|ale|but|then|potem)\b)[\s\"„]*(?:(?:tylko|jeszcze|also|just|on)\s+)*$"
+)
+_PRZYPOMNIJ = re.compile(r"\b(?:przypomnij|remind)(?:\s+(?:mi|nam|me|us))?\s+$")
+_OBOK = re.compile(r"[\s,]*(?:at\s+)?")
+
+
+def _dni_i_raz(t: str) -> list[tuple[int, int]]:
+    """Daty („jutro”, „28.12”, „za dwa dni”) i słowa „raz”. Nazwy dni tygodnia liczą osobno `nieuzyte` i `pora`."""
+    daty = [m.span() for m in _DZIEN.finditer(t) if not re.search(rf"\b(?:{_NAZWY_DNI})\b|{_DAYS}", m.group())]
+    return [(od, do) for od, do in daty + [m.span() for m in _RAZ.finditer(t)] if not _ZAKRES.search(t[:od])]
+
+
+def na_jeden_raz(tekst: str, kiedy: str, godzina: tuple[int, int], teraz: datetime, strefa: str) -> str | None:
+    """Godzina ma własny dzień albo jest na raz, więc nie jest porą stałego zadania: oddaje słowa, z których to widać.
+
+    Rozstrzyga to, co stoi najbliżej godziny: data albo „raz” przed nią (lub tuż za nią) kontra rytm („codziennie”,
+    „w piątki”). Data liczy się jako pora tylko przy godzinie, na początku zdania albo po „przypomnij”, bo „co mam
+    dziś w kalendarzu” to treść."""
+    k = _plasko(unicodedata.normalize("NFC", kiedy))
+    if _dni_i_raz(k) and not _CYKL.search(k):
+        return " ".join(kiedy.split())
+    tekst = unicodedata.normalize("NFC", tekst)
+    if len(t := _plasko(tekst)) != len(tekst):
+        tekst = t
+    znalezione = [x for x in znajdz(tekst, teraz, strefa) if x.godz]
+    wszystkie = [x.godz for x in znalezione]
+    pasuja = [x.godz for x in znalezione if x.pora and (x.pora.godzina, x.pora.minuta) == godzina]
+
+    def z_tresci(od: int, do: int) -> bool:
+        """„…at 15:00 tomorrow's meetings”, „o 9 listę na dziś, o 15 …”: to słowo należy do treści, nie do tej pory."""
+        if re.match(r"['’]s\b", t[do:]):
+            return True
+        dalej = min((a for a, _ in wszystkie if a >= do), default=None)
+        if dalej is None or "," not in t[do:dalej] or _POCZATEK_ZDANIA.search(t[:od]):
+            return False
+        return any(b <= od for _, b in wszystkie)  # koniec zdania o wcześniejszej godzinie
+
+    def przy_godzinie(od: int, do: int) -> bool:
+        return any(
+            (do <= a and _OBOK.fullmatch(t, do, a)) or (b <= od and _OBOK.fullmatch(t, b, od)) for a, b in wszystkie
+        )
+
+    na_raz = [
+        (od, do)
+        for od, do in _dni_i_raz(t)
+        if not z_tresci(od, do)
+        and (przy_godzinie(od, do) or _POCZATEK_ZDANIA.search(t[:od]) or _PRZYPOMNIJ.search(t[:od]))
+    ]
+    znaczniki = [(od, do, True) for od, do in na_raz] + [(*m.span(), False) for m in _CYKL.finditer(t)]
+    slowa = []
+    for a, b in pasuja:
+        # Tuż za godziną („o 15 jutro”), o ile nie otwiera następnej („o 9, jutro o 15”).
+        tuz = [
+            z
+            for z in znaczniki
+            if z[0] >= b
+            and _OBOK.fullmatch(t, b, z[0])
+            and not any(x >= z[1] and _OBOK.fullmatch(t, z[1], x) for x, _ in wszystkie)
+        ]
+        przed = [z for z in znaczniki if z[1] <= a]
+        znacznik = min(tuz) if tuz else max(przed, key=lambda z: z[1], default=None)
+        if znacznik is None or not znacznik[2]:
+            return None  # choć raz ta godzina stoi jako stała
+        slowa.append(tekst[min(a, znacznik[0]) : max(b, znacznik[1])])
+    return " ".join(slowa[0].split()) if slowa else None
+
+
 # --- termin od modelu a słowa człowieka ----------------------------------------------------------------------------------
 
 _ISO = re.compile(r"\b(20\d\d)-(\d\d)-(\d\d)(?:[ t]|,\s*)(?:o |at )?(\d{1,2}):(\d\d)(?![\d:])")

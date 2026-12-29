@@ -15,6 +15,9 @@ from openkamil.pamiec import BladPamieci, Gdzie
 from openkamil.rozmowa.model import Miejsce
 from openkamil.szkice import Podglad
 
+# Tu chodzi o samą kartę zmian na dysku; kiedy ona przychodzi, sprawdza test_jedna_decyzja.
+pytestmark = pytest.mark.usefixtures("najpierw_karta")
+
 
 def praca(watek="1"):
     return narzedzia.Praca(

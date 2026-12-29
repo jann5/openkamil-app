@@ -80,7 +80,9 @@ def odmowa(u: Any, dane: UstawieniaKanalu) -> str | None:
             return f"Model „{nazwa}” nie jest teraz dostępny na tym koncie. Wybierz inny z listy."
         # „plan” (opisy.MODEL_PLANU) idzie do programu dostawcy bez modelu.
         model = None if w.model == opisy.MODEL_PLANU else w.model
-        if (model, w.wysilek) != u.ustawienia_pracy(w.dostawca, w.konto, w.model, w.wysilek):
+        slug, wysilek = u.ustawienia_pracy(w.dostawca, w.konto, w.model, w.wysilek)
+        # Bez wybranego modelu Kamil bierze zalecany: sprawdzamy tylko, czy ma ten poziom.
+        if wysilek != w.wysilek or (w.model and slug != model):
             return "Ten model nie ma wybranego poziomu „Thinking”. Wybierz inny z listy."
     return None
 

@@ -38,7 +38,7 @@ trace_upload = false
 url = "${{KAMIL_MCP_URL:-http://127.0.0.1:9/mcp}}"
 headers = {{ "Authorization" = "Bearer ${{KAMIL_MCP_TOKEN:-brak}}" }}
 startup_timeout_sec = 20
-tool_timeout_sec = 180
+tool_timeout_sec = 660
 """
 # Program potrafi czytać ustawienia, reguły, serwery i rozmowy innych programów (Claude Code, Cursor) z katalogu pracy i
 # domowego. Kamil bierze wyłącznie to, co sam podał.

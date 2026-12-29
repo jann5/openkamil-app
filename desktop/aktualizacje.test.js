@@ -1,3 +1,4 @@
+require('./miejsce-testow');
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const vm = require('node:vm');
@@ -7,6 +8,7 @@ const crypto = require('node:crypto');
 const os = require('node:os');
 const { execFileSync } = require('node:child_process');
 const podpis = require('./podpis-aktualizacji');
+const podpisMac = require('./podpis-mac');
 
 // Klucz tylko do testów, tworzony przy każdym uruchomieniu (prawdziwy klucz wydań nigdy nie trafia do repozytorium).
 const testowy = crypto.generateKeyPairSync('ed25519');
@@ -220,12 +222,14 @@ test('Aplikacja ma klucz wydań, a pakiet zawiera moduł podpisu i klucze', () =
 /** wydanie.js w osobnym katalogu z testowym kluczem publicznym (prawdziwego prywatnego nie używamy w testach). */
 function katalogWydania() {
   const k = fs.mkdtempSync(path.join(os.tmpdir(), 'ok-wydanie-'));
-  for (const p of ['wydanie.js', 'podpis-aktualizacji.js']) fs.copyFileSync(path.join(__dirname, p), path.join(k, p));
+  for (const p of ['wydanie.js', 'podpis-aktualizacji.js', 'podpis-mac.js', 'package.json']) fs.copyFileSync(path.join(__dirname, p), path.join(k, p));
   fs.writeFileSync(path.join(k, 'klucze-aktualizacji.json'), JSON.stringify({ klucze: [podpis.zapisKlucza(testowy.publicKey)] }));
   fs.writeFileSync(path.join(k, 'wydanie.json'), JSON.stringify({ wydanie: 1765500000 }));
   fs.writeFileSync(path.join(k, 'OpenKamil-mac.dmg'), 'dmg');
   return k;
 }
+// Wymaganie podpisu, z którym wolno wydać paczkę na Maca (podpis-mac.js).
+const STALY = podpisMac.stale(podpisMac.CERTYFIKAT_WYDAN);
 const wydanie = (k, args, env = {}) => {
   try {
     return { kod: 0, out: execFileSync(process.execPath, [path.join(k, 'wydanie.js'), ...args], { cwd: k, env: { PATH: process.env.PATH, ...env }, encoding: 'utf8', stdio: 'pipe' }) };
@@ -253,11 +257,17 @@ test('Wydanie: scal odmawia bez podpisu, podpisz + scal daje wpis, który aplika
     assert.match(wydanie(k, ['podpisz', opis], { OPENKAMIL_KLUCZ_PODPISU: pem }).out, /nie była uruchomiona/);
     assert.equal(wydanie(k, ['wolno-wydac', dmg]).kod, 1);
     fs.writeFileSync(dmg, 'inna paczka');
-    assert.equal(wydanie(k, ['sprawdzone', dmg]).kod, 0);
+    assert.equal(wydanie(k, ['sprawdzone', dmg, STALY]).kod, 0);
     fs.writeFileSync(dmg, 'dmg');
     assert.equal(wydanie(k, ['wolno-wydac', dmg]).kod, 1);
     assert.equal(wydanie(k, ['podpisz', opis], { OPENKAMIL_KLUCZ_PODPISU: pem }).kod, 1);
-    assert.equal(wydanie(k, ['sprawdzone', dmg]).kod, 0);
+    // Uruchomiona, ale z podpisem ad hoc albo nieznanym: po takiej aktualizacji ludzie traciliby zgody w macOS.
+    for (const zle of ['', 'cdhash H"00"', podpisMac.stale('A'.repeat(40))]) {
+      assert.equal(wydanie(k, ['sprawdzone', dmg, zle]).kod, 0);
+      assert.match(wydanie(k, ['wolno-wydac', dmg]).out, /straciliby zgody.*--do-publikacji/);
+      assert.equal(wydanie(k, ['podpisz', opis], { OPENKAMIL_KLUCZ_PODPISU: pem }).kod, 1);
+    }
+    assert.equal(wydanie(k, ['sprawdzone', dmg, STALY]).kod, 0);
     assert.equal(wydanie(k, ['wolno-wydac', dmg]).kod, 0);
     assert.equal(wydanie(k, ['podpisz', opis], { OPENKAMIL_KLUCZ_PODPISU: pem }).kod, 0);
     assert.equal(wydanie(k, ['scal', cel, opis]).kod, 0);

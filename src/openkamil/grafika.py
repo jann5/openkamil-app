@@ -23,7 +23,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from openkamil import druga_opinia, komputer, obrazy, podglad_plikow, zgoda_dostawcy
+from openkamil import druga_opinia, obrazy, podglad_plikow, zgoda_dostawcy
 from openkamil import pliki as pl
 from openkamil.pamiec import BladPamieci
 from openkamil.pomocnicy import CZEKANIE_S, Konto, Pomocnik, Wybor
@@ -129,7 +129,7 @@ def _nowe_obrazy(katalog: Path, rozmowa: str | None) -> tuple[Path | None, list[
 
 
 def narysuj(pm: Pomocnik, praca: Praca, baza: Path, przebieg: Callable[..., Przebieg]) -> None:
-    """Jeden obraz na koncie `pm.konto`. Gotowy plik kładzie w plikach zlecenia i oddaje do wątku; opis, błąd i plik
+    """Jeden obraz na koncie `pm.konto`. Gotowy plik kładzie w plikach zlecenia; opis, błąd i plik
     wpisuje do `pm`. `przebieg(ad, acct, dostawca, **pola RunRequest)` uruchamia program (wykonawca)."""
     from openkamil import narzedzia, przerwanie
 
@@ -191,10 +191,9 @@ def opis(pm: Pomocnik) -> str:
         )
     plik = pm.pliki[-1]
     return (
-        f"Obraz gotowy: {plik.name}{_wymiary(plik)}. Plik trafi do wątku razem z Twoją odpowiedzią. Zrobił go {kto}: jeśli "
+        f"Obraz gotowy: {plik.name}{_wymiary(plik)}. Do człowieka pójdzie, gdy wskażesz go przez plik_wyslij. Zrobił go {kto}: jeśli "
         "człowiek o to pyta, powiedz wprost. Obejrzyj go, zanim odpiszesz: czy jest wszystko, o co prosił, i czy każdy napis "
         "nie ma błędu. Poprawka: to samo narzędzie z tą samą nazwą i tym plikiem w `obrazy`; w opisie tylko zmiana. "
-        f"Nieudany, którego nie oddajesz, usuń programem z {komputer.DO_WATKU}/, inaczej też pójdzie. "
         "Dokładny wymiar, kadr i czysty napis zrobisz potem programem."
     )
 

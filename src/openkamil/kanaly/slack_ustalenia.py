@@ -2,12 +2,14 @@
 
 rozmowa_szukaj pokazuje trafienia i skróty; tu potrzebna jest całość, razem z odpowiedziami w wątkach, bo zdanie „to
 jednak w środę” potrafi zmienić ustalenie z góry. Czyta się tylko to, do czego osoba ma dostęp (slack_szukaj.gdzie).
-Czego nie udało się przeczytać, stoi w uwagach: Kamil nie udaje, że zna całość."""
+Czego nie udało się przeczytać, stoi w uwagach: Kamil nie udaje, że zna całość. Gdy Slack wpuszcza po trochu, resztę
+dociąga praca w tle (`slack_w_tle`), a `Rozmowa.ciag_dalszy` bierze to, co już przyszło."""
 
 from __future__ import annotations
 
 import html
 import logging
+import math
 import re
 import time
 from dataclasses import dataclass
@@ -16,19 +18,23 @@ from typing import Any
 
 from slack_sdk.errors import SlackApiError
 
-from openkamil.kanaly import slack_nadawca, slack_szukaj, slack_wpis
+from openkamil.kanaly import slack_nadawca, slack_odebrane, slack_szukaj, slack_w_tle, slack_wpis
+from openkamil.kanaly.brak import PRZERWA, Brak
 from openkamil.pamiec import BladPamieci
 from openkamil.ustalenia import Rozmowa, Wiadomosc
 
 log = logging.getLogger(__name__)
 
-STRONY_KANALU = 10  # po 200 wiadomości
-STRONY_WATKU = 5
-STRONY_WCZESNIEJ = 3
-MAX_WATKOW = 60
+MAX_WIADOMOSCI = 3000  # z jednej rozmowy; dłuższy okres trzeba podzielić
+MAX_WATKOW = 300
 WCZESNIEJ = timedelta(days=14)  # wątek zaczęty przed okresem, a dokończony w nim
-CZEKAJ_S = 30  # Slack prosi o przerwę: tyle najdłużej czekamy naraz
-MAX_CZEKANIA = 3
+# Slack prosi o przerwę: tyle czekamy przy pierwszym czytaniu (człowiek szybko widzi początek) i przy „dalej”.
+CZEKAJ_S = 30
+CZEKAJ_DALEJ_S = 70  # programy AI mają limit czasu na narzędzie
+BEZ_SIECI_S, BEZ_SIECI_RAZY = 60, 30  # w tle zerwane połączenie to jeszcze nie koniec
+DUZA_STRONA = 200
+CZAS_S = 80  # po tylu sekundach nie zaczynamy następnej strony; resztę weźmie „dalej”
+HISTORIA, ODPOWIEDZI = "conversations_history", "conversations_replies"
 _ADRES = re.compile(r"<((?:https?|mailto|tel):[^|>]+)(?:\|([^>]*))?>")
 _WOLANIE = re.compile(r"<!(channel|here|everyone)(?:\|[^>]*)?>")
 _GRUPA = re.compile(r"<!(?:subteam|date)\^[^|>]*(?:\|([^>]*))?>")
@@ -41,58 +47,243 @@ class Okres:
     opis: str
 
 
-class _Odczyt:
-    """Strony ze Slacka: przerwa, o którą prosi Slack, nie kończy pracy, a błąd w połowie nie gubi tego, co już jest."""
+@dataclass
+class _Krok:
+    """Jedna lista stron: historia kanału albo jeden wątek. `kursor` mówi, od której strony czytać dalej."""
 
-    def __init__(self, client: Any) -> None:
-        self.client = client
-        self.czekania = 0
+    metoda: str
+    pola: dict[str, Any]
+    po_co: str = ""  # OKRES, STARSZE albo WATEK
+    kursor: str | None = None
+    zaczety: bool = False
+    pierwsza: dict | None = None  # wiadomość sprzed okresu, od której zaczyna się wątek
+    ile: int = 0  # ile wiadomości ma wątek według Slacka
+    mamy: int = 0  # ile z nich już przyszło
 
-    def _strona(self, metoda: str, **pola: Any) -> Any:
-        while True:
-            try:
-                return getattr(self.client, metoda)(**{k: v for k, v in pola.items() if v is not None})
-            except SlackApiError as e:
-                if slack_szukaj._kod(e) != "ratelimited" or self.czekania >= MAX_CZEKANIA:
-                    raise
-                naglowki = getattr(e.response, "headers", None) or {}
-                ile = int(naglowki.get("Retry-After") or naglowki.get("retry-after") or 5)
-                if ile > CZEKAJ_S:
-                    raise
-                self.czekania += 1
+
+OKRES, STARSZE, WATEK = "okres", "starsze", "watek"
+
+
+class Czytanie:
+    """Rozmowa ze Slacka strona po stronie, z możliwością dokończenia.
+
+    Slack daje małym aplikacjom po 15 wiadomości na minutę, a dużym po kilkaset naraz, i sam mówi, kiedy pytać znowu
+    (Retry-After). Dlatego czytanie to kolejka kroków: co przyszło, zostaje, a `dalej` bierze następne kroki, gdy
+    Slack już pozwala. Limity są osobne dla historii i dla wątków, więc przerwa w jednym nie zatrzymuje drugiego.
+
+    `Klient` sam pilnuje limitu i część rozmów zna, więc jego pytamy o każdy krok osobno: przerwa dotyczy wtedy tylko
+    tego, czego jeszcze nie mamy."""
+
+    def __init__(self, client: Any, kanal: str, od: float = 0.0, do: float = 0.0, watki: bool = True) -> None:
+        self.client, self.kanal, self.od, self.do = client, kanal, od, do
+        self.kolejka: list[_Krok] = []
+        self.wiad: list[dict] = []
+        self._oddane = 0
+        self.znane: set[str] = set()
+        self.wolne_od: dict[Any, float] = {}
+        self.pamiec = isinstance(client, slack_odebrane.Klient)
+        self.z_watkami = watki
+        self.watki: set[str] = set()
+        self.w_tle = False  # nikt nie patrzy: po zerwanym połączeniu próbujemy dalej
+        self.bez_sieci = 0
+        self.przerwa = 0  # o ile sekund Slack prosił ostatnio
+        self.dociagane = False  # resztę czyta też praca w tle
+        self.bez_watkow = 0  # wątki, których Slack nie pokazał
+        self.uciete = False  # historia okresu nie jest cała i już nie będzie
+        self.watek_uciety = False
+        self.bez_starszych = False
+        self.w_watku = 0  # ile wiadomości ma cały wątek, gdy Slack to powiedział
+        self.ostatnia = 0.0  # numer najnowszej odpowiedzi w wątku, gdy Slack to powiedział
+
+    @property
+    def koniec(self) -> bool:
+        return not self.kolejka
+
+    def nowe(self) -> list[dict]:
+        """Wiadomości, które doszły od poprzedniego razu."""
+        n, self._oddane = self.wiad[self._oddane :], len(self.wiad)
+        return n
+
+    def _co_czeka(self, krok: _Krok) -> Any:
+        return id(krok) if self.pamiec else krok.metoda
+
+    def dalej(self, czekaj: float) -> None:
+        """Następna część. Najpierw to, co praca w tle już przyniosła; dopiero gdy nie ma nic nowego, czekamy."""
+        if self.pamiec:
+            self.wolne_od.clear()  # czy Slack już pozwala, wie `Klient`
+            mam = len(self.wiad)
+            self.czytaj(0)
+            if len(self.wiad) > mam:
+                return
+        self.czytaj(czekaj)
+
+    def czytaj(self, czekaj: float) -> None:
+        """Czyta do końca albo do chwili, gdy Slack prosi o przerwę dłuższą niż `czekaj` sekund (w sumie). Błąd
+        pierwszej strony pierwszego kroku idzie dalej: nie mamy jeszcze nic."""
+        zaczete, czekane = time.monotonic(), 0.0
+        while self.kolejka and time.monotonic() - zaczete < CZAS_S:
+            teraz = time.monotonic()
+            krok = min(self.kolejka, key=lambda k: max(0.0, self.wolne_od.get(self._co_czeka(k), 0.0) - teraz))
+            ile = self.wolne_od.pop(self._co_czeka(krok), 0.0) - teraz
+            if ile > 0:
+                if czekane + ile > czekaj or teraz - zaczete + ile > CZAS_S:
+                    self.wolne_od[self._co_czeka(krok)] = teraz + ile
+                    return
+                czekane += ile
                 time.sleep(ile)
+            self._strona(krok)
 
-    def strony(self, metoda: str, ile: int, **pola: Any) -> tuple[list[dict], bool]:
-        """(wiadomości, czy to wszystkie). Błąd na pierwszej stronie idzie dalej, na następnej: mamy część."""
-        wynik: list[dict] = []
-        kursor = None
-        for nr in range(ile):
-            try:
-                r = self._strona(metoda, limit=200, cursor=kursor, **pola)
-            except Exception:
-                if nr == 0:
-                    raise
-                log.warning("dalsza część rozmowy w Slacku", exc_info=True)
-                return wynik, False
-            wynik += slack_nadawca.z_autorem(self.client, r.get("messages") or [])
-            kursor = (r.get("response_metadata") or {}).get("next_cursor")
-            if not kursor:
-                return wynik, True
-        return wynik, False
+    def _strona(self, krok: _Krok) -> None:
+        pola = {**krok.pola, **({"cursor": krok.kursor} if krok.kursor else {})}
+        try:
+            r = getattr(self.client, krok.metoda)(channel=self.kanal, limit=200, **pola)
+        except SlackApiError as e:
+            if slack_szukaj._kod(e) == "ratelimited":
+                naglowki = getattr(e.response, "headers", None) or {}
+                self.przerwa = int(naglowki.get("Retry-After") or naglowki.get("retry-after") or 5)
+                self.wolne_od[self._co_czeka(krok)] = time.monotonic() + self.przerwa
+                if znane := getattr(e, "znane", None):
+                    self._przyjmij(krok, slack_nadawca.z_autorem(self.client, znane))
+                return
+            self._nie_udalo_sie(krok, e)
+            return
+        except Exception as e:  # noqa: BLE001  (zerwane połączenie: zostaje to, co już przeczytane)
+            self.bez_sieci += 1
+            if self.w_tle and self.bez_sieci <= BEZ_SIECI_RAZY:
+                self.wolne_od[self._co_czeka(krok)] = time.monotonic() + BEZ_SIECI_S
+                return
+            self._nie_udalo_sie(krok, e)
+            return
+        self.bez_sieci = 0
+        wiad = slack_nadawca.z_autorem(self.client, r.get(slack_odebrane.ZNANE) or r.get("messages") or [])
+        krok.zaczety, krok.kursor = True, (r.get("response_metadata") or {}).get("next_cursor") or None
+        self._przyjmij(krok, wiad)
+        if len(self.wiad) >= MAX_WIADOMOSCI and (krok.kursor or len(self.kolejka) > 1):
+            self._za_duzo()
+        elif not krok.kursor and krok in self.kolejka:
+            self.kolejka.remove(krok)
 
+    def _nie_udalo_sie(self, krok: _Krok, e: Exception) -> None:
+        if not krok.zaczety and not self.wiad and krok.po_co != STARSZE:
+            self.kolejka.clear()
+            raise e
+        log.warning("dalsza część rozmowy w Slacku (%s)", krok.po_co, exc_info=e)
+        self.kolejka.remove(krok)
+        self._brak(krok)
 
-def kanal_z_nazwy(client: Any, kanal: str) -> str:
-    """„#marketing” → „C0123…”. Inne zapisy (<#C…|nazwa>, numer) zostają, sprawdzi je slack_szukaj.gdzie."""
-    if not (m := slack_wpis._NAZWA.match(kanal.strip().lower())) or slack_wpis._ID.match(kanal.strip()):
-        return kanal
-    znane = slack_wpis._kanaly(client)
-    k = next((k for k in znane or [] if k["name"] == m.group(1)), None)
-    if k is None:
-        raise BladPamieci(
-            f"nie widzę w tym Slacku kanału #{m.group(1)}. Sprawdź nazwę albo poproś osobę, żeby oznaczyła kanał w "
-            "wiadomości i dodała na niego Kamila (/invite @Kamil)"
+    def _brak(self, krok: _Krok) -> None:
+        if krok.po_co == OKRES:
+            self.uciete = True
+        elif krok.po_co == STARSZE:
+            self.bez_starszych = True
+        elif self.do:
+            self.bez_watkow += 1
+        else:
+            self.watek_uciety = True
+
+    def _za_duzo(self) -> None:
+        for krok in self.kolejka:
+            self._brak(krok)
+        self.kolejka.clear()
+
+    def _przyjmij(self, krok: _Krok, wiad: list[dict]) -> None:
+        krok.mamy = len(wiad) if self.pamiec else krok.mamy + len(wiad)
+        if krok.po_co == WATEK and not self.do:
+            self.w_watku = max(self.w_watku, *(int(m.get("reply_count") or -1) + 1 for m in wiad), 0)
+            self.ostatnia = max(self.ostatnia, *(float(m.get("latest_reply") or 0) for m in wiad), 0.0)
+        if krok.po_co == WATEK and self.do:
+            wiad = [m for m in wiad if m.get("ts") and self.od <= float(m["ts"]) <= self.do]
+            if wiad and krok.pierwsza is not None:
+                wiad = [krok.pierwsza, *wiad]  # pierwsza wiadomość wątku mówi, o czym jest rozmowa
+        if krok.po_co == STARSZE:
+            self._dodaj_watki([m for m in wiad if float(m.get("latest_reply") or 0) >= self.od], sprzed=True)
+            return
+        for m in wiad:
+            if m.get("ts") and m["ts"] not in self.znane:
+                self.znane.add(m["ts"])
+                self.wiad.append(m)
+        if krok.po_co == OKRES:
+            self._dodaj_watki(wiad)
+
+    def _dodaj_watki(self, wiad: list[dict], sprzed: bool = False) -> None:
+        for m in wiad:
+            if int(m.get("reply_count") or 0) <= 0 or m["ts"] in self.watki or not self.z_watkami:
+                continue
+            self.watki.add(m["ts"])
+            if sum(k.po_co == WATEK for k in self.kolejka) >= MAX_WATKOW:
+                self.bez_watkow += 1
+                continue
+            self.kolejka.append(_Krok(ODPOWIEDZI, {"ts": m["ts"]}, WATEK, pierwsza=m if sprzed else None, ile=int(m["reply_count"]) + 1))  # fmt: skip
+
+    def czeka(self) -> int:
+        """Ile sekund, zanim Slack znowu odpowie. 0: już można."""
+        teraz = time.monotonic()
+        return max(0, round(min((self.wolne_od.get(self._co_czeka(k), 0.0) - teraz for k in self.kolejka), default=0)))
+
+    def potrwa(self) -> str:
+        """Ile zajmie reszta przy tempie, na które pozwala Slack: „ok. 6 min”. Pusty: Slack nie każe czekać."""
+        if self.koniec or not self.czeka():
+            return ""
+        maly = self.pamiec and self.client.ma_limit()
+        strona, co_ile = (slack_odebrane.MALA_STRONA, 60) if maly else (DUZA_STRONA, max(1, self.przerwa))
+        pytan, wiadomo = {HISTORIA: 0, ODPOWIEDZI: 0}, True
+        for k in self.kolejka:
+            brakuje = (k.ile or self.w_watku) - k.mamy if k.po_co == WATEK else 0
+            wiadomo = wiadomo and brakuje > 0
+            pytan[k.metoda] += max(1, math.ceil(brakuje / strona))
+        s = max(pytan.values()) * co_ile  # historia i wątki mają osobne limity, więc idą obok siebie
+        ile = f"{s} s" if s < 60 else f"{math.ceil(s / 60)} min" if s < 5400 else f"{math.ceil(s / 3600)} godz."
+        return f"{'ok.' if wiadomo else 'co najmniej'} {ile}"
+
+    def uwagi(self, tz: Any) -> list[str]:
+        """Czego jeszcze nie ma albo już nie będzie."""
+        wynik = []
+        w_okresie = [float(m["ts"]) for m in self.wiad if float(m["ts"]) >= self.od]
+        historia = any(k.po_co == OKRES for k in self.kolejka)
+        if (self.uciete or historia) and w_okresie:
+            najstarsza = datetime.fromtimestamp(min(w_okresie), tz)
+            wynik.append(
+                f"Kanał jest większy niż to, co przeczytałem: mam wiadomości od {najstarsza:%d.%m.%Y %H:%M}, starszych "
+                "z tego okresu nie" + (". Zrób krótszy okres (od, do)." if self.uciete else " (jeszcze).")
+            )
+        if self.do:
+            watki = sum(k.po_co == WATEK for k in self.kolejka)
+            if self.bez_watkow:
+                wynik.append(
+                    f"Nie przeczytałem odpowiedzi w {self.bez_watkow} wątkach (ich pierwsze wiadomości mam). Krótszy "
+                    "okres albo link do wątku pokaże je w całości."
+                )
+            if watki:
+                wynik.append(f"Nie przeczytałem jeszcze odpowiedzi w {watki} wątkach.")
+            if self.bez_starszych:
+                wynik.append("Nie sprawdziłem, czy ktoś w tym okresie odpowiadał w starszych wątkach.")
+        elif self.watek_uciety or self.kolejka:
+            z_ilu = f" z {self.w_watku}" if self.w_watku > len(self.wiad) else ""
+            najnowsze = self.ostatnia and max((float(m["ts"]) for m in self.wiad), default=0.0) >= self.ostatnia - 1e-5
+            ktore = ", od najnowszej," if najnowsze else " od początku,"
+            wynik.append(
+                f"Wątek jest dłuższy: przeczytałem {len(self.wiad)}{z_ilu} wiadomości{ktore} reszty "
+                + ("nie." if self.watek_uciety else "jeszcze nie.")
+            )
+        if self.kolejka:
+            wynik.append(self._reszta())
+        return wynik + slack_odebrane.uwagi(self.wiad)
+
+    def _reszta(self) -> str:
+        """Czego się trzymać, gdy to jeszcze nie wszystko: praca na tym, co jest, i ile potrwa reszta."""
+        if not (ile := self.potrwa()):
+            return "Dalszą część doczyta rozmowa_cala z dalej=true."
+        if self.dociagane:
+            return (
+                f"Slack wpuszcza tu Kamila po trochu, więc resztę dociągam w tle: {ile}. Nie czekaj na nią. Pracuj na "
+                "tym, co już jest, a w odpowiedzi powiedz osobie, czego brakuje i ile to potrwa. Gdy bez całości nie da "
+                "się odpowiedzieć, następną część daje rozmowa_cala z dalej=true, a później wszystko naraz ten sam link "
+                "albo okres."
+            )
+        return (
+            f"Slack wpuszcza tu Kamila po trochu: na resztę trzeba czekać {ile}. Pracuj na tym, co już jest, a w "
+            "odpowiedzi powiedz osobie, czego brakuje i ile to potrwa. Dalszą część doczyta rozmowa_cala z dalej=true."
         )
-    return k["id"]
 
 
 def _imiona(client: Any, wiad: list[dict], kamil: str | None) -> dict[str, str]:
@@ -124,10 +315,14 @@ def _imiona(client: Any, wiad: list[dict], kamil: str | None) -> dict[str, str]:
 
 
 def _tekst(zespol: str, m: dict) -> str:
-    t = _ADRES.sub(lambda x: x.group(2) or x.group(1).removeprefix("mailto:").removeprefix("tel:"), m.get("text") or "")
+    t = _ADRES.sub(
+        lambda x: x.group(2) or x.group(1).removeprefix("mailto:").removeprefix("tel:"), slack_szukaj._tresc(m)
+    )
     t = _GRUPA.sub(lambda x: x.group(1) or "", _WOLANIE.sub(r"@\1", t))
     t = html.unescape(slack_wpis.czytelny(f"slack:{zespol}:x", t))
-    nazwy = [n for f in m.get("files") or [] if (n := f.get("name") or f.get("title"))]
+    nazwy = [
+        f"{n} ({f['id']})" if f.get("id") else n for f in m.get("files") or [] if (n := f.get("name") or f.get("title"))
+    ]
     return (t + (f" [pliki: {', '.join(nazwy)}]" if nazwy else "")).strip()
 
 
@@ -161,73 +356,111 @@ def _zloz(client: Any, zespol: str, kanal: str, kim: slack_szukaj.Kim, wiad: lis
     return wynik
 
 
+def _rozmowa(c: Czytanie, opis: str, zespol: str, kim: slack_szukaj.Kim, strefa: str) -> Rozmowa:
+    from openkamil.rutyny.pora import strefa_tz
+
+    tz = strefa_tz(strefa)
+
+    def zloz() -> list[Wiadomosc]:
+        return _zloz(c.client, zespol, c.kanal, kim, c.nowe())
+
+    def dalej(r: Rozmowa) -> None:
+        stale = [u for u in r.uwagi if u not in biezace]
+        c.dalej(CZEKAJ_DALEJ_S)
+        r.dolacz(zloz())
+        r.pliki.update(slack_szukaj.pliki_z(c.wiad))
+        biezace[:] = c.uwagi(tz)
+        r.uwagi = [*stale, *biezace]
+        r.ciag_dalszy = None if c.koniec else dalej
+
+    biezace = c.uwagi(tz)
+    return Rozmowa(
+        opis,
+        zloz(),
+        list(biezace),
+        strefa,
+        ciag_dalszy=None if c.koniec else dalej,
+        pliki=slack_szukaj.pliki_z(c.wiad),
+    )
+
+
 def watek(client: Any, zespol: str, kanal: str, ts: str, kim: slack_szukaj.Kim, strefa: str) -> Rozmowa:
+    c = Czytanie(client, kanal)
+    c.kolejka = [_Krok(ODPOWIEDZI, {"ts": ts}, WATEK)]
     try:
-        wiad, calosc = _Odczyt(client).strony("conversations_replies", STRONY_WATKU, channel=kanal, ts=ts)
-        root = next((m.get("thread_ts") for m in wiad if m.get("thread_ts")), None)
-        if root and root != ts and not any(m.get("ts") == root for m in wiad):  # link do odpowiedzi w wątku
-            wiad, calosc = _Odczyt(client).strony("conversations_replies", STRONY_WATKU, channel=kanal, ts=root)
+        c.czytaj(CZEKAJ_S)
+        root = next((m.get("thread_ts") for m in c.wiad if m.get("thread_ts")), None)
+        if root and root != ts and root not in c.znane:  # link do odpowiedzi w wątku
+            c = Czytanie(client, kanal)
+            c.kolejka = [_Krok(ODPOWIEDZI, {"ts": root}, WATEK)]
+            c.czytaj(CZEKAJ_S)
     except SlackApiError as e:
         raise BladPamieci(slack_szukaj._co_dalej(e, kim, "tego wątku")) from e
-    r = Rozmowa("wątek", _zloz(client, zespol, kanal, kim, wiad), strefa=strefa)
-    if not calosc:
-        r.uwagi.append(f"Wątek jest dłuższy: przeczytałem {len(r.wiadomosci)} wiadomości od początku, reszty nie.")
-    return r
+    _reszta_w_tle(c, root or ts)
+    _bez_niczego(c, "tego wątku")
+    return _rozmowa(c, "wątek", zespol, kim, strefa)
 
 
 def kanal_z_okresu(client: Any, zespol: str, kanal: str, okres: Okres, kim: slack_szukaj.Kim, strefa: str) -> Rozmowa:
     od, do = okres.od.timestamp(), okres.do.timestamp()
-    odczyt, uwagi = _Odczyt(client), []
+    c = _okres(client, kanal, od, do)
     try:
-        wiad, calosc = odczyt.strony(
-            "conversations_history", STRONY_KANALU, channel=kanal, oldest=f"{od:.6f}", latest=f"{do:.6f}"
-        )
+        c.czytaj(CZEKAJ_S)
     except SlackApiError as e:
         raise BladPamieci(slack_szukaj._co_dalej(e, kim, "historii tego kanału")) from e
-    if not calosc and wiad:
-        najstarsza = datetime.fromtimestamp(min(float(m["ts"]) for m in wiad), okres.od.tzinfo)
-        uwagi.append(
-            f"Kanał jest większy niż to, co przeczytałem: mam wiadomości od {najstarsza:%d.%m.%Y %H:%M}, starszych z "
-            "tego okresu nie. Zrób krótszy okres (od, do)."
-        )
-    try:
-        wczesniej, _ = odczyt.strony(
-            "conversations_history",
-            STRONY_WCZESNIEJ,
-            channel=kanal,
-            oldest=f"{(okres.od - WCZESNIEJ).timestamp():.6f}",
-            latest=f"{od:.6f}",
-        )
-    except Exception:
-        log.warning("wątki sprzed okresu w Slacku", exc_info=True)
-        wczesniej = []
-        uwagi.append("Nie sprawdziłem, czy ktoś w tym okresie odpowiadał w starszych wątkach.")
-    zaczete = [m for m in wczesniej if float(m.get("latest_reply") or 0) >= od]
-    watki = [m for m in [*wiad, *zaczete] if int(m.get("reply_count") or 0) > 0]
-    watki.sort(key=lambda m: float(m.get("latest_reply") or m["ts"]), reverse=True)
-    pominiete = max(0, len(watki) - MAX_WATKOW)
-    for nr, m in enumerate(watki[:MAX_WATKOW]):
-        try:
-            odpowiedzi, _ = odczyt.strony("conversations_replies", STRONY_WATKU, channel=kanal, ts=m["ts"])
-        except SlackApiError as e:
-            pominiete += 1
-            if slack_szukaj._kod(e) == "ratelimited":
-                pominiete += min(len(watki), MAX_WATKOW) - nr - 1
-                break
-            continue
-        except Exception:
-            log.warning("wątek w Slacku", exc_info=True)
-            pominiete += 1
-            continue
-        w_okresie = [x for x in odpowiedzi if x.get("ts") and od <= float(x["ts"]) <= do]
-        wiad += w_okresie
-        if w_okresie and m in zaczete:
-            wiad.append(m)  # pierwsza wiadomość wątku mówi, o czym jest rozmowa
-    if pominiete:
-        uwagi.append(
-            f"Nie przeczytałem odpowiedzi w {pominiete} wątkach (ich pierwsze wiadomości mam). Krótszy okres albo link "
-            "do wątku pokaże je w całości."
-        )
+    _reszta_w_tle(c)
+    _bez_niczego(c, "historii tego kanału")
     nazwa = slack_wpis.czytelny(f"slack:{zespol}:x", f"<#{kanal}>")
     opis = f"{nazwa if nazwa.startswith('#') else 'ta rozmowa'}, {okres.opis}"
-    return Rozmowa(opis, _zloz(client, zespol, kanal, kim, wiad), uwagi, strefa)
+    return _rozmowa(c, opis, zespol, kim, strefa)
+
+
+def _okres(client: Any, kanal: str, od: float, do: float, watki: bool = True) -> Czytanie:
+    c = Czytanie(client, kanal, od, do, watki)
+    c.kolejka = [_Krok(HISTORIA, {"oldest": f"{od:.6f}", "latest": f"{do:.6f}"}, OKRES)]
+    if watki:
+        wczesniej = od - WCZESNIEJ.total_seconds()
+        c.kolejka.append(_Krok(HISTORIA, {"oldest": f"{wczesniej:.6f}", "latest": f"{od:.6f}"}, STARSZE))
+    return c
+
+
+def _reszta_w_tle(c: Czytanie, watek: str = "") -> None:
+    """Resztę dociąga praca w tle własnym czytaniem. To, co przyniesie, `Klient` da i temu, i następnym."""
+    if c.koniec or not c.czeka():
+        return
+    if watek:
+        nowe = Czytanie(c.client, c.kanal)
+        nowe.kolejka = [_Krok(ODPOWIEDZI, {"ts": watek}, WATEK)]
+    else:
+        nowe = _okres(c.client, c.kanal, c.od, c.do, c.z_watkami)
+    c.dociagane = slack_w_tle.dociagaj(c.client, (c.kanal, watek, int(c.od // 3600), c.z_watkami), nowe)
+
+
+def dociagnij(client: Any, kanal: str, *, watek: str = "", od: float = 0.0, watki: bool = True) -> str:
+    """Dla narzędzi, które pokazują tylko część: reszta idzie w tle. Zwraca, ile to potrwa. Pusty: tu się nie da."""
+    if not slack_w_tle.mozna(client):
+        return ""
+    if watek:
+        c = Czytanie(client, kanal)
+        c.kolejka = [_Krok(ODPOWIEDZI, {"ts": watek}, WATEK)]
+    else:
+        c = _okres(client, kanal, od, time.time(), watki)
+    try:
+        c.czytaj(0)
+    except SlackApiError:
+        return ""
+    _reszta_w_tle(c, watek)
+    return c.potrwa() if c.dociagane else ""
+
+
+def _bez_niczego(c: Czytanie, co: str) -> None:
+    """Slack od razu poprosił o długą przerwę: nie ma czego pokazać, a „pusta rozmowa” byłaby nieprawdą."""
+    if c.kolejka and not c.wiad and not any(k.zaczety for k in c.kolejka):
+        raise BladPamieci(
+            Brak(
+                f"Slack prosi o przerwę, więc nie przeczytałem teraz {co}. "
+                + ("Czytam to w tle. " if c.dociagane else "")
+                + f"Spróbuj za {max(5, c.czeka())} s",
+                PRZERWA,
+            )
+        )

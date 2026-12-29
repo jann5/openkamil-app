@@ -9,6 +9,7 @@ export const szukaj = {
   slowaStron: {
     zlecenia: 'rozmowy zadania wątki czaty historia',
     zaplanowane: 'stałe zadania stałych zadań rutyny rutyna przypomnienia przypomnienie harmonogram automatyzacje automatyczne codziennie co tydzień',
+    panele: 'panel pulpit liczby wykresy wykres sprzedaż raport statystyki dane dashboard',
     pliki: 'dokumenty załączniki wyniki biblioteka arkusze pdf',
     wiedza: 'pamięć ustalenia umiejętności firma źródła',
   },

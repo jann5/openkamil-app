@@ -58,6 +58,9 @@ export function ustalWybor<M extends ModelWyboru>(
   return { model, wysilek, zalecane: model === domyslny && wysilek === dokladnoscZalecana(domyslny) };
 }
 
+/** Model do zlecenia: tylko wybrany przez człowieka. Bez wyboru null: Kamil bierze zalecany a część, na której utknie, może dać mocniejszemu. */
+export const modelDoZlecenia = (zapis: { model: string | null } | null | undefined, slug: string | null) => (zapis?.model ? slug : null);
+
 export const limitZnany = (limit: number) => limit >= 0;
 
 /** Tekst bez znaczników Markdown, do schowka (np. szkic maila wklejany do poczty). */

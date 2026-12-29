@@ -2,7 +2,8 @@
 
 Kamil pyta w trakcie zadania („czy wrzucić na #premie listę z kwotami?”), osoba klika „Tak, wrzuć pełną listę”, a praca
 wraca do niego jako dalszy ciąg. Kliknąć mogła tylko ona (`pytania.py`), więc to jej decyzja. Obejmuje jedną wysyłkę, w
-miejsce z pytania albo z samego zadania, i tylko dane osób, ofertę, umowę albo obietnicę, o których była mowa: PESEL po pytaniu o premie pokaże kartę.
+miejsce z pytania albo z samego zadania, i tylko dane osób, ofertę, umowę albo zobowiązanie, o których była mowa: PESEL po pytaniu o premie pokaże kartę.
+Gdy pytanie pokazało samą treść, inna treść też pokaże kartę.
 Usuwanie i płatności zawsze mają kartę.
 """
 
@@ -11,7 +12,7 @@ from __future__ import annotations
 import re
 from typing import TYPE_CHECKING
 
-from openkamil import dane_osob, pytania, wlasne_slowa, zgody
+from openkamil import dane_osob, pytania, samo_tak, wlasne_slowa, zgody
 
 if TYPE_CHECKING:
     from openkamil.narzedzia import Praca
@@ -73,10 +74,12 @@ def zgoda(p: Praca, d: zgody.Dzialanie | None) -> str | None:
     for pytanie, odpowiedz, napisane in pytania.z_karty(p.zadanie):
         if not _zgodna(pytanie, odpowiedz, napisane) or not _to_miejsce(d, f"{pytanie}\n{odpowiedz}\n{_zlecenie(p)}"):
             continue
+        if samo_tak.inna_tresc(pytanie, d):
+            continue
         klasy = zgody.klasy_dzialania(d)
         mowa = dane_osob.stanowisko([], [(pytanie, napisane or odpowiedz)])
-        # Oferta, umowa czy obietnica: tylko gdy nazwało je pytanie albo samo zadanie, tak jak dane osób.
-        nazwane = zgody.klasy_tresci(f"{pytanie}\n{odpowiedz}") | set(zakres_wpis.klasy(zrodla_wysylki.zadanie(p)))
+        # Oferta, umowa czy zobowiązanie: tylko gdy nazwało je pytanie albo samo zadanie, tak jak dane osób.
+        nazwane = zgody.klasy_ze_slow(f"{pytanie}\n{odpowiedz}") | set(zakres_wpis.klasy(zrodla_wysylki.zadanie(p)))
         zgodzone = (
             (nazwane - {dane_osob.KLASA})
             | {zgody.INNY_JEZYK}

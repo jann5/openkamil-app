@@ -8,10 +8,11 @@ from __future__ import annotations
 import json
 import math
 import re
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING
 
-from openkamil import nowosci, po_zgodzie, rutyny, zbieranie, zbieranie_slowa
+from openkamil import nowosci, po_zgodzie, rutyny, zbieranie, zbieranie_slowa, zgody
 from openkamil.db.modele import RundaZbierania, Zbieranie
 from openkamil.jezyk_okna import dwa, po_angielsku, polacz, z_przekladem
 from openkamil.pamiec import BladPamieci
@@ -92,12 +93,15 @@ def _kanal(p: Praca, nazwa: str, pyta: str) -> tuple[str, str]:
 
 
 def _osoby(p: Praca, podane: list, pyta: str) -> list[dict]:
-    from openkamil.kanaly import slack_wpis
+    from openkamil.kanaly import slack_dostep, slack_wpis
     from openkamil.kanaly.slack_szukaj import _czlonkowie
     from openkamil.kanaly.zewnetrzne import _z_zespolu
 
     zespol = p.miejsce.zespol
     client, wprost, z_kanalu = _klient(zespol), [], []
+    skad: dict[str, str] = {}  # osoba z kanału albo grupy: człowiek nazwał kanał, a nie ją
+    grupy: dict[str, str] = {}  # osoba → numer grupy: w wiadomości ze Slacka grupa bywa samym numerem
+    maile: dict[str, str] = {}  # osoba podana adresem, który sam zleceniodawca wpisał
     for x in podane:
         x = str(x or "").strip()
         if m := slack_wpis._OSOBA_LINK.match(x):
@@ -110,11 +114,24 @@ def _osoby(p: Praca, podane: list, pyta: str) -> list[dict]:
             if not wszyscy or len(ludzie) > MAX_OSOB * 3:
                 raise BladPamieci(f"na kanale {nazwa} jest za dużo osób. Najwyżej {MAX_OSOB} naraz: podaj je z imienia")
             z_kanalu += sorted(ludzie - {pyta})
+            skad |= dict.fromkeys(ludzie, nazwa)
+        elif g := slack_dostep.grupa(client, x):
+            nazwa, ludzie, numer = g
+            if not _z_zespolu(_konto(client, pyta), zespol):
+                raise BladPamieci(f"kto jest w grupie {nazwa}, widzi zespół, a osoba, która prosi, jest tu gościem")
+            if len(ludzie) > MAX_OSOB * 3:
+                raise BladPamieci(f"w grupie {nazwa} jest za dużo osób. Najwyżej {MAX_OSOB} naraz: podaj je z imienia")
+            z_kanalu += [u for u in ludzie if u != pyta]
+            skad |= dict.fromkeys(ludzie, nazwa)
+            grupy |= dict.fromkeys(ludzie, numer)
         elif x:
             id_ = slack_wpis.osoba_po_imieniu(f"slack:{zespol}:{pyta}", x if x.startswith("@") else f"@{x}")
             if id_ is None:
                 raise BladPamieci(f"osoby: nie wiem, kto to „{x}”. Podaj „@Imię Nazwisko” tak, jak w Slacku")
             wprost.append(id_)
+            m = slack_dostep.MAIL.match(x)
+            if m and any(m.group(1).casefold() in s.casefold() for s in p.slowa):
+                maile[id_] = m.group(1)
     wynik = []
     for id_ in dict.fromkeys([*wprost, *z_kanalu]):
         u = _konto(client, id_)
@@ -123,7 +140,10 @@ def _osoby(p: Praca, podane: list, pyta: str) -> list[dict]:
             if id_ not in wprost:
                 continue
             raise BladPamieci(f"„{imie}” to bot albo wyłączone konto, więc nie odpowie. Usuń tę pozycję z listy")
-        wynik.append({"id": id_, "imie": imie, **({} if _z_zespolu(u, zespol) else {"obcy": True})})
+        kanal = {} if id_ in wprost else {"kanal": skad[id_]}
+        kanal |= {"grupa": grupy[id_]} if kanal and id_ in grupy else {}
+        kanal |= {"mail": maile[id_]} if id_ in maile else {}
+        wynik.append({"id": id_, "imie": imie, **kanal, **({} if _z_zespolu(u, zespol) else {"obcy": True})})
     if not wynik:
         raise BladPamieci("osoby: podaj co najmniej jedną osobę, np. „@Ania Nowak”, albo kanał „#zespol”")
     if len(wynik) > MAX_OSOB:
@@ -208,6 +228,27 @@ def _dokad(p: Praca, dokad: str, pyta: str) -> dict:
     except Exception:  # noqa: BLE001  (nie wiadomo, więc człowiek ma o tym wiedzieć)
         obcy = True
     return {"rozmowa": adres, "watek": m.watek if slowo in TUTAJ else "", "nazwa": nazwa, "obcy": obcy}
+
+
+def _skutek(p: Praca, a: dict) -> zgody.Skutek:
+    """Pytania idą prywatnie do ludzi, a podsumowanie czasem na inny kanał: zlecenie ma nazwać jednych i drugi."""
+    grupy = list(dict.fromkeys(nazwy_osoby(o) for o in a["_osoby"]))
+    s = zgody.do_ludzi(*grupy)
+    cel = a["_cel"]
+    if not cel["rozmowa"] or cel["rozmowa"] == p.miejsce.rozmowa:
+        return s
+    return replace(s, rzecz=(*s.rzecz, _kanalu(cel["nazwa"])))
+
+
+def nazwy_osoby(o: dict) -> tuple[str, ...]:
+    """Czym człowiek mógł nazwać tę osobę: imieniem, adresem albo kanałem lub grupą, z których ją bierzemy."""
+    if k := o.get("kanal"):
+        return (*_kanalu(k), *([o["grupa"]] if o.get("grupa") else []))
+    return (*zgody.imiona(o["imie"]), *([o["mail"]] if o.get("mail") else []))
+
+
+def _kanalu(nazwa: str) -> tuple[str, ...]:
+    return (nazwa, nazwa.lstrip("#@"))
 
 
 # --- karta zgody --------------------------------------------------------------------------------------------------
@@ -354,10 +395,10 @@ def _moje(p: Praca) -> list:
 
 def _wolno_tu(p: Praca, z: Zbieranie) -> bool:
     """Cudze odpowiedzi pokazujemy tylko prywatnie albo na kanale, na który i tak idzie podsumowanie."""
-    from openkamil.rutyny.narzedzia_rutyn import _prywatna
+    from openkamil.rutyny.narzedzia_rutyn import _moja_prywatna
 
     m = p.miejsce
-    return _prywatna(m.kanal, m.rozmowa) or json.loads(z.cel).get("rozmowa") == m.rozmowa
+    return _moja_prywatna(p, m) or json.loads(z.cel).get("rozmowa") == m.rozmowa
 
 
 def _linia(z: Zbieranie, r: RundaZbierania | None, osoby: list) -> str:
@@ -420,19 +461,23 @@ def narzedzia() -> list[Narzedzie]:
             ZBIERZ,
             "Pyta prywatnie kilka osób w Slacku o to samo, zbiera odpowiedzi, przypomina milczącym i oddaje jedno "
             "podsumowanie. Do codziennego statusu zespołu, ankiety, zbierania terminów i akceptacji od kilku osób; raz "
-            "albo na stałe. Najpierw karta zgody z listą osób. Nie pisz do tych osób osobno.",
+            "albo na stałe. Gdy zlecenie nazwało osoby albo kanał, pytania idą od razu. Nie pisz do tych osób osobno.",
             {
-                "osoby": (LISTA_TEKSTOW, True, "„@Imię Nazwisko”, <@U…> albo „#kanał” (wszyscy z kanału); do 30 osób"),
+                "osoby": (
+                    LISTA_TEKSTOW,
+                    True,
+                    "„@Imię Nazwisko”, <@U…>, adres e-mail albo „#kanał” i „@grupa” (wszyscy stamtąd); do 30 osób",
+                ),
                 "pytanie": ("string", True, "pełne pytanie, tak jak ma je zobaczyć osoba, w jej języku"),
                 "opcje": (LISTA_TEKSTOW, False, "gotowe odpowiedzi do kliknięcia, np. Akceptuję / Nie akceptuję"),
-                "kiedy": ("string", False, "„jutro o 9” albo na stałe „w dni robocze o 9”; puste: zaraz po zgodzie"),
+                "kiedy": ("string", False, "„jutro o 9” albo na stałe „w dni robocze o 9”; puste: zaraz"),
                 "do_kiedy": ("string", False, "termin odpowiedzi, np. „do piątku o 15”, „do 12”, „w ciągu 3 godzin”"),
                 "przypomnienia": ("integer", False, "ile razy przypomnieć milczącym, 0 do 3; domyślnie 1"),
                 "dokad": ("string", False, "gdzie podsumowanie: „tutaj” albo „#kanał”; puste: prywatnie do proszącego"),
             },
             wykonaj,
             podglad=podglad,
-            tylko_karta=True,
+            skutek=_skutek,
             wraca=False,
             kanal="slack",
             skrot="Pyta kilka osób w Slacku o to samo i składa jedno podsumowanie (status, ankieta, terminy, akceptacja).",

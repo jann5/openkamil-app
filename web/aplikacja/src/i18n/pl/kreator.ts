@@ -108,6 +108,7 @@ export const kreator = {
     intro: 'Zmienisz to w każdej chwili w ustawieniach.',
     miejsce: 'Miejsce działania',
     komputer: 'Na tym komputerze',
+    mojKomputer: 'Na moim komputerze',
     komputerWAplikacji: 'Za darmo, dane zostają u Was. Kamil pracuje w tej aplikacji, gdy komputer jest włączony.',
     komputerZTelefonu: (systemy: string) =>
       `Kamil pracuje na Twoim komputerze z aplikacją OpenKamil (${systemy}), a telefon łączysz z nim kodem QR.`,

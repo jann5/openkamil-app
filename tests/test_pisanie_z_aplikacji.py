@@ -86,7 +86,7 @@ def test_do_siebie_bez_karty_chyba_ze_chce_zobaczyc(slack):
     assert "bez karty" in napisz(praca("Wyślij mi to na Slacka"), "@mnie")[0]
     assert slack.wpisy == [("U0JANEK01", "Raport gotowy.")]
     p = praca("Wyślij mi to na Slacka, ale najpierw pokaż")
-    assert "czeka na zgodę" in napisz(p, "@mnie", najpierw_pokaz=True)[0] and len(slack.wpisy) == 1
+    assert "czeka na zgodę" in napisz(p, "@mnie", najpierw_pokaz="ale najpierw pokaż")[0] and len(slack.wpisy) == 1
     assert "mnie" not in zgoda.opis(szkice.szkic(p.szkice[0])).komu  # karta mówi, kto to jest, a nie „@mnie”
 
 

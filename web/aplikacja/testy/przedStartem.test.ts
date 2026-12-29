@@ -13,7 +13,7 @@ test('„Kopiuj” daje czysty tekst szkicu, bez gwiazdek i znaczników', () => 
 
 test('odpowiedź Kamila w aplikacji idzie przez TekstKamila, nie jako surowy tekst z gwiazdkami', () => {
   const app = zrodlo('../src/app/Aplikacja.tsx');
-  assert.match(app, /<TekstKamila tekst=\{m\.tekst\} \/>/);
+  assert.match(app, /<TekstKamila tekst=\{projektyZTekstu\(m\.tekst\)\.tekst\} \/>/);
   assert.match(app, /<KopiujOdpowiedz>/);
   // Tekst od modelu nigdy jako HTML.
   assert.doesNotMatch(zrodlo('../src/ui/TekstKamila.tsx'), /dangerouslySetInnerHTML/);

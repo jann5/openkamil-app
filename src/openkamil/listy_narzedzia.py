@@ -10,10 +10,12 @@ from openkamil import (
     karta_slowem,
     listy,
     listy_slowa,
+    odswiezanie_stan,
     pamiec,
     podglad_plikow,
     pytania,
     seria,
+    szablony,
     wspolna_lista,
 )
 from openkamil import pliki as pl
@@ -93,16 +95,17 @@ def _zaloz(p: Praca, a: dict) -> str:
         else:
             podane.wiersze += reczne.wiersze
             podane.bledy += reczne.bledy
-    w, wynik = listy.zaloz(
-        p.gdzie,
-        p.miejsce,
-        a["nazwa"],
-        ks,
-        zakres=zakres,
-        opis=a.get("opis") or "",
-        klucz=a.get("klucz") or [],
-        podane=podane,
-    )
+    with odswiezanie_stan.zapisuje(p):
+        w, wynik = listy.zaloz(
+            p.gdzie,
+            p.miejsce,
+            a["nazwa"],
+            ks,
+            zakres=zakres,
+            opis=a.get("opis") or "",
+            klucz=a.get("klucz") or [],
+            podane=podane,
+        )
     t = f"Lista założona. {w.naglowek()}" + (f" Zapisane: {wynik}." if wynik else "")
     # „Lista premii dla zespołu”: lista o zespole czy dla jego oczu? Rozstrzyga osoba, nie model.
     pyta = a.get("zakres") == "zespol" or any(map(dla_zespolu.niejasne, pamiec._obowiazujace(slowa)))
@@ -113,11 +116,12 @@ def _zaloz(p: Praca, a: dict) -> str:
             " Powiedz osobie, kto ją widzi. Jeśli prosiła o listę wspólną dla zespołu, wywołaj lista_zmien z "
             "dla_zespolu: true: gdy potrzebna jest jej zgoda, dostanie kartę z przyciskiem."
         )
-    return t + _uwagi(uwagi, podane.uwagi if podane else [])
+    return t + _uwagi(uwagi, podane.uwagi if podane else []) + _stan(p, w)
 
 
 def _zapisz(p: Praca, a: dict) -> str:
     w = listy.znajdz(p.gdzie, p.miejsce, a["lista"])
+    szablony.chron(p, w)
     slowa = listy_slowa.slowa(p)
     if a.get("wiersze") or a.get("plik"):  # zanim zaczniemy czytać plik
         listy_slowa.sprawdz(p.gdzie, w, slowa)
@@ -136,11 +140,17 @@ def _zapisz(p: Praca, a: dict) -> str:
         raise BladPamieci("usun: numery wierszy z lista_czytaj, np. [12, 15]")
     if podane is None and not usun:
         raise BladPamieci("podaj wiersze, plik albo usun")
-    co, ile = listy.zapisz(p.gdzie, w, podane, usun, slowa=slowa)
+    with odswiezanie_stan.zapisuje(p):
+        co, ile = listy.zapisz(p.gdzie, w, podane, usun, slowa=slowa)
     return (
         f"„{w.nazwa}”: {co}. Na liście: {listy.ile_wierszy(ile)}.{_kto_widzi(p, w)}{_tablica(w.id)} {_COFANIE}"
         + _uwagi(podane.uwagi if podane else [])
+        + _stan(p, w)
     )
+
+
+def _stan(p: Praca, w: listy.Widok) -> str:
+    return f"\n{t}" if (t := odswiezanie_stan.listy(p, w.id)) else ""
 
 
 def _tablica(lista: int) -> str:
@@ -151,7 +161,7 @@ def _tablica(lista: int) -> str:
 
 
 def _czytaj(p: Praca, a: dict) -> str | tuple[str, bytes, str]:
-    from openkamil.narzedzia import _oddaj
+    from openkamil.narzedzia import GOTOWE, _oddaj
 
     if not (a.get("lista") or "").strip():
         return listy.spis(p.gdzie, p.miejsce)
@@ -166,12 +176,12 @@ def _czytaj(p: Praca, a: dict) -> str | tuple[str, bytes, str]:
         sumy = listy.do_xlsx(cel, w, wynik, [str(s) for s in a.get("sumy") or []])
         _oddaj(p, cel)
         razem = "".join(f", {k}: {pl.liczba(v)}" for k, v in sumy.items())
-        t = f"Gotowe: {cel.name}, {listy.ile_wierszy(len(wynik.wiersze))}{razem}. Plik pójdzie do wątku z odpowiedzią."
+        t = f"Gotowe: {cel.name}, {listy.ile_wierszy(len(wynik.wiersze))}{razem}. {GOTOWE}"
         if wynik.wiecej:
             t += f" Uwaga: plik ma pierwsze {listy.MAX_WIERSZY} wierszy, wynik jest dłuższy."
-        return podglad_plikow.dolacz(t, [cel])
+        return podglad_plikow.dolacz(t + _stan(p, w), [cel])
     if sql:
-        return f"{listy.tekstem(listy.zapytaj(w, sql, wszystkie))}\n\n{_DANE}"
+        return f"{listy.tekstem(listy.zapytaj(w, sql, wszystkie))}\n\n{_DANE}{_stan(p, w)}"
     kolumny = ", ".join(listy._q(k) for k in (listy.NR, *(k.nazwa for k in w.kolumny)))
     ostatnie = listy.zapytaj(
         w,
@@ -185,9 +195,9 @@ def _czytaj(p: Praca, a: dict) -> str | tuple[str, bytes, str]:
             "narzedzia_wywolaj). Tylko część albo starszą zmianę odwrócisz przez lista_zapisz: wpisz poprzednie wartości."
         )
     if not ostatnie.wiersze:
-        return f"{w.naglowek()}\nLista jest pusta.{zmiany}"
+        return f"{w.naglowek()}\nLista jest pusta.{zmiany}{_stan(p, w)}"
     ktore = "Ostatnie" if w.wierszy > len(ostatnie.wiersze) else "Wszystkie"
-    return f"{w.naglowek()}\n{ktore} wiersze:\n{listy.tekstem(ostatnie)}{zmiany}\n\n{_DANE}"
+    return f"{w.naglowek()}\n{ktore} wiersze:\n{listy.tekstem(ostatnie)}{zmiany}\n\n{_DANE}{_stan(p, w)}"
 
 
 def _kto_widzi(p: Praca, w: listy.Widok) -> str:
@@ -211,7 +221,7 @@ def _wolno_zespolowi(p: Praca, nazwa: str, rzecz: str = dla_zespolu.NOWA) -> boo
 
 def _kliknela(p: Praca, nazwa: str) -> bool:
     """Osoba kliknęła na karcie pytań, że tę listę ma widzieć zespół. Bez jej słów w zleceniu to nie jej kliknięcie."""
-    klik = pytania.wybrane(p.zadanie or "") if p.slowa else ()
+    klik = pytania.klikniete(p.zadanie or "") if p.slowa else ()
     if not klik:
         return False
     wiersze = p.zadanie.split(pytania.ZLECENIE, 1)[0].split("\n")
@@ -221,6 +231,7 @@ def _kliknela(p: Praca, nazwa: str) -> bool:
 
 def _zmien(p: Praca, a: dict) -> str:
     w = listy.znajdz(p.gdzie, p.miejsce, a["lista"])
+    szablony.chron(p, w)
     if a.get("usun_liste"):
         listy.usun(p.gdzie, w)
         _tablica(w.id)
@@ -260,9 +271,12 @@ def _cofnij(p: Praca, a: dict) -> str:
             w = listy.znajdz(p.gdzie, p.miejsce, a["lista"], usuniete=True)
         except BladPamieci:
             raise e from None
-    co = listy.cofnij(p.gdzie, w)
+    tylko_ta = bool(a.get("tylko_ta"))
+    szablony.chron(p, *([w] if tylko_ta else listy.razem_z(w)))
+    co, wrocily = listy.cofnij_razem(p.gdzie, w, p.miejsce, tylko_ta=tylko_ta)
     teraz = next((x for x in listy.moje(p.gdzie, p.miejsce) if x.id == w.id), None)
-    _tablica(w.id)
+    for x in wrocily:
+        _tablica(x)
     return f"Cofnięte: {co}." + (f" Teraz {teraz.naglowek()}" if teraz else " Tej listy już tu nie widać.")
 
 
@@ -341,7 +355,7 @@ def narzedzia() -> list[Narzedzie]:
                     "'tak' i 'nie'. Są też _wiersz, _dodano, _zmieniono, _kto. Inną listę dołączysz pod jej nazwą w "
                     "cudzysłowie",
                 ),
-                "plik": ("string", False, "nazwa pliku: wynik idzie do wątku jako Excel"),
+                "plik": ("string", False, "nazwa pliku: wynik powstaje jako Excel"),
                 "sumy": (_TEKSTY, False, "kolumny z wierszem Razem w pliku"),
             },
             _czytaj,
@@ -376,8 +390,12 @@ def narzedzia() -> list[Narzedzie]:
         Narzedzie(
             "lista_cofnij",
             "Cofnij ostatnią zmianę listy, którą prowadzisz: dopisane, poprawione albo usunięte wiersze, kolumny, także "
-            "usunięcie całej listy. Kolejne wywołanie cofa wcześniejszą zmianę.",
-            {"lista": ("string", True, "nazwa listy")},
+            "usunięcie całej listy. Kolejne wywołanie cofa wcześniejszą zmianę. Zmiana kilku list naraz (dane_zmien) "
+            "wraca na wszystkich.",
+            {
+                "lista": ("string", True, "nazwa listy"),
+                "tylko_ta": ("boolean", False, "true: ze zmiany kilku list naraz cofnij samą tę listę"),
+            },
             _cofnij,
             w_katalogu=True,
             pliki=True,

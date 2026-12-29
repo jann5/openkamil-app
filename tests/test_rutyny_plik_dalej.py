@@ -41,6 +41,7 @@ def prowadzi(kamil):  # noqa: F811
         plik = p.katalog_wynikow() / NAZWA
         plik.write_text("".join(dawne.values()) + f"wiersz {len(kamil.zastane)}\n")
         p.pliki.append(plik)
+        p.wybor.wskaz(plik, "zestawienie")
         return "Dopisane."
 
     kamil.praca = praca
@@ -57,8 +58,12 @@ def test_plik_rosnie_z_kazdym_uruchomieniem(prowadzi):
     for n in range(3):
         dzien(prowadzi, n)
     assert prowadzi.zastane == [{}, {NAZWA: "wiersz 1\n"}, {NAZWA: "wiersz 1\nwiersz 2\n"}]
-    assert "Gotowe pliki" not in prowadzi.polecenia[0]
-    assert f"które od Ciebie wyszły: {NAZWA}." in prowadzi.polecenia[1] and "od Kamil" in prowadzi.polecenia[1]
+    assert "Twoje pliki z" not in prowadzi.polecenia[0]
+    assert (
+        "Twoje pliki z" in prowadzi.polecenia[1]
+        and NAZWA in prowadzi.polecenia[1]
+        and "od Kamil" in prowadzi.polecenia[1]
+    )
 
 
 def test_praca_na_pliku_nie_zmienia_tego_ktory_osoba_juz_dostala(prowadzi):
@@ -174,6 +179,52 @@ def test_okno_wlasciciela_nie_pokazuje_plikow_z_zadania_innej_osoby(prowadzi, mo
     assert next(w for w in rutyny.lista("slack:T1:U_ANIA") if w["id"] == id_)["ostatnie_pliki"]  # ona swoje widzi
     monkeypatch.setattr(zespol.Zespol, "wlasciciel", lambda *_: "U_ANIA")
     assert [p.nazwa for p in rutyny_api._jedna(id_).ostatnie_pliki] == [NAZWA]
+
+
+@pytest.fixture
+def doszly(kamil, monkeypatch):  # noqa: F811
+    """Nazwy plików, które stałe zadanie wysłało do rozmowy, po kolei z każdego uruchomienia."""
+    wyslane: list[list[str]] = []
+    monkeypatch.setattr(
+        kamil.kanal, "wyslij_pliki", lambda m, pliki, *a, **k: wyslane.append([f.name for f in pliki]), raising=False
+    )
+    return wyslane
+
+
+def _raport(wskazuje: bool):
+    def praca(p, prompt):
+        if "Powstały pliki, których jeszcze nie ma w odpowiedzi" in prompt:
+            _, blad = narzedzia.wywolaj(p, "plik_wyslij", {"pliki": ["raport.csv"] if wskazuje else [], "powod": "x"})
+            assert not blad
+            return "<bez_zmian/>"
+        for nazwa in ("raport.csv", "surowe.json"):
+            f = p.katalog_wynikow() / nazwa
+            f.write_text(f"te same dane w {nazwa}")
+            narzedzia._oddaj(p, f)
+        return "Raport gotowy."
+
+    return praca
+
+
+def test_plik_ktory_jest_wynikiem_zadania_przychodzi_za_kazdym_razem(kamil, doszly):  # noqa: F811
+    zaloz()
+    kamil.gra(_raport(True))
+    for n in range(3):
+        dzien(kamil, n)
+    assert doszly == [["raport.csv"]] * 3  # także bez zmian: każde uruchomienie oddaje swój wynik
+    assert kamil.kanal.w_rozmowie("D1") == ["Raport gotowy."] * 3
+
+
+def test_roboczy_plik_zadania_nie_przychodzi_a_nastepne_uruchomienie_go_ma(kamil, doszly):  # noqa: F811
+    id_ = zaloz()
+    kamil.gra(_raport(False))
+    dzien(kamil)
+    assert doszly == [] and kamil.kanal.w_rozmowie("D1") == ["Raport gotowy."]
+    assert sorted(f.name for f in przebieg.ostatnie_pliki(id_)) == ["raport.csv", "surowe.json"]
+    zastane = []
+    kamil.gra(lambda p, _: zastane.extend(sorted(f.name for f in p.dawne.iterdir())) or "Ok.")
+    dzien(kamil, 1)
+    assert zastane == ["raport.csv", "surowe.json"]
 
 
 def _plik(nazwa: str):

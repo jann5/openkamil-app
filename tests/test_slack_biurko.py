@@ -21,6 +21,7 @@ from openkamil import (
     config,
     pytania,
     rutyny,
+    spotkania_okno,
     szkice,
     uwaga,
     zadania_start,
@@ -33,7 +34,7 @@ from openkamil.bot import utworz_bota
 from openkamil.db import sesja
 from openkamil.db.modele import Meta, OdpowiedzZbierania, RundaZbierania, Zbieranie, ZdarzenieRozmowy, ZlecenieWKolejce
 from openkamil.kanaly import slack as kanal_slacka
-from openkamil.kanaly import slack_biurko, slack_wpis, slack_zbieranie
+from openkamil.kanaly import slack_biurko, slack_odebrane, slack_wpis, slack_zbieranie
 from openkamil.pliki_oddane import oddane
 from openkamil.rozmowa.model import Miejsce, Zlecenie
 from openkamil.rutyny import slack_rutyn
@@ -215,6 +216,27 @@ def test_zakladka_wiadomosci_dalej_wita_i_nie_rusza_biurka(bot):
     assert bot.widoki() == [] and len(bot.wywolania("chat.postMessage")) == 1
 
 
+@pytest.mark.parametrize("typ", ["channel_left", "group_left"])
+def test_wlasna_aplikacja_slacka_przyjmuje_wyjscie_z_kanalu(bot, monkeypatch, typ):
+    """Nieobsłużone zdarzenie Bolt zostawia bez potwierdzenia, więc Slack wysyłałby je w kółko."""
+    wyszedl, odebrane = [], threading.Event()
+
+    def zapisz(zespol, event, bot=""):
+        wyszedl.append((zespol, event["type"]))
+        odebrane.set()
+
+    monkeypatch.setattr(slack_odebrane, "wyszedl", zapisz)
+    body = {
+        "type": "event_callback",
+        "team_id": ZESPOL,
+        "event_id": "Ev1",
+        "event": {"type": typ, "channel": "C0FIRMA"},
+    }
+    r = bot.app.dispatch(BoltRequest(body=json.dumps(body), headers={"content-type": ["application/json"]}))
+    assert r.status == 200, r.body
+    assert odebrane.wait(5) and wyszedl == [(ZESPOL, typ)]  # Bolt robi to w osobnym wątku
+
+
 def test_slack_bez_zakladki_glownej_milknie_a_reszta_dziala(bot):
     bot.atrapa.bledy["views.publish"] = "not_enabled"
     bot.otworz()
@@ -369,6 +391,16 @@ def test_praca_z_zatrzymaj_i_kolejka(bot):
     assert {(kanal_slacka.AKCJA_ZATRZYMAJ, str(x)) for x in (a, b)} <= set(guziki(w))
     bot.klik(kanal_slacka.AKCJA_ZATRZYMAJ, b)
     assert stan(b) == "zatrzymane" and "Napisz ofertę" not in napis(bot.widok()[2:])
+
+
+def test_kanal_zostaje_klikalny_a_nazwa_narzedzia_znika(bot):
+    tytul = "Wyślij na kanał <#C0123ABCD> (slack_napisz) plan"
+    for i, st in enumerate(("pracuje", "przerwane", "gotowe")):
+        zlecenie(tytul, st, watek=f"5.{i + 1}")
+    stale(nazwa=tytul)
+    bot.otworz()
+    t = napis(bot.widok())
+    assert t.count("Wyślij na kanał <#C0123ABCD> plan") == 4 and "slack_napisz" not in t
 
 
 def test_przerwane_wraca_do_pracy_z_biurka(bot):
@@ -551,8 +583,9 @@ def test_osoba_spoza_konta_nie_dostaje_zadan_z_poczty_i_aplikacji_wlasciciela(bo
     linear = {"nazwa": "Linear", "katalog": "linear", "polaczona": True, "wygaslo": False}
     monkeypatch.setattr(konta, "lista", lambda *_a: ["konto"])
     monkeypatch.setattr(slack_aplikacji, "widoczne", lambda kto: [linear])
+    monkeypatch.setattr(spotkania_okno, "dostepne", lambda: True)
     ania, bartek = (biurko.kto("slack", ZESPOL, o) for o in (ANIA, BARTEK))
-    assert [z.id for z in biurko_start.zadania(ania, False)][:3] == ["przeglad", "ominelo", "zadania"]
+    assert [z.id for z in biurko_start.zadania(ania, False)][:4] == ["przeglad", "ominelo", "spotkanie", "zadania"]
     assert [z.id for z in biurko_start.zadania(bartek, False)] == [
         "ominelo",
         *zadania_start.ZAWSZE,

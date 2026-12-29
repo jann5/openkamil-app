@@ -8,23 +8,27 @@ postanowiono. Dotyczy każdej karty, nie tylko pytania o listę.
   pasować tylko do jednej („tylko ja” przy karcie listy i karcie wpisu).
 - Wszystko, co wymaga zrozumienia („zostawmy to dla mnie”), rozstrzyga Kamil: dostaje czekające karty z tej rozmowy i
   sposób na ich zamknięcie. Niejasna odpowiedź zostawia kartę otwartą. Gdy Kamil potwierdził odmowę, a karty nie zamknął,
-  zamyka ją program po jego odpowiedzi (`po_odpowiedzi`), żeby człowiek nie widział dwóch różnych prawd.
+  zamyka ją program po jego odpowiedzi (`po_odpowiedzi`), żeby człowiek nie widział dwóch różnych prawd. Robi to tylko
+  z kartą sprawy, w której padły te słowa (`_tej_sprawy`), i zawsze mówi, którą zamknął. Karta z innego wątku i z innego
+  zadania czeka dalej, choćby model wskazał także ją.
 - Zgoda słowem działa tylko tam, gdzie działała: tu niczego się nie zatwierdza (`narzedzia._szkice_zatwierdz`). Gdy
   jednak rzecz z karty jest już zrobiona na słowa osoby, karta pokazuje wynik (`juz_zrobione`).
-- Odpowiedź na kartę z pytaniami (`pytania.py`) napisana obok wątku, razem z inną sprawą, trafia na kartę narzędziem
-  `pytania_odpowiedz`: osoba nie pisze jej drugi raz. Karta pytań niczego nie zatwierdza."""
+- Wiadomość napisana poza wątkiem karty z pytaniami (`pytania.py`) jest zawsze osobnym zleceniem. Kamil dostaje przy niej
+  listę pytań, które czekają na tę osobę (`lista_pytan`), i gdy to odpowiedź, wskazuje, na które (`pytania_odpowiedz`).
+  Na kartę idą tylko te słowa, a w tym zleceniu przestają się liczyć. Karta pytań niczego nie zatwierdza."""
 
 from __future__ import annotations
 
 import json
 import logging
 import re
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from typing import TYPE_CHECKING
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from openkamil import cofniecie_o_czym as o_czym
 from openkamil import (
     czekajace_karty,
     dwa_teksty,
@@ -37,12 +41,16 @@ from openkamil import (
     szkice,
     wlasne_slowa,
     zastapione,
+    zgoda,
+    zgoda_nie_pytaj,
+    zgoda_o_czym,
 )
 from openkamil.db import sesja
 from openkamil.db.modele import ZlecenieWKolejce
 
 if TYPE_CHECKING:
     from openkamil.narzedzia import Praca
+    from openkamil.rozmowa.model import Miejsce
     from openkamil.szkice import WidokSzkicu
 
 log = logging.getLogger(__name__)
@@ -56,6 +64,10 @@ _PRZYCISK = set("odrzuc odrzucam anuluj reject decline cancel".split())
 _TYLKO_JA = set("tylko wylacznie ja mnie dla only just me for private prywatna prywatne prywatnie zostaje keep".split())
 _KAZDA = _PRZYCISK | set("nie no nope nah thanks dziekuje dzieki prosze please to it".split())
 _OBOK = set("to it this prosze please dzieki thanks kamil karte the card".split())
+_NA_KAZDEJ = set(  # słowa z budowy karty, nie z jej sprawy
+    "karta karte karty kartach card cards kanal kanale kanalu channel slack slacku teams bez pytania zadanie zadania "
+    "zadaniu task tasks zgoda zgody zgode tresc dzialac dziala codziennie codzienny daily teraz".split()
+)
 
 
 def na_start(p: Praca) -> str:
@@ -120,6 +132,8 @@ def _pod_ostatnia(p: Praca, karty: list[WidokSzkicu]) -> list[WidokSzkicu]:
     m, moje = p.miejsce, _nr(p.zlecenie)
     if m is None or moje is None:
         return []
+    if not _nowy_watek(p):  # „nie” w wątku innej sprawy mówi o tamtej sprawie
+        karty = [sz for sz in karty if _w_tym_watku(p, sz)]
     z = ZlecenieWKolejce
     with sesja() as s:
         numery = {sz.id: _powstala_w(s, p, sz) for sz in karty}
@@ -127,9 +141,58 @@ def _pod_ostatnia(p: Praca, karty: list[WidokSzkicu]) -> list[WidokSzkicu]:
             return []
         ostatnia = [sz for sz in karty if numery[sz.id] == ostatnie]
         q = select(z.id).where(z.id > ostatnie, z.id < moje, z.kanal == m.kanal, z.rozmowa == m.rozmowa)
-        if all((sz.watek or "") == (m.watek or "") for sz in ostatnia):  # odpowiedź w wątku karty
+        if all(_w_tym_watku(p, sz) for sz in ostatnia):  # odpowiedź w wątku karty
             q = q.where(z.watek == m.watek)
         return [] if s.scalars(q.limit(1)).first() is not None else ostatnia
+
+
+def _w_tym_watku(p: Praca, sz: WidokSzkicu) -> bool:
+    """Karta stoi w wątku tej wiadomości. Karta stałego zadania nie ma własnego wątku: odpowiedź pod nią go zaczyna."""
+    if (m := p.miejsce) is None:
+        return zastapione._w_tej_rozmowie(p, sz)
+    if (sz.watek or "") == (m.watek or ""):
+        return True
+    gdzie = zgoda.karta(sz.id)
+    return bool(m.watek) and gdzie == (m.rozmowa, m.watek)
+
+
+def _nowy_watek(p: Praca) -> bool:
+    """Wiadomość napisana wprost w rozmowie prywatnej, nie w wątku jakiejś sprawy."""
+    if (nr := _nr(p.zlecenie)) is None:
+        return False
+    with sesja() as s:
+        z = s.get(ZlecenieWKolejce, nr)
+        return z is not None and (not z.watek or z.watek == z.wiadomosc)
+
+
+def _nazwana(tekst: str, sz: WidokSzkicu) -> bool:
+    """Czy wiadomość nazywa to, o czym jest karta („parking”), a nie tylko „wpis” albo „kanał”."""
+    zwykle = zgoda_o_czym._PUSTE | zgoda_nie_pytaj._NIEGROZNE | _NA_KAZDEJ
+    slowa = [x for x in o_czym.slowa(tekst) if len(x) > 3 and x not in zwykle and not o_czym._WYSYLKI.match(x)]
+    karta = " ".join(o_czym.slowa(f"{sz.tytul} {sz.podglad} {sz.odmowa or ''}"))
+    return any(o_czym.pasuje((x,), karta) for x in slowa)
+
+
+def _tej_sprawy(p: Praca, karty: list[WidokSzkicu]) -> list[WidokSzkicu]:
+    """Karty, które program może zamknąć po tej wiadomości: z jej wątku i pod ostatnią odpowiedzią Kamila albo nazwane.
+    O innych kartach decyduje klik albo osobne słowa człowieka."""
+    w_watku = [sz for sz in karty if _w_tym_watku(p, sz)]
+    if not w_watku:
+        return []
+    if p.miejsce is None:  # okno aplikacji: rozmowa jest wątkiem, a jej zlecenia nie mają kolejnych numerów
+        ostatnia = powtorki.numer(max(w_watku, key=lambda sz: (sz.utworzono, sz.id)))
+        pod = {sz.id for sz in w_watku if powtorki.numer(sz) == ostatnia}
+    else:
+        pod = {sz.id for sz in _pod_ostatnia(p, w_watku)}
+    return [sz for sz in w_watku if sz.id in pod or _nazwana(p.slowa[0], sz)]
+
+
+def _obok(p: Praca, karty: list[WidokSzkicu]) -> list[WidokSzkicu]:
+    """Karty spoza wątku, o których mogła mówić wiadomość napisana wprost w rozmowie: ostatnia albo nazwana."""
+    if not _nowy_watek(p):
+        return []
+    pod = {sz.id for sz in _pod_ostatnia(p, karty)}
+    return [sz for sz in karty if sz.id in pod or _nazwana(p.slowa[0], sz)]
 
 
 def _nowa_wiadomosc(p: Praca) -> bool:
@@ -200,6 +263,7 @@ def _czekaja(karty: list[WidokSzkicu]) -> str:
 
 # --- odmowa, którą Kamil potwierdził, a karty nie zamknął ------------------------------------------------------------
 MAX_TEKST = 4000
+MAX_ZDAN = 3
 _MOZE_ODMOWA = re.compile(
     r"\b(?:nie|nikomu|tylko|jednak|zostaw\w*|odpu[sś][cć]\w*|odrzu\w*|anuluj\w*|rezygn\w*|wycofa\w*|bez|prywatn\w*|no|not|"
     r"nobody|never|only|just|don.?t|keep|leave|skip|cancel\w*|reject\w*|decline\w*|drop|forget|private\w*|without)\b",
@@ -211,7 +275,8 @@ ROZSTRZYGA = (
     "Podaj numery kart, których człowiek tą wiadomością wyraźnie nie chce, a pracownik w odpowiedzi to potwierdził "
     "(np. że czegoś nie wyśle albo że coś zostaje tak, jak jest). Gdy słowa dotyczą jednej karty, podaj tylko ją.\n"
     "Napisz NIC, gdy wiadomość jest o czymś innym, jest niejasna, zgadza się na kartę albo chce ją tylko zmienić, a także "
-    "gdy pracownik dopiero pyta, o co chodzi, albo pisze, że karta dalej czeka.\n"
+    "gdy pracownik dopiero pyta, o co chodzi, albo pisze, że karta dalej czeka. „Bez pytania” i „nie pytaj mnie” to "
+    "zgoda, a nie odmowa.\n"
     "Odpowiedz samymi numerami po przecinku albo słowem NIC."
 )
 
@@ -222,18 +287,33 @@ DALEJ_CZEKA = (
 )
 
 
+ZAMKNIETA = (
+    "Karta „{co}” jest zamknięta: nic z niej nie zostało zrobione.",
+    "The card “{co}” is closed: nothing from it was done.",
+)
+
+
+def _moze_odmowa(tekst: str) -> bool:
+    """„Publikuj go bez pytania” to zgoda, więc „bez” z takich słów nie znaczy, że osoba czegoś nie chce."""
+    return bool(_MOZE_ODMOWA.search(zgoda_nie_pytaj.bez_slow_zgody(tekst)))
+
+
 def po_odpowiedzi(p: Praca | None, odpowiedz: str, pytaj: Callable[[str, str], str]) -> str:
-    """Zamyka karty, których osoba nie chce i co Kamil jej potwierdził („lista zostaje tylko dla Ciebie”), choć sam ich nie
-    zamknął: inaczej karta dalej prosi o klik, a on mówi, że sprawa jest załatwiona. Słowa są tylko powodem, żeby
-    zapytać tani model (`pytaj`). Bez jego odpowiedzi karta czeka dalej, a człowiek dostaje o tym zdanie (wynik).
-    Niczego się tu nie zatwierdza."""
-    if p is None or p.pomocnik or not p.slowa or not _MOZE_ODMOWA.search(p.slowa[0]):
+    """Zamyka karty tej sprawy, których osoba nie chce i co Kamil jej potwierdził („lista zostaje tylko dla Ciebie”), choć
+    sam ich nie zamknął: inaczej karta dalej prosi o klik, a on mówi, że sprawa jest załatwiona. Słowa są tylko powodem,
+    żeby zapytać tani model (`pytaj`), a które karty wchodzą w grę, wie program (`_tej_sprawy`). Wynik to zdania dla
+    człowieka: co zostało zamknięte albo że karta czeka dalej. Niczego się tu nie zatwierdza."""
+    if p is None or p.pomocnik or not p.slowa or not _moze_odmowa(p.slowa[0]):
         return ""
     karty: dict[int, WidokSzkicu] = {}
     try:
         if pytania.wybrane(p.zadanie or "") or not _nowa_wiadomosc(p):
             return ""
-        karty = {sz.id: sz for sz in zastapione.wczesniejsze(p) if _starsza(p, sz)}
+        dawne = [sz for sz in zastapione.wczesniejsze(p) if _starsza(p, sz)]
+        moje = {sz.id for sz in _tej_sprawy(p, dawne)}
+        # Nowa wiadomość obok wątku karty niczego sama nie zamyka, ale gdy mówi o tej karcie, osoba ma wiedzieć, że ona czeka.
+        obok = {sz.id for sz in _obok(p, dawne)} - moje
+        karty = {sz.id: sz for sz in dawne if sz.id in moje | obok}
         if not karty:
             return ""
         spis = "\n".join(
@@ -248,67 +328,142 @@ def po_odpowiedzi(p: Praca | None, odpowiedz: str, pytaj: Callable[[str, str], s
         if re.match(r"\W*nic\b", werdykt or "", re.I):
             return ""
         if re.fullmatch(r"\W*\d+(?:\D{1,5}\d+)*\W*", werdykt or "") is None:
-            return _dalej_czeka(p, karty)
+            return _o_kartach(p, DALEJ_CZEKA, karty.values())
         wskazane = [n for n in dict.fromkeys(map(int, re.findall(r"\d+", werdykt))) if n in karty]
         if not wskazane:
-            return _dalej_czeka(p, karty)
-        zamkniete = [n for n in wskazane if szkice.odmow_slowem(n, p.zlecajacy)]
+            return _o_kartach(p, DALEJ_CZEKA, karty.values())
+        zamkniete = [n for n in wskazane if n in moje and szkice.odmow_slowem(n, p.zlecajacy)]
         if zamkniete:
             czekajace_karty._odswiez(zamkniete, p.zlecajacy, w_tle=True)
-        return ""
+        nowe = [karty[n] for n in zamkniete if " ".join(karty[n].tytul.split()) not in " ".join(odpowiedz.split())]
+        czekaja = [karty[n] for n in wskazane if n in obok]
+        return "\n".join(x for x in (_o_kartach(p, ZAMKNIETA, nowe), _o_kartach(p, DALEJ_CZEKA, czekaja)) if x)
     except Exception:  # noqa: BLE001  (karta dalej czeka i można ją kliknąć; odpowiedź i tak idzie do człowieka)
         log.warning("nie sprawdzono kart po odpowiedzi Kamila", exc_info=True)
-        return _dalej_czeka(p, karty)
+        return _o_kartach(p, DALEJ_CZEKA, karty.values())
 
 
-def _dalej_czeka(p: Praca, karty: dict[int, WidokSzkicu]) -> str:
-    """Zdanie, gdy nie wiadomo, czy odmowa dotyczyła karty: Kamil mógł napisać, że sprawa jest zamknięta."""
-    return "\n".join(DALEJ_CZEKA[p.en].format(co=" ".join(sz.tytul.split())) for sz in list(karty.values())[-3:])
+def _o_kartach(p: Praca, zdanie: tuple[str, str], karty: Iterable[WidokSzkicu]) -> str:
+    """Kamil mógł napisać, że sprawa jest zamknięta, albo przemilczeć kartę, która właśnie straciła przyciski."""
+    return "\n".join(zdanie[p.en].format(co=" ".join(sz.tytul.split())) for sz in list(karty)[-MAX_ZDAN:])
 
 
 # --- odpowiedź na pytanie napisana poza jego wątkiem ------------------------------------------------------------------
 ODPOWIEDZ = "pytania_odpowiedz"
+ZADNE = "zadne"
 ODPOWIEDZ_POZA = (
     "żadne pytanie do tej osoby nie czeka teraz w innym wątku tej rozmowy (mogła już na nie odpowiedzieć). Zrób to, o co "
     "prosi w tej wiadomości"
 )
+LISTA_PYTAN = (
+    "\n\n(Informacja od programu: na tę osobę czekają w innych wątkach tej rozmowy pytania od Ciebie.\n{lista}\n"
+    "Ta wiadomość przyszła poza tamtymi wątkami, więc nie wiadomo, czy ma z nimi coś wspólnego. Wiadomość, która sama "
+    "mówi, co zrobić albo o co chodzi, to osobna sprawa, także gdy jest podobna do tamtego zadania albo coś w niej "
+    "pasuje do pytania: zrób ją i o tamtych pytaniach nie wspominaj, dalej czekają. Gdy wiadomość albo jej część ma sens "
+    "dopiero jako odpowiedź na jedno z tych pytań, wywołaj od razu {narzedzie} z jego id i tymi słowami, i nie proś o "
+    "powtórzenie. Gdy nie wiadomo, czy to odpowiedź albo na które z pytań, zapytaj jednym zdaniem. Pliku stąd na tamtą "
+    "kartę nie przeniesiesz: gdy odpowiedzią jest plik, poproś o wysłanie go w tamtym wątku.)"
+)
+
+
+# Wątek, w którym Kamil dostał listę i mógł dopytać („to odpowiedź na tamto?”): następna wiadomość tam też może
+# odpowiadać. Żyje w pamięci programu; po restarcie Kamil poprosi o odpowiedź w wątku pytania.
+_dopytane: dict[Miejsce, tuple[str, ...]] = {}
+MAX_DOPYTANYCH = 500
 
 
 def ma_pytanie_obok(p: Praca) -> bool:
-    """Nowa wiadomość prywatna, a w innym wątku tej rozmowy czeka na jej autora pytanie. W wątku z własną historią słowa
-    należą do tamtej sprawy, a stałe zadanie, pomocnik i praca po karcie nie mają nowych słów osoby."""
-    return bool(
-        p.gdzie.prywatna
-        and p.miejsce is not None
-        and p.rutyna is None
-        and not p.pomocnik
-        and not p.wczesniejsze
-        and p.slowa
-        and p.slowa[0].strip()
-        and not pytania.wybrane(p.zadanie or "")
-        and pytania.czeka_w_rozmowie(p.miejsce, p.zlecajacy)
-    )
+    return bool(_pytania_obok(p))
+
+
+def _pytania_obok(p: Praca) -> tuple[pytania.Ankieta, ...]:
+    return tuple(pytania.czekajace(p.pytania_obok))
+
+
+def lista_pytan(p: Praca, w_watku: bool = False) -> str:
+    """Do wiadomości dla Kamila: na które pytania z innych wątków ta wiadomość może odpowiadać. Program tego nie
+    rozstrzyga. `w_watku`: rozmowa w tym wątku już trwała, więc słowa należą do niej. Zostają karty bez
+    własnego wątku i te, o które Kamil mógł tu przed chwilą dopytać. Stałe zadanie, pomocnik i praca po karcie nie mają
+    nowych słów osoby."""
+    if (
+        p.miejsce is None
+        or p.rutyna is not None
+        or p.pomocnik
+        or not (p.slowa and p.slowa[0].strip())
+        or (p.zadanie or "").startswith(pytania.NAGLOWEK)
+    ):
+        return ""
+    w_watku = w_watku or bool(p.wczesniejsze)
+    dopytane = _dopytane.pop(p.miejsce, ())
+    czekaja = pytania.czekaja_w_rozmowie(p.miejsce, p.zlecajacy)
+    if w_watku:
+        czekaja = tuple(a for a in czekaja if a.id in dopytane or (a.miejsce is not None and not a.miejsce.watek))
+    if not czekaja:
+        return ""
+    p.pytania_obok = tuple(a.id for a in czekaja)
+    p.obok_z_watku = not w_watku or bool(dopytane)
+    if not w_watku:
+        while len(_dopytane) >= MAX_DOPYTANYCH:
+            _dopytane.pop(next(iter(_dopytane)), None)
+        _dopytane[p.miejsce] = p.pytania_obok
+    return LISTA_PYTAN.format(lista=_wiersze(czekaja), narzedzie=ODPOWIEDZ)
+
+
+def _wiersze(czekaja: Iterable[pytania.Ankieta]) -> str:
+    return "\n".join(f"- id {a.id}: {pytania.opis(a)}" for a in czekaja)
+
+
+def _slowa_wiadomosci(p: Praca) -> tuple[str, ...]:
+    """Własne słowa osoby, z których wolno wziąć odpowiedź: z tej wiadomości (z dopiskami), a gdy Kamil tu dopytywał,
+    także te wcześniejsze z tego wątku. Razem z tymi, które poszły już na inną kartę."""
+    return tuple(t for t in (*(p.slowa if p.obok_z_watku else p.slowa[:1]), *p.na_karty) if t.strip())
 
 
 def odpowiedz_na_pytanie(p: Praca, a: dict) -> str:
-    """Słowa osoby idą na kartę tak, jakby napisała je w wątku pytania, i tamto zadanie rusza dalej."""
+    """Słowa osoby idą na wskazaną kartę tak, jakby napisała je w wątku pytania, i tamto zadanie rusza dalej."""
+    ktore = str(a.get("pytanie") or "").strip().casefold()
+    if ktore in (ZADNE, "żadne", "none"):
+        if p.miejsce is not None:
+            _dopytane.pop(p.miejsce, None)
+        return "Dobrze, pytania dalej czekają. Zrób to, o co prosi ta wiadomość, i o nich nie wspominaj."
+    czekaja = {x.id: x for x in _pytania_obok(p)}
+    if not czekaja:
+        raise pamiec.BladPamieci(ODPOWIEDZ_POZA)
+    karta = czekaja.get(ktore)
+    if karta is None:
+        raise pamiec.BladPamieci(
+            f"nie ma czekającego pytania o tym id. Teraz czekają:\n{_wiersze(czekaja.values())}\nPodaj id albo „{ZADNE}”"
+        )
     slowa = str(a.get("odpowiedz") or "").strip()
-    if not slowa or not podyktowany_tekst.napisany(p.slowa[:1], slowa):
+    if not slowa or not podyktowany_tekst.napisany(_slowa_wiadomosci(p), slowa):
         raise pamiec.BladPamieci(
             "w polu odpowiedz podaj dokładny fragment tej wiadomości, słowo w słowo. Gdy nie ma w niej odpowiedzi na "
-            "tamto pytanie, nic nie podawaj: pytanie dalej czeka"
+            f"tamto pytanie, podaj w polu pytanie „{ZADNE}”: pytanie dalej czeka"
         )
-    karta = pytania.czeka_w_rozmowie(p.miejsce, p.zlecajacy)
-    if karta is None or not pytania.odpowiedz_wiadomoscia(
-        p.miejsce, p.zlecajacy, slowa, cala_rozmowa=True, karta=karta.id
-    ):
+    if not pytania.odpowiedz_wiadomoscia(p.miejsce, p.zlecajacy, slowa, karta=karta.id):
         raise pamiec.BladPamieci(ODPOWIEDZ_POZA)
+    _na_karte(p, slowa)
     o_co = " ".join(f"„{x.tekst}”" for x in karta.pytania)
     return (
         f"Zapisane: „{slowa}” to odpowiedź na {o_co} Karta jest zamknięta, a tamto zadanie rusza dalej w swoim wątku i "
         "tam przyjdzie jego wynik. Tutaj go nie rób i o nic więcej w tej sprawie nie pytaj. Zrób tylko to, co w tej "
         "wiadomości jest osobną sprawą, i jednym zdaniem powiedz, że tamto kończysz z tą odpowiedzią w tamtym wątku."
     )
+
+
+def _na_karte(p: Praca, slowa: str) -> None:
+    """Odpowiedź na tamto pytanie nie jest już słowem w tej sprawie: „tak” z niej na nic się tutaj nie zgadza."""
+    wyrazy = [re.escape(x) for x in re.findall(r"\w+", slowa)]
+    wzor = re.compile(rf"\b{r'\W+'.join(wyrazy)}\b" if wyrazy else re.escape(slowa), re.IGNORECASE)
+
+    def bez(teksty: tuple[str, ...]) -> tuple[str, ...]:
+        ktory = next((i for i, t in enumerate(teksty) if wzor.search(t)), None)
+        reszta = (wzor.sub(" ", t, count=1).strip() if i == ktory else t for i, t in enumerate(teksty))
+        return tuple(t for i, t in enumerate(reszta) if t or i == 0)
+
+    p.na_karty.append(slowa)
+    p.slowa, p.slowa_na_start = bez(p.slowa), bez(p.slowa_na_start)
+    p.wczesniejsze = tuple(t for t in bez(p.wczesniejsze) if t)
 
 
 # --- rzecz z karty zrobiona na słowa osoby ----------------------------------------------------------------------------

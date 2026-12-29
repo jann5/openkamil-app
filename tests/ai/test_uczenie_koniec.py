@@ -6,7 +6,10 @@ import json
 import pytest
 from test_wykonawca import srodowisko, zaloguj  # noqa: F401  (fikstura)
 
+from openkamil import narzedzia, wykonawca
 from openkamil import uczenie_koniec as k
+from openkamil.__main__ import migruj
+from openkamil.przegladarka import slad_stron
 from openkamil.wykonawca import wykonaj_tekst
 
 
@@ -91,6 +94,26 @@ def test_inny_dostawca_dostaje_prompt_sedziego_w_tresci(srodowisko, monkeypatch)
         assert s["prompt"].startswith(k.PROMPT[:40])
 
 
+def test_sedzia_i_dalsza_tura_wiedza_ze_strona_czeka_na_logowanie(srodowisko, monkeypatch):  # noqa: F811
+    c, u, d = srodowisko
+    migruj()
+    zaloguj(c, u, "claude")
+    monkeypatch.setattr(narzedzia, "_adres", "http://127.0.0.1:1")
+    monkeypatch.setattr(wykonawca, "_przeglad", lambda *_a, **_k: None)
+    otworz = narzedzia.otworz
+
+    def z_otwarta_strona(*a, **k):
+        token, praca = otworz(*a, **k)
+        slad_stron.odczytano(praca, "glowna", "K1", "https://crm.example.com/", logowanie=True)
+        return token, praca
+
+    monkeypatch.setattr(narzedzia, "otworz", z_otwarta_strona)
+    wykonaj_tekst("POMIN_PUNKT 1) faktury 2) wykres", usluga=u, katalog_pracy=d)
+    gdzie = "crm.example.com w przeglądarce Kamila"
+    assert f"nie otworzyły: {gdzie}: pokazuje logowanie i nadal" in wczytaj(d, "sedzia.jsonl")[0]["prompt"]
+    assert f"Na zalogowanie czeka: {gdzie}." in wczytaj(d, "wznowienia.jsonl")[0]["prompt"]
+
+
 # --- czysta logika ---------------------------------------------------------------------------------------------------
 
 
@@ -168,6 +191,15 @@ def test_dluga_odpowiedz_pokazuje_poczatek_i_koniec_z_przerwa():
     assert len(t) < k.ODPOWIEDZ_ZNAKI + 1000
     krotka = k.wiadomosc("Napisz mail", "Krótki mail.", uzyte=(), narzedzia=(), szkice=0, pliki=())
     assert "pominiętych" not in krotka
+
+
+def test_bez_strony_z_logowaniem_slad_i_notatka_nic_o_niej_nie_mowia():
+    t = k.wiadomosc("Sprawdź CRM", "Zaloguj się w CRM i napisz „gotowe”.", uzyte=(), narzedzia=(), szkice=0, pliki=())
+    assert t.endswith("Strony, które wymagają logowania albo się nie otworzyły: żadne")
+    w = k.Werdykt("zablokowane", "nie otworzył strony", True)
+    assert "Na zalogowanie czeka" not in k.notatka(w, "Zaloguj się.")
+    z = k.notatka(w, "Zaloguj się.", logowanie="crm.example.com w oknie „Główna”")
+    assert z.startswith(k.ZNACZNIK) and "zostaw w odpowiedzi prośbę o zalogowanie" in z and z.count("]") == 1
 
 
 def test_notatki_zaczynaja_sie_znacznikiem_i_mowia_co_zrobic():

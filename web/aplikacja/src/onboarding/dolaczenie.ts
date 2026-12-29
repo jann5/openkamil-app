@@ -3,6 +3,7 @@
  * więc strona pamięta je w przeglądarce, a „Otwórz aplikację” niesie je dalej do okna aplikacji (desktop/zaproszenie.js).
  * Samo zaproszenie niczego nie łączy: podpowiada zespół, a „Dołącz” i „Zezwól” klika człowiek.
  */
+import { mostAplikacji } from './gdzie.ts';
 export type Dolaczenie = { zespol: string; nazwa: string };
 
 const KLUCZ = 'ok-dolacz';
@@ -11,7 +12,7 @@ const ZESPOL_SLACKA = /^[TE][A-Z0-9]{2,20}$/;
 const OTWORZ = 'openkamil://otworz';
 
 type Most = { zaproszenie?: { odbierz: () => Promise<unknown>; na: (f: () => void) => () => void } };
-const most = () => (globalThis as unknown as { openkamil?: Most }).openkamil?.zaproszenie;
+const most = () => mostAplikacji<Most>()?.zaproszenie;
 
 /** Zaproszenie z niepewnego źródła (adres, pamięć przeglądarki, aplikacja) albo null. */
 export function poprawne(d: unknown): Dolaczenie | null {

@@ -8,7 +8,7 @@ from __future__ import annotations
 from datetime import datetime, time, timedelta
 from typing import TYPE_CHECKING
 
-from openkamil import listy, listy_slowa, ustalenia
+from openkamil import listy, listy_slowa, slack_narzedzia, ustalenia
 from openkamil.pamiec import BladPamieci
 from openkamil.pokrycie import dzien
 from openkamil.rutyny.pora import strefa_tz
@@ -73,65 +73,68 @@ def _okres(a: dict, strefa: str):  # noqa: ANN202
 
 
 def _wczytaj(p: Praca, a: dict) -> ustalenia.Rozmowa:
-    from openkamil.kanaly import slack_szukaj, slack_ustalenia, slack_wpis, zewnetrzne
+    from openkamil.kanaly import slack_szukaj, slack_ustalenia, zewnetrzne
     from openkamil.rutyny.narzedzia_rutyn import _kanal, _strefa
 
-    m = p.miejsce
-    if m is None or m.kanal != "slack":
-        raise BladPamieci("to zlecenie nie jest ze Slacka; poproś osobę, żeby wkleiła rozmowę albo dała ją jako plik")
     if zewnetrzne.inna_rozmowa(p, a):
         raise BladPamieci(
             "tu są osoby spoza zespołu, więc czytam tylko tę rozmowę. Wywołaj bez pola kanal i bez linku do innej"
         )
-    if (client := slack_wpis.klient(m.zespol)) is None:
-        raise BladPamieci(
-            "Slack nie jest teraz połączony z tym komputerem. Człowiek może połączyć go w aplikacji OpenKamil albo "
-            "wkleić rozmowę tutaj"
-        )
-    kto = p.zlecajacy or p.kto or ""
-    osoba = (p.kto or "").rsplit(":", 1)[-1]
-    strefa = _strefa(_kanal(m.kanal), kto)
-    kanal = str(a.get("kanal") or "").strip()
-    adres = next((x for k in ("link", "kanal") if a.get(k) and (x := slack_szukaj.link(str(a[k])))), None)
-    if a.get("link") and adres is None:
-        raise BladPamieci("link: podaj link do wiadomości ze Slacka („Kopiuj link”), a bez niego kanal i okres")
-    kim = slack_szukaj._kim(client)
+    d = slack_narzedzia.dostep(p)
+    kanal, adres = str(a.get("kanal") or "").strip(), slack_narzedzia.adres_z(a, "link", "kanal")
+    if a.get("link") and (adres is None or adres.plik):
+        raise BladPamieci("link: podaj link do wiadomości albo kanału ze Slacka, a bez niego kanal i okres")
     if adres is not None:
-        kanal = adres[0]
-    elif kanal:
-        kanal = slack_ustalenia.kanal_z_nazwy(client, kanal)
-    rozmowa, powod = slack_szukaj.gdzie(client, m.rozmowa, osoba, kanal, kim)
+        kanal = adres.kanal
+    if not d.tutaj and kanal in ("", "tutaj"):
+        raise BladPamieci(
+            "podaj link albo kanal, bo to zlecenie nie jest ze Slacka. Kanały i osoby pokaże slack_szukaj z polem co"
+        )
+    strefa, kim = _strefa(_kanal("slack"), d.klucz), slack_szukaj._kim(d.client)
+    rozmowa, powod = slack_szukaj.gdzie(d.client, d.biezaca, d.osoba, kanal, kim, d.czyta)
     if rozmowa is None:
         raise BladPamieci(powod)
-    if adres is not None:
-        return slack_ustalenia.watek(client, m.zespol, rozmowa, adres[2] or adres[1], kim, strefa)
-    if not (a.get("kanal") or a.get("od") or a.get("do") or a.get("dni")) and m.watek:
-        r = slack_ustalenia.watek(client, m.zespol, rozmowa, m.watek, kim, strefa)
+    if adres is not None and adres.ts:
+        return slack_ustalenia.watek(d.client, d.zespol, rozmowa, adres.watek or adres.ts, kim, strefa)
+    if not (kanal or a.get("od") or a.get("do") or a.get("dni")) and d.watek:
+        r = slack_ustalenia.watek(d.client, d.zespol, rozmowa, d.watek, kim, strefa)
         if len(r.ludzi) > 1:
             return r
         # W wątku jest sama prośba: osoba mówi o rozmowie na kanale, nad którą ją napisała.
-        r = slack_ustalenia.kanal_z_okresu(client, m.zespol, rozmowa, _okres(a, strefa), kim, strefa)
+        r = slack_ustalenia.kanal_z_okresu(d.client, d.zespol, rozmowa, _okres(a, strefa), kim, strefa)
         r.uwagi.insert(0, f"W tym wątku jest tylko prośba, więc to cała rozmowa z ostatnich {DNI} dni.")
         return r
-    return slack_ustalenia.kanal_z_okresu(client, m.zespol, rozmowa, _okres(a, strefa), kim, strefa)
+    return slack_ustalenia.kanal_z_okresu(d.client, d.zespol, rozmowa, _okres(a, strefa), kim, strefa)
 
 
 def _cala(p: Praca, a: dict) -> str:
+    if a.get("pobierz"):
+        pobrane = slack_narzedzia.pobierz(p, slack_narzedzia.dostep(p).client, a["pobierz"])
+        if not any(a.get(k) for k in ("link", "kanal", "dni", "od", "do", "dalej")):
+            return pobrane
+        return f"{pobrane}\n\n{_cala(p, {**a, 'pobierz': None})}"
     r = p.rozmowa_do_ustalen
     if a.get("dalej"):
         if r is None:
             raise BladPamieci("nie ma zaczętej rozmowy; wywołaj bez dalej, z link albo kanal i okresem")
+        if r.przeczytana and r.ciag_dalszy is not None and not r.doczytaj():
+            return " ".join(["Nic nowego nie doszło.", *r.uwagi])
     else:
         r = p.rozmowa_do_ustalen = _wczytaj(p, a)
+    p.znalezione_w_slacku.update(r.pliki)
     uwagi = "".join(f"\nUwaga: {u}" for u in r.uwagi)
-    if not r.ludzi:
-        return f"{r.opis}: nie ma tu wiadomości od ludzi. Powiedz to osobie albo sprawdź inny okres czy kanał.{uwagi}"
+    if not r.wiadomosci:
+        co = "nie ma tu jeszcze" if r.ciag_dalszy is not None else "nie ma tu"
+        return f"{r.opis}: {co} wiadomości od ludzi. Powiedz to osobie albo sprawdź inny okres czy kanał.{uwagi}"
     t = ustalenia.porcja(r)
-    glowa = f"{r.opis}. Wiadomości od ludzi: {len(r.ludzi)}. {MATERIAL}{uwagi}\n\n{t}\n\n"
+    pliki = " Pliki z rozmowy weźmiesz do pracy przez pobierz=[numer z nawiasu]." if r.pliki else ""
+    glowa = f"{r.opis}. Wiadomości od ludzi: {len(r.ludzi)}. {MATERIAL}{pliki}{uwagi}\n\n{t}\n\n"
     if not r.przeczytana:
         return glowa + (
             f"To {r.pokazane} z {len(r.wiadomosci)} wiadomości. Czytaj dalej: rozmowa_cala z dalej=true, aż do końca."
         )
+    if r.ciag_dalszy is not None:
+        return glowa + "To jeszcze nie koniec rozmowy: czego brakuje i ile to potrwa, mówią uwagi na górze."
     return glowa + (
         "To już koniec. Ustalenia, zadania i sprawy otwarte złoży ustalenia_z_rozmowy (numer wiadomości i cytat przy "
         "każdym). Gdy coś później zmieniono, liczy się ostatnia wersja. "
@@ -225,20 +228,27 @@ def narzedzia() -> list[Narzedzie]:
     return [
         Narzedzie(
             CALA,
-            "Przeczytaj całą rozmowę ze Slacka po kolei, z odpowiedziami w wątkach i numerami wiadomości: wątek (tu "
-            "albo z linku) lub kanał z wybranego okresu. Do ustaleń, zadań i podsumowań, w których nic nie może "
-            "zginąć. Pojedynczą informację szybciej znajdzie rozmowa_szukaj.",
+            "Czytaj Slacka przez API, bez przeglądarki i logowania: cały wątek (także setki odpowiedzi) albo kanał z "
+            "wybranego okresu, po kolei, z autorami i plikami. Działa z każdego miejsca, także z okna aplikacji. Do "
+            "podsumowań, ustaleń i pytań, w których nic nie może zginąć. Pojedynczą informację szybciej znajdzie "
+            "slack_szukaj.",
             {
-                "link": ("string", False, "link do wiadomości: cały jej wątek"),
-                "kanal": ("string", False, "kanał z wiadomości (<#C…|nazwa>) albo #nazwa; puste: ta rozmowa"),
+                "link": ("string", False, "link do wiadomości (cały jej wątek) albo do kanału"),
+                "kanal": ("string", False, "#nazwa, <#C…|nazwa> albo link; puste: rozmowa, w której padła prośba"),
                 "dni": ("integer", False, f"ostatnie dni, z dzisiejszym; domyślnie {DNI}, najwyżej {MAX_DNI}"),
                 "od": ("string", False, "RRRR-MM-DD zamiast dni"),
                 "do": ("string", False, "RRRR-MM-DD; puste: dziś"),
                 "dalej": ("boolean", False, "true: następna część zaczętej rozmowy"),
+                "pobierz": (
+                    {"type": "array", "items": {"type": "string"}},
+                    False,
+                    'numery plików z rozmowy, np. ["F0123ABCD"]: kopiuje je do plików zlecenia',
+                ),
             },
             _cala,
             "Bez pól: wątek, w którym jest prośba.",
-            w_katalogu=True,
+            zewszad=True,
+            pliki=True,
             czyta=True,
             powtarzalne=True,
             kanal="slack",

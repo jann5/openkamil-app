@@ -42,6 +42,26 @@ export const pliki = {
     jakInne: (n: number): string => (n > 1 ? 'Te pliki nie są już zachowane. Znikną same, jak inne.' : 'Ten plik nie jest już zachowany. Zniknie sam, jak inne.'),
     nicNieZniknie: 'Żaden plik niedługo nie zniknie.',
   },
+  /** Foldery: nazwa przy pliku, plik na dysku nie zmienia miejsca. */
+  foldery: {
+    naglowek: 'Foldery',
+    opis: 'Pliki w folderze nie znikają same. Reszty też nie musisz układać ręcznie: poproś Kamila.',
+    menu: 'Przenieś do folderu…',
+    doFolderu: 'Przenieś do folderu',
+    przenies: 'Przenieś',
+    nowy: 'Nowy folder',
+    nazwa: 'Nazwa folderu',
+    przyklad: 'np. Umowy',
+    ile: (n: number) => liczba(n, 'plik', 'pliki', 'plików'),
+    wyjmij: (folder: string) => `Wyjmij z folderu „${folder}”`,
+    zmienNazwe: 'Zmień nazwę',
+    rozwiaz: 'Rozwiąż folder',
+    rozwiazOpis: 'Folder zniknie, a pliki zostaną we „Wszystkich plikach”',
+    przeniesiono: (co: string, folder: string) => `${co}: w folderze „${folder}”.`,
+    wyjeto: (co: string) => `${co}: już poza folderem.`,
+    zmieniono: (folder: string) => `Folder nazywa się teraz „${folder}”.`,
+    rozwiazano: (folder: string) => `Folderu „${folder}” już nie ma. Pliki zostały.`,
+  },
   /** „Usuń”, zaznaczanie wielu plików i „Ostatnio usunięte”. */
   usuwanie: {
     usun: 'Usuń',

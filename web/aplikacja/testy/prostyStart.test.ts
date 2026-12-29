@@ -18,6 +18,7 @@ test('prawdziwe drogi przez /start/ zostają: telefon, zaproszenie, serwer w UE'
   assert.equal(strona('', '', { sparowany: true }), false);
   assert.equal(strona('?dolacz=T0123ABCD&zespol=Firma'), false);
   assert.equal(strona('?sciezka=serwer'), false);
+  assert.equal(strona('?sciezka=wlasny'), true, 'własny serwer jest wyłączony');
   // Serwer w UE to strona z zapisem na listę oczekujących, bez udawanych kroków (także pod dawnymi adresami z krok=).
   assert.equal(strona('?sciezka=serwer&krok=ai'), false);
   assert.equal(strona('?sciezka=serwer&krok=gotowe'), false);

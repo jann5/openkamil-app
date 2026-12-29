@@ -230,6 +230,65 @@ def test_wstrzymana_nie_rusza_a_wznowiona_nie_nadrabia(swiat):
     assert swiat.wykonawca.zlecenia[0].uwagi == ()
 
 
+def _wynik(id_: int) -> tuple[str | None, str | None]:
+    w = rutyny.jedna(id_)
+    return w["ostatnio"], w["wynik"]
+
+
+def test_trwajace_uruchomienie_nie_pokazuje_poprzedniego_wyniku_a_zatrzymane_zostaje_zatrzymane(swiat):
+    """Data była nowa, a obok niej stało „Zrobione” z poprzedniego dnia."""
+    id_ = zaloz()
+    swiat.przewin(START + timedelta(hours=1))
+    assert _wynik(id_)[1] == "ok"
+
+    pracuje, koniec = threading.Event(), threading.Event()
+
+    def dlugo(zl):
+        pracuje.set()
+        koniec.wait(10)
+        return "Raport."
+
+    swiat.rozmowa.wykonawca = dlugo
+    swiat.zegar.teraz = START + timedelta(days=1, hours=1)
+    try:
+        assert swiat.h.krok() == 1 and pracuje.wait(10)
+        ostatnio, wynik = _wynik(id_)
+        assert ostatnio.startswith("2026-12-17") and wynik is None
+        with sesja() as s:
+            nr = s.query(ZlecenieWKolejce).filter_by(stan="pracuje").one().id
+        assert swiat.k.zatrzymaj_zlecenie(nr, None).ok
+    finally:
+        koniec.set()
+    swiat.spokoj()
+    assert _wynik(id_)[1] == "zatrzymane" and rutyna(id_).bledy == 0
+    with sesja() as s:  # sprzątanie starych zleceń nie przywraca poprzedniego wyniku
+        s.query(ZlecenieWKolejce).delete()
+    assert _wynik(id_)[1] == "zatrzymane"
+
+    swiat.rozmowa.wykonawca = swiat.wykonawca
+    swiat.przewin(START + timedelta(days=2, hours=1))
+    assert _wynik(id_)[1] == "ok"
+
+
+def test_zatrzymane_zanim_ruszylo_i_porzucone_po_restarcie_nie_maja_starego_wyniku(swiat):
+    id_ = zaloz()
+    swiat.przewin(START + timedelta(hours=1))
+    swiat.k.zatrzymaj()  # kolejka stoi: uruchomienie zostaje w kolejce
+    swiat.zegar.teraz = START + timedelta(days=1, hours=1)
+    assert swiat.h.krok() == 1 and _wynik(id_)[1] is None
+    with sesja() as s:
+        nr = s.query(ZlecenieWKolejce).filter_by(stan="czeka").one().id
+    assert swiat.k.zatrzymaj_zlecenie(nr, None).ok
+    assert _wynik(id_)[1] == "zatrzymane"
+
+    with sesja() as s:  # program padał przy tym zleceniu tyle razy, że Kamil już go nie podejmuje
+        w = s.get(ZlecenieWKolejce, nr)
+        w.stan, w.proby, w.zaczeto = "pracuje", kol.MAX_PROB, datetime.now(UTC)
+    assert _wynik(id_)[1] is None
+    swiat.k.podnies_po_restarcie()
+    assert _wynik(id_)[1] == "blad"
+
+
 def test_wstrzymanie_odwoluje_uruchomienie_czekajace_w_kolejce(swiat):
     id_ = zaloz()
     swiat.k.zatrzymaj()  # kolejka stoi: uruchomienie zostaje w kolejce
@@ -238,6 +297,7 @@ def test_wstrzymanie_odwoluje_uruchomienie_czekajace_w_kolejce(swiat):
     assert rutyny.wstrzymaj(id_)
     with sesja() as s:
         assert [w.stan for w in s.query(ZlecenieWKolejce).all()] == ["zatrzymane"]
+    assert rutyny.jedna(id_)["wynik"] == "zatrzymane"
 
 
 def test_tylko_wlasciciel_zmienia_swoja_rutyne(swiat):

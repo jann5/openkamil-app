@@ -4,7 +4,7 @@ import json
 
 import pytest
 
-from openkamil import narzedzia, po_zgodzie, szkice, uwaga
+from openkamil import narzedzia, plan_zadania, po_zgodzie, szkice, uwaga
 from openkamil.kanaly import karty_tekstowe, teams
 from openkamil.kanaly import slack as kanal_slacka
 from openkamil.pamiec import Gdzie
@@ -387,3 +387,35 @@ def test_karta_z_ostatnim_dzialaniem_mowi_gotowe_choc_ma_droge_powrotu(slack, mo
     [id_] = _z_karta(slack, **droga)
     szkice.zatwierdz(id_, "U1")
     assert "Gotowe" in _pasek(slack) and "Dalszy ciąg niżej" not in _pasek(slack)
+
+
+def test_gotowa_praca_nie_zostaje_z_licznikiem_ktory_nie_nadazyl(zegar):
+    for linia, zostaje in (
+        ("📋 Zrobione 0 z 3. Teraz: Zebrać dane", False),
+        ("📋 0 of 3 steps done. Now: Collect data", False),
+        ("📋 Zrobione 3 z 3.", True),
+    ):
+        k = Kanal()
+        p = postep(k, zegar)
+        p.start()
+        p.dodaj("Zbieram dane.")
+        p.dodaj(linia)
+        p.zakoncz(Stan.ODPOWIEDZ)
+        assert k.pokazane[-1][0].linie == (("Zbieram dane.", linia) if zostaje else ("Zbieram dane.",))
+
+
+def test_plan_sam_przypomina_sie_gdy_licznik_stoi(monkeypatch):
+    p = narzedzia.Praca(Gdzie())
+    assert plan_zadania.przypomnienie(p) == ""  # krótka prośba: bez planu nic nie dopisujemy
+    plan = {"cel": "tabela", "kroki": [{"opis": "zbierz"}, {"opis": "sprawdź"}]}
+    assert not narzedzia.wywolaj(p, "plan_zadania", plan)[1]
+    assert plan_zadania.przypomnienie(p) == ""
+    p.uzyte += ["szukaj"] * plan_zadania.PRZYPOMNIJ_PO
+    assert "pokazuje 0 z 2" in plan_zadania.przypomnienie(p)
+    assert plan_zadania.przypomnienie(p) == ""  # raz na serię, nie pod każdym wynikiem
+    monkeypatch.setattr(p, "plan_czas", p.plan_czas - plan_zadania.PRZYPOMNIJ_PO_S)
+    assert plan_zadania.przypomnienie(p)
+    zrobione = {"kroki": [{"opis": "zbierz", "zrobione": True}, {"opis": "sprawdź", "zrobione": True}]}
+    assert not narzedzia.wywolaj(p, "plan_zadania", zrobione)[1]
+    p.uzyte += ["szukaj"] * plan_zadania.PRZYPOMNIJ_PO
+    assert plan_zadania.przypomnienie(p) == ""

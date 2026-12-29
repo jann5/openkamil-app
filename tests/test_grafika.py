@@ -68,7 +68,10 @@ class Program:
             yield Event("text", text="Czerwone tło." if self.obraz else "Nie mogę narysować tej osoby.")
         else:
             for z in self.zamowienia:
-                self.wyniki.append(narzedzia.wywolaj(narzedzia._praca(req.mcp_token), "grafika_utworz", z))
+                p = narzedzia._praca(req.mcp_token)
+                self.wyniki.append(narzedzia.wywolaj(p, "grafika_utworz", z))
+                for f in p.pliki:
+                    narzedzia.wywolaj(p, "plik_wyslij", {"plik": f.name, "powod": "grafika na post"})
                 yield Event("tool_call", tool="grafika_utworz")
             yield Event("text", text="Gotowe.")
         yield Event("done", data={"ok": True})

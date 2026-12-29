@@ -184,6 +184,23 @@ a.ka-pill {
   flex: 1;
 }
 
+/* Ikona z menu pod prawym przyciskiem. */
+.ka-rail-poz {
+  position: relative;
+  display: grid;
+  flex: none;
+}
+
+/* Otwarte menu stoi obok ikony, więc jej podpis nie wchodzi mu w drogę. */
+.ka-rail-poz[data-menu-otwarte] > .ka-rail-btn {
+  background: var(--k-on);
+  color: var(--k-text);
+}
+
+.ka-rail-poz[data-menu-otwarte] > .ka-rail-btn[data-tip]::after {
+  opacity: 0;
+}
+
 .ka-me {
   width: 28px;
   height: 28px;
@@ -381,6 +398,11 @@ a.ka-pill {
 .ka-done-icon {
   flex: none;
   color: var(--k-ok);
+}
+
+.ka-stop-icon {
+  flex: none;
+  color: var(--k-3);
 }
 
 .ka-side-empty {
@@ -2334,6 +2356,9 @@ a.ka-pill {
 .ka-cmenu-wrap {
   position: relative;
 }
+.ka-cmenu-wrap[hidden] {
+  display: none;
+}
 
 .ka-cchip {
   height: 36px;
@@ -2469,18 +2494,6 @@ a.ka-pill {
   margin-top: 32px;
 }
 
-.ka-inbox-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  margin-bottom: 8px;
-}
-
-.ka-inbox-head h2 {
-  margin-bottom: 0;
-}
-
 .ka-inbox h2 {
   margin-bottom: 4px;
   /* Nagłówek w linii z kropkami „czeka” niżej. */
@@ -2552,6 +2565,24 @@ a.ka-pill {
 
 .ka-inbox-row:hover .ka-inbox-go {
   color: var(--k-text);
+}
+
+/* Jedna mała linijka „1 rzecz czeka na Twoją decyzję”. */
+.ka-decyzje {
+  margin-top: 16px;
+}
+
+.ka-decyzje .ka-inbox-row {
+  min-height: 44px;
+}
+
+.ka-decyzje .ka-inbox-st {
+  align-self: center;
+  margin-top: 0;
+}
+
+.ka-decyzje .ka-ask {
+  margin-top: 8px;
 }
 
 /* Przerwane zlecenie z komunikatora: treść i dwa przyciski (Dokończ, Ukryj). */
@@ -3761,7 +3792,8 @@ button.ka-expand > svg:first-child {
     display: none;
   }
 
-  .ka-status {
+  /* Sam znak wystarcza przy pracy i gotowym; „Zatrzymane” zostaje słowem. */
+  .ka-status:not(.is-zatrzymane) {
     font-size: 0;
     gap: 0;
   }
@@ -4471,6 +4503,111 @@ body.ka-ciagne .ka-resize::after {
   background: var(--k-hover);
 }
 
+/* „…” na pasku ikon: wszystkie miejsca, po prawej pinezka. */
+.km.ka-miejsca {
+  max-height: min(calc(100vh - 16px), 560px);
+}
+
+.km.ka-miejsca {
+  max-height: calc(100vh - 16px);
+}
+
+.ka-miejsca ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.ka-miejsce {
+  display: flex;
+  align-items: stretch;
+  gap: 2px;
+}
+
+.ka-miejsce-nazwa,
+.ka-miejsce-pin {
+  min-height: 36px;
+  box-sizing: border-box;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--k-text);
+}
+
+.ka-miejsce-nazwa {
+  min-width: 0;
+  flex: 1;
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 4px 8px;
+  font-size: 14px;
+  text-align: start;
+}
+
+.ka-miejsce-nazwa b {
+  display: block;
+  font-weight: 400;
+}
+
+.ka-miejsce-nazwa small {
+  display: block;
+  color: var(--k-2);
+  font-size: 12px;
+  line-height: 16px;
+}
+
+.ka-miejsce-nazwa.is-on {
+  background: var(--k-on);
+}
+
+.ka-miejsce-ikona {
+  position: relative;
+  width: 26px;
+  height: 26px;
+  display: grid;
+  place-items: center;
+  flex: none;
+  color: var(--k-2);
+}
+
+/* Te same znaczki co na pasku, przy mniejszym polu ikony i na tle listy. */
+.ka-miejsce-ikona > i {
+  right: -2px;
+  bottom: -2px;
+  box-shadow: 0 0 0 2px var(--k-menu);
+}
+
+.ka-miejsce-ikona > .ka-rail-nowy {
+  top: 0;
+  bottom: auto;
+}
+
+.ka-miejsce-pin {
+  width: 36px;
+  flex: none;
+  display: grid;
+  place-items: center;
+  padding: 0;
+  color: var(--k-3);
+}
+
+.ka-miejsce-pin[aria-pressed="true"] {
+  color: var(--k-text);
+}
+
+.ka-miejsce-nazwa:hover,
+.ka-miejsce-pin:hover {
+  background: var(--k-hover);
+}
+
+.ka-miejsce-nazwa:focus-visible,
+.ka-miejsce-pin:focus-visible {
+  outline: 2px solid var(--k-accent);
+  outline-offset: -2px;
+}
+
 /* „…” w wierszu z innymi przyciskami (plik, wpis w pamięci, skrzynka): stoi w ich rzędzie. */
 .ka-wiecej {
   flex: none;
@@ -4495,7 +4632,7 @@ body.ka-ciagne .ka-resize::after {
   transform: translateY(-50%);
 }
 
-[data-cel]:focus:not(input) {
+[data-cel]:focus:not(input, button, a) {
   outline: none;
 }
 
@@ -4503,6 +4640,7 @@ body.ka-ciagne .ka-resize::after {
 @media (pointer: coarse) {
   .ka-item,
   .kf-item,
+  .ka-rail-poz,
   .ks-row-menu,
   [data-tresc]:not([data-zaznaczanie]) {
     -webkit-touch-callout: none;
@@ -4868,6 +5006,13 @@ body.ka-ciagne .ka-resize::after {
 .ks-val {
   color: var(--k-2);
   font-size: 14px;
+}
+
+.ks-uwaga {
+  padding: 2px 0 12px;
+  color: var(--k-danger);
+  font-size: 13px;
+  line-height: 1.45;
 }
 
 .ks-badge {
@@ -5902,6 +6047,10 @@ div.kf-row:hover {
   --accent: var(--k-accent);
   --accent-soft: var(--k-accent-track);
   --pop: var(--k-accent-mid);
+  /* Główny przycisk w aplikacji zostaje w kolorze tekstu motywu, kobaltowy jest tylko na ekranach startu i konta. */
+  --btn: var(--k-text);
+  --btn-ink: var(--k-bg);
+  --btn-hover: var(--k-text);
 }
 
 .ka .ob-popup {
@@ -5917,6 +6066,25 @@ div.kf-row:hover {
 .ka .ok-save:disabled {
   background: var(--k-soft);
   color: var(--k-3);
+}
+
+/* Przyciski pierwszego konta AI na pulpicie. Biały przycisk z jasnym napisem był w ciemnym motywie nieczytelny.
+   Kafelek ze znakiem zostaje biały, bo znak ChatGPT jest rysowany kolorem tekstu, a znaki marek są na jasne tło. */
+.ka[data-motyw="ciemny"] .ok-pierwsze-btn {
+  border-color: var(--border-strong);
+  background: var(--surface);
+}
+
+.ka[data-motyw="ciemny"] .ok-pierwsze-btn.is-glowny {
+  border-color: var(--ink);
+}
+
+.ka[data-motyw="ciemny"] .ok-pierwsze-btn .ok-tile {
+  color: #0c1030;
+}
+
+.ka[data-motyw="ciemny"] .ok-pierwsze-btn small {
+  color: var(--ink-2);
 }
 
 /* Biały znak na jasnym tle w ciemnym motywie: odwracamy na kolor tła. */
@@ -6088,6 +6256,9 @@ div.kf-row:hover {
   font-size: 13px;
 }
 .kt-link {
+  border: 0;
+  padding: 0;
+  background: none;
   display: inline-flex;
   align-items: center;
   gap: 4px;
@@ -6831,6 +7002,57 @@ div.kf-row:hover {
 .ka-podglad-stopka {
   justify-content: flex-end;
 }
+/* „Pokaż Kamilowi”: znak, że Kamil patrzy, i adres innej strony. */
+.ka-pokaz-pasek {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 16px;
+  padding: 8px 16px 0;
+  font-size: 13px;
+}
+.ka-pokaz-znak {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  border: 1px solid var(--k-accent);
+  border-radius: 999px;
+  font-weight: 600;
+}
+.ka-pokaz-pasek form {
+  display: flex;
+  flex: 1 1 240px;
+  gap: 8px;
+}
+.ka-pokaz-pasek input,
+.ka-pokaz-start input {
+  flex: 1;
+  min-width: 0;
+  padding: 8px 12px;
+  border: 1px solid var(--k-line);
+  border-radius: 10px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-size: 16px;
+}
+.ka-pokaz-start {
+  display: grid;
+  gap: 10px;
+  padding: 0 16px;
+}
+.ka-pokaz-start label {
+  display: grid;
+  gap: 6px;
+}
+.ka-pokaz-start p {
+  margin: 0;
+  font-size: 13px;
+}
+.ka-pokaz-start .ka-podglad-stopka {
+  padding-inline: 0;
+}
 
 .ka-lista {
   width: min(420px, 100%);
@@ -6995,6 +7217,8 @@ html[data-telefon='ekran'] {
 }
 
 @media (prefers-color-scheme: dark) {
+  /* Na szerokim ekranie tło ma sięgać brzegów, nie tylko kolumny z tekstem. */
+  :is(html, body):has(.kt-bez-pary),
   .kt-bez-pary {
     color: #ececec;
     background: #212121;

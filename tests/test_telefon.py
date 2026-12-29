@@ -13,6 +13,7 @@ from fastapi.testclient import TestClient
 from openkamil import szkice, telefon, telefon_api
 from openkamil.config import ustawienia
 from openkamil.czynnosci import Czynnosc
+from openkamil.sterowanie import Sterowanie
 from openkamil.telefon import (
     KIERUNEK_ODLACZENIA,
     Telefony,
@@ -420,7 +421,7 @@ def test_postep_kolejka_slowa_i_zatrzymaj_z_telefonu(kamil):
     dostal = {}
 
     def wykonaj(tekst, historia, wybor, praca):
-        dostal["slowa"] = praca.slowa
+        dostal.update(slowa=praca.slowa, poprzednia=praca.sterowanie.poprzednia)
         praca.w_kolejce(1)
         praca.zaczynam()
         praca.postep("Czytam pocztę")
@@ -438,7 +439,7 @@ def test_postep_kolejka_slowa_i_zatrzymaj_z_telefonu(kamil):
 
     t.wykonaj = wykonaj
     pokoj, urz, klucz = para(t.paruj()["adres"])
-    historia = [{"kto": "ty", "tekst": "pierwsze"}, {"kto": "kamil", "tekst": "ok"}, {"kto": "ty", "tekst": "drugie"}]
+    historia = [{"kto": "ty", "tekst": "pierwsze"}, {"kto": "ty", "tekst": "drugie"}, {"kto": "kamil", "tekst": "ok?"}]
     od_telefonu(
         t,
         pokoj,
@@ -465,7 +466,7 @@ def test_postep_kolejka_slowa_i_zatrzymaj_z_telefonu(kamil):
     wynik = odp[-1]
     assert wynik["typ"] == "wynik" and wynik["tekst"] == "Zatrzymane" and wynik["szkice"] == [{"id": 3}]
     assert "pliki" not in wynik  # puste listy nie idą do telefonu
-    assert dostal["slowa"] == ("wyślij", "drugie", "pierwsze")
+    assert dostal == {"slowa": ("wyślij", "drugie", "pierwsze"), "poprzednia": "ok?"}
     assert t._sterowanie == {}
 
 
@@ -494,9 +495,17 @@ def test_telefon_na_komputerze_przekazuje_postep_slowa_i_zatrzymaj_do_kamila(api
     monkeypatch.setattr(wykonawca, "wykonaj_tekst", wykonaj_tekst)
     t = telefon.telefony()
     assert isinstance(t.zgody, telefon.ZgodyKomputera)
-    praca = telefon.Praca(postep=print, w_kolejce=print, zaczynam=print, slowa=("zrób",), sterowanie=object())
+    praca = telefon.Praca(postep=print, w_kolejce=print, zaczynam=print, slowa=("zrób",), sterowanie=Sterowanie())
     w = t.wykonaj("zrób", "[Ty] hej", {"dostawca": "claude", "konto": "jan"}, praca)
-    assert w == {"tekst": "Gotowe", "dostawca": "claude", "ok": True, "szkice": [], "pliki": [], "prosby": []}
+    assert w == {
+        "tekst": "Gotowe",
+        "dostawca": "claude",
+        "ok": True,
+        "szkice": [],
+        "pliki": [],
+        "formularze": [],
+        "prosby": [],
+    }
     assert dostal["postep"] is print and dostal["zaczynam"] is print and dostal["w_kolejce"] is print
     assert dostal["slowa"] == ("zrób",) and dostal["sterowanie"] is praca.sterowanie
     assert dostal["dostawca"] == "claude" and dostal["konto_ai"] == "jan"
@@ -1015,6 +1024,11 @@ def test_ekran_na_telefonie_dostaje_to_samo_co_okno_aplikacji(kamil):
         ("POST", "/dane/wyloguj"),
         ("PUT", "/wspolne"),
         ("POST", "/bazy"),
+        ("POST", "/drugi-komputer/kod"),
+        ("POST", "/drugi-komputer/cyfry"),
+        ("POST", "/drugi-komputer/polacz"),
+        ("PUT", "/drugi-komputer/pytaj"),
+        ("POST", "/drugi-komputer/zadania/" + "a" * 16 + "/zacznij"),
         ("GET", "/aplikacje"),
         ("GET", "/rutyny/wiadomosci"),
         ("POST", "/pliki/pokaz"),
@@ -1038,7 +1052,28 @@ def test_telefon_nie_dostaje_niczego_spoza_listy(kamil, metoda, sciezka):
     )
     (odp,) = odpowiedzi(t, pokoj, urz, klucz, 1)
     assert odp["status"] == 403 and json.loads(odp["tresc"])["detail"] == telefon_api.TYLKO_NA_KOMPUTERZE
+    assert odp["krok"] == "na_komputerze"  # okno na innym komputerze powie, na którym to zrobić
     assert not pytania
+
+
+def test_zwykly_telefon_ma_panele_i_karte_klienta_ale_nie_listy():
+    """Krok na karcie klienta odhacza się wierszem listy, choć samego ekranu list telefon bez serwera nie ma."""
+    for metoda, sciezka in [
+        ("GET", "/panele"),
+        ("GET", "/panele/3?okres=2026-11&filtr=miasto%3AWroc%C5%82aw"),
+        ("GET", "/panele/3/raport?rodzaj=pdf"),
+        ("GET", "/klienci?dzis=2026-12-25"),
+        ("GET", "/klienci/karta?nazwa=Nowak&dzis=2026-12-25"),
+        ("POST", "/panele/3/odswiez"),
+        ("POST", "/panele/3/usun"),
+        ("POST", "/panele/3/przywroc"),
+        ("POST", "/panele/3/cofnij"),
+        ("POST", "/listy/3/wiersz"),
+        ("POST", "/listy/3/cofnij"),
+    ]:
+        assert telefon_api.dozwolone(metoda, sciezka), (metoda, sciezka)
+    for metoda, sciezka in [("GET", "/listy"), ("GET", "/listy/3"), ("POST", "/listy/3/usun"), ("POST", "/panele")]:
+        assert not telefon_api.dozwolone(metoda, sciezka), (metoda, sciezka)
 
 
 def test_kazde_zadanie_z_listy_ma_swoj_adres_na_serwerze():
@@ -1053,8 +1088,10 @@ def test_kazde_zadanie_z_listy_ma_swoj_adres_na_serwerze():
         "{zid}": "z1",
         "{dostawca}": "claude",
         "{urzadzenie}": "a" * 16,
+        "{urz}": "a" * 16,
         "{usluga}": "gmail",
         "{kalendarz}": "a" * 12,
+        "{serwer}": "ollama",
     }
     # Te same nazwy parametrów, ale id w innym kształcie.
     osobne = {"/bazy/7": "/bazy/b" + "a" * 12, "/wiedza/uslugi/7": "/wiedza/uslugi/notion"}
@@ -1096,6 +1133,7 @@ def _wynik(**kw):
         "ok": True,
         "szkice": (),
         "pliki": (),
+        "projekty": (),
         "pamiec": (),
     }
     return SimpleNamespace(**{**pola, "prosby": (), "polacz_ponownie": None, "przerwanie": None, **kw})
@@ -1280,3 +1318,25 @@ def test_dluga_wiadomosc_z_telefonu_nie_jest_ucinana(kamil):
     od_telefonu(t, pokoj, urz, klucz, {"id": "z1", "czas": teraz_ms(), **zlec})
     odpowiedzi(t, pokoj, urz, klucz, 2)
     assert zlecenia == [(umowa, f"[Ty] {umowa}")]
+
+
+def test_zlecenie_sprzed_usuniecia_danych_dostaje_odpowiedz_zamiast_pracy(kamil, monkeypatch):
+    t, zlecenia = kamil
+    pokoj, urz, klucz = para(t.paruj()["adres"])
+
+    class R(telefon.Rozmowy):
+        def po_usunieciu_danych(self, tekst, t):
+            return None if tekst == "stare" else {**t, "historia": []}
+
+        def przyjmij(self, *a):
+            return None
+
+    monkeypatch.setattr(t, "rozmowy", R())
+    historia = [{"kto": "ty", "tekst": "usunięte"}]
+    zlecenie = {"czas": teraz_ms(), "typ": "zlecenie", "historia": historia}
+    od_telefonu(t, pokoj, urz, klucz, {**zlecenie, "id": "a", "tekst": "stare", "jezyk": "en"})
+    (odp,) = odpowiedzi(t, pokoj, urz, klucz, 1)
+    assert (odp["typ"], odp["id"], odp["ok"]) == ("wynik", "a", False) and "send it again" in odp["tekst"]
+    od_telefonu(t, pokoj, urz, klucz, {**zlecenie, "id": "b", "tekst": "nowe"})
+    odpowiedzi(t, pokoj, urz, klucz, 3)
+    assert zlecenia == [("nowe", "")]

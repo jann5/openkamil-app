@@ -53,7 +53,7 @@ def test_ten_sam_przycisk_na_tej_samej_stronie_idzie_dalej_a_inny_pyta(okno, id_
         ([*RAPORT[:2], RAPORT[2] | {"nazwa": "Zapłać 49 zł"}], {}),
         ([*RAPORT[:2], RAPORT[2] | {"nazwa": "Usuń konto"}], {}),
         (RAPORT, {"tekst": "Do zapłaty: 129,00 zł"}),
-        (RAPORT, {"luzem": True}),  # nie widać, do kogo pójdzie
+        (RAPORT, {"luzem": True, "adres": "https://firma.example/czat"}),  # nie widać, do kogo pójdzie
     ],
 )
 def test_platnosc_usuniecie_i_niejasny_przycisk_maja_zwykla_karte(okno, id_, elementy, reszta):  # noqa: F811

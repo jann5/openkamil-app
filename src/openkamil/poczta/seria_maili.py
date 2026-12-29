@@ -504,10 +504,27 @@ def _dawne(osoba: str, jak_dawno: timedelta = WCZESNIEJ) -> list[szkice.WidokSzk
 
 def _dzialanie(p: Praca, a: dict) -> zgody.Dzialanie | None:
     """Jeden mail z serii dla zgody na całe zadanie: te same reguły co przy poczta_wyslij. Lista, z której nie powstały
-    jeszcze pojedyncze maile, nie ma tu opisu (None), więc Kamil pyta."""
+    jeszcze pojedyncze maile, nie ma tu opisu (None)."""
     if not isinstance(m := a.get("_mail"), dict):
         return None
     return narzedzia_poczty._dzialanie_maila(p, {**m, "temat": a["temat"], "tresc": a["tresc"]}, znani=())
+
+
+_Z_LISTY = "lista listy arkusz arkusza excel tabela plik pliku klienci klientom kontrahenci kontrahentom pracownicy list file".split()
+
+
+def _skutek_serii(p: Praca, a: dict) -> zgody.Skutek:
+    """Seria wychodzi do ludzi: zlecenie nazywa listę albo każdą osobę. Same szkice w skrzynce nie wychodzą nigdzie."""
+    if a.get("szkic_w_skrzynce"):
+        return zgody.Skutek(czyje=zgody.WLASCICIELA)
+    poz = a.get(karta_zbiorcza.KLUCZ) or []
+    adresy = dict.fromkeys(str(o) for x in poz for o in (x["argumenty"].get("_mail") or {}).get("do") or ())
+    if not adresy:  # listy jeszcze nie rozpisano na maile, więc nie wiadomo, do kogo pójdą
+        raise BladPamieci("nie ma jeszcze gotowych maili")
+    plik = re.sub(r"[\W_]+", " ", Path(str(a.get("lista") or "")).stem).strip()
+    takze = (*_Z_LISTY, *((plik,) if plik else ()), str(len(adresy)), *zgody.ZBIOROWO)
+    osoby = [(x, *zgody.imiona(re.sub(r"[._+-]+", " ", x.split("@")[0]))) for x in adresy]
+    return zgody.do_ludzi(*osoby, takze=takze, czyje=zgody.WLASCICIELA, co=dwa("wysyła maile do {} osób", len(adresy)))
 
 
 def podglad(p: Praca, a: dict) -> Podglad:
@@ -691,9 +708,9 @@ def narzedzie(**opcje: Any):
         NAZWA,
         "Wyślij wielu osobom maile, każdej z jej danymi i jej załącznikiem, z listy w Excelu, CSV albo w rozmowie "
         "(rozliczenia, przypomnienia o płatności, zaproszenia, umowy do podpisu). W temacie, treści i nazwach "
-        "załączników {Nazwa kolumny} to dane z wiersza tej osoby, więc niczego nie przepisujesz. Człowiek dostaje jedną "
-        "kartę na całą serię, a maile wychodzą po jego kliknięciu. Przy zgodzie na całe zadanie (zadanie_zgoda) wychodzą od "
-        "razu, a kto już dostał, tego pominę sam: podawaj zawsze całą listę.",
+        "załączników {Nazwa kolumny} to dane z wiersza tej osoby, więc niczego nie przepisujesz. Zlecona "
+        "wysyłka idzie od razu; gdy zlecenie nie kazało wysłać albo nie mówiło do kogo, człowiek dostaje jedną kartę na "
+        "całą serię. Kto już dostał, tego pominę sam: podawaj zawsze całą listę.",
         {
             "temat": ("string", True, "temat, może mieć pola, np. Rozliczenie {Miesiąc}"),
             "tresc": (
@@ -737,11 +754,11 @@ def narzedzie(**opcje: Any):
         },
         wyslij,
         "Jeden mail do jednej osoby albo ta sama treść do kilku naraz to poczta_wyslij. Nie rób serii wieloma "
-        "wywołaniami poczta_wyslij. „Czeka na zgodę” znaczy, że nic jeszcze nie wyszło.",
+        "wywołaniami poczta_wyslij. Napisz, że maile wyszły, dopiero gdy mówi to wynik; „czeka na zgodę” znaczy, że nic jeszcze nie wyszło.",
         podglad=podglad,
         razem=razem,
         wraca=False,
-        tylko_karta=True,
+        skutek=_skutek_serii,
         w_zakresie="wysyłać maile",
         jak=JAK,
         dzialanie=_dzialanie,

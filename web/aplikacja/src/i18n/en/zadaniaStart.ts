@@ -10,6 +10,7 @@ export const zadaniaStart: typeof wzor = {
   zadania: {
     przeglad: { nazwa: 'Check my inbox', wynik: 'What’s new and what needs a reply today', polecenie: 'Go through my inbox from the last 24 hours and tell me what’s new and what needs a reply today.' },
     ominelo: { nazwa: 'What did I miss?', wynik: 'Who’s waiting for your reply and what was agreed', polecenie: 'Check what I missed in the team’s conversations since the previous working day. Tell me who’s waiting for my reply, what was agreed and what changed in my work.' },
+    spotkanie: { nazwa: 'Prepare me for my meeting', wynik: 'Who’s coming, what was agreed and what’s open', polecenie: 'Prepare me for the next meeting in my calendar: when and where it is, who’s coming, what we agreed last time and what’s still open. Keep it short, with links. If something isn’t there, don’t guess.' },
     odpowiedzi: { nazwa: 'Prepare email replies', wynik: 'Drafts to review, nothing goes out without you', polecenie: 'Draft replies to unread emails from customers. Don’t send anything without my approval.' },
     faktury: { nazwa: 'Collect invoices from email', wynik: 'An Excel table: who, how much and when it’s due', polecenie: 'Find invoices in my email from the past month and put them in an Excel table: who sent them, the amount and when they’re due.' },
     zadania: {

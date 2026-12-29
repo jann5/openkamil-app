@@ -34,12 +34,15 @@ import { naZywo as kamilNaZywo } from './Ustawienia';
 import { trescBledu } from '../onboarding/bledyApi';
 import { LOKALIZACJA, slownik, T } from '../i18n';
 import { coObserwuje } from './obserwuj';
+import { stanUruchomienia, type StanUruchomienia } from './stanZlecenia';
 import { MenuElementu } from './MenuElementu';
 import { zIkonami } from './ikonyMenu';
 import type { ListaMenu } from './menuLogika';
 import { IKONA_OBSERWUJ, NoweObserwowanie } from './NoweObserwowanie';
+import { NoweOdKamila, PROPOZYCJE, PropozycjeWidok } from './Propozycje';
 import { PrzypomnieniaZListy } from './PrzypomnieniaZListy';
 import { PytanieDoOsob } from './PytanieDoOsob';
+import { DOMYSLNIE_WCZESNIEJ, gotoweJuzJest, opcjeWczesniej, wczesniejDlaSerwera } from './przedSpotkaniem';
 import { WysylkaOPorze } from './WysylkaOPorze';
 import { useTrwaDyktowanie } from './Dyktowanie';
 import { PoleGlosem } from './PoleGlosem';
@@ -71,6 +74,8 @@ export interface Rutyna {
   przypomnienie?: boolean;
   /** Przy zakładaniu: rusza dopiero po zmianie. */
   obserwuj?: ObserwujApi;
+  /** Przy zakładaniu, zamiast pory: tyle minut przed każdym spotkaniem. */
+  minutPrzed?: number;
   /** Przy zakładaniu: pliki do każdego uruchomienia, jeszcze niewysłane. */
   nowePliki?: File[];
   /** Przy zakładaniu: klucze plików z rozmowy, które leżą już u Kamila. */
@@ -107,6 +112,8 @@ export interface NaZywo {
   /** Funkcja, która je prowadzi, jest wyłączona w Ustawieniach. */
   wylaczone?: RutynaApi['wylaczone'];
   kopiowalne?: boolean;
+  /** Rusza tyle minut przed każdym spotkaniem z Kalendarza na Macu. */
+  minutPrzed?: number | null;
 }
 
 /** Jak zadanie nazywa się dla człowieka: przy pytaniu do osób jest nim samo pytanie. */
@@ -136,6 +143,7 @@ export function zApi(r: RutynaApi): Rutyna {
       zrobione: r.zrobione,
       pliki: r.pliki,
       ostatniePliki: r.ostatnie_pliki,
+      minutPrzed: r.minut_przed ?? null,
       program: r.program,
       wylaczone: r.wylaczone,
       kopiowalne: r.kopiowalne,
@@ -157,7 +165,11 @@ const czas = (iso: string, timeZone?: string): string => {
 /** Wiersz „Następne”: tyle najbliższych pór, ile zadanie ma przed sobą (najwyżej trzy), w strefie osoby. */
 const nastepnePory = (z: NaZywo, nastepna: string): string => (z.terminy?.length ? z.terminy : [nastepna]).map((t) => czas(t, z.strefa)).join(' · ');
 
-const WYNIK_NA_ZYWO: Record<NonNullable<RutynaApi['wynik']>, string> = Z.wynikNaZywo;
+const WYNIK_NA_ZYWO: Record<StanUruchomienia, string> = Z.wynikNaZywo;
+
+/** Drugi wiersz na liście: pora, a przed nią stan, gdy zadanie właśnie pracuje albo ktoś je zatrzymał. */
+const poraZeStanem = (r: Rutyna, stan: StanUruchomienia | null): string =>
+  stan === 'w-toku' ? Z.wTokuKiedy(r.kiedy) : stan === 'zatrzymane' ? (r.naZywo?.zrobione ? Z.zatrzymaneKiedy : Z.ostatnioZatrzymane)(r.kiedy) : r.kiedy;
 
 /** Kto dostaje wynik i kiedy Kamil pyta, w prawdziwej rutynie (zasady z modułu zgód). */
 function zasadyNaZywo(g: Gdzie): string {
@@ -292,6 +304,9 @@ export function PanelRutyn({
   /** Czynności pod prawym przyciskiem i „…”. */
   menu: (r: Rutyna) => ListaMenu;
 }) {
+  const praca = (r: Rutyna) => (r.naZywo ? stanUruchomienia(r.naZywo) : null);
+  // Jednorazowe jest dla serwera „zrobione” od startu, a Kamil dopiero nad nim pracuje.
+  const trwaRaz = (r: Rutyna) => !!r.naZywo?.zrobione && praca(r) === 'w-toku';
   const grupa = (tytul: string, lista: Rutyna[]) =>
     lista.length > 0 && (
       <section className="ka-sec">
@@ -300,10 +315,10 @@ export function PanelRutyn({
           {lista.map((r) => (
             <li key={r.id} className="ka-item">
               <button type="button" className={`ka-chat is-two${wybrana === r.id ? ' is-on' : ''}`} onClick={() => onWybierz(r.id)}>
-                <span className="ka-chat-st">{stoi[r.id] ? <i className="ka-dot" aria-hidden="true" /> : r.ikona ? IKONA_ZADANIA[r.ikona] : r.naZywo?.obserwuje ? IKONA_OBSERWUJ(r.naZywo.obserwuje.rodzaj, 17) : r.naZywo?.program === 'wysylka' ? <ArrowUp size={17} /> : r.naZywo?.program ? <UsersThree size={17} /> : <ArrowsClockwise size={17} />}</span>
+                <span className="ka-chat-st">{stoi[r.id] ? <i className="ka-dot" aria-hidden="true" /> : praca(r) === 'w-toku' ? <CircleNotch size={17} className="ka-spin" aria-hidden="true" /> : r.ikona ? IKONA_ZADANIA[r.ikona] : r.naZywo?.obserwuje ? IKONA_OBSERWUJ(r.naZywo.obserwuje.rodzaj, 17) : r.naZywo?.minutPrzed ? <Kalendarz size={17} /> : r.naZywo?.program === 'wysylka' ? <ArrowUp size={17} /> : r.naZywo?.program ? <UsersThree size={17} /> : <ArrowsClockwise size={17} />}</span>
                 <span>
                   <b>{nazwaZadania(r)}</b>
-                  <small>{stoi[r.id] ? Z.stoiTrzebaNaprawic : r.naZywo?.program === 'wysylka' && r.naZywo.zrobione && r.naZywo.wynik === 'blad' ? T.wysylkaOPorze.nieWyszlo : r.kiedy}</small>
+                  <small>{stoi[r.id] ? Z.stoiTrzebaNaprawic : r.naZywo?.program === 'wysylka' && r.naZywo.zrobione && r.naZywo.wynik === 'blad' ? T.wysylkaOPorze.nieWyszlo : poraZeStanem(r, praca(r))}</small>
                 </span>
               </button>
               <MenuElementu etykieta={T.aplikacja.menuZlecenia.wiecej(nazwaZadania(r))} pozycje={() => zIkonami(menu(r))} />
@@ -328,10 +343,12 @@ export function PanelRutyn({
           <span>{Z.obserwuje.nowe}</span>
         </button>
       )}
+      <NoweOdKamila wybrane={wybrana === PROPOZYCJE} onWybierz={() => onWybierz(PROPOZYCJE)} />
       {grupa(Z.obserwuje.grupa, rutyny.filter((r) => r.on && r.naZywo?.obserwuje && !r.naZywo.zrobione))}
-      {grupa(Z.aktywne, rutyny.filter((r) => r.on && !r.naZywo?.obserwuje && !r.naZywo?.zrobione))}
+      {grupa(Z.aktywne, rutyny.filter((r) => (r.on && !r.naZywo?.obserwuje && !r.naZywo?.zrobione) || trwaRaz(r)))}
       {grupa(Z.wstrzymane, rutyny.filter((r) => !r.on && !r.naZywo?.zrobione))}
-      {grupa(Z.zrobione, rutyny.filter((r) => r.naZywo?.zrobione))}
+      {grupa(Z.zatrzymane, rutyny.filter((r) => r.naZywo?.zrobione && praca(r) === 'zatrzymane'))}
+      {grupa(Z.zrobione, rutyny.filter((r) => r.naZywo?.zrobione && !trwaRaz(r) && praca(r) !== 'zatrzymane'))}
       {rutyny.length === 0 &&
         (typeof stan === 'object' ? (
           <div className="ka-side-empty ka-sec">
@@ -362,13 +379,16 @@ export function RutynaWidok({
   onUstawienia,
   naZywo,
   komunikator,
-  opisy,
+  zadania,
   obserwowanie,
+  propozycje,
   wzor,
 }: {
   rutyna: Rutyna | null;
   /** Bez wybranej rutyny: formularz „Co Kamil ma obserwować?”. */
   obserwowanie?: boolean;
+  /** Bez wybranej rutyny: „Propozycje Kamila”. */
+  propozycje?: boolean;
   stoi?: string;
   chat: string;
   onZmien: (id: string, p: Partial<Rutyna>) => void;
@@ -389,8 +409,8 @@ export function RutynaWidok({
   naZywo?: boolean;
   /** Komunikator (Slack albo Teams) jest połączony; bez niego wynik idzie „W aplikacji”. */
   komunikator?: boolean;
-  /** Polecenia stałych zadań, które już są: gotowe zadanie pokazuje się jako włączone. */
-  opisy?: string[];
+  /** Stałe zadania, które już są: gotowe pokazuje się jako włączone albo do wznowienia. */
+  zadania?: Rutyna[];
   /** Nowe zadanie z gotowym opisem (np. „Rób to regularnie” z rozmowy). Czyta się go tylko na starcie formularza. */
   wzor?: WzorZadania;
 }) {
@@ -403,7 +423,8 @@ export function RutynaWidok({
         }}
       />
     );
-  if (!rutyna) return <NowaRutyna chat={chat} onDodaj={onDodaj} onUstawienia={onUstawienia} naZywo={naZywo} zPlikami={!!onPlik} komunikator={komunikator} opisy={opisy} wzor={wzor} />;
+  if (!rutyna && propozycje) return <PropozycjeWidok onZmiana={onOdswiez} />;
+  if (!rutyna) return <NowaRutyna chat={chat} onDodaj={onDodaj} onUstawienia={onUstawienia} naZywo={naZywo} zPlikami={!!onPlik} komunikator={komunikator} zadania={zadania} onZmien={onZmien} wzor={wzor} />;
   if (rutyna.naZywo?.program === 'zbieranie') return <PytanieDoOsob r={rutyna} z={rutyna.naZywo} onZmien={onZmien} onUsun={onUsun} onOdswiez={onOdswiez} />;
   if (rutyna.naZywo?.program === 'zadania_z_listy') return <PrzypomnieniaZListy r={rutyna} z={rutyna.naZywo} onZmien={onZmien} onUsun={onUsun} onLista={onLista} />;
   if (rutyna.naZywo?.program === 'wysylka') return <WysylkaOPorze r={rutyna} z={rutyna.naZywo} onZmien={onZmien} onUsun={onUsun} onOdswiez={onOdswiez} />;
@@ -565,8 +586,13 @@ function RutynaNaZywo({
   const o = z.obserwuje;
   const wynik =
     g === 'mail' ? Z.mailemNa(z.adresy.join(', ')) : g === 'kanal' ? Z.naKanal(chat) : g === 'aplikacja' ? Z.wAplikacjiZPowiadomieniem : Z.doCiebie(chat);
+  const praca = stanUruchomienia(z);
   const stan = z.zrobione
-    ? Z.zrobioneOpis
+    ? praca === 'w-toku'
+      ? Z.wTokuOpis
+      : praca === 'zatrzymane'
+        ? Z.zatrzymaneOpis
+        : Z.zrobioneOpis
     : !r.on
       ? o
         ? Z.obserwuje.wstrzymane
@@ -575,7 +601,7 @@ function RutynaNaZywo({
         ? Z.obserwuje.stan(r.kiedy)
       : z.przypomnienie
         ? Z.przypomnienieRaz(r.kiedy)
-        : `${r.kiedy}. ${z.jednorazowe ? Z.jedenRazSam : Z.dzialaSam}`;
+        : `${praca === 'w-toku' ? `${Z.wTokuOpis} ` : ''}${r.kiedy}. ${z.jednorazowe ? Z.jedenRazSam : Z.dzialaSam}`;
   return (
     <UstStrona tytul={r.nazwa} opis={stan}>
       {stoi && (
@@ -636,9 +662,20 @@ function RutynaNaZywo({
       {!z.przypomnienie && <PlikiZadania id={r.id} pliki={z.pliki ?? []} onPlik={onPlik} />}
 
       <UstGrupa>
-        <UstWiersz nazwa={o ? Z.obserwuje.jakCzestoPole : Z.kiedyPole} opis={o ? Z.obserwuje.jakCzestoOpis : <ZdanieOPorze />}>
-          <PoleKiedy podpowiedzi={o ? Z.obserwuje.jakCzesto : undefined} wartosc={kiedy} onZmien={setKiedy} onZatwierdz={(v) => (v && v !== r.kiedy ? onZmien(r.id, { kiedy: poraDlaSerwera(v) }) : setKiedy(r.kiedy))} />
-        </UstWiersz>
+        {z.minutPrzed ? (
+          <UstWiersz nazwa={Z.spotkania.ilePole} opis={Z.spotkania.ileOpis}>
+            <Wybor
+              etykieta={Z.spotkania.ilePole}
+              wartosc={String(z.minutPrzed)}
+              onZmien={(m) => m !== String(z.minutPrzed) && onZmien(r.id, { kiedy: wczesniejDlaSerwera(m) })}
+              opcje={opcjeWczesniej(z.minutPrzed)}
+            />
+          </UstWiersz>
+        ) : (
+          <UstWiersz nazwa={o ? Z.obserwuje.jakCzestoPole : Z.kiedyPole} opis={o ? Z.obserwuje.jakCzestoOpis : <ZdanieOPorze />}>
+            <PoleKiedy podpowiedzi={o ? Z.obserwuje.jakCzesto : undefined} wartosc={kiedy} onZmien={setKiedy} onZatwierdz={(v) => (v && v !== r.kiedy ? onZmien(r.id, { kiedy: poraDlaSerwera(v) }) : setKiedy(r.kiedy))} />
+          </UstWiersz>
+        )}
         <UstWiersz nazwa={Z.wynik} opis={zasadyNaZywo(g)}>
           <span className="ks-hint">{wynik}</span>
         </UstWiersz>
@@ -646,8 +683,9 @@ function RutynaNaZywo({
 
       <UstGrupa cel="wyniki" tytul={o ? Z.obserwuje.zagladanie : Z.uruchomienia}>
         {r.on && z.nastepna && <UstWiersz ikona={<Kalendarz size={16} />} nazwa={o ? Z.obserwuje.nastepnie : Z.nastepne} opis={nastepnePory(z, z.nastepna)} />}
-        {z.ostatnio ? (
-          <UstWiersz ikona={z.wynik === 'blad' ? <i className="ka-dot" /> : <Piorun size={16} />} nazwa={o ? Z.obserwuje.ostatnio : Z.ostatnie} opis={`${czas(z.ostatnio)}: ${z.wynik ? (o ? Z.obserwuje.wynik : WYNIK_NA_ZYWO)[z.wynik] : Z.wToku}`} />
+        {r.on && !!z.minutPrzed && <UstWiersz ikona={<Kalendarz size={16} />} nazwa={Z.nastepne} opis={Z.spotkania.nastepne} />}
+        {z.ostatnio && praca ? (
+          <UstWiersz ikona={praca === 'blad' ? <i className="ka-dot" /> : praca === 'w-toku' ? <CircleNotch size={16} className="ka-spin" /> : <Piorun size={16} />} nazwa={o ? Z.obserwuje.ostatnio : Z.ostatnie} opis={`${czas(z.ostatnio)}: ${z.minutPrzed && praca === 'bez_zmian' ? Z.spotkania.bezZmian : (o ? Z.obserwuje.wynik : WYNIK_NA_ZYWO)[praca]}`} />
         ) : (
           <UstWiersz ikona={<Piorun size={16} />} nazwa={o ? Z.obserwuje.ostatnio : Z.ostatnie} opis={o ? Z.obserwuje.jeszczeNie : Z.jeszczeNie} />
         )}
@@ -663,16 +701,20 @@ function RutynaNaZywo({
 function Gotowe({
   chat,
   komunikator,
-  opisy,
+  zadania,
   onDodaj,
+  onZmien,
 }: {
   chat: string;
   komunikator: boolean;
-  opisy: string[];
+  zadania: Rutyna[];
+  onZmien: (id: string, p: Partial<Rutyna>) => void;
   onDodaj: (r: Rutyna) => void | Promise<void>;
 }) {
   const [kanaly, setKanaly] = useState<KanalRutynyApi[] | null>(null);
   const [kanal, setKanal] = useState('');
+  const [zKalendarzem, setZKalendarzem] = useState(false);
+  const [wczesniej, setWczesniej] = useState(String(DOMYSLNIE_WCZESNIEJ));
   const [wlacza, setWlacza] = useState<string | null>(null);
   const [blad, setBlad] = useState<string | null>(null);
   useEffect(() => {
@@ -681,27 +723,42 @@ function Gotowe({
       (k) => zywy && setKanaly(k),
       () => zywy && setKanaly([]),
     );
+    // Bez Kalendarza na Macu (serwer, telefon) nie ma czego włączać, więc nie ma też przycisku.
+    apiAi.mozliwosciRutyn().then(
+      (m) => zywy && setZKalendarzem(m.przed_spotkaniem),
+      () => {},
+    );
     return () => {
       zywy = false;
     };
   }, [komunikator]);
   const { skrot, tydzien } = Z.gotowe;
   const wybrany = kanaly?.find((k) => k.id === kanal) ?? kanaly?.[0];
-  const jest = (opis: string) => opisy.some((o) => o.trim() === opis);
+  const jest = (opis: string) => gotoweJuzJest(zadania, (r) => r.opis?.trim() === opis);
+  const spotkania = gotoweJuzJest(zadania, (r) => !!r.naZywo?.minutPrzed);
+  const wTrakcie = useRef(false); // drugie kliknięcie, zanim przycisk zdąży zgasnąć, nie zakłada drugiego zadania
   const wlacz = (r: Omit<Rutyna, 'id' | 'on' | 'sam'>) => {
+    if (wTrakcie.current) return;
+    wTrakcie.current = true;
     setWlacza(r.nazwa);
     setBlad(null);
     Promise.resolve(onDodaj({ ...r, id: `r${Date.now()}`, on: true, sam: true })).catch((e: unknown) => {
+      wTrakcie.current = false;
       setBlad(trescBledu(e, Z.nieZapisano));
       setWlacza(null);
     });
   };
-  const przycisk = (nazwa: string, wlaczone: boolean, onClick: () => void) => (
-    <button type="button" className="ka-pill is-sm" disabled={wlaczone || wlacza !== null} onClick={onClick}>
-      {wlacza === nazwa && <CircleNotch size={14} className="ka-spin" />}
-      {wlaczone ? Z.gotowe.wlaczone : Z.gotowe.wlacz}
-    </button>
-  );
+  const przycisk = (nazwa: string, zadanie: Rutyna | undefined, onClick: () => void) =>
+    zadanie && !zadanie.on ? (
+      <button type="button" className="ka-pill is-sm" onClick={() => onZmien(zadanie.id, { on: true })}>
+        <ArrowsClockwise size={14} /> {Z.wznow}
+      </button>
+    ) : (
+      <button type="button" className="ka-pill is-sm" disabled={!!zadanie || wlacza !== null} onClick={onClick}>
+        {wlacza === nazwa && <CircleNotch size={14} className="ka-spin" />}
+        {zadanie ? Z.gotowe.wlaczone : Z.gotowe.wlacz}
+      </button>
+    );
   return (
     <UstGrupa tytul={Z.gotowe.tytul} opis={Z.gotowe.opis}>
       <UstWiersz ikona={<SunHorizon size={18} />} nazwa={skrot.nazwa} opis={skrot.kiedyIDokad(komunikator ? chat : null)}>
@@ -709,11 +766,19 @@ function Gotowe({
           wlacz({ nazwa: skrot.nazwa, opis: skrot.polecenie, kiedy: poraDlaSerwera(KIEDY[2]), gdzie: komunikator ? 'dm' : 'aplikacja' }),
         )}
       </UstWiersz>
-      <UstWiersz ikona={<Kalendarz size={18} />} nazwa={tydzien.nazwa} opis={kanaly && !wybrany ? tydzien.bezKanalu : tydzien.kiedyIDokad}>
+      {(zKalendarzem || spotkania) && (
+        <UstWiersz ikona={<Kalendarz size={18} />} nazwa={Z.spotkania.nazwa} opis={Z.spotkania.kiedyIDokad(komunikator ? chat : null)}>
+          {!spotkania && <Wybor etykieta={Z.spotkania.ilePole} wartosc={wczesniej} onZmien={setWczesniej} opcje={opcjeWczesniej()} />}
+          {przycisk(Z.spotkania.nazwa, spotkania, () =>
+            wlacz({ nazwa: Z.spotkania.nazwa, opis: Z.spotkania.polecenie, kiedy: '', minutPrzed: Number(wczesniej), gdzie: komunikator ? 'dm' : 'aplikacja' }),
+          )}
+        </UstWiersz>
+      )}
+      <UstWiersz ikona={<UsersThree size={18} />} nazwa={tydzien.nazwa} opis={kanaly && !wybrany ? tydzien.bezKanalu : tydzien.kiedyIDokad}>
         {wybrany && (
           <>
             <Wybor etykieta={tydzien.kanal} wartosc={wybrany.id} onZmien={setKanal} opcje={kanaly!.map((k) => ({ id: k.id, nazwa: `#${k.nazwa}` }))} />
-            {przycisk(tydzien.nazwa, false, () =>
+            {przycisk(tydzien.nazwa, undefined, () =>
               wlacz({ nazwa: tydzien.nazwa, opis: tydzien.polecenie, kiedy: poraDlaSerwera(KIEDY[4]), gdzie: 'kanal', kanalId: wybrany.id }),
             )}
           </>
@@ -736,7 +801,8 @@ function NowaRutyna({
   naZywo,
   zPlikami,
   komunikator,
-  opisy,
+  zadania,
+  onZmien,
   wzor,
 }: {
   chat: string;
@@ -746,7 +812,8 @@ function NowaRutyna({
   /** Da się od razu dołożyć pliki (okno aplikacji na komputerze). */
   zPlikami?: boolean;
   komunikator?: boolean;
-  opisy?: string[];
+  zadania?: Rutyna[];
+  onZmien: (id: string, p: Partial<Rutyna>) => void;
   wzor?: WzorZadania;
 }) {
   const [opis, setOpis] = useState(wzor?.opis ?? '');
@@ -799,7 +866,7 @@ function NowaRutyna({
   };
   return (
     <UstStrona tytul={Z.noweZadanie} opis={Z.noweOpis}>
-      {naZywo && <Gotowe chat={chat} komunikator={komunikator ?? false} opisy={opisy ?? []} onDodaj={onDodaj} />}
+      {naZywo && <Gotowe chat={chat} komunikator={komunikator ?? false} zadania={zadania ?? []} onDodaj={onDodaj} onZmien={onZmien} />}
       <div className="kr-templates">
         {SZABLONY.map((t, i) => (
           <button

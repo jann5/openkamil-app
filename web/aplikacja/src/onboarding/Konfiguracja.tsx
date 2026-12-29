@@ -9,24 +9,30 @@ import { ArrowRight, Check, Desktop, HardDrives } from '@phosphor-icons/react';
 import { BrandColor, type BrandId } from '../ui/Brand';
 import { Tile } from '../ui/Logo';
 import { AI_NAME, EMPTY, TEAMS_GOTOWY, type Chat, type Path, type Setup, type UstawSetup } from './data';
-import { apiAi, kamilNaKomputerze, ustawGdzieKamil, wAplikacji, type ApiAi, type DostawcaZLogowaniem, type StanSlacka, type StanTeams } from './apiAi';
+import { apiAi, kamilNaKomputerze, ustawGdzieKamil, wAplikacji, wOknie, type ApiAi, type DostawcaZLogowaniem, type StanSlacka, type StanTeams } from './apiAi';
 import { useDostawcyAi } from './dostawcyAi';
 import { adresAplikacji, czytajDolaczenie, naZaproszenie, odbierzZaproszenie, zapomnijDolaczenie, type Dolaczenie } from './dolaczenie';
 import { naTelefonie, SYSTEMY_APLIKACJI, UruchomKamila } from './kamilLokalnie';
-import { para, pilotAktywny, przyjmijParowanie } from './telefon';
+import { para, pilot, pilotAktywny, przyjmijParowanie, type StanPilota } from './telefon';
 import { PrzejmijZdalnie } from '../app/PrzejmijZdalnie';
 import { biletZHasza } from '../app/przejecieZdalnie';
 import { przygotujTelefon } from './telefonPwa';
 import { Logowanie, Spinner, Wylogowanie } from './PolaczKonto';
+import { ModelWSieci } from './ModelWSieci';
 import Rama from './Rama';
 import { klientSerwera, Serwer } from './Serwer';
 import { adresNapisz } from './TwojSerwer';
-import { moje, paraSerwera, teraz, useOferta, zapiszPareSerwera } from './serweryApi';
+import { moje, paraPlatnego, paraSerwera, paraWlasnego, teraz, useOferta, zapiszPareSerwera, zapiszPareWlasnego } from './serweryApi';
 import { czytajPolaczenie, czytajWejscie, mozeOdpowiedziec, nieOdpowiada } from './serwery';
 import { SerwerWkrotce } from './SerwerWkrotce';
+import { WLASNY_SERWER, wlasnyZAdresu } from './wlasnyWlaczony';
+import WlasnySerwer, { Polecenie } from './WlasnySerwer';
 import WyborMiejsca, { Route } from './WyborMiejsca';
 import { PierwszeKonto } from './PierwszeKonto';
-import { dostawcyDoWyboru, KROKI_APLIKACJI } from '../app/pierwszeKonto';
+import { dostawcyDoWyboru, krokiAplikacji } from '../app/pierwszeKonto';
+import { DostepMaca, WstepDostepu } from './DostepMaca';
+import { mostZgod, przerwanyKrok, zapamietajKrok } from './zgodyMaca';
+import { useKontoNaStart } from '../konto/KontoNaStart';
 import Aplikacja, { IKONA_STARTU, type StartAplikacji } from '../app/Aplikacja';
 import { pierwszeZadania, zapiszPierwsze } from '../app/pierwszeZadanie';
 import { trescBledu } from './bledyApi';
@@ -35,12 +41,12 @@ import { pilnujPowrotu } from '../app/powrot';
 import { etapDodawania, prosbaWyslana, zapamietajProsbe, zapomnijProsbe } from '../app/dodajSlacka';
 import { T } from '../i18n';
 
-type StepId = 'gdzie' | 'pobierz' | 'serwer' | 'chat' | 'ai' | 'gotowe' | 'aplikacja';
+type StepId = 'gdzie' | 'pobierz' | 'serwer' | 'wlasny' | 'chat' | 'ai' | 'dostep' | 'gotowe' | 'aplikacja';
 
 function stepsFor(path: Path | null): StepId[] {
-  // W aplikacji na komputer: konto AI, komunikator i od razu praca (bez ekranu „Gotowe”). Udostępnianie zespołowi jest w Ustawieniach
+  // W aplikacji na komputer: konto AI, komunikator, na Macu zgody systemu i od razu praca (bez ekranu „Gotowe”). Udostępnianie zespołowi jest w Ustawieniach
   // (domyślnie nic nie wychodzi bez zgody), więc nie dokładamy go do pierwszego uruchomienia.
-  if (wAplikacji()) return [...KROKI_APLIKACJI];
+  if (wAplikacji()) return krokiAplikacji(Boolean(mostZgod()));
   if (path === 'serwer') return ['gdzie', 'serwer', 'ai', 'chat', 'gotowe'];
   return ['gdzie', 'chat', 'ai', 'gotowe'];
 }
@@ -66,22 +72,26 @@ function zapiszKonfiguracje(s: Setup) {
   }
 }
 
-/** Kroki z numerem „1 z 2”: bez wyboru miejsca, zakupu i „Gotowe”. */
-const liczone = (path: Path | null): StepId[] => stepsFor(path).filter((k) => k === 'chat' || k === 'ai');
+/** Kroki z numerem „1 z 3”: bez wyboru miejsca, zakupu i „Gotowe”. */
+const liczone = (path: Path | null): StepId[] => stepsFor(path).filter((k) => k === 'chat' || k === 'ai' || k === 'dostep');
 /** Tyle czekamy na ofertę, zanim pokażemy zwykły ekran zapisu na listę. */
 const CZEKAJ_NA_OFERTE_MS = 1200;
 
-/* Wejście z adresu: ?sciezka=serwer (zakup, powrót z płatności, link z maila, lista oczekujących), ?sciezka=komputer. */
+/* Wejście z adresu: ?sciezka=serwer (zakup, powrót z płatności, link z maila, lista oczekujących),
+   ?sciezka=wlasny (serwer na sprzęcie człowieka), ?sciezka=komputer. */
 function fromUrl(): { s: Setup; step: StepId; /** Tylko ten jeden krok, potem z powrotem do Kamila. */ jeden?: boolean } {
   const q = new URLSearchParams(location.search);
   czytajDolaczenie(); // zaproszenie do zespołu zapamiętujemy od razu, zanim człowiek pójdzie pobrać aplikację
   // Telefon po zeskanowaniu kodu QR z aplikacji na komputerze (#para=…): od razu zlecenia dla Kamila w domu.
-  przyjmijParowanie();
+  if (!wOknie()) przyjmijParowanie();
+  // Okno Kamila z innego komputera: od razu jego rozmowy. Konfigurację tego komputera zostawiamy na powrót.
+  if (wOknie() && pilotAktywny()) return { s: { ...EMPTY, path: 'komputer', aiOk: true }, step: 'aplikacja' };
   if (pilotAktywny()) {
     const zSerwerem = paraSerwera();
     const wejscie = czytajWejscie(location.search, location.hash);
     // Płatność, „Twój serwer” i link z maila mają swój ekran także w przeglądarce, która już jest połączona.
     if (q.get('sciezka') === 'serwer' && (wejscie.kod || wejscie.moj || wejscie.powrot)) return { s: { ...EMPTY, path: 'serwer' }, step: 'serwer' };
+    if (wlasnyZAdresu(location.search) && zSerwerem && !zSerwerem.gotowe) return { s: { ...EMPTY, path: 'serwer' }, step: 'wlasny' };
     // Świeżo połączona z serwerem: Kamil nie ma tam jeszcze konta AI, więc zaczynamy od niego.
     if (zSerwerem && !zSerwerem.gotowe) return { s: { ...EMPTY, path: 'serwer' }, step: 'ai' };
     // „Połącz konto AI” i „Połącz Slacka” z ustawień: na serwerze nie ma okna aplikacji, w którym dałoby się to zrobić.
@@ -94,10 +104,12 @@ function fromUrl(): { s: Setup; step: StepId; /** Tylko ten jeden krok, potem z 
   if (wAplikacji()) {
     // Po skończonej konfiguracji aplikacja przy kolejnym starcie otwiera się od razu na zleceniach.
     const zapis = wczytajKonfiguracje();
-    return zapis ? { s: { ...EMPTY, ...zapis, path: 'komputer' }, step: 'aplikacja' } : { s: { ...EMPTY, path: 'komputer' }, step: 'ai' };
+    const krok = mostZgod() && przerwanyKrok() ? 'dostep' : 'aplikacja';
+    return zapis ? { s: { ...EMPTY, ...zapis, path: 'komputer' }, step: krok } : { s: { ...EMPTY, path: 'komputer' }, step: 'ai' };
   }
   const sciezka = q.get('sciezka');
   if (sciezka === 'serwer') return { s: { ...EMPTY, path: 'serwer' }, step: 'serwer' };
+  if (wlasnyZAdresu(location.search)) return { s: EMPTY, step: 'wlasny' };
   // Kolega kliknął „Połącz swoje AI” w Slacku: zespół już wybrał, gdzie działa Kamil, więc od razu „Uruchom albo pobierz”.
   // Na stronie w internecie „Na tym komputerze” zawsze zaczyna od aplikacji: dalej idą tylko prawdziwe kroki.
   const lokalnyPodglad = ['localhost', '127.0.0.1'].includes(location.hostname);
@@ -106,14 +118,15 @@ function fromUrl(): { s: Setup; step: StepId; /** Tylko ten jeden krok, potem z 
   return { s: EMPTY, step: 'gdzie' };
 }
 
-/** Link `?sciezka=serwer` w połączonej przeglądarce: ekrany serwera otwierają się nad aplikacją (SerwerPodReka.tsx), a „wstecz” ją odsłania. */
+/** Link `?sciezka=serwer` i `?sciezka=wlasny` w połączonej przeglądarce: ekrany serwera otwierają się nad aplikacją (SerwerPodReka.tsx), a „wstecz” ją odsłania. */
 function otworzSerwerZLinku(q: URLSearchParams) {
-  if (q.get('sciezka') !== 'serwer') return;
+  const co = q.get('sciezka');
+  if (co !== 'serwer' && co !== 'wlasny') return;
   const poKonfiguracji = q.has('krok'); // adres po połączeniu AI, a nie prośba o plany
   q.delete('sciezka');
   q.delete('krok');
   history.replaceState(null, '', location.pathname + (q.size ? `?${q}` : '') + location.hash);
-  if (!poKonfiguracji) history.pushState({ okSerwer: true }, '');
+  if (!poKonfiguracji && (co === 'serwer' || WLASNY_SERWER)) history.pushState({ okSerwer: co === 'wlasny' ? 'wlasny' : true }, '');
 }
 
 /** „Przejmij przeglądarkę” z karty w Slacku, Teams albo mailu. Bilet jest jednorazowy, więc od razu znika z adresu. */
@@ -139,16 +152,30 @@ export default function Konfiguracja() {
   const list = stepsFor(s.path);
   const i = list.indexOf(step);
   const go = (id: StepId) => setStep(id);
+  const kontoNaStart = useKontoNaStart(wAplikacji() && start.step === 'ai');
   // Ekran główny aplikacji: konfiguracja skończona, zapamiętujemy ją na kolejne uruchomienia.
   useEffect(() => {
-    if (wAplikacji() && step === 'aplikacja') zapiszKonfiguracje(s);
-  }, [step, s]);
+    if (kontoNaStart || !wAplikacji() || (step !== 'aplikacja' && step !== 'dostep')) return;
+    zapiszKonfiguracje(s); // na „dostep” też: macOS może w tym kroku zamknąć i otworzyć aplikację
+    zapamietajKrok(step === 'dostep');
+  }, [step, s, kontoNaStart === null]);
   // Konto AI na serwerze połączone: od teraz ta przeglądarka otwiera się od razu na Kamilu. Zapis jest tutaj, a nie w kroku
   // z kontem, bo gdy konto było połączone wcześniej, tamten krok znika, zanim zdąży cokolwiek zapisać.
   useEffect(() => {
     const p = s.path === 'serwer' && s.aiOk ? paraSerwera() : null;
     if (p && !p.gotowe) zapiszPareSerwera({ ...p, gotowe: true });
   }, [s.path, s.aiOk]);
+  // Para z kodu QR albo linku z terminala wygląda jak para z komputerem. Dopiero sam Kamil mówi, że stoi na własnym serwerze.
+  useEffect(() => {
+    if (!WLASNY_SERWER || wOknie() || !pilotAktywny() || paraSerwera()) return;
+    const sprawdz = (p: StanPilota) => {
+      if (!p.umie?.includes('wlasny') || paraSerwera()) return;
+      zapiszPareWlasnego(p.konta?.some((k) => k.zalogowany) === true);
+      if (paraWlasnego()) location.reload(); // teksty i wejścia dla serwera wybiera start strony
+    };
+    sprawdz(pilot.stan);
+    return pilot.subskrybuj(sprawdz);
+  }, []);
   // Aplikacja bez zapisanej konfiguracji, a Kamil ma już konto AI (np. połączone ze strony w przeglądarce): od razu praca.
   // Kto przyszedł z zaproszeniem od zespołu i nie ma jeszcze Slacka, trafia na „Dołącz do … w Slacku”.
   const [zaproszen, setZaproszen] = useState(0);
@@ -170,7 +197,7 @@ export default function Konfiguracja() {
         return;
       }
       set({ ...aiZKonta(k.dostawca), aiOk: true, ...(slack?.polaczony ? { chat: 'slack' as const, chatOk: true, firma: slack.nazwa_zespolu ?? '' } : {}) });
-      setStep((st) => (st === 'gdzie' || st === 'ai' || st === 'chat' ? 'aplikacja' : st));
+      setStep((st) => (st === 'gdzie' || st === 'ai' || st === 'chat' ? (mostZgod() ? 'dostep' : 'aplikacja') : st));
     };
     const sprawdz = () => void wejscie().catch(() => {});
     sprawdz();
@@ -216,6 +243,7 @@ export default function Konfiguracja() {
     return () => window.clearTimeout(t);
   }, [step, czekaNaOferte]);
 
+  if (kontoNaStart) return kontoNaStart;
   if (step === 'aplikacja')
     return (
       <>
@@ -230,17 +258,20 @@ export default function Konfiguracja() {
 
   const sprzedajemy = oferta !== null && oferta.sprzedaz !== 'wylaczona';
   const naSerwerze = !wAplikacji() && s.path === 'serwer' && paraSerwera() !== null;
-  if (step === 'serwer' && (klient || paraSerwera() !== null || (sprzedajemy && !bezOferty)))
+  // Połączona przeglądarka przyszła tu z „Twój serwer” albo ze Stripe: wraca do Kamila, nie na początek konfiguracji.
+  const zSerwera = () => {
+    if (pilotAktywny()) return otworzKamilaNaSerwerze();
+    setOdWejscia(false);
+    go(wAplikacji() ? 'ai' : 'gdzie');
+  };
+  if (step === 'wlasny') return <WlasnySerwer onWroc={zSerwera} onPlatny={() => choosePath('serwer')} />;
+  if (step === 'serwer' && (klient || paraPlatnego() !== null || (sprzedajemy && !bezOferty)))
     return (
       <Serwer
         oferta={oferta}
         odWejscia={odWejscia}
-        onWroc={() => {
-          // Połączona przeglądarka przyszła tu z „Twój serwer” albo ze Stripe: wraca do Kamila, nie na początek konfiguracji.
-          if (pilotAktywny()) return otworzKamilaNaSerwerze();
-          setOdWejscia(false);
-          go(wAplikacji() ? 'ai' : 'gdzie');
-        }}
+        onWroc={zSerwera}
+        onWlasny={() => go('wlasny')}
         onAi={() => {
           // Pilot rusza ze świeżym wczytaniem strony; zaraz po parowaniu i tak przez nie przechodzimy.
           set({ path: 'serwer' });
@@ -259,7 +290,7 @@ export default function Konfiguracja() {
           setOdWejscia(true);
           choosePath('serwer');
         })
-      : renderStep(step, s, set, next, go, choosePath));
+      : renderStep(step, s, set, next, go, choosePath, zSerwera));
   const numery = liczone(s.path);
   const numer = numery.indexOf(step);
 
@@ -309,6 +340,7 @@ function renderStep(
   next: () => void,
   go: (id: StepId) => void,
   choosePath: (p: Path) => void,
+  zSerwera: () => void,
 ): Screen {
   const K = T.kreator;
   const chatIn = K.wChat[s.chat ?? 'brak'];
@@ -322,7 +354,7 @@ function renderStep(
             <li>
               <Route
                 icon={<Desktop size={23} />}
-                title={K.gdzie.komputer}
+                title={naTelefonie() ? K.gdzie.mojKomputer : K.gdzie.komputer}
                 detail={
                   wAplikacji()
                     ? K.gdzie.komputerWAplikacji
@@ -396,11 +428,19 @@ function renderStep(
         body: <KontoAi s={s} set={set} onDone={next} />,
       };
 
+    case 'dostep':
+      return {
+        title: T.dostepMaca.tytul,
+        intro: <WstepDostepu />,
+        body: <DostepMaca onDone={next} />,
+      };
+
+    case 'wlasny': // ma własną ramę (WlasnySerwer.tsx)
     case 'serwer':
       return {
         title: K.serwerKrok.tytul,
         intro: K.serwerKrok.intro,
-        body: <SerwerWkrotce onBack={() => go(wAplikacji() ? 'ai' : 'gdzie')} />,
+        body: <SerwerWkrotce onBack={zSerwera} onWlasny={() => go('wlasny')} />,
       };
 
     case 'aplikacja':
@@ -756,6 +796,7 @@ function KomunikatorWybor({ s, onDone, onSlack, onTeams, dolacz, jeden }: { s: S
             <li key={c.id}>
               <Route
                 icon={<BrandColor id={c.id} size={26} />}
+                znak
                 title={dolacz && c.id === 'slack' ? K.dolacz(dolacz.nazwa || K.zespolu) : K.dodajDo(T.kreator.doChat[c.id])}
                 detail={c.id !== 'slack' ? c.detail : prosbaWyslana() ? T.kreator.slack.poZgodzie : dolacz ? K.dolaczOpis : c.detail}
                 onClick={c.id === 'slack' ? onSlack : onTeams}
@@ -805,6 +846,7 @@ function KontoAiNaSerwerze({ s, set, onDone }: { s: Setup; set: UstawSetup; onDo
   const [dostawcy, setDostawcy] = useState<DostawcaZLogowaniem[] | null>(null);
   const [cisza, setCisza] = useState(false);
   const [dlugo, setDlugo] = useState(false);
+  const [wlasny] = useState(() => paraWlasnego() !== null);
   // Póki Kamil milczy, pytamy też centralę: po końcu umowy nie ma na co czekać, a serwer cichy od dawna nie „jeszcze” milczy.
   useEffect(() => {
     if (dostawcy) return;
@@ -816,15 +858,16 @@ function KontoAiNaSerwerze({ s, set, onDone }: { s: Setup; set: UstawSetup; onDo
       if (!mozeOdpowiedziec(s)) location.replace(STAN_SERWERA);
       else if (nieOdpowiada(s, teraz())) setDlugo(true);
     };
-    void moje().then(wynik, () => undefined);
-    const stop = odpytuj({ coMs: 15_000, pobierz: moje, wynik });
+    // O serwerze człowieka centrala nic nie wie, więc zostaje sam zegar.
+    if (!wlasny) void moje().then(wynik, () => undefined);
+    const stop = wlasny ? () => undefined : odpytuj({ coMs: 15_000, pobierz: moje, wynik });
     const t = window.setTimeout(() => setDlugo(true), DLUGO_BEZ_ODPOWIEDZI_MS);
     return () => {
       zywy = false;
       stop();
       window.clearTimeout(t);
     };
-  }, [dostawcy]);
+  }, [dostawcy, wlasny]);
   useEffect(() => {
     let stop: (() => void) | undefined;
     let zywy = true;
@@ -849,9 +892,19 @@ function KontoAiNaSerwerze({ s, set, onDone }: { s: Setup; set: UstawSetup; onDo
     return (
       <>
         <p role="status" className="ok-sr-czekam">
-          <Spinner /> {dlugo ? T.serwer.ai.dlugo : cisza ? T.serwer.ai.cisza : T.serwer.ai.czekam}
+          <Spinner /> {dlugo ? (wlasny ? T.wlasnySerwer.nieOdpowiada.opis : T.serwer.ai.dlugo) : cisza ? T.serwer.ai.cisza : T.serwer.ai.czekam}
         </p>
-        {dlugo && (
+        {wlasny && dlugo && (
+          <>
+            <Polecenie tekst={T.wlasnySerwer.naSerwerze.status} />
+            <Actions>
+              <a className="ok-later" href="?sciezka=wlasny">
+                {T.wlasnySerwer.nieOdpowiada.wiecej}
+              </a>
+            </Actions>
+          </>
+        )}
+        {!wlasny && dlugo && (
           <Actions>
             <a className="ok-later" href={`${STAN_SERWERA}&milczy`}>
               {T.serwer.ai.zobaczStan}
@@ -908,6 +961,12 @@ function KontoAi({ s, set, onDone, dostawcy }: { s: Setup; set: UstawSetup; onDo
           );
         })}
       </div>
+      {dostawcy && (
+        <ModelWSieci
+          onOk={() => (set({ ai: null, aiOk: true }), onDone())}
+          onOdlaczono={(zostalo) => !s.ai && !zostalo && set({ aiOk: false })}
+        />
+      )}
       {/* Na serwerze logowanie samo prowadzi dalej, więc „Dalej” widać dopiero po powrocie do tego kroku. */}
       {(!dostawcy || s.aiOk) && (
         <Actions>
@@ -954,6 +1013,7 @@ function Gotowe({ s, onOpen }: { s: Setup; onOpen: () => void }) {
           <li>
             <Route
               icon={<BrandColor id={chat} size={26} />}
+              znak
               title={T.kreator.gotowe.otworzChat(T.kreator.doChat[chat])}
               detail={T.kreator.gotowe.odpisz}
               onClick={() =>

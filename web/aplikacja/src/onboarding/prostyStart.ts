@@ -3,6 +3,8 @@
  * konfigurację. Czysta logika bez przeglądarki, żeby dało się ją sprawdzić testem (testy/prostyStart.test.ts).
  */
 
+import { wlasnyZAdresu } from './wlasnyWlaczony.ts';
+
 const LOKALNIE = ['localhost', '127.0.0.1', '::1', '[::1]'];
 
 export type Wejscie = {
@@ -19,13 +21,13 @@ export type Wejscie = {
 };
 
 /** Prosty ekran wszędzie na stronie w internecie, poza prawdziwymi drogami: telefon z kodem QR, zaproszenie do zespołu,
- *  serwer w UE (lista oczekujących). W aplikacji na komputer nigdy. Na localhost (programiści, testy) tylko z ?krok=start. */
+ *  serwer w UE (lista oczekujących), własny serwer (gdy włączony). W aplikacji na komputer nigdy. Na localhost (programiści, testy) tylko z ?krok=start. */
 export function pokazacProstyStart(w: Wejscie): boolean {
   if (w.wAplikacji) return false;
   const q = new URLSearchParams(w.szukaj);
   if (LOKALNIE.includes(w.host)) return q.get('krok') === 'start';
   if (/^#para=/.test(w.hasz) || w.sparowany) return false;
   if (q.get('dolacz')) return false;
-  if (q.get('sciezka') === 'serwer') return false;
+  if (q.get('sciezka') === 'serwer' || wlasnyZAdresu(w.szukaj)) return false;
   return true;
 }

@@ -54,6 +54,7 @@ export const telefon: Slownik['telefon'] = {
     bezOdpowiedzi: 'Your computer didn’t answer. Try again in a moment.',
     niedostepny: 'The computer with Kamil isn’t available right now (asleep or offline). Try again when it’s back.',
     lacze: 'Connecting to your computer. Try again in a moment.',
+    wstrzymany: 'Access from this device is paused. You can restore it on the computer with Kamil or on another trusted device.',
     brakInternetu: 'No internet on your phone.',
     staraAplikacja: 'Update the OpenKamil app on your computer to use this on your phone.',
     zaDuze: 'This is too big to send from your phone. Do it in the OpenKamil app on your computer.',

@@ -1,0 +1,200 @@
+/* Formularz Kamila w rozmowie (Formularz.tsx). Rama, nagłówek i stopka są z karty zgody (.ka-ask w app.css). */
+.kf .kf-jak {
+  white-space: normal;
+}
+
+.kf-pola {
+  display: grid;
+  gap: 16px;
+  padding: 16px 16px 4px;
+}
+
+.kf-pole {
+  min-width: 0;
+  display: grid;
+  gap: 6px;
+}
+
+.kf-nazwa {
+  color: var(--k-text);
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 20px;
+  overflow-wrap: anywhere;
+}
+
+.kf-pole .ks-input,
+.kf-pole .ks-textarea {
+  width: 100%;
+  max-width: 100%;
+  margin: 0;
+}
+
+/* Pole rośnie z tekstem, a puste nie zajmuje pół ekranu telefonu. */
+.kf-pole .ks-textarea {
+  min-height: 60px;
+  field-sizing: content;
+}
+
+.kf-pole .ks-input[type='date'],
+.kf-pole .ks-input[type='time'],
+.kf-pole .ks-input[type='datetime-local'] {
+  width: auto;
+  min-width: 180px;
+  justify-self: start;
+}
+
+.kf-pole [aria-invalid='true'] {
+  border-color: var(--k-danger);
+}
+
+.kf-opcje,
+.kf-pliki {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.kf-opcja {
+  min-height: 36px;
+  max-width: 100%;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  box-sizing: border-box;
+  border: 1px solid var(--k-line);
+  border-radius: 18px;
+  padding: 7px 14px;
+  background: var(--k-bg);
+  color: var(--k-text);
+  font: inherit;
+  font-size: 14px;
+  line-height: 20px;
+  text-align: left;
+  cursor: pointer;
+  transition: background-color 100ms var(--k-ease);
+}
+
+.kf-opcja:hover {
+  background: var(--k-hover);
+}
+
+.kf-opcja[aria-pressed='true'] {
+  border-color: var(--k-accent);
+  background: var(--k-accent-track);
+}
+
+.kf-opcja svg,
+.kf-plik svg {
+  flex: none;
+}
+
+.kf-plik {
+  min-width: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  border-radius: 18px;
+  padding: 0 4px 0 12px;
+  background: var(--k-soft);
+  font-size: 14px;
+}
+
+.kf-plik > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.kf-uwaga,
+.kf-blad {
+  color: var(--k-3);
+  font-size: 13px;
+  line-height: 18px;
+}
+
+.kf-blad {
+  color: var(--k-danger);
+}
+
+.kf-uwaga.is-ok {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--k-text);
+}
+
+.kf-uwaga.is-ok svg {
+  flex: none;
+  color: var(--k-ok);
+}
+
+/* Do czego jest hasło: największy tekst w formularzu, żeby nikt nie wpisał go „do czegoś”. */
+.kf-cel {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--k-text);
+  font-size: 18px;
+  font-weight: 600;
+  line-height: 24px;
+}
+
+.kf-cel span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.kf-cel svg {
+  flex: none;
+}
+
+.kf-haslo {
+  display: grid;
+  gap: 8px;
+}
+
+.kf-koniec {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  margin: 0;
+  padding: 12px 16px;
+  font-size: 14px;
+  line-height: 20px;
+}
+
+.kf-koniec b {
+  font-weight: 500;
+}
+
+.kf-koniec span {
+  color: var(--k-2);
+}
+
+.kf-koniec svg {
+  flex: none;
+  color: var(--k-ok);
+}
+
+.kf-koniec.is-no svg {
+  color: var(--k-3);
+}
+
+@media (pointer: coarse) {
+  .kf-opcja {
+    min-height: 44px;
+    border-radius: 22px;
+  }
+
+  .kf-pole .ks-input {
+    height: 44px;
+  }
+
+  /* Mniejsze litery w polu: iPhone sam powiększa ekran po dotknięciu. */
+  .kf-pole .ks-input,
+  .kf-pole .ks-textarea {
+    font-size: 16px;
+  }
+}

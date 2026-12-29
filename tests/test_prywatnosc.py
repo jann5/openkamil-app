@@ -131,12 +131,14 @@ def test_plik_z_rozmowy_prywatnej_nie_wyjdzie_na_kanal(monkeypatch):
     assert [f.name for f in p.pliki] == ["pensje.csv", "cennik.csv"]
 
 
-def test_zgoda_na_siec_jest_wspolna_dla_zespolu(monkeypatch):
+def test_zgoda_na_siec_z_rozmowy_prywatnej_zostaje_w_niej(monkeypatch):
     monkeypatch.setattr(komputer, "siec_lokalna", lambda: True)
     dm, zespolu = narzedzia._folder(praca(DM, "D1")), komputer.katalog("slack:T1")
-    zapisany = komputer.dodaj_adres(dm, "192.168.1.20:8080")
-    assert komputer.adresy(zespolu) == komputer.adresy(dm) and len(komputer.adresy(dm)) == 1, zapisany
-    assert komputer.cofnij_adres(zespolu, "192.168.1.20:8080") and komputer.adresy(dm) == []
+    prywatny, wspolny = komputer.dodaj_adres(dm, "192.168.1.20:8080"), komputer.dodaj_adres(zespolu, "nas.local:5000")
+    assert komputer.adresy(zespolu) == [wspolny] and komputer.adresy(dm) == [wspolny, prywatny]
+    # cofnięcie działa wszędzie, skądkolwiek właściciel o nie poprosi
+    assert komputer.cofnij_adres(zespolu, prywatny) and komputer.cofnij_adres(dm, wspolny)
+    assert komputer.adresy(dm) == komputer.adresy(zespolu) == []
 
 
 def test_zalaczniki_tylko_z_tego_zlecenia(tmp_path):

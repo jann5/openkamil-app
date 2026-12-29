@@ -154,6 +154,22 @@ def test_po_podlaczeniu_karta_zamyka_sie_i_kamil_wraca_do_zadania_raz(podlaczone
     assert len(ruszylo) == 2
 
 
+def test_gotowe_przed_podlaczeniem_nie_zamyka_karty(podlaczone):
+    p = prosba("notion")
+    ruszylo = na_czacie(p)
+    r = uwaga.rozstrzygnij(p.id, uwaga.ZROBIONE, KTO)
+    assert not r.ok and "Nadal tego nie widzę" in r.tekst and "Notion" in r.tekst
+    assert p.stan == uwaga.CZEKA and ruszylo == []
+    podlaczone["notion"] = ["notion:1"]
+    assert uwaga.rozstrzygnij(p.id, uwaga.ZROBIONE, KTO).ok and len(ruszylo) == 2
+
+
+def test_gotowe_dziala_gdy_usluga_byla_a_czlowiek_zrobil_w_niej_cos_innego(podlaczone):
+    podlaczone["notion"] = ["notion:1"]
+    p = prosba("notion", co="dostęp do strony Ustalenia")
+    assert uwaga.rozstrzygnij(p.id, uwaga.ZROBIONE, KTO).ok
+
+
 def test_to_co_bylo_podlaczone_wczesniej_nie_zamyka_prosby(podlaczone):
     podlaczone["poczta"] = ["konto:stara"]
     p = prosba("poczta", co="druga skrzynka")
@@ -566,7 +582,7 @@ def test_skrzynka_w_przegladarce_kamila_wznawia_z_ta_droga(podlaczone, monkeypat
     from openkamil.poczta import narzedzia_poczty
 
     monkeypatch.setattr(konta, "lista", list)
-    monkeypatch.setattr(narzedzia_poczty, "bez_skrzynki", lambda: "Czytaj pocztę w przeglądarce.")
+    monkeypatch.setattr(narzedzia_poczty, "bez_skrzynki", lambda _p=None: "Czytaj pocztę w przeglądarce.")
     ruszylo = na_czacie(prosba("poczta", co="poczta"), "streść maile")
     podlaczone["poczta"] = ["gmail@teraz"]
     czekaj_az(lambda: len(ruszylo) == 2)

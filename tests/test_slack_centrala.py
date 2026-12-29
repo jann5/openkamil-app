@@ -97,7 +97,7 @@ def instalacja(kod: str, **reszta) -> dict:
     }
 
 
-def czekaj(warunek, s=3.0):
+def czekaj(warunek, s=15.0):
     koniec = time.time() + s
     while time.time() < koniec:
         if warunek():
@@ -202,7 +202,14 @@ def test_kod_wygasl_bez_odpowiedzi_slacka(slack):
     assert s.stan()["czeka"] is False and s.stan()["nie_dodano"] == "wygaslo"
 
 
-def test_zgoda_w_slacku_podlacza_kamila_wita_i_odpowiada(slack):
+@pytest.mark.parametrize(
+    "koniec",
+    [
+        pytest.param({"type": "app_uninstalled"}, id="usunięty"),
+        pytest.param({"type": "tokens_revoked", "tokens": {"oauth": [], "bot": ["UKAMIL"]}}, id="cofnięta zgoda"),
+    ],
+)
+def test_zgoda_w_slacku_podlacza_kamila_wita_i_odpowiada(slack, koniec):
     zrob, atrapa, zlecenia = slack
     p = Przekaznik()
     s = zrob(polacz_ws=p)
@@ -231,6 +238,7 @@ def test_zgoda_w_slacku_podlacza_kamila_wita_i_odpowiada(slack):
         "event": {"type": "app_home_opened", "tab": "messages", "user": ANIA, "channel": "D" + ANIA},
     }
     s._odbierz(od_slacka({"typ": "zdarzenie", "cialo": json.dumps(otwarcie), "typ_tresci": "application/json"}))
+    assert czekaj(lambda: atrapa.wyslane())
     time.sleep(0.3)
     assert len(atrapa.wyslane()) == 1
     # Kod jest jednorazowy: ta sama instalacja drugi raz nie przejdzie.
@@ -268,11 +276,18 @@ def test_zgoda_w_slacku_podlacza_kamila_wita_i_odpowiada(slack):
     assert s2.start() is True and s2.stan()["nazwa_zespolu"] == "Lipa Studio"
     s2.zamknij()
 
-    # Usunięcie Kamila w Slacku: komputer zapomina token.
-    usun = {**zdarzenie, "event": {"type": "app_uninstalled"}}
+    # Usunięcie Kamila w Slacku albo samo cofnięcie zgody: komputer zapomina token i odebrane wiadomości.
+    zapisane = ustawienia().katalog_danych / "slack_odebrane" / "wiadomosci.db"
+    zapisane.parent.mkdir(exist_ok=True)
+    zapisane.write_text("")
+    for tokeny in ({"oauth": ["U7"]}, {"oauth": ["U7"], "bot": []}, {"bot": ["U_INNY"]}):  # to nie token Kamila
+        inne = {**zdarzenie, "event": {"type": "tokens_revoked", "tokens": tokeny}}
+        s2._odbierz(od_slacka({"typ": "zdarzenie", "cialo": json.dumps(inne), "typ_tresci": "application/json"}))
+        assert s2.stan()["polaczony"] is True and zapisane.exists()
+    usun = {**zdarzenie, "event": koniec}
     s2._odbierz(od_slacka({"typ": "zdarzenie", "cialo": json.dumps(usun), "typ_tresci": "application/json"}))
     assert s2.stan()["polaczony"] is False
-    assert "xoxb" not in s2.plik.read_text()
+    assert "xoxb" not in s2.plik.read_text() and not zapisane.exists()
 
 
 def test_wiadomosci_spoza_centrali_sa_ignorowane(slack):
@@ -712,6 +727,7 @@ def test_prosba_sprzed_polaczenia_rusza_sama_raz_w_tym_samym_watku(po_dodaniu):
     p.kolejka.append(od_kamila(MAREK, przejete(id_, ts, drugi)))
     p.kolejka.append(od_kamila(MAREK, przejete(id_, ts, drugi)))
     assert czekaj(lambda: zlecenia)
+    assert czekaj(lambda: any("biorę się za Twoją prośbę" in w["text"] for w in atrapa.wyslane()))
     time.sleep(0.3)
     assert zlecenia == ["@Kamil zrób zestawienie sprzedaży\n\ni dodaj wykres"]
     noty = [w for w in atrapa.wyslane() if "biorę się za Twoją prośbę" in w["text"]]
@@ -770,3 +786,99 @@ def test_pytanie_o_prosby_czeka_na_centrale(slack, tmp_path, monkeypatch):
     s._przejmij_prosby(k)
     assert "do_przejecia" not in s._dane["instalacja"]
     kamile.ustaw(None)
+
+
+def test_wiadomosci_ktore_przyslal_slack_zostaja_do_czytania(kamil_w_slacku):
+    """Slack z limitem pozwala pytać raz na minutę, więc to, co sam przysłał, czytamy z pamięci. Gdy ktoś z zespołu ma
+    Kamila na własnym komputerze, część zdarzeń idzie tam, więc o całości mówi wtedy tylko API."""
+    from openkamil.kanaly import slack_odebrane
+
+    s, p, _, _ = kamil_w_slacku
+
+    def zapisane():
+        w = slack_odebrane._db().execute("SELECT ts, tresc FROM wiadomosci WHERE rozmowa=ukryj('C1')")
+        return [slack_odebrane._odszyfruj("T1", "C1", ts, tresc)["text"] for ts, tresc in w]
+
+    p.kolejka += [trasa(True), "pong"]
+    odpowiedz_katalogiem(p, [])
+    assert czekaj(lambda: "T1" in slack_odebrane._lacze)  # stąd wiemy, od kiedy mamy wszystko
+    e = {"type": "message", "channel": "C1", "user": MAREK, "text": "Baner jest gotowy", "ts": f"{time.time():.6f}"}
+    p.kolejka.append(
+        od_slacka({"typ": "zdarzenie", "cialo": json.dumps({"team_id": "T1", "type": "event_callback", "event": e})})
+    )
+    assert czekaj(lambda: zapisane() == ["Baner jest gotowy"])
+    assert isinstance(s.klient(), slack_odebrane.Klient)
+
+    p.wyslane[:] = [m for m in p.wyslane if m["typ"] != "katalog"]
+    p.kolejka += [trasa(True), "pong"]
+    odpowiedz_katalogiem(p, [{"osoba": MAREK, "nazwa": "Marek Nowak", "opis": "", "online": True}])
+    assert czekaj(lambda: "T1" not in slack_odebrane._lacze)
+
+    s.odlacz()
+    assert not list((ustawienia().katalog_danych / "slack_odebrane").glob("*"))
+
+
+def test_zmiany_z_czasu_gdy_komputer_byl_wylaczony(kamil_w_slacku, monkeypatch):
+    """Przekaźnik mówi, co usunięto i zmieniono: znika to z pliku, przekaźnik dostaje potwierdzenie, a ludzie nic."""
+    from openkamil.kanaly import slack_odebrane
+
+    s, p, atrapa, zlecenia = kamil_w_slacku
+
+    def zapisz(*numery):
+        slack_odebrane._bezpiecznie(
+            "test", lambda: [slack_odebrane._wpisz("T1", "C1", {"ts": t, "text": t}, time.time()) for t in numery]
+        )
+
+    def zapisane():
+        return [
+            t for (t,) in slack_odebrane._db().execute("SELECT ts FROM wiadomosci WHERE length(tresc)>0 ORDER BY ts")
+        ]
+
+    def zmiany(lista, do):
+        p.kolejka.append(json.dumps({"typ": "slack_zmiany", "zmiany": lista, "do": do, "wszystkie": True}))
+
+    def potwierdzone():
+        return [m["do"] for m in p.wyslane if m["typ"] == "slack_zmiany" and "do" in m]
+
+    zapisz("1.1", "2.2", "3.3")
+    assert czekaj(lambda: atrapa.wyslane())  # powitanie wychodzi osobno
+    wywolan = len(atrapa.wywolania)
+    zmiany([["usuniete", "T1", "C1", "1.1"], ["zmienione", "T1", "C1", "2.2"]], 7)
+    assert czekaj(lambda: potwierdzone() == [7])
+    assert zapisane() == ["3.3"] and not slack_odebrane.trzeba_uzgodnic("T1")
+    assert len(atrapa.wywolania) == wywolan and zlecenia == []
+
+    # Plik jest zajęty albo uszkodzony: bez potwierdzenia przekaźnik pamięta dalej.
+    with monkeypatch.context() as m:
+        m.setattr(slack_odebrane, "zmiany", lambda *a: False)
+        zmiany([["usuniete", "T1", "C1", "3.3"]], 8)
+        p.kolejka.append("pong")
+        assert czekaj(lambda: not p.kolejka)
+        time.sleep(0.1)
+    assert potwierdzone() == [7]
+
+    # Zgoda cofnięta: treść znika od razu, a połączenie zostaje tylko wtedy, gdy Slack nadal uznaje nasz token.
+    zmiany([["koniec", "T1", "", ""]], 9)
+    assert czekaj(lambda: potwierdzone() == [7, 9]) and zapisane() == []
+    time.sleep(0.3)
+    assert s._instalacja() is not None
+    zwykla = atrapa.odpowiedz
+    monkeypatch.setattr(
+        atrapa,
+        "odpowiedz",
+        lambda m, args: {"ok": False, "error": "account_inactive"} if m == "auth.test" else zwykla(m, args),
+    )
+    zmiany([["koniec", "T1", "", ""]], 10)
+    assert czekaj(lambda: s._instalacja() is None)
+    # Plik znika chwilę po instalacji, w tym samym wątku w tle.
+    assert czekaj(lambda: not list((ustawienia().katalog_danych / "slack_odebrane").glob("*")))
+
+
+def test_gdy_slack_pisze_gdzie_indziej_nie_ma_tu_po_co_trzymac_tresci(kamil_w_slacku):
+    from openkamil.kanaly import slack_odebrane
+
+    s, p, _, _ = kamil_w_slacku
+    slack_odebrane._bezpiecznie("test", lambda: slack_odebrane._wpisz("T1", "C1", {"ts": "1.1"}, time.time()))
+    p.kolejka.append(trasa(False))
+    ile = lambda: slack_odebrane._db().execute("SELECT count(*) FROM wiadomosci").fetchone()[0]  # noqa: E731
+    assert czekaj(lambda: ile() == 0)

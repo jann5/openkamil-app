@@ -9,6 +9,7 @@ export const aplikacjePodlaczone: Slownik['aplikacjePodlaczone'] = {
   stan: {
     dziala: 'Kamil can use it in your tasks.',
     dzialaZespol: 'Kamil can use it in tasks for the whole team.',
+    wylaczona: 'Kamil doesn’t use it. You stay signed in, so you can turn it back on with one click.',
     loguje: 'Sign in on the page that just opened, then come back here.',
     brakLogowania: 'One step left: sign in.',
     brakKlucza: 'One step left: paste the key from this app.',
@@ -26,6 +27,7 @@ export const aplikacjePodlaczone: Slownik['aplikacjePodlaczone'] = {
   wpiszKlucz: 'Enter key',
   nowyKlucz: 'Paste a new key',
   poprosKamila: 'Ask Kamil',
+  korzystaZ: (nazwa) => `Kamil uses ${nazwa}`,
   odlacz: (nazwa: string) => `Disconnect ${nazwa}`,
   odlaczPytanie: (nazwa: string) => `Disconnect ${nazwa}? Your data in the app stays. Kamil only loses access.`,
   odlaczono: (nazwa: string) => `${nazwa} is disconnected.`,

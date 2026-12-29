@@ -18,7 +18,7 @@ from openkamil import dane_osob, niewypelnione, szkice, zgody
 from openkamil.config import ustawienia
 from openkamil.db import sesja
 from openkamil.jezyk_obcy import obcy
-from openkamil.jezyk_okna import wersja
+from openkamil.jezyk_okna import po_angielsku, polacz, wersja, z_przekladem
 from openkamil.pamiec import WLASCICIEL, BladPamieci, Gdzie
 from openkamil.rozmowa.model import Miejsce, Rodzaj, Zdarzenie
 from openkamil.rutyny.pochodzenie import ZEWNATRZ, po_ludzku
@@ -53,16 +53,16 @@ _ZAKRES = (
     "“Post and stop asking”: the next posts from this task will go to {kanal} on their own too. {dalej}",
 )
 _SZEROKO = (
-    "Także z ofertą, umową albo obietnicą. O dane osobowe dalej zapytam.",
-    "This includes offers, contracts and promises. I will still ask about personal data.",
+    "Także z ofertą, umową albo zobowiązaniem pieniężnym. O dane osobowe dalej zapytam.",
+    "This includes offers, contracts and payment commitments. I will still ask about personal data.",
 )
 _Z_DANYMI = (
-    "Także z ofertą, umową albo obietnicą i z tym: {dane}. O inne dane osób zapytam raz, gdy dojdą.",
-    "This includes offers, contracts and promises, and also: {dane}. If other personal data comes up, I will ask once.",
+    "Także z ofertą, umową albo zobowiązaniem pieniężnym i z tym: {dane}. O inne dane osób zapytam raz, gdy dojdą.",
+    "This includes offers, contracts and payment commitments, and also: {dane}. If other personal data comes up, I will ask once.",
 )
 _WASKO = (
-    "O ofertę, umowę, obietnicę i dane osobowe dalej zapytam.",
-    "I will still ask about offers, contracts, promises and personal data.",
+    "O ofertę, umowę, zobowiązanie pieniężne i dane osobowe dalej zapytam.",
+    "I will still ask about offers, contracts, payment commitments and personal data.",
 )
 _ZE_ZRODLEM = ("Obejmuje to też treść {skad}.", "This also includes content {skad}.")
 _Z_NIEZNANYM = (
@@ -90,6 +90,8 @@ _KLASY = {
     "oferta": ("ofertę lub cenę", "an offer or a price"),
     "umowa": ("umowę lub zamówienie", "a contract or an order"),
     "obietnica": ("obietnicę lub termin", "a promise or a deadline"),
+    zgody.ZOBOWIAZANIE: ("zobowiązanie pieniężne lub gwarancję", "a payment commitment or a guarantee"),
+    zgody.HASLO: ("hasło, PIN lub klucz", "a password, PIN or key"),
     OSOBOWE: ("dane osobowe", "personal data"),
     zgody.INNY_JEZYK: ("tekst w języku, którego sam nie umiem sprawdzić", "text in a language I cannot check myself"),
 }
@@ -181,7 +183,7 @@ def _na_stale(
     decyzja: zgody.Decyzja | None, skad: Collection[str] | None, inny_jezyk: bool = False
 ) -> tuple[str, ...] | None:
     """Klasy treści i prywatne źródła, które obejmie „dalej bez pytania”. None: bez tego przycisku, bo i tak
-    zapytalibyśmy następnym razem (obietnice i dane osób na kanale z osobami z zewnątrz). Z danych osób obejmuje tylko te
+    zapytalibyśmy następnym razem (zobowiązania i dane osób na kanale z osobami z zewnątrz). Z danych osób obejmuje tylko te
     rodzaje, które są na tej karcie. Puste miejsca to sprawa tej jednej treści: zgoda na następne wpisy już jest."""
     if isinstance(decyzja, niewypelnione.PusteMiejsca):
         return None
@@ -224,22 +226,24 @@ def karta(
 ) -> Karta:
     """Szkic z całym wpisem dla osoby, która założyła zadanie. `dm`: gdzie stanie karta."""
     kto = f"{m.kanal}:{m.zespol}:{wlasciciel}"
-    kanal = nazwa_kanalu(m, kto, en)
+    kanaly = tuple(nazwa_kanalu(m, kto, e) for e in (False, True))
     klasy = _na_stale(decyzja, skad, obcy(tekst))
-    linie = []
-    if klasy is not None:
-        zrodla = decyzja.zrodla if decyzja is not None else ()
-        linie += [_ZAKRES[en].format(kanal=kanal, dalej=_dalej(klasy, zrodla, en)), ""]
-    if pliki:
-        linie += [_PLIKI[en].format(pliki=", ".join(f.name for f in pliki)), ""]
-    linie += [_TRESC[en], tekst]
-    podglad = Podglad(
-        _TYTUL[en].format(kanal=kanal),
-        "\n".join(linie),
-        dokad=kanal,
-        wybory=_WYBORY[en] if klasy is not None else _WYBORY[en][1:],
-        odmowa=_ODMOWA[en],
-    )
+
+    def podglad(en: bool) -> Podglad:
+        linie = []
+        if klasy is not None:
+            zrodla = decyzja.zrodla if decyzja is not None else ()
+            linie += [_ZAKRES[en].format(kanal=kanaly[en], dalej=_dalej(klasy, zrodla, en)), ""]
+        if pliki:
+            linie += [_PLIKI[en].format(pliki=", ".join(f.name for f in pliki)), ""]
+        return Podglad(
+            _TYTUL[en].format(kanal=kanaly[en]),
+            "\n".join([*linie, _TRESC[en], tekst]),
+            dokad=kanaly[en],
+            wybory=_WYBORY[en] if klasy is not None else _WYBORY[en][1:],
+            odmowa=_ODMOWA[en],
+        )
+
     osoba = WLASCICIEL if zgody._jest_wlascicielem(kto) else kto
     kopie, sciezki = _skopiuj(pliki)
     argumenty: dict[str, Any] = {
@@ -252,11 +256,10 @@ def karta(
         "_pliki": sciezki,
         "_rutyna": rutyna_id,
         "_na_stale": list(klasy or ()),
-        "_en": en,
     }
     try:
         gdzie = Gdzie(osoba, f"{m.kanal}:{m.zespol}", autor=wlasciciel)
-        sz = szkice.zapisz(gdzie, kto, NAZWA, argumenty, podglad, dm, en=en)
+        sz = szkice.zapisz(gdzie, kto, NAZWA, argumenty, szkice.w_obu(podglad), dm, en=en)
     except Exception:
         _usun(kopie)
         raise
@@ -305,9 +308,8 @@ def _wykonaj(p: Praca, a: dict) -> str:
     from openkamil import kolejka
     from openkamil.rozmowa import dziennik
 
-    en = a.get("_en") is True
     m = Miejsce(str(a["_kanal"]), str(a["_zespol"]), str(a["_rozmowa"]), str(a.get("_watek") or ""))
-    nazwa = nazwa_kanalu(m, p.zlecajacy, en)
+    nazwa, po_en = (nazwa_kanalu(m, p.zlecajacy, en) for en in (False, True))
     pliki = _pliki(a)
     k = kolejka.aktywna()
     rozmowa = k.rozmowa_kanalu(m.kanal) if k is not None else None
@@ -327,18 +329,21 @@ def _wykonaj(p: Praca, a: dict) -> str:
             dziennik.dopisz(s, z, watek)
     except Exception:  # noqa: BLE001  (wpis już stoi na kanale)
         log.exception("dziennik wpisu rutyny %s", a.get("_rutyna"))
-    wynik = [_WYSLANE[en].format(kanal=nazwa)]
+    wynik = [z_przekladem(_WYSLANE[0].format(kanal=nazwa), _WYSLANE[1].format(kanal=po_en))]
     if pliki:
         w_watku = Miejsce(m.kanal, m.zespol, m.rozmowa, watek)
         if (dlaczego := rozmowa._wyslij_pliki(w_watku, pliki, p.zlecajacy.split(":", 2)[-1])) is not None:
-            wynik.append(_BEZ_PLIKOW[en].format(powod=str(dlaczego).rstrip(".")))
+            powod_ = z_przekladem(str(dlaczego), po_angielsku(str(dlaczego)))
+            wynik.append(
+                z_przekladem(*(t.format(powod=wersja(powod_, i == 1).rstrip(".")) for i, t in enumerate(_BEZ_PLIKOW)))
+            )
     if a.get(WYBOR) == ZAWSZE:
         try:
-            wynik.append((_NASTEPNE if _udziel(p.zlecajacy, m, a, nazwa) else _BEZ_ZGODY)[en])
+            wynik.append(z_przekladem(*(_NASTEPNE if _udziel(p.zlecajacy, m, a, nazwa) else _BEZ_ZGODY)))
         except Exception:  # noqa: BLE001  (wpis poszedł; o następny zapytamy)
             log.exception("zgoda na wpisy rutyny %s", a.get("_rutyna"))
-            wynik.append(_BEZ_ZGODY[en])
-    return " ".join(wynik)
+            wynik.append(z_przekladem(*_BEZ_ZGODY))
+    return polacz(*wynik, sep=" ")
 
 
 def _udziel(kto: str, m: Miejsce, a: dict, nazwa: str) -> bool:
@@ -374,6 +379,7 @@ def narzedzia() -> list[Narzedzie]:
             w_katalogu=True,
             podglad=lambda p, a: Podglad("", ""),
             tylko_karta=True,
+            skutek=zgody.Skutek(wybor="to pytanie o samą zgodę, więc odpowiadasz na nie na karcie"),
             wraca=False,
             dla=lambda p: False,  # cel karty, nie narzędzie modelu
         )

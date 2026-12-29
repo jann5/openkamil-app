@@ -23,6 +23,12 @@ class Ustawienia(BaseSettings):
     # Katalogi (oddzielone dwukropkiem), z których Kamil może otwierać i czytać pliki na ekranie; puste: katalog domowy.
     ekran_katalogi: str = ""
     dysk_foldery: str = ""  # lokalne foldery właściciela, rozdzielone dwukropkiem
+    # Aplikacja na Maca sama prowadzi przez Dostępność i Nagrywanie ekranu: otwiera Ustawienia, a obok okienko z ikoną
+    # OpenKamil do przeciągnięcia na listę. Włącza to aplikacja przy starcie Kamila.
+    zgody_w_aplikacji: bool = False
+    # Aplikacja na Maca działa prosto z pobranego obrazu dysku: zgody by przepadły, więc zamiast o nie Kamil prosi
+    # o przeniesienie jej do folderu Aplikacje (z_obrazu_dysku.py). Też włącza to aplikacja.
+    z_obrazu_dysku: bool = False
     # Klucz (base64, 32 bajty) do danych logowania baz firmy. Aplikacja na komputer trzyma go w pęku kluczy systemu
     # i podaje przy starcie; bez niego Kamil używa własnego klucza z pliku w katalogu danych.
     klucz_danych: SecretStr | None = None
@@ -44,6 +50,10 @@ class Ustawienia(BaseSettings):
     # Bez nich (np. `kamil serwer` z wiersza poleceń na Macu) Kamil używa osobnego okna Chrome, Edge albo Brave.
     przegladarka_most: str = ""
     przegladarka_klucz: SecretStr | None = None
+    # Sceny filmów pisane kodem (sceny/): program, który je rysuje. Podaje go aplikacja (to ona sama, w osobnym procesie);
+    # `rysowanie_scen_kod` to folder jej kodu, gdy działa z repozytorium.
+    rysowanie_scen: Path | None = None
+    rysowanie_scen_kod: Path | None = None
     # Dyktowanie w aplikacji: otwarty model Whisper na tym komputerze (pobierany raz, przy pierwszym nagraniu).
     mowa_model: str = "large-v3-turbo"
     # Na serwerze zespołu PostgreSQL (postgresql+psycopg://..., ustawia compose).
@@ -60,6 +70,9 @@ class Ustawienia(BaseSettings):
     # Gemini tylko w kontenerze dedykowanym osobie, patrz providers/policy.py).
     tryb_dostawcow: str = "client_runtime"
     kontener_dedykowany: bool = False
+    # Kamil na maszynie samego człowieka (mały Mac, homelab, wynajęty serwer), bez aplikacji obok: ustawia instalator z
+    # deploy/wlasny. Tryb zostaje client_runtime, bo to jego sprzęt, a nie nasz hosting.
+    wlasny_serwer: bool = False
     wlasciciel_lokalny: str = "lokalny"
     # Katalog z bin/claude, bin/codex, bin/agy, gdy programy nie są w PATH.
     katalog_cli: Path | None = None
@@ -83,6 +96,13 @@ class Ustawienia(BaseSettings):
     # telefon otwiera po zeskanowaniu kodu QR. Treść wiadomości jest szyfrowana kluczem telefonu; przekaźnik jej nie widzi.
     przekaznik_url: str = "wss://openkamil.com/przekaznik"
     strona_telefonu: str = "https://openkamil.com/start/"
+    # Zadanie z laptopa wykonane przez Kamila na komputerze w domu (drugi_komputer/). Wyłączone do sprawdzenia na dwóch
+    # prawdziwych komputerach.
+    drugi_komputer: bool = False
+    # Nowe urządzenie dostaje dostęp kodem QR albo mailem i czterema cyframi (urzadzenia/). Wyłączone do zgody na
+    # konto OpenKamil i do przeglądu; działa tylko na Macu z oknem aplikacji.
+    laczenie_urzadzen: bool = False
+    konto_url: str = "https://openkamil.com/konto/"
     # Link „Zaproś zespół”: strona startowa, która prowadzi kolegę przez jego konto AI i „Dodaj do Slacka” w trybie osoby.
     strona_zaproszenia: str = "https://openkamil.com/start/"
     # Slack jednym przyciskiem (aplikacja na komputer): centrala z aplikacją Kamil w Slacku. Zgoda „Zezwól” idzie przez nią,
@@ -107,9 +127,21 @@ class Ustawienia(BaseSettings):
 
     @property
     def serwer_osoby(self) -> bool:
-        """Serwer jednej osoby u nas: cała maszyna jest jej, bez aplikacji na komputerze i bez bramki gości.
-        Kamila obsługuje się tam tylko z przeglądarki i telefonu, przez parowanie."""
-        return self.tryb_dostawcow == "kamil_hosted" and self.kontener_dedykowany and self.brama_sekret is None
+        """Kamil jednej osoby bez aplikacji na komputerze i bez bramki gości: u nas albo jej własny
+        (deploy/wlasny). Obsługuje się go tylko z przeglądarki i telefonu, przez parowanie."""
+        return (self.wlasny_serwer or self.nasz_hosting) and self.brama_sekret is None
+
+    @property
+    def pelny_kamil(self) -> bool:
+        """Czyja to maszyna i co Kamil może: na komputerze człowieka i na serwerze jednej osoby ma wszystkie narzędzia,
+        pamięć, pliki i internet. Wspólny serwer wielu osób (brama) ich nie daje. Osobne pytanie, czy człowiek siedzi
+        przy tym komputerze: `LogowanieAi.na_komputerze`, `dysk.wlaczone`, `spoznienie.na_komputerze`."""
+        return self.tryb_dostawcow == "client_runtime" or self.serwer_osoby
+
+    @property
+    def nasz_hosting(self) -> bool:
+        """Maszyna jest nasza: nasza zapora, warunki dostawców dla hostingu i ekran „Twój serwer” na stronie."""
+        return self.tryb_dostawcow == "kamil_hosted" and self.kontener_dedykowany and not self.wlasny_serwer
 
     @property
     def slack_wlaczony(self) -> bool:

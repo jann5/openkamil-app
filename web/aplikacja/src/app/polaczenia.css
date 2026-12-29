@@ -54,3 +54,10 @@
   align-items: center;
   justify-content: space-between;
 }
+
+/* Wąskie okno: przycisk naprawy i przełącznik schodzą pod opis, żeby go nie ściskać. */
+@media (max-width: 640px) {
+  .ks-row:has(.ka-pill + .ka-switch) .ks-row-txt {
+    flex-basis: calc(100% - 60px);
+  }
+}

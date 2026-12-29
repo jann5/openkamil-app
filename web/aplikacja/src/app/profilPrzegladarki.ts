@@ -3,11 +3,12 @@
  * przeglądarki Kamila (desktop/profil-przegladarki.js) i dopisuje wynik do podsumowania. Na stronie mostu nie ma.
  */
 import { T } from '../i18n/index.ts';
+import { mostAplikacji } from '../onboarding/gdzie.ts';
 
 export type WynikProfilu = { wyczyszczone: string[]; nie_udalo_sie: string[] };
 type Most = { przegladarka?: { wyczysc?: () => Promise<WynikProfilu | null> } };
 
-const most = () => (globalThis as unknown as { openkamil?: Most }).openkamil?.przegladarka?.wyczysc;
+const most = () => mostAplikacji<Most>()?.przegladarka?.wyczysc;
 
 /** Dopisek do podsumowania i lista tego, czego nie udało się wyczyścić. Bez mostu (strona): nic. */
 export function podsumowanieProfilu(w: WynikProfilu | null | undefined, jestMost: boolean): { dopisek: string; braki: string[] } {

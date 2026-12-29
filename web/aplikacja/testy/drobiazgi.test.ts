@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 
-import { limitZnany, napisWysilku, ustalWybor } from '../src/app/drobiazgi.ts';
+import { limitZnany, modelDoZlecenia, napisWysilku, ustalWybor } from '../src/app/drobiazgi.ts';
 
 test('tytuł karty to „OpenKamil”, bez „makiety”', () => {
   const html = readFileSync(new URL('../index.html', import.meta.url), 'utf8');
@@ -53,4 +53,11 @@ test('bez wyboru model domyślny z poziomem Medium, a wybranego modelu nikt nie 
   // Katalog bez oznaczenia (starszy serwer): pierwszy model; bez „medium”: domyślny modelu.
   assert.equal(ustalWybor([{ slug: 'a', domyslny_wysilek: 'low', wysilki: w('low', 'high') }])?.wysilek, 'low');
   assert.equal(ustalWybor([]), null);
+});
+
+test('do zlecenia idzie tylko model wybrany przez człowieka', () => {
+  assert.equal(modelDoZlecenia(undefined, 'sonnet'), null);
+  assert.equal(modelDoZlecenia({ model: null }, 'sonnet'), null); // zmieniony sam poziom „Thinking”
+  assert.equal(modelDoZlecenia({ model: 'sonnet' }, 'sonnet'), 'sonnet'); // wybrany wprost, choć to też domyślny
+  assert.equal(modelDoZlecenia({ model: 'zniknal' }, 'zniknal'), 'zniknal');
 });

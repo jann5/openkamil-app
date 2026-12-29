@@ -1,4 +1,4 @@
-// Czyszczenie profilu przeglądarki Kamila po „Usuń moje dane” (Ustawienia › Profil). Serwer Kamila usuwa dane osoby,
+// Czyszczenie profilu przeglądarki Kamila po „Usuń moje dane” (Ustawienia › Konto). Serwer Kamila usuwa dane osoby,
 // a profil przeglądarki leży w aplikacji na Macu: tu znikają ciasteczka (logowania na stronach), dane stron
 // (localStorage, IndexedDB, service workery) i pamięć podręczna. Sesja przychodzi z zewnątrz, więc da się to sprawdzić testem.
 'use strict';

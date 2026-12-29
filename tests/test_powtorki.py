@@ -69,7 +69,7 @@ def test_po_powrocie_ta_sama_wiadomosc_nie_idzie_drugi_raz(napisz):
     assert "wysłane do marek" in narzedzia._uruchom(proba(), n, a)
     druga = narzedzia._uruchom(proba(), n, {**a, "tekst": TRESC + "  \n"})  # odstępy nic nie zmieniają
     assert "To już zrobione w tym zleceniu o " in druga and "wysłane do marek" in druga
-    assert "najpierw_pokaz=true" in druga  # droga, gdy człowiek naprawdę chce drugi raz
+    assert "najpierw_pokaz" in druga  # droga, gdy człowiek naprawdę chce drugi raz
     assert len(wyslane) == 1 and szkicow() == 1
     assert "_zlecenie" not in wyslane[0]  # narzędzie nie widzi naszego zapisu
 
@@ -89,7 +89,7 @@ def test_czlowiek_moze_zatwierdzic_powtorke_na_karcie(napisz):
     a = {"do": "marek", "tekst": TRESC}
     narzedzia._uruchom(proba(), n, {**a, **CYTAT})
     p = proba()
-    assert "czeka na zgodę" in narzedzia._uruchom(p, n, {**a, "najpierw_pokaz": True})
+    assert "czeka na zgodę" in narzedzia._uruchom(p, n, {**a, "najpierw_pokaz": KAZAL})
     sz = szkice.szkic(p.szkice[0])
     assert sz.podglad.startswith("Uwaga: to samo już zrobiłem w tym zleceniu o ") and TRESC in sz.podglad
     assert len(wyslane) == 1

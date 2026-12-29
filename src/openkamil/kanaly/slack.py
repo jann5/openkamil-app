@@ -23,17 +23,38 @@ from slack_bolt import App
 from slack_sdk import WebClient
 from slack_sdk.errors import SlackApiError, SlackRequestError
 
-from openkamil import karta_zbiorcza, nagrania, pytania, szkice, telefon, wysylka_plikow, zgoda
+from openkamil import (
+    karta_zbiorcza,
+    nagrania,
+    po_zgodzie,
+    przeczytane,
+    pytania,
+    szkice,
+    telefon,
+    wysylka_plikow,
+    zgoda,
+)
 from openkamil import pliki as pl
 from openkamil import pliki_rozmowy as pr
 from openkamil import uwaga as prosby
-from openkamil.kanaly import slack_biurko, slack_nadawca, slack_wpis, slowa_kart
+from openkamil.jezyk_okna import dwa, wersja
+from openkamil.kanaly import (
+    slack_biurko,
+    slack_formularz,
+    slack_nadawca,
+    slack_odebrane,
+    slack_rozmowa,
+    slack_wpis,
+    slowa_kart,
+)
 from openkamil.kanaly.slack_format import na_slacka
 from openkamil.pamiec import BladPamieci
 from openkamil.przegladarka import goscie
 from openkamil.rozmowa import spoznienie
 from openkamil.rozmowa.model import AKCJA_DOKONCZ as AKCJA_DOKONCZ_PRZYCISKU
 from openkamil.rozmowa.model import AKCJA_NAPRAW as AKCJA_NAPRAW_PRZYCISKU
+from openkamil.rozmowa.model import AKCJA_PANEL as AKCJA_PANEL_PRZYCISKU
+from openkamil.rozmowa.model import AKCJA_PROJEKT as AKCJA_PROJEKT_PRZYCISKU
 from openkamil.rozmowa.model import Kontekst, Miejsce, Nagranie, Przycisk, Rodzaj, Wpis, Zdarzenie
 from openkamil.rozmowa.obsluga import Rozmowa
 from openkamil.rozmowa.postep import SLOWA_STANU, Stan, Widok
@@ -49,7 +70,9 @@ ZNAK_PRACY = "hourglass_flowing_sand"  # ⏳
 # Przycisk z adresem: Slack otwiera stronę w przeglądarce i dodatkowo zgłasza kliknięcie, które tylko potwierdzamy.
 AKCJA_PRZYCISKU = "kamil_przycisk"
 AKCJA_DOKONCZ = "kamil_dokoncz"  # „Dokończ” pod komunikatem o przerwanym zleceniu; wartość to numer zlecenia
+AKCJA_PANEL = "kamil_panel"  # „Otwórz panel” pod odpowiedzią; wartość to numer panelu
 AKCJA_NAPRAW = "kamil_napraw"  # „Napraw” przy tym, co się rozłączyło (wartość to cel z naprawy.py)
+AKCJA_PROJEKT = "kamil_projekt"  # „Otwórz na komputerze: …” na kanale; wartość to id projektu
 # Karta zgody pod odpowiedzią Kamila (A1). Wartość przycisku to numer szkicu.
 AKCJA_ZATWIERDZ, AKCJA_ODRZUC, AKCJA_POPRAW = "kamil_zatwierdz", "kamil_odrzuc", "kamil_popraw"
 AKCJA_WYBOR = "kamil_wybor_"  # + numer przycisku na karcie z wyborem; wartość: „<szkic>:<klucz>”
@@ -199,16 +222,12 @@ def zdarzenie_z_reakcji(event: dict, zespol: str, dodana: bool) -> Zdarzenie | N
 BEZ_PODGLADOW = {"unfurl_links": False, "unfurl_media": False}
 
 
+WYSYLAM_PLIK = "Wysyłam plik: {}"
+
+
 def rozmowa_prywatna(klient, osoba: str) -> str:  # noqa: ANN001  (slack_sdk.WebClient)
-    """Dokąd napisać prywatnie do tej osoby. Otwarcie rozmowy wymaga uprawnienia im:write, którego Kamil nie ma w każdym
-    Slacku. Bez niego Slack przyjmuje w chat.postMessage sam identyfikator osoby i trafia do tej samej rozmowy."""
-    try:
-        otwarta = klient.conversations_open(users=osoba).get("channel") or {}
-    except SlackApiError as e:
-        if e.response.get("error") != "missing_scope":
-            raise
-        otwarta = {}
-    return str(otwarta.get("id") or osoba)
+    """Dokąd napisać prywatnie do tej osoby: numer rozmowy, a zanim go poznamy, numer osoby (slack_rozmowa.py)."""
+    return slack_rozmowa.rozmowa_prywatna(klient, osoba)
 
 
 class SlackKanal:
@@ -216,7 +235,7 @@ class SlackKanal:
     wlasny_nadawca = True  # miejsce może przyjść ze specjalistą, pod którego nazwą pisać (slack_nadawca.py)
 
     def __init__(self, client: WebClient):
-        self.client = client
+        self.client = client if isinstance(client, slack_rozmowa.Klient) else slack_rozmowa.Klient(client)
         self._bot: str | None = None
         self._adres = ""  # adres tego Slacka, do linków do wiadomości
         # Wątek pobrany dla kontekstu zlecenia czeka chwilę na pobranie plików z tego samego wątku (jedno czytanie
@@ -287,7 +306,9 @@ class SlackKanal:
             log.warning("wątek ze Slacka: %s", e.response.get("error") if e.response is not None else e)
             return kontekst(self.client, miejsce, prywatna, self._ja(), watek=[], adres=self._adres)
         self._odloz_watek(miejsce, wiad)
-        return kontekst(self.client, miejsce, prywatna, self._ja(), watek=wiad, adres=self._adres)
+        wynik = kontekst(self.client, miejsce, prywatna, self._ja(), watek=wiad, adres=self._adres)
+        przeczytane.watek(miejsce, wiad, self._ja(), self._adres)
+        return wynik
 
     def znak_pracy(self, miejsce: Miejsce, wiadomosc: str, wlacz: bool) -> None:
         metoda = self.client.reactions_add if wlacz else self.client.reactions_remove
@@ -365,6 +386,29 @@ class SlackKanal:
 
     def wyslij_pliki(self, miejsce: Miejsce, pliki: tuple[Path, ...]) -> str | None:
         """Gotowe pliki do wątku (files.getUploadURLExternal + completeUploadExternal). None: są w wątku."""
+        zapowiedz: list[tuple[str, str]] = []
+        powod = self._nadaj_pliki(miejsce, pliki, zapowiedz)
+        if powod is not None and not getattr(powod, "niepewne", ()):
+            for rozmowa, ts in zapowiedz:  # pliku nie ma, więc zapowiedź też znika
+                with contextlib.suppress(Exception):
+                    self.client.chat_delete(channel=rozmowa, ts=ts)
+        return powod
+
+    def _do_plikow(self, miejsce: Miejsce, pliki: tuple[Path, ...], zapowiedz: list[tuple[str, str]]) -> Miejsce:
+        """Plik chce numeru rozmowy. Gdy znamy tylko osobę, podaje go Slack w odpowiedzi na krótką zapowiedź."""
+        osoba = miejsce.rozmowa
+        numer = slack_rozmowa.numer(self.client, osoba)
+        if slack_rozmowa.to_osoba(numer):
+            en = slack_biurko.jezyk_osoby(self.client, miejsce.zespol, osoba)
+            tekst = wersja(dwa(WYSYLAM_PLIK, ", ".join(p.name for p in pliki)), en)
+            watek = {"thread_ts": miejsce.watek} if miejsce.watek else {}
+            r = self.client.chat_postMessage(channel=osoba, text=str(tekst), **watek, **BEZ_PODGLADOW)
+            numer = str(r.get("channel") or osoba)
+            if ts := r.get("ts"):
+                zapowiedz.append((numer, ts))
+        return miejsce if numer == osoba else replace(miejsce, rozmowa=numer)
+
+    def _nadaj_pliki(self, miejsce: Miejsce, pliki: tuple[Path, ...], zapowiedz: list[tuple[str, str]]) -> str | None:
         for p in pliki:
             try:
                 rozmiar = p.stat().st_size
@@ -374,6 +418,7 @@ class SlackKanal:
             if rozmiar > MAX_WYSYLKA:
                 return f"plik {p.name} jest większy niż 1 GB, a tyle Slack przyjmuje w jednym pliku"
         try:
+            miejsce = self._do_plikow(miejsce, pliki, zapowiedz)
             r = slack_nadawca.nadaj(
                 self.client,
                 miejsce,
@@ -441,7 +486,10 @@ class SlackKanal:
         )
         ts = r.get("ts")
         if ts:
-            zgoda.zapamietaj_karte(id_, r.get("channel") or miejsce.rozmowa, ts)
+            gdzie = r.get("channel") or miejsce.rozmowa
+            zgoda.zapamietaj_karte(id_, gdzie, ts)
+            if slack_rozmowa.to_osoba(sz.rozmowa) and gdzie != sz.rozmowa:
+                szkice.przenies(id_, gdzie)
         return ts
 
     def karta_prosby(self, miejsce: Miejsce, p: prosby.Prosba) -> str | None:
@@ -451,6 +499,7 @@ class SlackKanal:
 
     def karta_pytan(self, miejsce: Miejsce, a: pytania.Ankieta) -> str | None:
         """Karta z pytaniami Kamila w wątku: bieżące pytanie, odpowiedzi do kliknięcia, „Nie wiem” i własna odpowiedź."""
+        slack_formularz.przygotuj(a)
         return self._karta(miejsce, tekst_pytan(a), bloki_pytan(a)).get("ts")
 
     def odswiez_pytania(self, a: pytania.Ankieta) -> None:
@@ -493,6 +542,19 @@ class SlackKanal:
             )
         except SlackApiError as e:
             log.warning("karta prośby w Slacku: %s", e.response.get("error"))
+
+    def rozmowa_prywatna(self, osoba: str) -> str:
+        return rozmowa_prywatna(self.client, osoba)
+
+    def prawdziwe(self, miejsce: Miejsce) -> Miejsce:
+        """Miejsce zapisane jako numer osoby: ta sama rozmowa pod swoim numerem, gdy Slack już go podał."""
+        numer = slack_rozmowa.zapisany(self.client, miejsce.rozmowa)
+        return miejsce if numer == miejsce.rozmowa else replace(miejsce, rozmowa=numer)
+
+    def pokaz_ponow(self, miejsce: Miejsce, nr: str, *tresc) -> bool:  # noqa: ANN002
+        from openkamil.kanaly import slack_ponow
+
+        return slack_ponow.pokaz(self.client, miejsce, nr, *tresc)
 
     def strefa(self, osoba: str) -> str | None:
         """Strefa czasowa osoby z jej profilu w Slacku (np. "Europe/Warsaw"), dla pory rutyny."""
@@ -579,16 +641,24 @@ def _wpis(m: dict, bot: str | None) -> Wpis | None:
 
 
 def wiadomosci_watku(client: WebClient, miejsce: Miejsce, strony: int = WATEK_STRONY) -> list[dict]:
-    """Wszystkie wiadomości wątku ze Slacka (200 na stronę). Błąd Slacka idzie wyżej (SlackApiError)."""
+    """Wszystkie wiadomości wątku ze Slacka (200 na stronę), od najstarszej. Błąd pierwszej strony idzie wyżej
+    (SlackApiError). Gdy dalsza nie przyjdzie, bo Slack prosi o przerwę, zostaje to, co już jest."""
     wiad: list[dict] = []
     kursor = None
     for _ in range(strony):
-        r = client.conversations_replies(channel=miejsce.rozmowa, ts=miejsce.watek, limit=200, cursor=kursor)
+        try:
+            r = client.conversations_replies(channel=miejsce.rozmowa, ts=miejsce.watek, limit=200, cursor=kursor)
+        except SlackApiError as e:
+            if not wiad:
+                raise
+            log.warning("dalsza część wątku ze Slacka: %s", e.response.get("error") if e.response is not None else e)
+            break
         wiad += r.get("messages") or []
         kursor = (r.get("response_metadata") or {}).get("next_cursor")
         if not kursor:
             break
-    return slack_nadawca.z_autorem(client, wiad)
+    po_kolei = sorted({m.get("ts"): m for m in wiad}.values(), key=lambda m: float(m.get("ts") or 0))
+    return slack_nadawca.z_autorem(client, po_kolei)
 
 
 def kontekst(
@@ -1127,8 +1197,8 @@ def tekst_pytan(a: pytania.Ankieta) -> str:
     """Treść powiadomienia (i wersja dla czytników ekranu) karty pytań."""
     p, j = a.biezace, slowa_kart.w_jezyku(a)
     if p is None:
-        return j("Odpowiedzi zebrane. Kamil dokańcza zadanie.")
-    return f"{j('Kamil pyta:')} {p.tekst}"
+        return " ".join(slowa_kart.koniec_pytan(a))
+    return f"{j('Kamil pyta:')} {slowa_kart.pytanie_na_karcie(a)}"
 
 
 def _przycisk_pytania(a: pytania.Ankieta, i: int, etykieta: str, styl: str | None = None) -> dict:
@@ -1145,25 +1215,27 @@ def _przycisk_pytania(a: pytania.Ankieta, i: int, etykieta: str, styl: str | Non
 
 def bloki_pytan(a: pytania.Ankieta) -> list[dict]:
     """Jedno pytanie naraz. Wyżej, drobnym drukiem, pytania z odpowiedziami; po ostatnim: komplet bez przycisków."""
-    razem, p, j = len(a.pytania), a.biezace, slowa_kart.w_jezyku(a)
+    p, j = a.biezace, slowa_kart.w_jezyku(a)
+    if a.formularz and p is not None:
+        return slack_formularz.bloki(a)
     bloki: list[dict] = []
     if p is None:
+        poczatek, dalej = slowa_kart.koniec_pytan(a)
         bloki.append(
             {
                 "type": "section",
                 "text": {
                     "type": "mrkdwn",
-                    "text": f":white_check_mark: *{j('Dzięki, mam odpowiedzi.')}* {j('Kamil dokańcza zadanie.')}",
+                    "text": f":white_check_mark: *{poczatek}* {dalej}",
                 },
             }
         )
     else:
-        licznik = j("Pytanie {} z {}", a.nr + 1, razem) if razem > 1 else j("Pytanie")
+        licznik = slowa_kart.licznik_pytan(a)
         bloki.append({"type": "context", "elements": [{"type": "mrkdwn", "text": f":speech_balloon: {licznik}"}]})
         bloki.append({"type": "section", "text": {"type": "mrkdwn", "text": f"*{_mrkdwn(p.tekst)}*"}})
     zrobione = [
-        f":heavy_check_mark: {_mrkdwn(q.tekst)[:200]} *{_mrkdwn(slowa_kart.odpowiedz_na_karcie(a, o))[:300]}*"
-        for q, o in zip(a.pytania, a.odpowiedzi, strict=False)
+        f":heavy_check_mark: {_mrkdwn(q)[:200]} *{_mrkdwn(o)[:300]}*" for q, o in slowa_kart.odpowiedzi_na_karcie(a)
     ]
     if zrobione:
         bloki.append({"type": "context", "elements": [{"type": "mrkdwn", "text": "\n".join(zrobione)[:2900]}]})
@@ -1312,7 +1384,12 @@ def okno_poprawki(sz: WidokSzkicu, rozmowa: str, wiadomosc: str, watek: str | No
 
 def bloki_z_przyciskiem(tresc: str, przycisk: Przycisk) -> list[dict]:
     """Tekst odpowiedzi i jeden główny przycisk pod nim. `text` wiadomości zostaje jako treść powiadomienia."""
-    akcje = {AKCJA_DOKONCZ_PRZYCISKU: AKCJA_DOKONCZ, AKCJA_NAPRAW_PRZYCISKU: AKCJA_NAPRAW}
+    akcje = {
+        AKCJA_DOKONCZ_PRZYCISKU: AKCJA_DOKONCZ,
+        AKCJA_NAPRAW_PRZYCISKU: AKCJA_NAPRAW,
+        AKCJA_PROJEKT_PRZYCISKU: AKCJA_PROJEKT,
+        AKCJA_PANEL_PRZYCISKU: AKCJA_PANEL,
+    }
     if przycisk.akcja in akcje:  # akcja w Kamilu, nie link: kliknięcie wraca jako block_actions
         guzik = {
             "type": "button",
@@ -1330,9 +1407,19 @@ def bloki_z_przyciskiem(tresc: str, przycisk: Przycisk) -> list[dict]:
             "style": "primary",
         }
     return [
-        {"type": "section", "text": {"type": "mrkdwn", "text": tresc[:3000]}},
+        *({"type": "section", "text": {"type": "mrkdwn", "text": t}} for t in _na_sekcje(tresc)),
         {"type": "actions", "elements": [guzik]},
     ]
+
+
+def _na_sekcje(tresc: str, limit: int = 3000) -> list[str]:
+    """Slack mieści w sekcji 3000 znaków: dłuższa odpowiedź idzie w kilku, cięta między akapitami, a nie urwana."""
+    sekcje = []
+    while len(tresc) > limit:
+        ciecie = max(tresc.rfind("\n", 0, limit), 0) or max(tresc.rfind(" ", 0, limit), 0) or limit
+        sekcje.append(tresc[:ciecie])
+        tresc = tresc[ciecie:].lstrip("\n ")
+    return [*sekcje, tresc]
 
 
 def _zespol(body: dict, event: dict) -> str:
@@ -1363,10 +1450,13 @@ def zarejestruj(app: App, rozmowa: Rozmowa) -> None:
     def zapamietaj_klienta(context, next):  # noqa: ANN001, A002
         # Klient Slacka tego zespołu do wpisów po zgodzie (slack_napisz): kliknięcie przychodzi tą samą drogą.
         slack_wpis.zapamietaj(context.get("team_id"), context.get("client") or app.client)
+        if (client := context.get("client")) is not None:
+            context["client"] = slack_odebrane.z_pamiecia(client, context.get("team_id"))
         next()
 
     @app.event("message")
     def wiadomosc(body, event, context):  # noqa: ANN001
+        przeczytane.zdarzenie(event, context.bot_user_id)
         z = zdarzenie_z_wiadomosci(event, context.bot_user_id, _zespol(body, event), context.bot_id)
         if z is not None:
             _zapamietaj_nazwe(z.zespol, event)
@@ -1374,8 +1464,14 @@ def zarejestruj(app: App, rozmowa: Rozmowa) -> None:
                 z = replace(z, spoznione_od=od)
             rozmowa.przyjmij(z)
 
+    @app.event(re.compile(r"^(channel|group)_left$"))
+    def kamil_wyszedl(body, event, context):  # noqa: ANN001
+        # Własna aplikacja Slacka (Socket Mode); przez centralę robi to slack_centrala. Bez obsługi Slack ponawiałby.
+        slack_odebrane.wyszedl(_zespol(body, event), event, context.bot_user_id or "")
+
     @app.event("app_home_opened")
     def pierwsze_otwarcie(body, event, client):  # noqa: ANN001
+        przeczytane.prywatna_z(event.get("channel"), event.get("user"))
         if event.get("tab") == "home" and event.get("user"):
             slack_biurko.otwarte(client, _zespol(body, event), event["user"], event.get("channel"))
         if event.get("tab") == "messages" and event.get("user") and event.get("channel"):
@@ -1525,6 +1621,23 @@ def zarejestruj(app: App, rozmowa: Rozmowa) -> None:
             return
         _tylko_dla(client, rozmowa_, kto, watek, r.tekst)
 
+    @app.action(AKCJA_PROJEKT)
+    def otworz_projekt(ack, body, client):  # noqa: ANN001
+        ack()
+        from openkamil.projekty import dla_innych
+
+        (zespol, osoba, kto), (rozmowa_, _, watek) = _kto(body), _gdzie_karta(body)
+        en = slowa_kart.po_angielsku_tu(Miejsce(KANAL, zespol, rozmowa_, watek or ""), osoba)
+        _tylko_dla(client, rozmowa_, kto, watek, dla_innych.klik(_wartosc(body), kto, en))
+
+    @app.action(AKCJA_PANEL)
+    def panel(ack, body, client):  # noqa: ANN001
+        ack()
+        from openkamil import panele_rozmowa
+
+        (_, _, kto), (rozmowa_, _, watek) = _kto(body), _gdzie_karta(body)
+        _tylko_dla(client, rozmowa_, kto, watek, panele_rozmowa.otworz(_wartosc(body), kto))
+
     @app.action(re.compile(f"^{AKCJA_PYTANIE}"))
     def pytanie(ack, body, client):  # noqa: ANN001
         ack()  # najpierw potwierdzenie (Slack czeka 3 s); karta zmienia się przez odswiez_pytania ankiety
@@ -1555,18 +1668,29 @@ def zarejestruj(app: App, rozmowa: Rozmowa) -> None:
         zmien_karte(client, rozmowa_, karta_, sz, kto, uwaga or None)
         if uwaga:
             m = Miejsce(KANAL, zespol, sz.rozmowa or rozmowa_, sz.watek or watek or karta_)
-            rozmowa.popraw(m, osoba, zgoda.polecenie_poprawki(sz, uwaga), uwaga, prywatna=m.rozmowa.startswith("D"))
+            czyja = po_zgodzie.do_poprawki(sz, slack_rozmowa.prywatna(m.rozmowa))
+            rozmowa.popraw(m, osoba, zgoda.polecenie_poprawki(sz, uwaga), uwaga, **czyja)
 
     @app.event("app_mention")
     def wzmianka():
         pass  # obsłużone przez zdarzenie `message`
 
-    from openkamil.kanaly import slack_krok, slack_oddaj, slack_start, slack_ustawienia, slack_wazny, slack_zlec
+    from openkamil.kanaly import (
+        slack_krok,
+        slack_oddaj,
+        slack_ponow,
+        slack_start,
+        slack_ustawienia,
+        slack_wazny,
+        slack_zlec,
+    )
 
+    slack_formularz.zarejestruj(app)  # „Wypełnij” pod prośbą o kilka danych
     slack_oddaj.zarejestruj(app, rozmowa)  # „Oddaj Kamilowi” z menu wiadomości
     slack_zlec.zarejestruj(app, rozmowa)  # `/kamil` i skrót „Zleć Kamilowi”
     slack_ustawienia.zarejestruj(app, rozmowa)  # okno `/kamil ustawienia`
     slack_krok.zarejestruj(app, rozmowa)  # następny krok pod odpowiedzią i przyciski kolejki
+    slack_ponow.zarejestruj(app, rozmowa)  # „Wyślij plik jeszcze raz”, gdy załącznik nie doszedł
     slack_start.zarejestruj(app, rozmowa)  # trzy zadania po „Czym się zajmujesz?”
     slack_wazny.zarejestruj(app, rozmowa)  # „Przygotuj odpowiedź” i „Pomiń” na karcie ważnego maila
 
@@ -1601,3 +1725,6 @@ def zarejestruj(app: App, rozmowa: Rozmowa) -> None:
     from openkamil.kanaly import slack_przypomnienia
 
     slack_przypomnienia.zarejestruj(app)  # zadania z listy, którym zbliża się termin
+    from openkamil.kanaly import slack_zadania
+
+    slack_zadania.zarejestruj(app)  # zadania przydzielone osobom

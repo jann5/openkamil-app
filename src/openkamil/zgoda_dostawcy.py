@@ -22,6 +22,7 @@ from sqlalchemy import select
 from openkamil import powtorki, szkice, zgody
 from openkamil.db import sesja
 from openkamil.db.modele import Szkic
+from openkamil.jezyk_okna import polacz, z_przekladem
 from openkamil.pamiec import BladPamieci
 from openkamil.pomocnicy_pliki import klucz
 from openkamil.rutyny import zrodla_wysylki
@@ -246,11 +247,10 @@ def zapytaj(p: Praca, dostawca: str, rodzaj: str, pliki: tuple[str, ...] = ()) -
         if sz.id in p.szkice and _obejmuje(sz, dostawca, rodzaj, ()) and szkice.usun_czekajacy(sz.id):
             p.szkice.remove(sz.id)
             pliki = tuple({klucz(x): x for x in (*(sz.argumenty.get(PLIKI) or ()), *pliki)}.values())
-    podglad = _podglad(dostawca, rodzaj, pliki, en)
+    podglad = szkice.w_obu(lambda e: _podglad(dostawca, rodzaj, pliki, e))
     slad = ":".join((NAZWA, dostawca, rodzaj, *sorted(klucz(x) for x in pliki)))
     argumenty = {
         "dostawca": dostawca,
-        "_en": en,
         RODZAJ: rodzaj,
         PLIKI: [*pliki],
         **powtorki.znacznik(p.zlecenie, slad, p.aplikacja, zrodla_wysylki.zadanie(p)),
@@ -293,9 +293,8 @@ def _wykonaj(p: Praca, a: dict) -> str:
     if wybor == ZAWSZE:
         opis = f"sprawdzanie odpowiedzi i obrazy w {nazwa(dostawca)} bez pytania, bez plików"
         zgody.udziel(_dzialanie(p.zlecajacy, dostawca), zgody.Przycisk(p.zlecajacy), opis=opis)
-    en = a.get("_en") is True
-    wynik = _ZAPISANE[wybor][en].format(n=nazwa(dostawca))
-    return f"{wynik} {_NAPISZ[en]}" if a.get(SAM_NIE_WROCI) else wynik
+    wynik = z_przekladem(*(t.format(n=nazwa(dostawca)) for t in _ZAPISANE[wybor]))
+    return polacz(wynik, " ", z_przekladem(*_NAPISZ)) if a.get(SAM_NIE_WROCI) else wynik
 
 
 def narzedzia() -> list[Narzedzie]:
@@ -310,6 +309,7 @@ def narzedzia() -> list[Narzedzie]:
             w_katalogu=True,
             podglad=lambda p, a: _podglad(a["dostawca"], OPINIA, (), False),
             tylko_karta=True,
+            skutek=zgody.Skutek(wybor="to pytanie o samą zgodę, więc odpowiadasz na nie na karcie"),
             dla=lambda p: False,  # cel karty, nie narzędzie modelu
         )
     ]

@@ -7,6 +7,8 @@ import { T } from '../i18n/index.ts';
 /** Kroki konfiguracji w oknie aplikacji: najpierw konto AI (bez niego Kamil nic nie zrobi, także w Slacku i Teams), potem
  *  komunikator i od razu ekran główny z polem na zlecenie. Udostępnianie zespołowi jest w Ustawieniach (domyślnie nic nie wychodzi bez zgody), nie w pierwszym starcie. */
 export const KROKI_APLIKACJI = ['ai', 'chat'] as const;
+/** Na Macu na koniec jeszcze zgody systemu (sterowanie, ekran, pliki…), żeby Kamil nie prosił o nie w środku zlecenia. */
+export const krokiAplikacji = (mac: boolean): ('ai' | 'chat' | 'dostep')[] => [...KROKI_APLIKACJI, ...(mac ? (['dostep'] as const) : [])];
 
 type Dostawca = 'claude' | 'chatgpt' | 'gemini' | 'copilot' | 'grok';
 type Konto = { id: string; kontoId?: string };

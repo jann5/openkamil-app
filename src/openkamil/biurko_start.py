@@ -8,7 +8,7 @@ import time
 
 from sqlalchemy import select
 
-from openkamil import biurko, jezyk, jezyk_wybrany, zadania_start
+from openkamil import biurko, jezyk, jezyk_wybrany, spotkania_okno, zadania_start
 from openkamil.db import sesja
 from openkamil.db.modele import ZdarzenieRozmowy
 
@@ -29,7 +29,7 @@ def zapomnij() -> None:
 
 def zadania(k: biurko.Kto, en: bool) -> list[zadania_start.Zadanie]:
     """Zadania pasujące do tego, co ta osoba ma podłączone. Osoba spoza konta AI: tylko takie, które nie sięgają do
-    poczty ani aplikacji właściciela."""
+    poczty, kalendarza ani aplikacji właściciela."""
     if not k.jest_wlascicielem:
         return zadania_start.dostepne(False, [], en, zespol=k.kanal in Z_ROZMOWAMI)
     poczta, aplikacje, umiejetnosc = False, [], None
@@ -44,7 +44,8 @@ def zadania(k: biurko.Kto, en: bool) -> list[zadania_start.Zadanie]:
         umiejetnosc = _wlasna_umiejetnosc(k)
     except Exception:  # noqa: BLE001
         log.warning("biurko: nie sprawdziłem umiejętności", exc_info=True)
-    return zadania_start.dostepne(poczta, aplikacje, en, umiejetnosc, k.kanal in Z_ROZMOWAMI)
+    zespol, kalendarz = k.kanal in Z_ROZMOWAMI, spotkania_okno.dostepne()
+    return zadania_start.dostepne(poczta, aplikacje, en, umiejetnosc, zespol, kalendarz)
 
 
 def _wlasna_umiejetnosc(k: biurko.Kto) -> tuple[str, str] | None:

@@ -222,3 +222,28 @@ def test_podpowiedz_przy_nowym_odbiorcy_spoza_zgody_stalej():
     decyzja = zgody.ocen(_mail(WLASCICIEL, "nowy@firma.pl"))
     assert decyzja.powod.startswith("nowy odbiorca spoza zgody: nowy@firma.pl")
     assert "„Maile”" in decyzja.powod
+
+
+def decyzja(co: str, kto: str = WLASCICIEL, miejsce: str = "slack:T1:C0SOCIAL01", **a):
+    from openkamil import decyzje
+
+    return decyzje.zapisz(decyzje.Wpis(kto, decyzje.WYSYLKA, miejsce, co, nazwa="#social", cytat="moje słowa", **a))
+
+
+def test_ekran_pokazuje_decyzje_ze_slow_i_cofa_je(api):
+    """Zgoda zapisana ze słów (decyzje.py) jest na ekranie obok dawnych. Cofnięta znaczy: od teraz pytam."""
+    from openkamil import decyzje
+
+    stara, nowa = zgoda_slowami(ANIA), decyzja(decyzje.NIE_PYTAJ)
+    lista = {z["id"]: z for z in api.get("/ai/zgody").json()["zgody"]}
+    assert set(lista) == {stara.id, -nowa.id}
+    z = lista[-nowa.id]
+    assert z["osoba"] == "Ty" and "#social" in z["opis"] and "na stałe" in z["opis"] and z["cytat"] == "moje słowa"
+    assert api.post(f"/ai/zgody/{-nowa.id}/cofnij").json()["cofnieto"]
+    assert api.post(f"/ai/zgody/{-nowa.id}/cofnij").status_code == 200, "drugi klik niczego nie zmienia"
+    [w] = decyzje.czynne()
+    assert w.decyzja == decyzje.PYTAJ and w.miejsce == nowa.miejsce
+    [z] = [z for z in api.get("/ai/zgody").json()["zgody"] if z["id"] < 0]
+    assert z["rodzaj"] == zgody.PYTAJ and "najpierw pytam" in z["opis"]
+    assert api.post(f"/ai/zgody/{z['id']}/cofnij").json()["cofnieto"] and not decyzje.czynne()
+    assert api.post("/ai/zgody/-999/cofnij").status_code == 404

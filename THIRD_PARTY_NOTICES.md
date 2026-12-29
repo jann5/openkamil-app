@@ -30,7 +30,7 @@ From `uv.lock`. Notes on licenses with extra conditions:
 
 - `psycopg` and `psycopg-binary` are LGPL-3.0-only. OpenKamil uses them unchanged as separate, replaceable packages.
 - `certifi` and `tqdm` are MPL-2.0 (`tqdm` also MIT), used unchanged.
-- The ready-made wheels of `av` include FFmpeg with x264 and x265, and the wheels of `pillow-heif` include libheif, libde265 (LGPL-3.0) and x265 (GPL-2.0-or-later). These libraries are not in this repository. Anyone who distributes a built app together with these wheels has to follow their licenses.
+- The ready-made wheels of `av` and `pillow-heif` on PyPI include FFmpeg with x264 and x265, libheif, libde265 (LGPL-3.0) and x265 (GPL-2.0-or-later). These libraries are not in this repository. The OpenKamil app for Mac does not use the copies from the wheels: `desktop/biblioteki_bez_gpl.sh` builds FFmpeg 7.1.6 (LGPL-2.1-or-later), libheif 1.23.7 and libde265 1.1.3 (both LGPL-3.0-or-later) from unmodified sources without x264 and x265, and `desktop/bez-gpl.js` stops a build that contains x264 or x265. The license texts and links to the sources are in the app, in `Contents/Resources/kamil/_internal/licencje`. Anyone who distributes another build together with the original wheels (for example for Windows or a Docker image) has to follow the licenses of x264 and x265.
 
 | Package | Version | License |
 | --- | --- | --- |

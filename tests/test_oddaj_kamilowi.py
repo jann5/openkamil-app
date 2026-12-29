@@ -6,6 +6,7 @@ import re
 import threading
 import time
 from pathlib import Path
+from types import SimpleNamespace
 from urllib.parse import quote
 
 import pytest
@@ -211,17 +212,23 @@ def test_plik_ze_wskazanej_wiadomosci_trafia_do_pracy(biuro, monkeypatch):
 
 
 # --- zdjęcie emotki -----------------------------------------------------------------------------------------------------------
+def _przerwa(monkeypatch, zamiast):
+    """Podmienia przerwę tylko w module emotki: inne wątki programu nie mogą „zdjąć emotki” swoim czekaniem."""
+    zegar = SimpleNamespace(sleep=zamiast, time=time.time, time_ns=time.time_ns)
+    monkeypatch.setattr(slack_oddaj, "time", zegar)
+
+
 def test_zdjecie_przed_startem_odwoluje(biuro, monkeypatch):
     def rozmyslila_sie(_):
         biuro.wyslij(emotka(dodana=False, nr="100.5"))
 
-    monkeypatch.setattr(slack_oddaj.time, "sleep", rozmyslila_sie)
+    _przerwa(monkeypatch, rozmyslila_sie)
     biuro.wyslij(emotka())
     assert biuro.zlecenia == [] and dla_osoby(biuro) == [slack_oddaj.ODWOLANE]
     with sesja() as s:
         assert s.query(ProwadzonyWatek).count() == 0
         assert s.query(Meta).filter(Meta.klucz.like("oddaj%")).count() == 0
-    monkeypatch.setattr(slack_oddaj.time, "sleep", lambda _: None)
+    _przerwa(monkeypatch, lambda _: None)
     biuro.wyslij(emotka())  # spóźnione ponowienie pierwszego zdarzenia dalej nic nie zaczyna
     assert biuro.zlecenia == []
     biuro.wyslij(emotka(nr="101.1"))
@@ -229,7 +236,7 @@ def test_zdjecie_przed_startem_odwoluje(biuro, monkeypatch):
 
 
 def test_zdjecie_przez_kogos_innego_nic_nie_zmienia(biuro, monkeypatch):
-    monkeypatch.setattr(slack_oddaj.time, "sleep", lambda _: biuro.wyslij(emotka(kto=BARTEK, dodana=False, nr="100.5")))
+    _przerwa(monkeypatch, lambda _: biuro.wyslij(emotka(kto=BARTEK, dodana=False, nr="100.5")))
     biuro.wyslij(emotka())
     assert len(biuro.zlecenia) == 1
 

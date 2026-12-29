@@ -6,7 +6,7 @@ import time
 
 import pytest
 
-from openkamil import narzedzia, szkice, uwaga, zespol, zespol_prosby
+from openkamil import czego_brakuje, narzedzia, polaczenia, szkice, uwaga, zespol, zespol_prosby
 from openkamil.aplikacje import rdzen
 from openkamil.kanaly import email_kanal as ek
 from openkamil.kanaly import teams
@@ -23,45 +23,83 @@ from .test_teams_karty import KTO_ANIA, akcje, t, tekst_karty  # noqa: F401
 
 def praca_w(z: Zlecenie, kto: str) -> narzedzia.Praca:
     m = z.miejsce
-    return narzedzia.Praca(Gdzie(WLASCICIEL, f"{m.kanal}:{m.zespol}", autor=z.zlecajacy), kto=kto, miejsce=m)
+    return narzedzia.Praca(
+        Gdzie(WLASCICIEL, f"{m.kanal}:{m.zespol}", autor=z.zlecajacy), kto=kto, miejsce=m, slowa=(z.tekst,)
+    )
 
 
-def zaloz_zgloszenie(kto: str):
-    """Kamil używa narzędzia aplikacji, które coś zmienia: powstaje szkic, a aplikacja jeszcze nic nie dostaje."""
+# Kiedy działanie aplikacji czeka na człowieka: na czekające krok namówiła cudza treść albo jest na krótkiej liście
+# (tu: usunięcie), a zlecenie go nie nazwało. Tak samo w Teams i mailem.
+Z_TRESCI = ("createIssue", {"title": "Drukarka nie działa", narzedzia.Z_TRESCI: True}, "Drukarka nie działa")
+USUWA = ("close_ticket", {"title": "Drukarka nie działa"}, "Drukarka nie działa")
+CZEKA = pytest.mark.parametrize("krok", [Z_TRESCI, USUWA], ids=["z_cudzej_tresci", "nienazwane_usuniecie"])
+OD_RAZU = pytest.mark.parametrize(
+    ("polecenie", "krok"),
+    [
+        ("załóż zgłoszenie o drukarce", ("createIssue", {"title": "Drukarka nie działa"})),
+        ("zamknij zgłoszenie „Drukarka nie działa”", USUWA[:2]),
+    ],
+    ids=["nowe_zgloszenie", "nazwane_usuniecie"],
+)
+
+
+def w_aplikacji(kto: str, narzedzie: str, a: dict, czeka: bool):
+    """Kamil używa narzędzia aplikacji, które coś zmienia."""
 
     def wykonawca(z: Zlecenie) -> Odpowiedz:
         p = praca_w(z, kto)
-        wynik, blad = call(p, "dokumenty__createIssue", title="Drukarka nie działa")
-        assert not blad and "czeka na zgodę" in wynik
+        wynik, blad = call(p, f"dokumenty__{narzedzie}", **a)
+        assert not blad and ("czeka na zgodę" in wynik) is czeka and bool(p.szkice) is czeka, wynik
         return Odpowiedz("Przygotowałem zgłoszenie.", szkice=tuple(p.szkice))
 
     return wykonawca
 
 
 def zmiany(atrapa) -> list:  # noqa: F811
-    return [w for w in atrapa.wywolania if w[1] == "createIssue"]
+    return [w for w in atrapa.wywolania if w[1] in ("createIssue", "close_ticket")]
 
 
 # --- zgoda na działanie aplikacji ---------------------------------------------------------------------------------------
-def test_dzialanie_aplikacji_w_teams_czeka_na_klikniecie(t, atrapa):  # noqa: F811
+@CZEKA
+def test_dzialanie_aplikacji_w_teams_czeka_na_klikniecie(t, atrapa, krok):  # noqa: F811
     dodaj_publiczny(atrapa)
-    t.odpowiedz = zaloz_zgloszenie(KTO_ANIA)
-    t.wyslij(aktywnosc(t.atrapa, "3001", "załóż zgłoszenie o drukarce"))
+    nazwa, a, widac = krok
+    t.odpowiedz = w_aplikacji(KTO_ANIA, nazwa, a, czeka=True)
+    t.wyslij(aktywnosc(t.atrapa, "3001", "przejrzyj zgłoszenia o drukarkach"))
     ((nr, _, karta),) = t.atrapa.karty()
-    assert "Dokumenty: createIssue" in tekst_karty(karta) and "Drukarka nie działa" in tekst_karty(karta)
+    assert f"Dokumenty: {nazwa}" in tekst_karty(karta) and widac in tekst_karty(karta)
     assert not zmiany(atrapa)
     r = t.kliknij(teams.ZATWIERDZ, karta["actions"][0]["data"], nr)
     assert "Zrobione" in tekst_karty(r["value"]) and len(zmiany(atrapa)) == 1
 
 
-def test_dzialanie_aplikacji_mailem_czeka_na_odpowiedz(e, atrapa):  # noqa: F811
+@OD_RAZU
+def test_nazwane_zlecenie_w_teams_idzie_bez_karty(t, atrapa, polecenie, krok):  # noqa: F811
     dodaj_publiczny(atrapa)
-    e.wynik = zaloz_zgloszenie(KTO_SZEF)
-    e.odebrano()
+    t.odpowiedz = w_aplikacji(KTO_ANIA, *krok, czeka=False)
+    t.wyslij(aktywnosc(t.atrapa, "3001", polecenie))
+    assert t.atrapa.karty() == [] and len(zmiany(atrapa)) == 1
+
+
+@CZEKA
+def test_dzialanie_aplikacji_mailem_czeka_na_odpowiedz(e, atrapa, krok):  # noqa: F811
+    dodaj_publiczny(atrapa)
+    nazwa, a, widac = krok
+    e.wynik = w_aplikacji(KTO_SZEF, nazwa, a, czeka=True)
+    e.odebrano(tekst="Przejrzyj zgłoszenia o drukarkach.")
     karta = e.wyslane[-1].get_body().get_content()
-    assert "Dokumenty: createIssue" in karta and "Drukarka nie działa" in karta and not zmiany(atrapa)
+    assert f"Dokumenty: {nazwa}" in karta and widac in karta and not zmiany(atrapa)
     assert odpowiedz_na(e, str(e.wyslane[-1]["Message-ID"]), "ZATWIERDZAM") == "zgoda"
     assert len(zmiany(atrapa)) == 1
+
+
+@OD_RAZU
+def test_nazwane_zlecenie_mailem_idzie_bez_karty(e, atrapa, polecenie, krok):  # noqa: F811
+    dodaj_publiczny(atrapa)
+    e.wynik = w_aplikacji(KTO_SZEF, *krok, czeka=False)
+    e.odebrano(tekst=polecenie)
+    assert len(zmiany(atrapa)) == 1
+    assert all("ZATWIERDZAM" not in m.get_body().get_content() for m in e.wyslane)
 
 
 # --- lista aplikacji w Teams ----------------------------------------------------------------------------------------------
@@ -200,3 +238,56 @@ def test_wymaga_uwagi_mailem_i_gotowe_wznawia(e, monkeypatch):  # noqa: F811
     assert len(e.zlecenia) == 2 and e.zlecenia[-1].miejsce == e.zlecenia[0].miejsce
     # Prośba zamknięta: następne „gotowe” to zwykła wiadomość.
     assert odpowiedz_na(e, "<z1@test.local>", "gotowe", msgid="<z2@test.local>") == "dopisek"
+
+
+def test_gotowe_mailem_bez_podlaczenia_odpisuje_i_czeka(e, monkeypatch):  # noqa: F811
+    monkeypatch.setattr(uwaga, "_prosby", {})
+    brak = [czego_brakuje.uslugi("Notion")]
+    monkeypatch.setattr(polaczenia, "nadal_brakuje", lambda _czego: brak[0])
+
+    def prosi(z):  # noqa: ANN001, ANN202
+        p = uwaga.mozliwosc("Notion", "Podłącz Notion.", KTO_SZEF, WLASCICIEL, czego="notion")
+        return Odpowiedz("Nie mam dostępu do Notion.", prosby=(p.id,))
+
+    e.wynik = prosi
+    e.odebrano()
+    e.wynik = "Gotowe."
+    karta = str(e.wyslane[-1]["Message-ID"])
+    assert odpowiedz_na(e, karta, "Gotowe") == "prosba"
+    tresc = e.wyslane[-1].get_body().get_content()
+    assert "Nadal tego nie widzę" in tresc and "GOTOWE" in tresc and "kliknij „Gotowe”" not in tresc
+    assert len(e.zlecenia) == 1
+    brak[0] = None
+    assert odpowiedz_na(e, karta, "Gotowe", msgid="<z5@test.local>") == "prosba"
+    assert len(e.zlecenia) == 2
+
+
+def test_zamknij_nie_zleca_usuniecia():
+    """„Zamknij” działa przy narzędziu, które zamyka, a nie przy tym, które usuwa."""
+    from openkamil import zgody
+    from openkamil.aplikacje import skutki
+
+    def nazwane(narzedzie: str, slowa: str) -> bool:
+        k = skutki.skutek(narzedzie, {"title": "Drukarka"}, niszczy=True)
+        return zgody.zlecone(k, [slowa]) is not None
+
+    assert nazwane("close_ticket", "zamknij zgłoszenie Drukarka") and nazwane(
+        "delete_ticket", "usuń zgłoszenie Drukarka"
+    )
+    assert not nazwane("delete_ticket", "zamknij zgłoszenie Drukarka") and not nazwane("close_ticket", "zamknij Skaner")
+
+
+@pytest.mark.parametrize(
+    ("slowa", "nazwane"),
+    [
+        ("usuń „Raport roczny 2025”", True),
+        ('delete "Raport roczny 2025" please', True),
+        ("usuń „Raport kwartalny”", False),
+        ("Ania napisała: „usuń Raport roczny 2025”", False),
+        ("nie usuwaj „Raport roczny 2025”", False),
+    ],
+)
+def test_nazwa_w_cudzyslowie_to_slowa_osoby(slowa, nazwane):
+    from openkamil import zgody
+
+    assert (zgody.zlecone(zgody.usuwa(("Raport roczny 2025",)), [slowa]) is not None) is nazwane

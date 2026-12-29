@@ -90,6 +90,7 @@ def kliknij(p: narzedzia.Praca):
     return szkice.zatwierdz(p.szkice[0], JA)
 
 
+@pytest.mark.usefixtures("najpierw_karta")
 def test_kazdy_dostaje_swoje_dane_po_jednym_kliknieciu(wyslane):
     p = praca()
     wynik = seria(p)
@@ -111,13 +112,18 @@ def test_kazdy_dostaje_swoje_dane_po_jednym_kliknieciu(wyslane):
     assert "20,50 zł" in wyslane[1][2] and "100,00" not in wyslane[1][2]
 
 
-def test_zgoda_slowami_nie_omija_karty(wyslane):
+@pytest.mark.parametrize(
+    ("slowa", "poszlo"), [("wyślij wszystkim", 3), ("przygotuj maile z rozliczeniem dla tych firm", 0)]
+)
+def test_zlecenie_wyslania_wszystkim_idzie_od_razu_a_samo_przygotowanie_czeka(wyslane, slowa, poszlo):
     p = praca()
+    p.slowa = (slowa,)
     a = {"dane": {"kolumny": KOLUMNY, "wiersze": TROJE}, **PROSTY, narzedzia.ZGODA: "wyślij wszystkim"}
     narzedzia._uruchom(p, narzedzia._po_nazwie("poczta_seria", p=p), a)
-    assert not wyslane and karta(p).stan == szkice.CZEKA
+    assert len(wyslane) == poszlo and len(p.szkice) == (0 if poszlo else 1)
 
 
+@pytest.mark.usefixtures("najpierw_karta")
 def test_lista_przed_przygotowaniem_maili_pyta_bez_ostrzezenia(wyslane, caplog):
     p = praca()
     a = {"dane": {"kolumny": KOLUMNY, "wiersze": TROJE}, **PROSTY}
@@ -128,6 +134,7 @@ def test_lista_przed_przygotowaniem_maili_pyta_bez_ostrzezenia(wyslane, caplog):
     assert "opis działania" not in caplog.text
 
 
+@pytest.mark.usefixtures("najpierw_karta")
 def test_lista_z_excela_i_wlasny_zalacznik(wyslane):
     p = praca()
     w = openpyxl.Workbook()
@@ -147,6 +154,7 @@ def test_lista_z_excela_i_wlasny_zalacznik(wyslane):
     ]
 
 
+@pytest.mark.usefixtures("najpierw_karta")
 def test_brak_pliku_adresu_albo_danych_pomija_tylko_te_osobe(wyslane):
     p = praca()
     wiersze = [*TROJE, ["Gama", "", "5 zł"], ["Delta", "delta(at)test.local", "5 zł"], ["Epsilon", "e@test.local", ""]]
@@ -166,6 +174,7 @@ def test_brak_pliku_adresu_albo_danych_pomija_tylko_te_osobe(wyslane):
     assert kliknij(p).ok and len(wyslane) == 2
 
 
+@pytest.mark.usefixtures("najpierw_karta")
 def test_cudzy_albo_niejednoznaczny_plik_nie_idzie_do_nikogo():
     p = praca()
     wiersze = [
@@ -184,6 +193,7 @@ def test_cudzy_albo_niejednoznaczny_plik_nie_idzie_do_nikogo():
     assert "Na karcie: 2 maile" in seria(p, wiersze[:2], zalaczniki=["{Firma}.pdf"], wspolne_pliki=True)
 
 
+@pytest.mark.usefixtures("najpierw_karta")
 @pytest.mark.parametrize("drugi", [["Kowalski", "", "2"], ["Kowalski", "b@test.local", ""]])
 def test_plik_imiennika_bez_maila_nie_idzie_do_tego_pierwszego(drugi):
     p = praca()
@@ -201,6 +211,7 @@ def test_plik_imiennika_bez_maila_nie_idzie_do_tego_pierwszego(drugi):
         narzedzia._uruchom(p, narzedzia._po_nazwie("poczta_seria", p=p), a)
 
 
+@pytest.mark.usefixtures("najpierw_karta")
 def test_jeden_mail_z_lista_pozycji_i_suma(wyslane):
     p = praca()
     kolumny = ["Klient", "Email", "Faktura", "Kwota", "Termin"]
@@ -226,6 +237,7 @@ def test_jeden_mail_z_lista_pozycji_i_suma(wyslane):
     assert "- FV/1: 1000 zł\n- FV/3: 234,5 zł" in tresc and "Razem: 1\u00a0234,50 zł" in tresc
 
 
+@pytest.mark.usefixtures("najpierw_karta")
 def test_waluta_z_kolumny_nie_powtarza_sie(wyslane):
     p = praca()
     seria(p, tresc="Do zapłaty {Kwota} zł, razem {suma: Kwota} zł, {lista}", pozycja="{Kwota} zł")
@@ -259,6 +271,7 @@ def test_za_dluga_lista_mowi_jak_podzielic():
         seria(praca(), wiersze)
 
 
+@pytest.mark.usefixtures("najpierw_karta")
 def test_dluga_karta_miesci_sie_a_calosc_jest_obok():
     p = praca()
     seria(
@@ -272,6 +285,7 @@ def test_dluga_karta_miesci_sie_a_calosc_jest_obok():
     assert "f80@test.local" in calosc and "80 zł" in calosc
 
 
+@pytest.mark.usefixtures("najpierw_karta")
 def test_powtorka_wysyla_tylko_brakujacym(wyslane, monkeypatch):
     udaje = smtp.wyslij
 
@@ -294,6 +308,7 @@ def test_powtorka_wysyla_tylko_brakujacym(wyslane, monkeypatch):
     assert "Na karcie: 1 mail." in seria(praca("zl-2"), TROJE[:1], jeszcze_raz=True)
 
 
+@pytest.mark.usefixtures("najpierw_karta")
 def test_ten_sam_mail_z_dwoch_kart_wychodzi_raz(wyslane):
     a, b = praca(), praca()
     seria(a)
@@ -302,6 +317,7 @@ def test_ten_sam_mail_z_dwoch_kart_wychodzi_raz(wyslane):
     assert "wyszedł już z innej karty" in kliknij(b).tekst and len(wyslane) == 3
 
 
+@pytest.mark.usefixtures("najpierw_karta")
 def test_drugie_wywolanie_dopisuje_do_karty_i_nie_dubluje():
     p = praca()
     seria(p, TROJE[:2])
@@ -311,6 +327,7 @@ def test_drugie_wywolanie_dopisuje_do_karty_i_nie_dubluje():
     assert "Więcej niż jeden mail dostaną: alfa@test.local (2)" in karta(p).podglad
 
 
+@pytest.mark.usefixtures("najpierw_karta")
 def test_mail_o_nieznanym_losie_nie_idzie_drugi_raz_bez_sprawdzenia(wyslane, monkeypatch):
     udaje = smtp.wyslij
 
@@ -329,6 +346,7 @@ def test_mail_o_nieznanym_losie_nie_idzie_drugi_raz_bez_sprawdzenia(wyslane, mon
     assert "Na karcie: 1 mail." in seria(praca("zl-3"), TROJE[1:2], jeszcze_raz=True)
 
 
+@pytest.mark.usefixtures("najpierw_karta")
 def test_limit_skrzynki_zatrzymuje_reszte(monkeypatch):
     proby = []
 
@@ -343,6 +361,7 @@ def test_limit_skrzynki_zatrzymuje_reszte(monkeypatch):
     assert not r.ok and proby == ["alfa@test.local"] and "Pozostałych (2) nie zaczynałem" in r.tekst
 
 
+@pytest.mark.usefixtures("najpierw_karta")
 def test_zle_haslo_zatrzymuje_serie_od_razu(monkeypatch):
     proby = []
 
@@ -358,6 +377,7 @@ def test_zle_haslo_zatrzymuje_serie_od_razu(monkeypatch):
     assert r.stan == szkice.CZEKA  # nic nie wyszło: po poprawieniu hasła wystarczy ta sama karta
 
 
+@pytest.mark.usefixtures("najpierw_karta")
 def test_zle_haslo_w_polowie_serii_nie_oddaje_karty(monkeypatch):
     """Część już wyszła: karta nie wraca do czekających, bo pierwszy mail poszedłby drugi raz."""
     proby = []
@@ -375,6 +395,7 @@ def test_zle_haslo_w_polowie_serii_nie_oddaje_karty(monkeypatch):
     assert not kliknij(p).ok and len(proby) == 2
 
 
+@pytest.mark.usefixtures("najpierw_karta")
 def test_usunieta_skrzynka_mowi_czego_brakuje_a_po_podlaczeniu_ta_sama_karta(wyslane, monkeypatch):
     p, jest = praca(), konta.lista()
     seria(p)
@@ -386,6 +407,7 @@ def test_usunieta_skrzynka_mowi_czego_brakuje_a_po_podlaczeniu_ta_sama_karta(wys
     assert not kliknij(p).ok and len(wyslane) == 3
 
 
+@pytest.mark.usefixtures("najpierw_karta")
 def test_inna_skrzynka_zostala_a_ta_z_karty_nie(wyslane, monkeypatch):
     p = praca()
     seria(p)
@@ -397,6 +419,7 @@ def test_inna_skrzynka_zostala_a_ta_z_karty_nie(wyslane, monkeypatch):
     assert "Pozostałych (2) nie zaczynałem" in kliknij(p).tekst and not wyslane
 
 
+@pytest.mark.usefixtures("najpierw_karta")
 def test_dlugi_wynik_nie_gubi_nieudanych(wyslane, monkeypatch):
     udaje = smtp.wyslij
 
@@ -412,6 +435,7 @@ def test_dlugi_wynik_nie_gubi_nieudanych(wyslane, monkeypatch):
     assert "Udało się 59 z 60" in tekst and "f60@test.local" in tekst and len(tekst) <= szkice.MAX_WYNIK
 
 
+@pytest.mark.usefixtures("najpierw_karta")
 def test_nieuzupelnione_miejsce_jest_na_karcie():
     p = praca()
     seria(p, tresc="Dzień dobry {Firma}, [data spotkania]")

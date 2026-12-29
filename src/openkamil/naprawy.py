@@ -15,6 +15,7 @@ from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass
 
+from openkamil import dostepy
 from openkamil.config import ustawienia
 from openkamil.rozmowa.model import AKCJA_NAPRAW, Przycisk
 from openkamil.zdania_serwera import tu
@@ -25,6 +26,7 @@ NAPRAW = "Napraw"
 KOMUNIKATORY = {"slack": "Slack", "teams": "Teams", "telegram": "Telegram", "discord": "Discord"}
 USLUGI = {"notion": "Notion", "confluence": "Confluence"}
 MIEJSCA = {**KOMUNIKATORY, **USLUGI, "ai": "konto AI", "poczta": "poczta", "przegladarka": "przeglądarka Kamila"}
+PROGRAMY = "programy"  # tylko na własnym serwerze: jego system nie pozwala Kamilowi uruchamiać programów
 _ADRES = re.compile(r"[^\s@<>()„”,;:]+@[^\s@<>()„”,;:]+")  # adres skrzynki w nazwie albo w zdaniu serwera
 _DZIALA_MIMO = ("tresc", "zapis")  # komunikator działa, brakuje jednej zgody albo zapisu na dysku
 
@@ -58,11 +60,13 @@ def zepsute(cel: str) -> None:
     lista = _w_zadaniu.get()
     if lista is not None and cel not in lista:
         lista.append(cel)
+    dostepy.zglos(cel, dostepy.Stan.ODMAWIA)
 
 
 def sprawne(cel: str) -> None:
     with _lock:
         _nie_dziala.discard(cel)
+    dostepy.dziala(cel)
 
 
 @contextmanager
@@ -166,6 +170,22 @@ def _uslugi() -> Iterator[Stan]:
             yield Stan(u["id"], u["nazwa"], f"Połączenie z {u['nazwa']} wygasło.")
 
 
+def _programy() -> Iterator[Stan]:
+    if ustawienia().wlasny_serwer and _bez_programow():
+        yield Stan(
+            PROGRAMY,
+            "Programy i strony",
+            "Kamil nie uruchamia tu programów i nie otwiera stron, bo nie pozwala na to system Twojego serwera. Co zrobić, "
+            "powie na serwerze polecenie: sudo openkamil status. Przy Docker Compose jest to opisane w pliku compose.yml.",
+        )
+
+
+def _bez_programow() -> bool:
+    from openkamil import komputer
+
+    return bool(getattr(ustawienia(), "komputer", True)) and not komputer.dostepny()
+
+
 ZRODLA: dict[str, Callable[[], Iterator[Stan]]] = {
     "ai": _ai,
     "slack": _slack,
@@ -176,6 +196,7 @@ ZRODLA: dict[str, Callable[[], Iterator[Stan]]] = {
     "aplikacja": _aplikacje,
     "notion": _uslugi,
     "confluence": _uslugi,
+    PROGRAMY: _programy,
 }
 
 
@@ -316,6 +337,10 @@ def _samo(cel: str) -> tuple[bool, str | None]:
         return d.stan == "ok", None
     if rodzaj in USLUGI:
         return not rozlaczona(rodzaj), None
+    if rodzaj == PROGRAMY:  # tu nie ma się do czego logować, więc zawsze z następnym krokiem
+        return (
+            (False, "Dalej nie działa. Na serwerze wpisz: sudo openkamil status.") if _bez_programow() else (True, None)
+        )
     if rodzaj == "przegladarka":
         try:
             _most("GET", "/obecnosc")

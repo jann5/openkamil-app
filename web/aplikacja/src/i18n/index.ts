@@ -7,10 +7,16 @@
  * systemu (w aplikacji na Macu przeglądarka okna podaje język systemu). Zmiana w Ustawieniach zapisuje wybór i
  * przeładowuje okno, więc `T` może być zwykłą stałą, także poza Reactem (komunikaty błędów, przykładowe dane).
  */
+import { innyKomputer } from '../onboarding/gdzie.ts';
+import { WLASNY_SERWER } from '../onboarding/wlasnyWlaczony.ts';
 import { en } from './en/index.ts';
+import { naInnym as naInnymEn, zrobToTam as zrobToTamEn } from './en/naInnym.ts';
 import { naSerwerze as naSerwerzeEn } from './en/naSerwerze.ts';
+import { naWlasnym as naWlasnymEn } from './en/naWlasnym.ts';
 import { pl, type Slownik } from './pl/index.ts';
+import { naInnym as naInnymPl, zrobToTam as zrobToTamPl } from './pl/naInnym.ts';
 import { naSerwerze as naSerwerzePl, type Nakladka } from './pl/naSerwerze.ts';
+import { naWlasnym as naWlasnymPl } from './pl/naWlasnym.ts';
 
 export type Jezyk = 'pl' | 'en';
 export type { Slownik };
@@ -68,6 +74,7 @@ export const jezyk: Jezyk = wykryj();
 
 /** Teksty mówiące „Twój komputer” są nieprawdą, gdy Kamil pracuje na serwerze: te miejsca mają własne zdania (naSerwerze.ts). */
 const NA_SERWERZE: Record<Jezyk, Nakladka> = { pl: naSerwerzePl, en: naSerwerzeEn };
+const NA_WLASNYM: Record<Jezyk, Nakladka> = { pl: naWlasnymPl, en: naWlasnymEn };
 type Galaz = { [k: string]: unknown };
 const galaz = (w: unknown): w is Galaz => typeof w === 'object' && w !== null && !Array.isArray(w);
 function naloz(na: Galaz, z: Galaz): Galaz {
@@ -75,23 +82,39 @@ function naloz(na: Galaz, z: Galaz): Galaz {
   for (const [k, v] of Object.entries(z)) w[k] = galaz(v) && galaz(na[k]) ? naloz(na[k], v) : v;
   return w;
 }
-export const slownikNaSerwerze = (j: Jezyk): Slownik => naloz(SLOWNIKI[j], NA_SERWERZE[j]) as unknown as Slownik;
-
-/** Czy ta przeglądarka jest połączona z Kamilem na serwerze: te same zapisy co para() i paraSerwera(). Połączenie i
- *  rozłączenie wczytują stronę od nowa, więc wystarczy sprawdzić raz, przy starcie. */
-export function kamilNaSerwerze(zapis: Pick<Storage, 'getItem'>): boolean {
-  try {
-    const serwer = JSON.parse(zapis.getItem('ok-serwer-para') ?? 'null') as { pokoj?: string } | null;
-    const para = JSON.parse(zapis.getItem('ok-telefon-para') ?? 'null') as { pokoj?: string } | null;
-    return !!serwer?.pokoj && serwer.pokoj === para?.pokoj;
-  } catch {
-    return false;
-  }
+export function slownikNaSerwerze(j: Jezyk, wlasny = false): Slownik {
+  const w = naloz(SLOWNIKI[j], NA_SERWERZE[j]);
+  return (wlasny ? naloz(w, NA_WLASNYM[j]) : w) as unknown as Slownik;
 }
 
+/** Okno Kamila z innego komputera: zdania o komputerze podają nazwę tamtego. */
+export const slownikNaInnym = (j: Jezyk, nazwa: string): Slownik => naloz(SLOWNIKI[j], (j === 'pl' ? naInnymPl : naInnymEn)(nazwa)) as unknown as Slownik;
+/** Zdanie na sprawę, którą da się załatwić tylko przy komputerze Kamila; null, gdy Kamil pracuje tutaj. */
+export const zrobToTam = innyKomputer && (jezyk === 'pl' ? zrobToTamPl : zrobToTamEn)(innyKomputer.nazwa);
+
+/** Serwer, z którym rozmawia teraz ta przeglądarka: te same zapisy co para() i paraSerwera(). Połączenie i rozłączenie
+ *  wczytują stronę od nowa, więc wystarczy sprawdzić raz, przy starcie. */
+function serwerPary(zapis: Pick<Storage, 'getItem'>): { wlasny?: boolean } | null {
+  try {
+    const serwer = JSON.parse(zapis.getItem('ok-serwer-para') ?? 'null') as { pokoj?: string; wlasny?: boolean } | null;
+    const para = JSON.parse(zapis.getItem('ok-telefon-para') ?? 'null') as { pokoj?: string } | null;
+    return serwer?.pokoj && serwer.pokoj === para?.pokoj ? serwer : null;
+  } catch {
+    return null;
+  }
+}
+/** Czy ta przeglądarka jest połączona z Kamilem na serwerze. */
+export const kamilNaSerwerze = (zapis: Pick<Storage, 'getItem'>): boolean => serwerPary(zapis) !== null;
+/** I czy ten serwer człowiek prowadzi sam. */
+export const kamilNaWlasnym = (zapis: Pick<Storage, 'getItem'>): boolean => serwerPary(zapis)?.wlasny === true;
+
 /** Słownik tego okna. */
-export const T: Slownik =
-  typeof window !== 'undefined' && typeof localStorage !== 'undefined' && kamilNaSerwerze(localStorage) ? slownikNaSerwerze(jezyk) : SLOWNIKI[jezyk];
+const wPrzegladarce = typeof window !== 'undefined' && typeof localStorage !== 'undefined';
+export const T: Slownik = innyKomputer
+  ? slownikNaInnym(jezyk, innyKomputer.nazwa)
+  : wPrzegladarce && kamilNaSerwerze(localStorage)
+    ? slownikNaSerwerze(jezyk, WLASNY_SERWER && kamilNaWlasnym(localStorage))
+    : SLOWNIKI[jezyk];
 /** Słownik dowolnego języka (testy, porównania). */
 export const slownik = (j: Jezyk): Slownik => SLOWNIKI[j];
 

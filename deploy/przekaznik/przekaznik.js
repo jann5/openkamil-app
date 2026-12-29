@@ -21,6 +21,10 @@
 // i ma inną radę na dłuższą ciszę: kogo zawiadomić.
 // Aplikacja, która zna `/kamil`, „Oddaj Kamilowi” i „Zleć Kamilowi”, łączy się z `umie=polecenia`. Starsza tego nie mówi:
 // połknęłaby je bez słowa, więc osobie odpowiada przekaźnik (slack.js).
+// Aplikacja, która zapamiętuje wiadomości ze Slacka (`umie=zmiany`), musi wiedzieć też o tych, które w tym czasie usunięto
+// albo zmieniono. Przekaźnik trzyma dla niej sam znacznik (Slack, rozmowa, numer wiadomości, bez treści i osoby), aż
+// potwierdzi, że go przerobiła, i nie dłużej niż WAZNOSC_ZMIAN_MS. Pilnuje tego budzik pokoju, więc termin działa też wtedy,
+// gdy komputer nigdy nie wróci.
 // Pokoje są w UE (ue.js). Pokój powstaje dopiero przy pierwszym połączeniu komputera z tokenem i nie więcej niż
 // NOWE_POKOJE_NA_IP na godzinę z jednego adresu (limity.js); odrzucona próba nie zapisuje nic. Jeden pokój przyjmuje
 // najwyżej POLACZENIA_KOMPUTERA i POLACZENIA_TELEFONU na 10 minut. Ponad limit: 429 z Retry-After.
@@ -29,6 +33,8 @@ import { adresIp, policz, zaDuzo } from './limity.js';
 import { DLUZEJ, DLUZEJ_EN, wJezyku } from './odpowiedzi.js';
 import { OSOBA, ZESPOL, doSlacka, jezykZeSlacka, pokojKomputera, rejestr } from './slack.js';
 import { bazaRozmowy, doTeams, obcyWTeams } from './teams.js';
+import { sprzatanie } from './sprzatanie.js';
+import { dzialaj, skrzynka } from './skrzynka.js';
 import { stary, tabele, wUe, wstaw } from './ue.js';
 
 const POKOJ = /^[0-9a-f]{32}$/; // 128 bitów losowych z komputera
@@ -41,6 +47,8 @@ const WAZNOSC_MS = 3 * 24 * 3600 * 1000; // potem wiadomość przepada (3 dni: k
 const WAZNOSC_PROSBY_MS = 30 * 24 * 3600 * 1000;
 const MAX_PROSB_W_WATKU = 20;
 const MAX_PROSB = 300;
+const WAZNOSC_ZMIAN_MS = 30 * 24 * 3600 * 1000; // aplikacja i tak trzyma wiadomości najwyżej tyle
+const MAX_ZMIAN = 3000; // więcej: jeden znacznik „zapomnij wszystko”
 const ZYWY_MS = 45 * 1000; // komputer wysyła „ping” co 15 s; dłuższa cisza = śpi albo nie ma sieci
 const MAX_ROZMOW_TEAMS = 5000; // rozmowy Teams, do których ten pokój może pisać (najstarsze wypadają)
 export const WYLACZONY = 'Kamil jest teraz wyłączony. Odpowie, gdy jego komputer się włączy.';
@@ -90,12 +98,17 @@ export const NOWE_POKOJE_NA_IP = 20;
 // wystarcza nawet przy bardzo niestabilnej sieci. Telefonów może być kilka, każdy z przerwą do 30 s.
 export const POLACZENIA_KOMPUTERA = 60;
 export const POLACZENIA_TELEFONU = 120;
+// Poczekalnia: osobny pokój komputera na prośby urządzeń, których jeszcze nie zna. Jego adres zna więcej osób, więc limit
+// jest na adres IP w szerszym limicie pokoju, a nic nie czeka w skrzynce. Główny pokój i jego limity to nie rusza.
+export const POCZEKALNIA_ADRES = 20;
+export const POCZEKALNIA_RAZEM = 600;
+export const POCZEKALNIA_WIADOMOSC = 8192;
 // Odmowa telefonu: przeglądarka nie widzi statusu HTTP odrzuconego WebSocketu (tylko ogólny błąd), więc przyjmujemy
 // połączenie i od razu zamykamy je kodem, który strona telefonu rozumie (web/aplikacja/src/onboarding/telefonStan.ts).
 export const KOD_NIEZNANY_POKOJ = 4404;
 export const KOD_LIMIT = 4429; // powód zamknięcia: za ile sekund spróbować znowu
 const MAX_PRZENIESIENIE = 24 * 1024 * 1024; // kolejka brana ze starego pokoju (zapas pod limitem wywołań obiektu)
-const TABELE_POKOJU = ['ustawienia', 'skrzynka', 'teams_rozmowy', 'wylaczony_watki', 'slack_watki'];
+const TABELE_POKOJU = ['ustawienia', 'skrzynka', 'teams_rozmowy', 'wylaczony_watki', 'slack_watki', 'slack_zmiany'];
 
 /** Przyjmuje połączenie telefonu tylko po to, żeby zamknąć je kodem (bez zapisu w pokoju i bez hibernacji). */
 /** Odrzucenie jednej wiadomości połączenia: nadawca dostaje powód i limit, połączenie zostaje otwarte. */
@@ -116,12 +129,14 @@ function odmowTelefonowi(klient, serwer, kod, powod) {
 /** Obsługa adresu /przekaznik/<pokoj> w Workerze. Zwraca null dla innych adresów. */
 export function przekaznik(req, env) {
   const url = new URL(req.url);
+  if (url.pathname.startsWith('/przekaznik/skrzynka/')) return skrzynka(req, env, { czytajDo, sha256 });
   const z = url.pathname.match(/^\/przekaznik\/([^/]+)\/zaczep\/[0-9a-f]{32}$/);
   if (z) {
     if (!POKOJ.test(z[1]) || !env.PRZEKAZNIK) return new Response('Nieznany adres.', { status: 404 });
     if (req.method !== 'POST') return new Response('Ten adres przyjmuje tylko POST.', { status: 405, headers: { allow: 'POST' } });
     return wUe(env.PRZEKAZNIK, z[1]).fetch(req);
   }
+  if (url.pathname === '/przekaznik/sprzatanie') return sprzatanie(req, env);
   const m = url.pathname.match(/^\/przekaznik\/([^/]+)$/);
   if (!m) return null;
   if (!POKOJ.test(m[1])) return new Response('Nieznany pokój.', { status: 404 });
@@ -173,6 +188,7 @@ export class Przekaznik extends DurableObject {
       const sa = ctx.storage.sql.exec("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'ustawienia'").toArray();
       if (sa.length) this.zaloz();
       await this.przeniesDoUe();
+      if (this.zalozony && (await ctx.storage.getAlarm?.()) === null) this.nastawBudzik(); // kolejka sprzed budzika
     });
   }
 
@@ -199,6 +215,9 @@ export class Przekaznik extends DurableObject {
     this.ctx.storage.sql.exec('CREATE TABLE IF NOT EXISTS wylaczony_watki (klucz TEXT PRIMARY KEY, czas INTEGER NOT NULL)');
     // Wątki kanałów Slacka zaczęte @wzmianką: osoba, która zleciła, pisze dalej bez wzmianki (jak w rdzeniu rozmowy).
     this.ctx.storage.sql.exec('CREATE TABLE IF NOT EXISTS slack_watki (klucz TEXT PRIMARY KEY, osoba TEXT NOT NULL, czas INTEGER NOT NULL)');
+    this.ctx.storage.sql.exec(
+      'CREATE TABLE IF NOT EXISTS slack_zmiany (id INTEGER PRIMARY KEY AUTOINCREMENT, zespol TEXT NOT NULL, co TEXT NOT NULL, kanal TEXT NOT NULL, ts TEXT NOT NULL, czas INTEGER NOT NULL, UNIQUE (zespol, kanal, ts))',
+    );
     if (this.wUeSprawdzony) this.ctx.storage.sql.exec("INSERT OR REPLACE INTO ustawienia (k, v) VALUES ('ue', '1')");
   }
 
@@ -208,7 +227,7 @@ export class Przekaznik extends DurableObject {
     const ns = this.env?.PRZEKAZNIK;
     if (!nazwa || !POKOJ.test(nazwa) || !ns?.jurisdiction || stary(this.ctx, ns, nazwa)) return;
     if (this.zalozony && this.sql("SELECT 1 FROM ustawienia WHERE k = 'ue'").length) return;
-    const dane = await ns.get(ns.idFromName(nazwa)).oddajDoUe();
+    const dane = await ns.get(ns.idFromName(nazwa)).oddajDoUe(nazwa);
     if (dane) {
       this.zaloz();
       for (const t of TABELE_POKOJU) wstaw(this.ctx.storage.sql, t, dane[t]);
@@ -217,9 +236,10 @@ export class Przekaznik extends DurableObject {
     if (this.zalozony) this.sql("INSERT OR REPLACE INTO ustawienia (k, v) VALUES ('ue', '1')");
   }
 
-  /** Stary pokój (bez jurysdykcji) oddaje dane pokojowi w UE i czyści się. Pokój w UE nie oddaje nic. */
-  async oddajDoUe() {
-    const nazwa = this.ctx.id?.name;
+  /** Stary pokój (bez jurysdykcji) oddaje dane pokojowi w UE i czyści się. Pokój w UE nie oddaje nic.
+   * `podana`: nazwa od pokoju w UE. Obiekt obudzony po samym numerze (sprzatanie.js, budzik) swojej nazwy nie zna. */
+  async oddajDoUe(podana = '') {
+    const nazwa = this.ctx.id?.name || podana;
     if (!stary(this.ctx, this.env?.PRZEKAZNIK, nazwa)) return null;
     const dane = tabele(this.ctx.storage.sql, TABELE_POKOJU);
     if (!dane) return null;
@@ -232,9 +252,30 @@ export class Przekaznik extends DurableObject {
     return dane;
   }
 
+  /** Pokój obudzony z listy obiektów (sprzatanie.js): kasuje to, co po terminie, i nastawia budzik na resztę. Oddaje same
+   * liczby i nic nikomu nie wysyła. null: to nie pokój (licznik limitów albo pokój bez danych). */
+  async posprzataj() {
+    if (!this.zalozony) return null;
+    const ile = () => this.sql('SELECT COUNT(*) AS n FROM skrzynka')[0].n;
+    const przed = ile();
+    this.czyscSkrzynke();
+    this.nastawBudzik();
+    return { skasowane: przed - ile(), czeka: ile(), budzik: (await this.ctx.storage.getAlarm()) !== null };
+  }
+
+  /** Pokój na prośby urządzeń, których komputer jeszcze nie zna. Komputer mówi to przy połączeniu. */
+  get poczekalnia() {
+    return this.sql("SELECT 1 FROM ustawienia WHERE k = 'poczekalnia'").length > 0;
+  }
+
   /** Licznik limitu w obiekcie `limity:<0-f>` (limity.js). */
   policzLimit(klucz, oknoMs, max) {
     return policz(this.ctx.storage.sql, String(klucz).slice(0, 200), oknoMs, max);
+  }
+
+  /** Skrzynka na kod jednorazowy w obiekcie `skrzynka:<id>` (skrzynka.js). */
+  skrzynka(dzialanie, wpis) {
+    return dzialaj(this.ctx, dzialanie, wpis);
   }
 
   /** Sygnał z innego programu (webhook) na adres stałego zadania: do komputera albo do skrzynki. Czy klucz pasuje do
@@ -284,12 +325,16 @@ export class Przekaznik extends DurableObject {
       if (POKOJ.test(pokoj)) this.sql('INSERT OR REPLACE INTO ustawienia (k, v) VALUES (?, ?)', 'pokoj', pokoj);
       if (url.searchParams.get('serwer') === '1') this.sql("INSERT OR REPLACE INTO ustawienia (k, v) VALUES ('serwer', '1')");
       else this.sql("DELETE FROM ustawienia WHERE k = 'serwer'");
+      if (url.searchParams.get('poczekalnia') === '1') this.sql("INSERT OR REPLACE INTO ustawienia (k, v) VALUES ('poczekalnia', '1')");
       const umie = (url.searchParams.get('umie') || '').split(',');
       if (umie.includes('polecenia')) this.sql("INSERT OR REPLACE INTO ustawienia (k, v) VALUES ('polecenia', '1')");
       else this.sql("DELETE FROM ustawienia WHERE k = 'polecenia'");
+      const zmiany = umie.includes('zmiany');
+      this.ustawZmiany(zmiany);
       this.ctx.acceptWebSocket(serwer, ['komputer']);
       serwer.serializeAttachment({ od: Date.now() });
       this.sql('DELETE FROM wylaczony_watki'); // przy następnym wyłączeniu każdy wątek znowu dostanie informację
+      if (zmiany) this.dajZmiany(serwer); // przed kolejką: prośba z niej czyta już tylko to, co w Slacku nadal jest
       this.dostarcz(serwer, 'komputer', widziany);
       this.rozeslijStan();
       return new Response(null, { status: 101, webSocket: klient });
@@ -300,7 +345,10 @@ export class Przekaznik extends DurableObject {
       if (!URZADZENIE.test(urz)) return new Response('Nieznane urządzenie.', { status: 400 });
       // Pokój zakłada komputer; telefon łączy się z istniejącym (kod QR dostaje z komputera, który już tu jest).
       if (!this.zalozony) return odmowTelefonowi(klient, serwer, KOD_NIEZNANY_POKOJ, 'nieznany pokoj');
-      const s = policz(this.ctx.storage.sql, 'polaczenia:telefon', DZIESIEC_MIN_MS, POLACZENIA_TELEFONU);
+      const s = this.poczekalnia
+        ? policz(this.ctx.storage.sql, `polaczenia:ip:${await sha256(adresIp(req))}`, DZIESIEC_MIN_MS, POCZEKALNIA_ADRES)
+          || policz(this.ctx.storage.sql, 'polaczenia:telefon', DZIESIEC_MIN_MS, POCZEKALNIA_RAZEM)
+        : policz(this.ctx.storage.sql, 'polaczenia:telefon', DZIESIEC_MIN_MS, POLACZENIA_TELEFONU);
       if (s) return odmowTelefonowi(klient, serwer, KOD_LIMIT, String(s));
       this.czyscSkrzynke();
       this.ctx.acceptWebSocket(serwer, ['telefon', `t:${urz}`]);
@@ -322,6 +370,11 @@ export class Przekaznik extends DurableObject {
     }
     const tagi = this.ctx.getTags(ws);
     if (m.typ === 'stan') return ws.send(JSON.stringify(this.stan()));
+    if (m.typ === 'slack_zmiany' && tagi.includes('komputer')) {
+      ws.serializeAttachment({ od: Date.now() });
+      if (!Number.isInteger(m.do)) return this.dajZmiany(ws); // komputer nie ma pewności, że słyszał wszystko
+      return this.sql('DELETE FROM slack_zmiany WHERE id <= ?', m.do);
+    }
     if (typeof m.dane !== 'string') return;
 
     if (tagi.includes('komputer')) {
@@ -343,6 +396,7 @@ export class Przekaznik extends DurableObject {
     const urz = tagi.find((t) => t.startsWith('t:'))?.slice(2);
     if (!urz) return;
     const komputer = this.komputer();
+    if (this.poczekalnia && (!komputer || m.dane.length > POCZEKALNIA_WIADOMOSC)) return;
     if (komputer) {
       komputer.send(JSON.stringify({ typ: 'wiadomosc', od: urz, dane: m.dane }));
     } else {
@@ -421,6 +475,84 @@ export class Przekaznik extends DurableObject {
     if (doKamila) this.zapiszWylaczony(prosba.zespol, Boolean(slack && slack.zespol === prosba.zespol));
     if (doKamila && slack && slack.zespol === prosba.zespol) await this.wylaczonySlack(slack, prosba);
     return true;
+  }
+
+  /** Czy aplikacja tego komputera przerabia znaczniki zmian. Gdy zaczyna, każemy jej zapomnieć to, co już ma: o zmianach
+   * sprzed tej chwili nikt tu nie wie. */
+  ustawZmiany(zna) {
+    if (zna === this.znaZmiany()) return;
+    this.sql('DELETE FROM slack_zmiany');
+    if (!zna) return this.sql("DELETE FROM ustawienia WHERE k = 'zmiany'");
+    this.sql("INSERT INTO ustawienia (k, v) VALUES ('zmiany', '1')");
+    this.zapiszZmiane({ co: 'wszystko' });
+  }
+
+  znaZmiany() {
+    return this.sql("SELECT 1 FROM ustawienia WHERE k = 'zmiany'").length > 0;
+  }
+
+  /** Coś, co komputer mógł zapamiętać, w Slacku już nie istnieje albo wygląda inaczej (slack.js zmianaZeSlacka).
+   * Znacznik czeka na potwierdzenie także przy włączonym komputerze: mógł zasnąć przed chwilą. */
+  zmianaSlacka(z, nowa = null) {
+    this.poprawKolejke(z, nowa);
+    if (!this.znaZmiany()) return;
+    // Kamil poprawia własną wiadomość co chwilę, póki pracuje: włączony komputer usłyszy to bez zapisywania tutaj.
+    const id = z.odKamila && this.komputer() ? 0 : this.zapiszZmiane(z);
+    const wiadomosc = JSON.stringify({ typ: 'slack_zmiany', zmiany: [[z.co, z.zespol, z.kanal, z.ts]], do: id });
+    for (const ws of this.ctx.getWebSockets('komputer')) {
+      try {
+        if (ws.readyState === WebSocket.OPEN) ws.send(wiadomosc);
+      } catch {
+        /* połączenie właśnie się zamknęło; znacznik czeka */
+      }
+    }
+  }
+
+  zapiszZmiane({ co, zespol = '', kanal = '', ts = '' }) {
+    if (this.sql('SELECT COUNT(*) AS n FROM slack_zmiany')[0].n >= MAX_ZMIAN) {
+      this.sql("DELETE FROM slack_zmiany WHERE co <> 'koniec'");
+      this.zapiszZmiane({ co: 'wszystko' });
+    }
+    const w = this.sql(
+      'INSERT OR REPLACE INTO slack_zmiany (zespol, co, kanal, ts, czas) VALUES (?, ?, ?, ?, ?) RETURNING id',
+      zespol,
+      co,
+      kanal,
+      ts,
+      Date.now(),
+    );
+    this.nastawBudzik();
+    return w[0].id;
+  }
+
+  /** Wszystkie czekające znaczniki naraz; pusta lista mówi komputerowi, że nic go nie ominęło. */
+  dajZmiany(ws) {
+    const w = this.sql('SELECT id, co, zespol, kanal, ts FROM slack_zmiany WHERE czas >= ? ORDER BY id', Date.now() - WAZNOSC_ZMIAN_MS);
+    ws.send(JSON.stringify({ typ: 'slack_zmiany', zmiany: w.map((x) => [x.co, x.zespol, x.kanal, x.ts]), do: w.at(-1)?.id || 0, wszystkie: true }));
+  }
+
+  /** Prośba, która jeszcze czeka na komputer: usunięta w Slacku znika też stąd, a zmieniona czeka już w nowej wersji. */
+  poprawKolejke(z, nowa) {
+    if (!z.ts) return;
+    const klucz = `slack:${z.kanal}`;
+    for (const w of this.sql("SELECT id, dane FROM skrzynka WHERE do_kogo = 'komputer' AND od = 'slack' AND (watek = ? OR watek LIKE ?)", klucz, `${klucz}:%`)) {
+      try {
+        const d = JSON.parse(w.dane);
+        const c = JSON.parse(d.cialo);
+        const e = c.event;
+        if (e?.ts !== z.ts || c.team_id !== z.zespol) continue;
+        if (z.co === 'usuniete') {
+          this.sql('DELETE FROM skrzynka WHERE id = ?', w.id);
+        } else if (nowa) {
+          const { edited, ...tresc } = nowa;
+          c.event = { ...tresc, type: e.type, subtype: e.subtype, files: nowa.files || e.files, channel: e.channel, channel_type: e.channel_type, event_ts: e.event_ts };
+          const dane = JSON.stringify({ ...d, cialo: JSON.stringify(c) });
+          if (dane.length <= MAX_WIADOMOSC) this.sql('UPDATE skrzynka SET dane = ? WHERE id = ?', dane, w.id);
+        }
+      } catch {
+        /* to nie zdarzenie Slacka */
+      }
+    }
   }
 
   /** Wiadomość do Kamila za duża na przekaźnik: osoba słyszy, co zrobić, zamiast milczenia. */
@@ -614,8 +746,9 @@ export class Przekaznik extends DurableObject {
   }
 
   /** Aktywność z Teams (token Microsoftu sprawdzony w teams.js) dla komputera tego pokoju.
-   * `prosba`: wiadomość do Kamila (teams.js prosbaZTeams) albo null. */
-  async odTeams(dane, serviceUrl, rozmowa, prosba = null, rozmowaLudzi = false) {
+   * `prosba`: wiadomość do Kamila (teams.js prosbaZTeams) albo null.
+   * `zmiana`: zmieniona wiadomość (teams.js zmianaZTeams) albo null. */
+  async odTeams(dane, serviceUrl, rozmowa, prosba = null, rozmowaLudzi = false, zmiana = null) {
     if (typeof dane !== 'string') return false;
     this.zapamietajRozmowe(serviceUrl, rozmowa);
     if (dane.length > MAX_WIADOMOSC) {
@@ -635,6 +768,7 @@ export class Przekaznik extends DurableObject {
       komputer.send(JSON.stringify({ typ: 'wiadomosc', od: 'teams', dane }));
       return true;
     }
+    if (zmiana) return this.zmianaWTeams(dane, zmiana);
     if (rozmowaLudzi && !prosba) return true; // wiadomość, w której nikt nie woła Kamila: nie zajmuje kolejki
     this.odloz('komputer', 'teams', dane, prosba ? `teams:${prosba.klucz}` : '');
     if (prosba?.rozmowa && bazaRozmowy(prosba.rozmowa) === rozmowa && this.pierwszyRaz(`teams:${prosba.klucz}`)) {
@@ -646,6 +780,25 @@ export class Przekaznik extends DurableObject {
         /* grzeczność; aktywność i tak czeka w kolejce */
       }
     }
+    return true;
+  }
+
+  /** Zmieniona wiadomość przy wyłączonym komputerze czeka tylko wtedy, gdy jest do Kamila albo poprawia prośbę, która
+   * jeszcze tu leży. Czeka tak długo jak prośba i tylko w ostatniej wersji. Cudza rozmowa nie zostawia treści. */
+  zmianaWTeams(dane, zmiana) {
+    const watek = `teams:${zmiana.klucz}`;
+    let czekaProsba = false;
+    for (const w of this.sql("SELECT id, dane FROM skrzynka WHERE do_kogo = 'komputer' AND od = 'teams' AND watek = ?", watek)) {
+      try {
+        const a = JSON.parse(w.dane).aktywnosc;
+        if (!zmiana.id || String(a?.id || '') !== zmiana.id) continue;
+        if (a.type === 'messageUpdate') this.sql('DELETE FROM skrzynka WHERE id = ?', w.id);
+        else czekaProsba = true;
+      } catch {
+        /* to nie wiadomość z Teams */
+      }
+    }
+    if (zmiana.doKamila || czekaProsba) this.odloz('komputer', 'teams', dane, watek);
     return true;
   }
 
@@ -787,6 +940,7 @@ export class Przekaznik extends DurableObject {
       prosba,
       watek,
     );
+    this.nastawBudzik();
     const najnowsze = (gdzie, limit, ...p) =>
       this.sql(
         `DELETE FROM skrzynka WHERE do_kogo = ? AND ${gdzie} AND id NOT IN (SELECT id FROM skrzynka WHERE do_kogo = ? AND ${gdzie} ORDER BY id DESC LIMIT ?)`,
@@ -805,6 +959,30 @@ export class Przekaznik extends DurableObject {
   czyscSkrzynke() {
     const teraz = Date.now();
     this.sql('DELETE FROM skrzynka WHERE (prosba = 0 AND czas < ?) OR (prosba = 1 AND czas < ?)', teraz - WAZNOSC_MS, teraz - WAZNOSC_PROSBY_MS);
+    this.sql('DELETE FROM slack_zmiany WHERE czas < ?', teraz - WAZNOSC_ZMIAN_MS);
+  }
+
+  /** Budzik na chwilę, w której wygaśnie najstarsza czekająca rzecz. */
+  nastawBudzik() {
+    const kiedy = this.sql(
+      'SELECT MIN(k) AS k FROM (SELECT MIN(czas + CASE prosba WHEN 1 THEN ? ELSE ? END) AS k FROM skrzynka UNION ALL SELECT MIN(czas) + ? FROM slack_zmiany)',
+      WAZNOSC_PROSBY_MS,
+      WAZNOSC_MS,
+      WAZNOSC_ZMIAN_MS,
+    )[0]?.k;
+    if (kiedy) this.ctx.storage.setAlarm?.(kiedy + 1000);
+  }
+
+  /** Budzik: co wygasło, znika, także gdy komputer tego pokoju już nigdy się nie połączy. Obiekt skrzynki na kod
+   * (skrzynka.js) nie jest pokojem i po terminie znika cały. */
+  async alarm() {
+    if (!this.zalozony) {
+      const kod = this.ctx.storage.sql.exec("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'kod'").toArray().length > 0;
+      if (kod) await this.ctx.storage.deleteAll();
+      return;
+    }
+    this.czyscSkrzynke();
+    this.nastawBudzik();
   }
 
   /** Skrzynka odbiorcy. `wylaczonyOd`: od kiedy komputer był wyłączony (ms), dla dopisku „odpowiedź spóźniona”. */

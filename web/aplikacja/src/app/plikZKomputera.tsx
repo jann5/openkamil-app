@@ -2,13 +2,23 @@
  * Plik Kamila na telefonie: leży na komputerze, więc „Pobierz” ściąga go kawałkami przez przekaźnik. Wspólne dla
  * karty pliku w rozmowie i listy „Pliki”.
  */
+import { NOWA_KARTA } from './nowaKarta';
 import { useEffect, useState } from 'react';
 import { T } from '../i18n';
+import { wOknie } from '../onboarding/apiAi';
 import { trescBledu } from '../onboarding/bledyApi';
 import { pilot } from '../onboarding/telefon';
 import { CircleNotch, DownloadSimple, Udostepnij } from '../ui/ikony';
 
 type Stan = { proc: number } | { url: string; plik: File } | { blad: string } | null;
+
+/** Okno na drugim komputerze: pobrany plik jest dopiero w pamięci okna, więc od razu pyta, gdzie go zapisać. */
+function zapiszNaTymKomputerze(url: string, nazwa: string) {
+  const a = Object.assign(document.createElement('a'), { href: url, download: nazwa });
+  document.body.append(a);
+  a.click();
+  a.remove();
+}
 
 /** Pobieranie jednego pliku z komputera. Gotowy plik otwiera zwykły link (stuknięcie, więc przeglądarka telefonu go nie
  *  zablokuje), a „Udostępnij” daje arkusz systemu, gdy telefon go ma. */
@@ -21,7 +31,11 @@ export function usePlikZKomputera(klucz: string) {
   const pobierz = () => {
     setStan({ proc: 0 });
     pilot.pobierzPlik(klucz, (proc) => setStan({ proc })).then(
-      (w) => setStan({ url: URL.createObjectURL(w.plik), plik: new File([w.plik], w.nazwa, { type: w.plik.type }) }),
+      (w) => {
+        const gotowy = URL.createObjectURL(w.plik);
+        setStan({ url: gotowy, plik: new File([w.plik], w.nazwa, { type: w.plik.type }) });
+        if (wOknie()) zapiszNaTymKomputerze(gotowy, w.nazwa);
+      },
       (e: unknown) => setStan({ blad: trescBledu(e) }),
     );
   };
@@ -47,7 +61,7 @@ export function AkcjePlikuZKomputera({ klucz, nazwa, onBlad }: { klucz: string; 
   if (url)
     return (
       <>
-        <a className="ka-pill is-ghost is-sm" href={url} download={nazwa} target="_blank" rel="noopener" aria-label={`${p.otworz}: ${nazwa}`}>
+        <a className="ka-pill is-ghost is-sm" href={url} download={nazwa} {...NOWA_KARTA} aria-label={`${p.otworz}: ${nazwa}`}>
           {p.otworz}
         </a>
         {udostepnij && (

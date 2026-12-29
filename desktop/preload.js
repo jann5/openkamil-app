@@ -38,6 +38,8 @@ contextBridge.exposeInMainWorld('openkamil', {
   },
   /** „Napraw” kliknięte w komunikatorze: co człowiek ma teraz połączyć. */
   naNapraw: (f) => na('napraw-pokaz', f),
+  /** Kolor brzegu aplikacji (zależy od motywu): takim samym maluje się okno pod stroną. */
+  tloOkna: (kolor, jakSystem) => ipcRenderer.send('tlo-okna', kolor, jakSystem),
   uruchomPonownie: () => ipcRenderer.send('uruchom-ponownie'),
   przegladarka: {
     pokaz: () => ipcRenderer.send('przegladarka-pokaz'),
@@ -73,6 +75,26 @@ contextBridge.exposeInMainWorld('openkamil', {
   },
   /** Ustawienia systemu na Macu: zgoda na mikrofon albo wybór mikrofonu. Gdzie indziej przycisku nie ma. */
   mikrofon: process.platform === 'darwin' ? { ustawienia: (co) => ipcRenderer.send('mikrofon-ustawienia', co) } : undefined,
+  /** „Ten Mac pracuje całą dobę”: stan i przełącznik; ustawienia systemu tylko otwieramy. Gdzie indziej go nie ma. */
+  calaDobe:
+    process.platform === 'darwin'
+      ? {
+          stan: () => ipcRenderer.invoke('cala-dobe-stan'),
+          ustaw: (wl) => ipcRenderer.invoke('cala-dobe-ustaw', wl === true),
+          ustawienia: (co) => ipcRenderer.send('cala-dobe-ustawienia', co),
+        }
+      : undefined,
+  /** Dostęp Kamila do tego Maca (zgody-maca.js): stan zgód i przejście przez brakujące; bez listy wszystkie naraz. */
+  zgodyMaca:
+    process.platform === 'darwin'
+      ? {
+          stan: () => ipcRenderer.invoke('zgody-maca-stan'),
+          zalatw: (lista) => ipcRenderer.invoke('zgody-maca-zalatw', lista),
+          /** Włączona zgoda, która nie działa: aplikacja pyta i dodaje ją na listę od nowa. */
+          napraw: (id) => ipcRenderer.invoke('zgody-maca-napraw', id),
+          naZmiane: (f) => na('zgody-maca', f),
+        }
+      : undefined,
   rutyny: {
     /** Okno systemowe „wybierz plik albo folder” do obserwowania; zwraca ścieżkę albo null. */
     wybierzPlik: () => ipcRenderer.invoke('rutyny-wybierz-plik'),

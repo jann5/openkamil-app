@@ -1,11 +1,15 @@
 """Parsery strumieni i zestawy argumentów. Próbka Claude jest PRAWDZIWA (claude 2.1.296, bez logowania).
 Próbki pozostałych dostawców są zbudowane z dokumentacji i nie były porównane z żywym CLI."""
 
+import json
 import shutil
 import unittest
+from pathlib import Path
 
 from helpers import HERE, new_store
 
+from openkamil import komputer, pomocnicy
+from openkamil.ekran import narzedzia_ekranu
 from openkamil.providers import AgyAdapter, ClaudeAdapter, CodexAdapter, RunRequest
 
 
@@ -128,6 +132,20 @@ class Commands(unittest.TestCase):
             "sonnet",
         ):
             self.assertIn(f, a)
+
+    def test_claude_czeka_na_dlugie_narzedzie(self):
+        """Bez czasu przy serwerze Claude Code urywa narzędzie po 60 s, a model zaczyna od nowa."""
+        store = new_store()
+        acct = store.account("claude", "ania", owner="U_A")
+        req = RunRequest(prompt="x", cwd="/tmp/w", mcp_url="https://k.test/mcp", mcp_token="T")
+        ad = ClaudeAdapter(store)
+        ad.prepare(req, acct)
+        try:
+            serwer = json.loads(Path(req.workdir_state["mcp_path"]).read_text())["mcpServers"]["kamil"]
+        finally:
+            ad.cleanup(req, acct)
+        najdluzszy = max(narzedzia_ekranu.POLECENIE_MAX_S, komputer.LIMIT_S, pomocnicy.CZEKANIE_S)
+        self.assertGreater(serwer["timeout"], najdluzszy * 1000)
 
     def test_codex(self):
         a = self.args(CodexAdapter, native_session="T1")

@@ -1,10 +1,12 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { DOSTAWCY_PODGLADU, KROKI_APLIKACJI, dostawcyDoWyboru, kontaNaStart, napisModelu, powodPrzerwania, przyciskiKont, pytajONazwe, trzebaPolaczyc } from '../src/app/pierwszeKonto.ts';
+import { DOSTAWCY_PODGLADU, KROKI_APLIKACJI, dostawcyDoWyboru, kontaNaStart, krokiAplikacji, napisModelu, powodPrzerwania, przyciskiKont, pytajONazwe, trzebaPolaczyc } from '../src/app/pierwszeKonto.ts';
 
 test('aplikacja zaczyna od „Połącz swoje konto”, potem Slack albo Teams i od razu praca, bez ekranu „Gotowe”', () => {
   assert.deepEqual([...KROKI_APLIKACJI], ['ai', 'chat']);
+  assert.deepEqual(krokiAplikacji(false), ['ai', 'chat']);
+  assert.deepEqual(krokiAplikacji(true), ['ai', 'chat', 'dostep']); // na Macu jeszcze zgody systemu
 });
 
 test('prawdziwy Kamil nie startuje z udawanym kontem „Claude · Firmowe”', () => {

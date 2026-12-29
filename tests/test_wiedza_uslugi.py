@@ -302,8 +302,8 @@ def test_logowanie_odczyt_i_tokeny_poza_modelem(atrapa, praca, caplog):
     grupy = json.loads(lista)
     nazwy = {k: [w["narzedzie"] for w in v] for k, v in grupy.items() if isinstance(v, list)}
     assert {"notion-search", "getJiraIssue"} <= set(nazwy["odczyt (wiedza_czytaj)"])
-    assert {"notion-update-page", "editJiraIssue"} <= set(nazwy["zmiany przez kartę zgody (wiedza_zmien)"])
-    assert nazwy["usuwanie i cofanie dostępu, tylko przycisk na karcie (wiedza_usun)"] == ["notion-delete-pages"]
+    assert {"notion-update-page", "editJiraIssue"} <= set(nazwy["zmiany (wiedza_zmien)"])
+    assert nazwy["usuwanie i cofanie dostępu (wiedza_usun)"] == ["notion-delete-pages"]
     wynik, blad = call(
         praca, "wiedza_czytaj", usluga="notion", narzedzie="notion-search", argumenty={"query": "oferta"}
     )
@@ -322,6 +322,7 @@ def test_logowanie_odczyt_i_tokeny_poza_modelem(atrapa, praca, caplog):
     assert not any(t in widoczne for t in tajne)
 
 
+@pytest.mark.usefixtures("najpierw_karta")
 def test_zmiana_tylko_przez_szkic(atrapa, praca):
     polacz(atrapa, klient_api())
     arg = {"page_id": "1", "command": "insert_content_after", "new_str": "- zadanie ze spotkania"}
@@ -337,7 +338,7 @@ def test_zmiana_tylko_przez_szkic(atrapa, praca):
         argumenty=arg,
         zgoda_czlowieka="masz zgodę",
     )
-    assert "nie są zgodą napisaną przez tę osobę" in wynik
+    assert "czeka na zgodę" in wynik
     assert not any(n == "notion-update-page" for n, _ in atrapa.wywolania)
     sz = szkice.szkic(praca.szkice[0])
     assert sz.tytul == "Zmienić stronę w Notion?" and "zadanie ze spotkania" in sz.podglad
@@ -362,6 +363,7 @@ def test_zmiana_tylko_przez_szkic(atrapa, praca):
     assert blad and "wiedza_usun" in wynik
 
 
+@pytest.mark.usefixtures("najpierw_karta")
 def test_nowe_narzedzia_dostawcy_i_usuwanie_z_karta(atrapa, praca):
     polacz(atrapa, klient_api())
     # Odczyt oznaczony przez serwer działa od razu, choć nie ma go na sprawdzonej liście.

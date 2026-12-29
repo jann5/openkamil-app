@@ -18,7 +18,7 @@ from typing import TYPE_CHECKING, Any
 
 from sqlalchemy import select
 
-from openkamil import dane_osob, wlasne_slowa, zakres, zgody
+from openkamil import dane_osob, wlasne_slowa, zakres, zgoda_powrot, zgody
 from openkamil.db import sesja
 from openkamil.db.modele import DzialanieBezPytania, Rutyna, ZgodaStala
 from openkamil.jezyk_okna import dwa, polacz, wersja, z_przekladem
@@ -149,21 +149,33 @@ _NA_KANAL = re.compile(
 
 
 def _miejsca_ze_slow(rutyna: int) -> tuple[str, list[str]]:
-    """(osoba, kanały), na które to zadanie pisze narzędziem, bo osoba sama tak poleciła przy zakładaniu albo zmianie.
+    """(osoba, kanały), na które to zadanie pisze narzędziem, bo osoba sama tak poleciła przy zakładaniu albo zmianie,
+    także przed ostatnią zmianą treści („pytaj mnie o te wpisy” kanału nie powtarza).
     Kanał, którego nie ma już w treści zadania, odpada."""
+    from openkamil import zgoda_zadania
     from openkamil.rutyny import zrodla_zalozenia
 
     with sesja() as s:
         if (r := s.get(Rutyna, rutyna)) is None or r.kanal != "slack":
             return "", []
         kto, zespol, tresc = f"{r.kanal}:{r.zespol}:{r.wlasciciel}", r.zespol, r.tresc.casefold()
+        dawne = zgoda_zadania.miejsca(s, r, kto)
     wynik = []
     for m in (m for t in zrodla_zalozenia.slowa_osoby(rutyna) for m in _NA_KANAL.finditer(t)):
         if (numer := m.group(1)) and numer.casefold() in tresc:
             wynik.append(f"slack:{zespol}:{numer}")
         elif (nazwa := (m.group(2) or "").casefold()) and nazwa in tresc:
             wynik.append(nazwa)
-    return kto, list(dict.fromkeys(wynik))
+    return kto, list(dict.fromkeys([*wynik, *_dalej_w_tresci(dawne, tresc, zespol, kto)]))
+
+
+def _dalej_w_tresci(dawne: list[str], tresc: str, zespol: str, kto: str) -> list[str]:
+    """Miejsca, które osoba podała wcześniej, o ile zadanie dalej tam pisze. Treść ma czasem numer, a zgoda nazwę."""
+    numery = {f"slack:{zespol}:{x.upper()}" for x in re.findall(r"<#([a-z0-9]+)(?:\|[^>]*)?>", tresc)}
+    wynik = [o for o in dawne if o in numery or (o.startswith("#") and re.search(rf"{re.escape(o)}(?![\w-])", tresc))]
+    if nazwy := {o for o in dawne if o.startswith("#")} - set(wynik):
+        wynik += sorted(o for o in numery if _nazwa_kanalu(o, kto) in nazwy)
+    return wynik
 
 
 def miejsca(rutyna: int, cytat: str) -> list[str]:
@@ -233,6 +245,7 @@ _BEZ_PYTANIA = re.compile(
     r"\bstop asking\b",
     re.I,
 )
+_NIGDY = re.compile(r"\bnigdy\s+(?:więcej\s+|już\s+)*$", re.I)  # „nigdy nie pytaj” to dalej „nie pytaj”
 _NIE = re.compile(r"\b(?:nie|przesta\w+|nigdy|don.?t|do not|never|stop|not)\b", re.I)
 
 
@@ -241,7 +254,10 @@ def samodzielnie(tekst: str) -> bool:
     if (z := zgody.rozpoznaj(zgody.Slowa("", tekst))) is not None:
         return z.intencja == zgody.STALA
     for zdanie in re.split(r"[.!?;,\n]|\b(?:ale|but|i|and|a)\b", tekst):
-        if any(not _NIE.search(zdanie[: m.start()]) for m in (*_BEZ_PYTANIA.finditer(zdanie), *_SAM.finditer(zdanie))):
+        if any(
+            not _NIE.search(_NIGDY.sub("", zdanie[: m.start()]))
+            for m in (*_BEZ_PYTANIA.finditer(zdanie), *_SAM.finditer(zdanie))
+        ):
             return True
     return False
 
@@ -264,6 +280,7 @@ def _cofniete_wczesniej(p: Praca, rutyna: int, jakie: set[str]) -> bool:
     with sesja() as s:
         q = select(ZgodaStala).where(ZgodaStala.kto == zakres.osoba(p), ZgodaStala.rutyna == str(rutyna))
         moje = [w for w in s.scalars(q) if zakres.rodzaje_wiersza(s, w) & jakie and w.cofnal != zakres.ZASTAPIONA]
+        moje = [w for w in moje if not zgody.z_odmowy(w)]
         return any(w.cofnieto is not None for w in moje) and all(w.cofnieto is not None for w in moje)
 
 
@@ -294,7 +311,7 @@ def sprawdz_cytat(p: Praca, cytat: str, narzedzia: Iterable[str], rutyna: int | 
     jakie = set().union(*(zakres._RODZAJE.get(n, set()) for n in narzedzia))
     if not jakie:
         return
-    slowa = _slowa_do_pamieci(p)  # od najnowszych
+    slowa = zgoda_powrot.bez_odwolanych(zakres.osoba(p), _slowa_do_pamieci(p))  # od najnowszych
     if (gdzie := next((i for i, t in enumerate(slowa) if _ma(t, cytat)), None)) is None:
         return
     if any(_cofa(t, jakie) for t in slowa[: gdzie + 1]):

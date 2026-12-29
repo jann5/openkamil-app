@@ -3,7 +3,13 @@
 // Kamil działa, gdy komputer jest włączony; zamknięcie okna go nie wyłącza. Startuje razem z komputerem.
 'use strict';
 
-const { app, BrowserWindow, Menu, desktopCapturer, Notification, Tray, WebContentsView, ipcMain, nativeImage, shell, dialog, session, systemPreferences, clipboard } = require('electron');
+// Ten sam program rysuje sceny filmów Kamila: osobny proces, bez okien i danych aplikacji, więc zanim cokolwiek wczytamy.
+if (process.argv.includes('--rysuj-scene')) {
+  require('./render_sceny').uruchom();
+  return;
+}
+
+const { app, BrowserWindow, Menu, desktopCapturer, Notification, Tray, WebContentsView, ipcMain, nativeImage, nativeTheme, shell, dialog, session, systemPreferences, clipboard, powerSaveBlocker } = require('electron');
 const { spawn } = require('node:child_process');
 const fs = require('node:fs');
 const os = require('node:os');
@@ -18,11 +24,17 @@ const zaproszenie = require('./zaproszenie');
 const przegladarka = require('./przegladarka');
 const nowosci = require('./nowosci');
 const sejf = require('./sejf');
+const { bezPeku } = require('./bez-peku');
+const zgodyMaca = require('./zgody-maca-okno');
+const drugiKomputer = require('./drugi-komputer');
+const { pasek: pasekDrugiegoKomputera } = require('./drugi-komputer-okno');
 const { kluczDanych } = require('./klucz-danych');
 const { schowajOkno } = require('./chowanie');
+const { tloOkna } = require('./tlo-okna');
 const { skrzynka, plikiZArgumentow } = require('./pliki-z-zewnatrz');
 const { kawalekEkranu, nazwaObrazu } = require('./kawalek-ekranu');
 const { sciezkaProgramow } = require('./sciezka-programow');
+const calaDoba = require('./cala-dobe');
 const menu = require('./menu-aplikacji');
 const teksty = require('./teksty-aplikacji');
 const T = () => teksty.t();
@@ -72,6 +84,8 @@ let okno = null;
 let tray = null;
 let kamil = null;
 let konczymy = false;
+let zadaniaZDrugiego = null; // zadania z drugiego komputera tej samej osoby: pasek na wierzchu i pozycje w menu ikony
+let pasekZadan = null;
 let restarty = 0;
 let nieWstal = false; // Kamil nie wystartował i człowiek widział o tym okienko (po aktualizacji: wraca poprzednia wersja)
 let czasNaPowrot = 0; // ile ms skrypt ratunkowy ma na otwarcie poprzedniej wersji, zanim pokażemy okienko
@@ -95,11 +109,11 @@ function kluczBazDanych() {
   if (kluczBaz !== undefined) return kluczBaz;
   kluczBaz = null;
   try {
-    // Testy aplikacji (--sejf-plik) nie budzą pęku kluczy; Linux bez pęku „szyfruje” stałym hasłem, więc wtedy też nie.
-    const testowy = process.argv.includes('--sejf-plik');
+    // Próba aplikacji nie sięga do pęku kluczy; Linux bez pęku „szyfruje” stałym hasłem, więc wtedy też nie.
+    const testowy = bezPeku();
     if (process.platform === 'darwin') {
       // Mac: wspólny klucz z sejfem, bez okna z hasłem po aktualizacji (pek-mac.js).
-      const sz = testowy ? null : require('./pek-mac').szyfrAplikacji();
+      const sz = require('./pek-mac').szyfrAplikacji();
       if (sz?.dziala()) kluczBaz = kluczDanych({ katalog: dane(), szyfruj: sz.szyfruj, odszyfruj: sz.odszyfruj, czyStary: sz.czyStary });
       return kluczBaz;
     }
@@ -144,6 +158,10 @@ function uruchomKamila() {
     PYTHONIOENCODING: 'utf-8',
     OPENKAMIL_KATALOG_DANYCH: path.join(dane(), 'dane'),
     ...(process.platform === 'darwin' ? { OPENKAMIL_DYSK_FOLDERY: 'desktop' } : {}),
+    // Brak zgody macOS w trakcie zlecenia: Kamil prosi aplikacje o okienko z ikona do przeciagniecia.
+    ...(process.platform === 'darwin' && app.isPackaged ? { OPENKAMIL_ZGODY_W_APLIKACJI: 'true' } : {}),
+    // Uruchomiona z obrazu dysku: Kamil nie prosi o zgody, które przepadną, tylko o przeniesienie do Aplikacji.
+    ...(zgodyMaca.zObrazu ? { OPENKAMIL_Z_OBRAZU_DYSKU: 'true' } : {}),
     OPENKAMIL_KATALOG_CLI: path.join(dane(), 'programy'),
     OPENKAMIL_INSTALUJ_PROGRAMY: 'true',
     OPENKAMIL_TRYB_DOSTAWCOW: 'client_runtime',
@@ -154,6 +172,9 @@ function uruchomKamila() {
     ...(DEV ? {} : { OPENKAMIL_PILNUJ_RODZICA: '1' }),
     // Przeglądarka Kamila w ukrytym oknie tej aplikacji (przegladarka.js), zamiast osobnego okna Chrome na ekranie.
     ...(most ? { OPENKAMIL_PRZEGLADARKA_MOST: most.adres, OPENKAMIL_PRZEGLADARKA_KLUCZ: most.klucz } : {}),
+    // Sceny filmów rysuje osobny proces tego samego programu (render_sceny.js).
+    OPENKAMIL_RYSOWANIE_SCEN: process.execPath,
+    ...(app.isPackaged ? {} : { OPENKAMIL_RYSOWANIE_SCEN_KOD: __dirname }),
     ...(kluczBazDanych() ? { OPENKAMIL_KLUCZ_DANYCH: kluczBazDanych() } : {}),
   };
   const serwer = ['serwer', '--host', '127.0.0.1', '--port', String(PORT)];
@@ -260,16 +281,59 @@ async function czekajNaKamila(limitMs = 60000) {
 }
 
 // --- ekran startu: zasłona nad oknem, dopóki Kamil i ekran aplikacji naprawdę się nie wczytają -------------------------
-// Zasłona (ekran_startu.html) leży nad stroną aplikacji, więc pod spodem ekran wczytuje się w spokoju, bez białego błysku.
-// Zasłona jest przezroczystym widokiem: na koniec aplikacja otwiera się ze środka ikony, przez okno w tle zasłony.
-// Schodzi, gdy ekran powie „gotowy” (ekran-gotowy), ale nie wcześniej niż po START_MIN_MS (Kamil zdąży pomachać).
+// Zasłona (ekran_startu.html) leży nad stroną aplikacji, więc pod spodem ekran wczytuje się w spokoju, bez błysku.
+// Zasłona jest przezroczystym widokiem: na koniec jej tło gaśnie, a ikona siada na kaflu Kamila w aplikacji.
+// Schodzi, gdy ekran powie „gotowy” (ekran-gotowy); wejście ikony zawsze dobiega do końca (pilnuje tego sama strona).
 // Ekran bez tego sygnału (np. konfiguracja przy pierwszym uruchomieniu): najpóźniej START_PO_ZALADOWANIU_MS po wczytaniu.
-const START_MIN_MS = 2600;
 const START_PO_ZALADOWANIU_MS = 3000;
-const START_WYJSCIE_MS = 640;
+const START_BEZ_SYGNALU_MS = 700;
+const START_NAJDLUZEJ_MS = 3000; // cała animacja z czekaniem trwa ok. 2,2 s; gdyby stanęła, zasłona i tak zejdzie
+const PYTANIA_PO_STARCIE_MS = 6000; // pytania o autostart i zgody Maca: dopiero gdy widać już aplikację
 let zaslona = null;
+// kolor pod stroną: bez pasków w innym kolorze, gdy okno rośnie
+const tlo = tloOkna(() => path.join(dane(), 'kolor-okna.json'), () => nativeTheme.shouldUseDarkColors);
 
 const czekaj = (ms) => new Promise((r) => setTimeout(r, ms));
+
+/**
+ * Motyw wybrany w aplikacji, z pamięci jej okna („ok-prefs”), zanim Kamil i ekran wstaną: pusta strona pod adresem aplikacji,
+ * bez sieci. Tylko przy pierwszym starcie po aktualizacji (tlo-okna.js), ok. 0,1 s; najwyżej 0,6 s, potem kolor z pliku.
+ */
+async function motywAplikacji() {
+  const v = new WebContentsView({ webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false } });
+  const motyw = v.webContents
+    .loadURL('data:text/html,<!doctype html>', { baseURLForDataURL: `${ADRES_EKRANU}/` })
+    .then(() => v.webContents.executeJavaScript(`JSON.parse(localStorage.getItem('ok-prefs') || '{}').motyw || null`))
+    .catch(() => null);
+  const wynik = await Promise.race([motyw, czekaj(600)]);
+  v.webContents.close();
+  return wynik;
+}
+
+// Pytanie do strony aplikacji: gdzie jest kafel Kamila i jaki kolor ma pod sobą. Najpierw chwila spokoju (100 ms bez zmian,
+// najwyżej 500 ms), żeby listy i nazwa konta nie wskakiwały dopiero na oczach. Ekran powitalny ma zamiast kafla sam znak
+// (`znak`: jego kolor). Bez kafla i znaku (albo gdy coś je zakrywa) null: ikona startu gaśnie wtedy na środku.
+const GDZIE_KAFEL = `new Promise((gotowe) => {
+  let cisza;
+  const spokoj = new MutationObserver(() => { clearTimeout(cisza); cisza = setTimeout(znajdz, 100); });
+  spokoj.observe(document.documentElement, { subtree: true, childList: true, characterData: true });
+  cisza = setTimeout(znajdz, 100);
+  const najdluzej = setTimeout(znajdz, 500);
+  function znajdz() {
+    spokoj.disconnect();
+    clearTimeout(cisza);
+    clearTimeout(najdluzej);
+    for (const k of document.querySelectorAll('svg.mark-tile, .ok-account-row > svg.mark')) {
+      const { x, y, width: bok } = k.getBoundingClientRect();
+      if (bok < 12 || bok > 96 || !k.contains(document.elementFromPoint(x + bok / 2, y + bok / 2))) continue;
+      for (let e = k.parentElement; e; e = e.parentElement) {
+        const kolor = getComputedStyle(e).backgroundColor;
+        if (kolor.startsWith('rgb(')) return gotowe({ x, y, bok, kolor, znak: k.matches('.mark') ? getComputedStyle(k).color : null });
+      }
+    }
+    gotowe(null);
+  }
+})`;
 
 function pokazZaslone(win) {
   const v = new WebContentsView({ webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false } });
@@ -284,20 +348,21 @@ function pokazZaslone(win) {
   win.on('resize', dopasuj);
   v.webContents.on('will-navigate', (e) => e.preventDefault());
   v.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
-  const wczytana = v.webContents.loadFile(path.join(__dirname, 'ekran_startu.html')).catch(() => {});
-  const start = Date.now();
+  const wczytana = v.webContents.loadFile(path.join(__dirname, 'ekran_startu.html'), { query: { tlo: tlo.kolor().slice(1) } }).catch(() => {});
+  const odegrajKoniec = async () => {
+    await wczytana;
+    const cel = await Promise.race([win.webContents.executeJavaScript(GDZIE_KAFEL).catch(() => null), czekaj(800)]);
+    await v.webContents.executeJavaScript(`window.koniec && window.koniec(${JSON.stringify(cel ?? null)})`);
+  };
   let zamykam = false;
+  let powiedzZeszla;
   const z = {
     wczytana,
+    zeszla: new Promise((r) => (powiedzZeszla = r)),
     async zamknij({ odRazu = false } = {}) {
       if (zamykam) return;
       zamykam = true;
-      if (!odRazu) {
-        const zostalo = START_MIN_MS - (Date.now() - start);
-        if (zostalo > 0) await czekaj(zostalo);
-        await v.webContents.executeJavaScript('window.koniec && window.koniec()').catch(() => {});
-        await czekaj(START_WYJSCIE_MS);
-      }
+      if (!odRazu) await Promise.race([odegrajKoniec().catch(() => {}), czekaj(START_NAJDLUZEJ_MS)]);
       win.off('resize', dopasuj);
       if (!win.isDestroyed()) {
         win.contentView.removeChildView(v);
@@ -305,6 +370,7 @@ function pokazZaslone(win) {
       }
       v.webContents.close();
       if (zaslona === z) zaslona = null;
+      powiedzZeszla();
     },
   };
   return z;
@@ -326,7 +392,7 @@ async function pokazOkno() {
     minWidth: 820,
     minHeight: 600,
     title: 'OpenKamil',
-    backgroundColor: '#f1f4fe',
+    backgroundColor: tlo.kolor(),
     show: false,
     webPreferences: { contextIsolation: true, sandbox: true, nodeIntegration: false, preload: path.join(__dirname, 'preload.js') },
   });
@@ -339,7 +405,8 @@ async function pokazOkno() {
   okno.on('focus', () => void aktualizacje.sprawdzJesliDawno());
   // Linki na zewnątrz (dokumentacja, strony logowania) w zwykłej przeglądarce, nie w oknie aplikacji.
   okno.webContents.setWindowOpenHandler(({ url }) => {
-    if (/^https?:\/\//.test(url) && !url.startsWith(ADRES_EKRANU)) shell.openExternal(url);
+    // Strona zrobiona przez Kamila (/projekt/…) też otwiera się w zwykłej przeglądarce, choć adres jest nasz.
+    if (/^https?:\/\//.test(url) && (!url.startsWith(ADRES_EKRANU) || new URL(url).pathname.startsWith('/projekt/'))) shell.openExternal(url);
     return { action: 'deny' };
   });
   okno.webContents.on('context-menu', (_e, p) => {
@@ -412,7 +479,13 @@ async function wczytajEkran(win) {
     if (await wczytajStrone(win)) {
       if (win.isDestroyed()) return;
       setTimeout(() => void z.zamknij(), START_PO_ZALADOWANIU_MS);
-      if (pytajOAutostart) setTimeout(() => void zapytajOAutostart(win), START_MIN_MS + START_PO_ZALADOWANIU_MS + START_WYJSCIE_MS);
+      // Konfiguracja nie daje sygnału, ale ma już swój kafel Kamila: wtedy nie ma na co czekać.
+      setTimeout(async () => {
+        const cel = !win.isDestroyed() && (await win.webContents.executeJavaScript(GDZIE_KAFEL).catch(() => null));
+        if (cel && !cel.znak) void z.zamknij();
+      }, START_BEZ_SYGNALU_MS);
+      if (pytajOAutostart) setTimeout(() => void zapytajOAutostart(win), PYTANIA_PO_STARCIE_MS);
+      else setTimeout(() => void zgodyMaca.poAktualizacji(win), PYTANIA_PO_STARCIE_MS);
       return;
     }
     nieWstal = true;
@@ -533,25 +606,34 @@ ipcMain.on('ekran-gotowy', (e) => {
 
 const pokazNowosci = () => doEkranu('nowosci-pokaz', { wpisy: nowosci.ostatnie(), poAktualizacji: false });
 
-function menuPlikow() {
-  const t = T().pliki;
-  const plik = path.join(dane(), 'dane', 'foldery-mac.json');
-  const dom = app.getPath('home');
-  // Bez wyboru właściciela Kamil widzi jego katalog domowy (tak samo serwer, dysk.py); „Cofnij wszystko” to cofa.
-  let foldery = fs.existsSync(plik) ? [] : [dom];
+const plikFolderow = () => path.join(dane(), 'dane', 'foldery-mac.json');
+
+/** Foldery udostępnione Kamilowi. Bez wyboru właściciela: jego katalog domowy (tak samo serwer, dysk.py). */
+function udostepnioneFoldery() {
+  const plik = plikFolderow();
   try {
     const lista = JSON.parse(fs.readFileSync(plik, 'utf8'));
-    if (Array.isArray(lista)) foldery = lista.filter(f => typeof f === 'string' && path.isAbsolute(f));
+    if (Array.isArray(lista)) return lista.filter(f => typeof f === 'string' && path.isAbsolute(f));
   } catch { /* Brak pliku: domyślnie katalog domowy; uszkodzony plik: nic. */ }
-  // Biurko, Dokumenty i Pobrane macOS otwiera dopiero po zgodzie. Zaglądamy do nich od razu po udostępnieniu,
-  // żeby system zapytał teraz, przy człowieku, a nie później, gdy Kamil szuka pliku w zleceniu.
+  return fs.existsSync(plik) ? [] : [app.getPath('home')];
+}
+
+/** Biurko, Dokumenty i Pobrane: macOS otwiera je dopiero po zgodzie. Tylko te, które obejmuje udostępnienie. */
+function folderyZeZgoda(lista) {
+  return ['Desktop', 'Documents', 'Downloads']
+    .map(n => path.join(app.getPath('home'), n))
+    .filter(k => lista.some(f => k === f || k.startsWith(f + path.sep) || f.startsWith(k + path.sep)));
+}
+
+function menuPlikow() {
+  const t = T().pliki;
+  const plik = plikFolderow();
+  const dom = app.getPath('home');
+  const foldery = udostepnioneFoldery();
+  // Zaglądamy do folderów od razu po udostępnieniu, żeby system zapytał teraz, przy człowieku,
+  // a nie później, gdy Kamil szuka pliku w zleceniu.
   function zapytajSystem(lista) {
-    for (const n of ['Desktop', 'Documents', 'Downloads']) {
-      const k = path.join(dom, n);
-      if (lista.some(f => k === f || k.startsWith(f + path.sep) || f.startsWith(k + path.sep))) {
-        fs.readdir(k, () => { /* Odmowa jest odpowiedzią: Kamil powie, co kliknąć w Ustawieniach. */ });
-      }
-    }
+    for (const k of folderyZeZgoda(lista)) fs.readdir(k, () => { /* Odmowa jest odpowiedzią: Kamil powie, co kliknąć w Ustawieniach. */ });
   }
   function zapisz(lista) {
     try {
@@ -611,6 +693,7 @@ function odswiezMenu() {
   tray.setToolTip(`OpenKamil: ${ileCzeka ? t.czeka(ileCzeka) : stan}`);
   tray.setContextMenu(
     Menu.buildFromTemplate([
+      ...drugiKomputer.pozycjeMenu(zadaniaZDrugiego, T().drugiKomputer),
       ...menuAktualizacji(),
       ...(ileCzeka ? [{ label: t.czeka(ileCzeka), click: () => pokazOkno() }] : []),
       { label: t.otworz, click: () => pokazOkno() },
@@ -748,6 +831,8 @@ const uiPrzekaznika = {
  * Z ?dolacz=…: razem z zaproszeniem do zespołu (zaproszenie.js).
  * openkamil://przegladarka: przeglądarka Kamila na wierzchu. openkamil://hasla: „Hasła Kamila” w oknie aplikacji.
  * openkamil://ekran?strona=…: strona ustawień, na której podłącza się usługę (przycisk „Połącz…” na karcie Kamila).
+ * openkamil://zgoda?co=dostepnosc: zgoda macOS, której brakuje Kamilowi (zgody-maca-okno.js); z &naprawa=1: jest, a nie
+ * działa, więc po kliknięciu człowieka dodaje się ją od nowa.
  * openkamil://polacz?serwer=…&bilet=…: połączenie konta AI z Kamilem na serwerze zespołu (przekaźnik logowania). */
 const EKRANY_Z_LINKU = ['poczta', 'wiedza', 'aplikacje'];
 function obsluzAdres(adres) {
@@ -769,6 +854,11 @@ function obsluzAdres(adres) {
   if (akcja === 'hasla') sejf.pokaz();
   // Link może otworzyć każda strona, więc tylko te ekrany; obcy albo pusty pokazuje samo okno.
   if (akcja === 'ekran') EKRANY_Z_LINKU.includes(strona) ? doEkranu('ekran-pokaz', { strona }) : pokazOkno();
+  // Kamil w trakcie pracy: brakuje zgody macOS, więc Ustawienia i okienko z ikoną do przeciągnięcia.
+  if (akcja === 'zgoda') {
+    const u = new URL(adres).searchParams;
+    if (!zgodyMaca.zLinku(u.get('co') || '', u.get('naprawa') === '1')) pokazOkno();
+  }
   if (akcja === 'polacz') przekaznik.polacz(adres, uiPrzekaznika, dane());
 }
 
@@ -792,6 +882,7 @@ let zPelnegoEkranu = false;
 const wezKawalekEkranu = kawalekEkranu({
   wolno: () => systemPreferences.getMediaAccessStatus('screen') === 'granted',
   async popros() {
+    if (zgodyMaca.przeniesNajpierw()) return;
     const t = T().ekran;
     const opcje = { type: 'info', message: t.zgoda, detail: t.zgodaOpis, buttons: [t.ustawienia, t.nieTeraz], defaultId: 0, cancelId: 1 };
     app.focus({ steal: true });
@@ -888,14 +979,38 @@ const USTAWIENIA_MIKROFONU = {
 };
 ipcMain.on('mikrofon-ustawienia', (e, co) => {
   if (!zOkna(e) || process.platform !== 'darwin' || !Object.hasOwn(USTAWIENIA_MIKROFONU, co)) return;
+  if (co === 'zgoda' && zgodyMaca.przeniesNajpierw()) return;
   void shell.openExternal(USTAWIENIA_MIKROFONU[co]);
 });
+// „Ten Mac pracuje całą dobę”: włącza i wyłącza tylko człowiek w oknie aplikacji. Ustawienia systemu okno najwyżej otwiera.
+const dobaMaca = calaDoba.calaDobe({
+  plik: path.join(dane(), 'cala-dobe.json'),
+  blokada: powerSaveBlocker,
+  logowanie: {
+    czytaj: () => app.getLoginItemSettings(AUTOSTART),
+    ustaw: (wlacz) => app.setLoginItemSettings({ openAtLogin: wlacz, openAsHidden: true, ...AUTOSTART }),
+  },
+});
+const naMacu = (e) => zEkranu(e) && process.platform === 'darwin';
+ipcMain.handle('cala-dobe-stan', (e) => (naMacu(e) ? dobaMaca.stan() : null));
+ipcMain.handle('cala-dobe-ustaw', async (e, wl) => {
+  if (!naMacu(e) || typeof wl !== 'boolean') return null;
+  const stan = await dobaMaca.ustaw(wl);
+  odswiezMenu();
+  return stan;
+});
+ipcMain.on('cala-dobe-ustawienia', (e, co) => {
+  if (naMacu(e) && Object.hasOwn(calaDoba.USTAWIENIA, co)) void shell.openExternal(calaDoba.USTAWIENIA[co]);
+});
+// Kolor aplikacji (motyw jasny albo ciemny): okno pod stroną ma taki sam.
+ipcMain.on('tlo-okna', (e, kolor, jakSystem) => zOkna(e) && tlo.odStrony(okno, kolor, jakSystem));
 // Język z okna (Ustawienia → Ogólne): menu na pasku i menu ikony przechodzą na ten sam język.
 ipcMain.on('jezyk', (e, j) => {
   if (!zOkna(e) || !teksty.ustawJezyk(j)) return;
   menuAplikacji();
   odswiezMenu();
   przegladarka.odswiezJezyk();
+  pasekZadan?.odswiez();
 });
 ipcMain.handle('przegladarka-jest', (e) => Boolean(zOkna(e) && most));
 // Przeglądarka Kamila rusza tylko razem z aplikacją, więc naprawia ją ponowne uruchomienie.
@@ -960,6 +1075,8 @@ app.on('before-quit', () => {
   // Człowiek zamyka działającą aplikację: to nie awaria nowej wersji, więc poprzednia nie wraca.
   if (!nieWstal) ratunek.potwierdz(dane(), 'zamknieta');
   konczymy = true;
+  zadaniaZDrugiego?.zakoncz();
+  pasekZadan?.zakoncz();
   if (kamil) kamil.kill('SIGTERM');
 });
 
@@ -971,6 +1088,7 @@ app.whenReady().then(async () => {
   // Ekrany idą z Kamila na tym komputerze, więc pamięć podręczna okna nic nie przyspiesza, a po aktualizacji
   // potrafiła pokazać stare ekrany z poprzedniej wersji. Czyścimy ją przy każdym starcie.
   await session.defaultSession.clearCache().catch(() => {});
+  await tlo.przypomnij(motywAplikacji);
   // Mikrofon tylko dla ekranu aplikacji i tylko dźwięk (dyktowanie w polu wiadomości); kamera i ekran nigdy.
   // Na Macu najpierw systemowe pytanie o mikrofon (Ustawienia systemowe › Prywatność i ochrona › Mikrofon).
   session.defaultSession.setPermissionRequestHandler((wc, uprawnienie, odpowiedz, szczegoly) => {
@@ -993,8 +1111,19 @@ app.whenReady().then(async () => {
   // Pierwsze uruchomienie: pytamy, czy Kamil ma startować razem z komputerem (pytanie, gdy okno się wczyta).
   const znacznik = path.join(dane(), 'pierwsze-uruchomienie');
   // „Co nowego” tylko po aktualizacji: znacznik z wcześniejszego uruchomienia znaczy, że aplikacja już tu była.
-  nowosci.wlacz({ ekran: zEkranu });
+  // Otwiera się, gdy ikona startu usiądzie na swoim miejscu: inaczej okienko zakryłoby jej kafel.
+  nowosci.wlacz({ ekran: zEkranu, poStarcieEkranu: () => zaslona?.zeszla });
   sejf.wlacz({ ekran: zEkranu, pokazNaEkranie: doEkranu });
+  if (process.platform === 'darwin') {
+    zgodyMaca.wlacz({
+      ekran: zEkranu,
+      wyslij: () => okno && !okno.isDestroyed() && okno.webContents.send('zgody-maca'),
+      pokazOkno,
+      foldery: () => folderyZeZgoda(udostepnioneFoldery()),
+      wydanie: aktualizacje.stan().wydanie,
+      aktualizacja: fs.existsSync(znacznik),
+    });
+  }
   // Mac: klucz z pęku kluczy i jednorazowe przeszyfrowanie danych sprzed tej wersji od razu przy starcie,
   // żeby ewentualne pytanie systemu nie wyskoczyło w środku pracy.
   if (process.platform === 'darwin') {
@@ -1028,6 +1157,7 @@ app.whenReady().then(async () => {
   } catch (e) {
     console.error('przeglądarka Kamila niedostępna:', e);
   }
+  if (process.platform === 'darwin') dobaMaca.poStarcie();
   tray = new Tray(ikona);
   if (NA_WINDOWS) tray.on('click', () => pokazOkno());
   menuAplikacji();
@@ -1040,7 +1170,18 @@ app.whenReady().then(async () => {
     koniec: zakoncz,
     czyPracuje: kamilPracuje,
   });
+  zadaniaZDrugiego = drugiKomputer.pilnujZadan({
+    zapytaj: drugiKomputer.serwerKamila(ADRES),
+    naZmiane() {
+      odswiezMenu();
+      pasekZadan?.odswiez();
+    },
+    wTrakcie: () => pasekZadan?.dopilnuj(),
+  });
+  // Na Windowsie na razie bez paska: te same przyciski są w menu ikony i w oknie aplikacji.
+  if (process.platform === 'darwin') pasekZadan = pasekDrugiegoKomputera({ pilnuje: zadaniaZDrugiego, teksty: () => T().drugiKomputer });
   uruchomKamila();
+  void zadaniaZDrugiego.sprawdz();
   if (startZeStrony && startZeStrony.startsWith(`${SCHEMAT}://polacz`)) obsluzAdres(startZeStrony);
   if (startZeStrony) zaproszenie.przyjmij(startZeStrony);
   // Start razem z komputerem: bez okna, Kamil pracuje w tle. Ręczne uruchomienie: od razu okno.

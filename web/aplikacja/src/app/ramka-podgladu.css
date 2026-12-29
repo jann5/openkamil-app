@@ -1,0 +1,113 @@
+/* Ramka ze stroną zrobioną przez Kamila (RamkaPodgladu.tsx) i jej karta w rozmowie (KartaProjektu.tsx). */
+.rp-ramka {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border: 0;
+  /* Strona bez własnego tła jest biała, jak w każdej przeglądarce, także w ciemnym oknie. */
+  background: #fff;
+  color-scheme: light;
+}
+
+.rp-karta {
+  position: relative;
+  inset: auto;
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  max-width: none;
+  height: 440px;
+  margin: 12px 0 0;
+  padding: 0;
+  overflow: hidden;
+  border: 1px solid var(--k-line);
+  border-radius: 14px;
+  background: var(--k-bg);
+  color: inherit;
+}
+
+.rp-karta.is-nie-dziala,
+.rp-karta:has(.rp-srodek > .ka-pill) {
+  height: auto;
+}
+
+.rp-karta:popover-open {
+  position: fixed;
+  inset: 16px;
+  width: auto;
+  height: auto;
+  margin: 0;
+  box-shadow: var(--k-shadow);
+}
+
+.rp-karta::backdrop {
+  background: rgb(0 0 0 / 0.45);
+}
+
+.rp-glowa {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  padding: 10px 12px 10px 14px;
+}
+
+.rp-glowa > svg {
+  flex: none;
+}
+
+.rp-nazwa {
+  flex: 1 1 160px;
+  min-width: 0;
+}
+
+.rp-nazwa b {
+  display: block;
+  overflow: hidden;
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 20px;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.rp-nazwa small {
+  display: block;
+  color: var(--k-3);
+  font-size: 13px;
+  line-height: 18px;
+}
+
+.rp-akcje {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 4px;
+}
+
+.rp-akcje .ka-pill {
+  text-decoration: none;
+}
+
+.rp-srodek {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  border-top: 1px solid var(--k-line);
+}
+
+.rp-srodek > .ka-pill {
+  margin: 14px;
+}
+
+.rp-czeka {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  background: var(--k-bg);
+  color: var(--k-3);
+  font-size: 14px;
+}

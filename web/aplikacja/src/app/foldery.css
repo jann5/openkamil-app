@@ -1,0 +1,76 @@
+/* Okno wyboru folderu na ekranie „Pliki” (FolderyPlikow.tsx). */
+.kf-okno {
+  width: min(440px, 100%);
+  padding-bottom: max(20px, env(safe-area-inset-bottom));
+}
+
+.kf-foldery {
+  max-height: 264px;
+  margin: 12px 12px 0;
+  overflow-y: auto;
+}
+
+.kf-foldery button {
+  width: 100%;
+  min-height: 44px;
+  display: grid;
+  grid-template-columns: 20px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 12px;
+  border: 0;
+  border-radius: 12px;
+  padding: 8px 12px;
+  background: transparent;
+  color: var(--k-text);
+  font-size: 15px;
+  text-align: start;
+}
+
+.kf-foldery button:hover {
+  background: var(--k-hover);
+}
+
+.kf-foldery span {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.kf-foldery svg,
+.kf-foldery small {
+  color: var(--k-3);
+}
+
+.kf-foldery small {
+  font-size: 13px;
+}
+
+.kf-nowy {
+  display: flex;
+  align-items: flex-end;
+  gap: 8px;
+  margin: 16px 24px 0;
+}
+
+.kf-nowy label {
+  min-width: 0;
+  flex: 1;
+  display: grid;
+  gap: 6px;
+  color: var(--k-2);
+  font-size: 13px;
+}
+
+.kf-nowy .ks-input {
+  width: 100%;
+  margin: 0;
+}
+
+.kf-wyjmij {
+  margin: 12px 24px 0;
+  align-self: flex-start;
+}
+
+.kf-gora .kf-rozwiaz {
+  color: var(--k-2);
+}

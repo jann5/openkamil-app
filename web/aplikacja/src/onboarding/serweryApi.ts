@@ -4,14 +4,15 @@
  */
 import { useEffect, useState } from 'react';
 import { jezyk, T } from '../i18n';
-import { wAplikacji } from './apiAi';
+import { wOknie } from './apiAi';
 import { czyKilkaMinut, poOdmowieZakupu } from './serwery';
 import { detalDlaCzlowieka, wJezykuOkna } from './bledyApi';
 import { para } from './telefon';
+import { WLASNY_SERWER } from './wlasnyWlaczony';
 import { b64, zB64 } from './telefonProtokol';
 import { adresMojegoSerwera, adresSerwerow, adresStripe, adresZakupu, czytajOferte, czytajProbe, czytajSerwery, czytajStan, mozeKupowac, ofertaDla, OFERTA_WYLACZONA, poprawnaPara, type CoPolecenie, type Oferta, type Serwer, type StanSerwera, type ZakupZAplikacji } from './serwery';
 
-const baza = () => adresSerwerow(wAplikacji(), location.origin);
+const baza = () => adresSerwerow(wOknie(), location.origin);
 
 /** Błąd z centrali: kod HTTP (0 = brak sieci) i nazwany powód, jeśli go podała. */
 export class BladSerwerow extends Error {
@@ -53,7 +54,7 @@ async function zapytaj(sciezka: string, o: Pytanie = {}): Promise<Response> {
       cache: 'no-store',
       credentials: 'same-origin',
       // Z innego adresu (aplikacja na komputerze) własny nagłówek wywołałby pytanie wstępne, którego centrala nie obsługuje.
-      headers: { ...(mozeKupowac(wAplikacji(), location.origin) ? { 'X-OpenKamil': '1' } : {}), 'Accept-Language': jezyk, ...(o.cialo === undefined ? {} : { 'Content-Type': 'application/json' }), ...o.naglowki },
+      headers: { ...(mozeKupowac(wOknie(), location.origin) ? { 'X-OpenKamil': '1' } : {}), 'Accept-Language': jezyk, ...(o.cialo === undefined ? {} : { 'Content-Type': 'application/json' }), ...o.naglowki },
       body: o.cialo === undefined ? undefined : JSON.stringify(o.cialo),
       signal: AbortSignal.any(sygnaly),
     });
@@ -98,8 +99,9 @@ const stripe = (d: unknown): string => {
 /** Zamówienie w toku: po powrocie ze Stripe i po zamknięciu okna wiemy, o co pytać. */
 export type Zamowienie = { id: string; klucz: string; plan: string; adres: string; /** Kiedy powstała strona płatności. */ kiedy?: number; /** Numer kliknięcia w aplikacji, z której przyszedł ten zakup. */ klik?: string };
 type Proba = { klucz: string; plan: string };
-/** Ta przeglądarka jest sparowana z Kamilem na serwerze (a nie na czyimś komputerze). */
-export type ParaSerwera = { id: string; pokoj: string; gotowe: boolean };
+/** Ta przeglądarka jest sparowana z Kamilem na serwerze (a nie na czyimś komputerze). `wlasny`: to serwer człowieka, a nie
+ *  kupiony u nas, więc nie ma numeru w centrali (`id` puste) i niczego o nim centrali nie pytamy. */
+export type ParaSerwera = { id: string; pokoj: string; gotowe: boolean; wlasny?: true; nazwa?: string };
 
 const K_ZAMOWIENIE = 'ok-serwer-zamowienie';
 /** Zamówienia porzucone na rzecz nowego. Płatność mogła jednak dojść, więc trzymamy je, aż nowy zakup się uda. */
@@ -146,6 +148,23 @@ export function paraSerwera(): ParaSerwera | null {
   const p = czytaj<ParaSerwera>(K_PARA);
   return p && para()?.pokoj === p.pokoj ? p : null;
 }
+/** Serwer kupiony u nas: tylko o nim centrala coś wie. */
+export function paraPlatnego(): ParaSerwera | null {
+  const p = paraSerwera();
+  return p?.wlasny ? null : p;
+}
+/** Serwer na sprzęcie człowieka. */
+export function paraWlasnego(): ParaSerwera | null {
+  const p = paraSerwera();
+  return WLASNY_SERWER && p?.wlasny ? p : null;
+}
+/** Po sparowaniu z własnym serwerem: ta przeglądarka wie, że Kamil jest na serwerze i że nie na naszym. */
+export function zapiszPareWlasnego(gotowe: boolean, nazwa?: string) {
+  const p = para();
+  if (p) zapiszPareSerwera({ id: '', pokoj: p.pokoj, gotowe, wlasny: true, ...(nazwa && { nazwa }) });
+}
+/** Ta przeglądarka była połączona z własnym serwerem, a teraz nie ma żadnej pary. */
+export const odlaczonaOdWlasnego = () => WLASNY_SERWER && odlaczonaOdSerwera() && czytaj<ParaSerwera>(K_PARA)?.wlasny === true;
 /** Ta przeglądarka była połączona z serwerem, a teraz nie ma żadnej pary: do Kamila wraca się przez „Twój serwer”, nie kodem z komputera. */
 export const odlaczonaOdSerwera = () => para() === null && czytaj<ParaSerwera>(K_PARA) !== null;
 /** Łączenie z serwerem albo pobieranie danych przerwane prośbą o link z maila: po kliknięciu linku wracamy dokładnie tam. */
@@ -199,6 +218,11 @@ export function useOferta(swieza = false): Oferta | null {
     };
   }, [swieza]);
   return o;
+}
+/** Czy da się teraz kupić serwer. Dopóki nie wiadomo, nie zapraszamy do kupna. */
+export function useSprzedaz(): boolean {
+  const o = useOferta();
+  return o !== null && o.sprzedaz !== 'wylaczona';
 }
 
 /* ---------- zakup i logowanie ---------- */

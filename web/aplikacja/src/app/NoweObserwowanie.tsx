@@ -8,6 +8,7 @@ import { trescBledu } from '../onboarding/bledyApi';
 import { slownik, T } from '../i18n';
 import { CircleNotch, EnvelopeSimple, Folder, Globus } from '../ui/ikony';
 import { UstGrupa, UstStrona, UstWiersz, Wybor } from './czesci';
+import { mostAplikacji } from '../onboarding/gdzie';
 import { coObserwuje, gotoweDoObserwowania } from './obserwuj';
 import { useTrwaDyktowanie } from './Dyktowanie';
 import { PoleGlosem } from './PoleGlosem';
@@ -22,7 +23,7 @@ export const IKONA_OBSERWUJ = (rodzaj: Rodzaj, size: number): ReactNode =>
 const RODZAJE: Rodzaj[] = ['strona', 'poczta', 'plik'];
 
 type Most = { rutyny?: { wybierzPlik?: () => Promise<string | null> } };
-const wybierzPlik = () => (window as unknown as { openkamil?: Most }).openkamil?.rutyny?.wybierzPlik;
+const wybierzPlik = () => mostAplikacji<Most>()?.rutyny?.wybierzPlik;
 
 export type NoweObserwuj = { obserwuj: ObserwujApi; tresc: string; nazwa: string; kiedy: string; gdzie: string };
 

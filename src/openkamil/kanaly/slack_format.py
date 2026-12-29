@@ -12,6 +12,7 @@ import re
 
 from openkamil.kanaly.podkreslenia import LINIA, bez_pogrubien, pogrub
 
+DLUGI_ADRES = 60  # dłuższy robi z krótkiej listy ścianę znaków
 _ZNACZNIK = "\x00{}\x00"
 _ZNACZNIK_RE = re.compile(r"\x00(\d+)\x00")
 
@@ -60,6 +61,14 @@ def _tekst_linku(t: str) -> str:
 
 def _url(u: str) -> str:
     return u.replace("&", "&amp;").replace("<", "%3C").replace(">", "%3E").replace("|", "%7C")
+
+
+def _link(u: str, tekst: str = "") -> str:
+    """Link w zapisie Slacka. Długi adres bez własnego tekstu widać jako „serwis/…”, a klika się w cały."""
+    napis = _tekst_linku(tekst)
+    if (not napis or tekst.strip() == u) and len(u) > DLUGI_ADRES and (m := re.match(r"https?://([^/?#\s]+)", u)):
+        napis = _ucieknij(m[1].rpartition("@")[2].removeprefix("www.")) + "/…"
+    return f"<{_url(u)}|{napis}>" if napis else f"<{_url(u)}>"
 
 
 def _tabela(linie: list[str]) -> str:
@@ -112,15 +121,10 @@ def na_slacka(tekst: str | None) -> str:
 
     # 3. Linki i wzmianki, zanim zabezpieczymy < i >.
     t = kanal_raz(t)
-    t = _LINK_MD.sub(lambda m: schowaj(f"<{_url(m.group(2))}|{_tekst_linku(m.group(1))}>"), t)
-    t = _LINK_SLACK.sub(
-        lambda m: schowaj(
-            f"<{_url(m.group(1))}|{_tekst_linku(m.group(2))}>" if m.group(2) else f"<{_url(m.group(1))}>"
-        ),
-        t,
-    )
+    t = _LINK_MD.sub(lambda m: schowaj(_link(m.group(2), m.group(1))), t)
+    t = _LINK_SLACK.sub(lambda m: schowaj(_link(m.group(1), m.group(2) or "")), t)
     t = _WZMIANKA.sub(lambda m: schowaj(m.group(0)), t)
-    t = _GOLY_LINK.sub(lambda m: schowaj(f"<{_url(m.group(1))}>"), t)
+    t = _GOLY_LINK.sub(lambda m: schowaj(_link(m.group(1))), t)
 
     # 4. Reszta to zwykły tekst: zabezpieczenie, potem linia po linii nagłówki, listy, kreski.
     t = _ucieknij(t)

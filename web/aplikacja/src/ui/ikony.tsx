@@ -28,6 +28,9 @@ function ik(I: ComponentType<L.LucideProps>) {
 export const ArrowsClockwise = ik(L.Repeat);
 export const ArrowsLeftRight = ik(L.ArrowLeftRight);
 export const ArrowUp = ik(L.ArrowUp);
+export const Dalej = ik(L.ArrowRight);
+export const Odswiez = ik(L.RefreshCw);
+export const Ostrzezenie = ik(L.TriangleAlert);
 export const Brain = ik(L.Brain);
 export const CaretRight = ik(L.ChevronRight);
 export const CaretUp = ik(L.ChevronUp);
@@ -100,6 +103,8 @@ export const Siatka = ik(L.LayoutGrid);
 export const W_dol = ik(L.ChevronDown);
 export const Wstecz = ik(L.ArrowLeft);
 export const Zewnetrzny = ik(L.ExternalLink);
+export const Rozciagnij = ik(L.Maximize2);
+export const Zwin = ik(L.Minimize2);
 export const Paleta = ik(L.Palette);
 export const Piorun = ik(L.Zap);
 export const Klawiatura = ik(L.Keyboard);
@@ -134,5 +139,7 @@ export const ListaKrokow = ik(L.ListChecks);
 /** „Zatrzymaj” pracę Kamila w polu wpisu (kwadrat jak w odtwarzaczu i w ChatGPT). */
 export const Stop = ik(L.Square);
 export const Mikrofon = ik(L.Mic);
+/** Sterowanie Makiem w zgodach systemu. */
+export const Kursor = ik(L.MousePointer2);
 /** „Przywróć zalecane” w menu modelu. */
 export const Przywroc = ik(L.RotateCcw);

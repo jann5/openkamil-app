@@ -17,6 +17,8 @@ export const wiedzaIDane: Slownik['wiedzaIDane'] = {
     odlaczPytanie: 'Disconnect the notes folder? Your notes stay untouched, Kamil just stops looking at them.',
     odlaczono: 'Kamil no longer looks at your Obsidian notes.',
     obciete: (n) => `Over ${n} notes: Kamil only looks through some of them.`,
+    bezZgody:
+      'Your Mac hasn’t let OpenKamil into this folder yet. Turn it on in System Settings › Privacy & Security › Files & Folders › OpenKamil.',
     notatek: (n) => `${count(n, 'note', 'notes')}.`,
     nieSejf: ' This isn’t an Obsidian folder, but Kamil will read the notes in it.',
     zmienFolder: 'Change folder',

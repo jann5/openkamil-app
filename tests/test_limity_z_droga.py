@@ -7,6 +7,7 @@ from pathlib import Path
 import pytest
 
 from openkamil import komputer, narzedzia
+from openkamil.__main__ import migruj
 from openkamil.ekran import narzedzia_ekranu as ne
 from openkamil.pamiec import Gdzie
 
@@ -18,14 +19,12 @@ def _zadanie(id_: str, praca: Path, opis: str) -> komputer.ZadanieWTle:
     return komputer.ZadanieWTle(id_, opis, praca.resolve(), przebieg, start=time.monotonic() - 125)
 
 
-def test_pelne_tlo_wymienia_zadania_i_jak_zrobic_miejsce(tmp_path, monkeypatch):
+def test_pelna_kolejka_mowi_jak_zrobic_miejsce(tmp_path, monkeypatch):
     monkeypatch.setattr(komputer, "dostepny", lambda: True)
-    trwa = {"a1": _zadanie("a1", tmp_path, "pobieranie"), "b2": _zadanie("b2", tmp_path, "przeliczenie")}
-    monkeypatch.setattr(komputer, "_w_tle", trwa)
+    monkeypatch.setattr(komputer.komputer_miejsca, "w_kolejce", lambda _o: komputer.MAX_W_KOLEJCE)
     with pytest.raises(RuntimeError) as e:
         komputer.uruchom_w_tle("true", tmp_path, lambda _z: None)
-    tekst = str(e.value)
-    assert "„pobieranie” (id a1, od 2 min)" in tekst and "powloka_zatrzymaj" in tekst and "bez w_tle" in tekst
+    assert "powloka_podglad" in str(e.value) and "powloka_zatrzymaj" in str(e.value)
 
 
 def test_zatrzymanie_tylko_w_swoim_folderze(tmp_path, monkeypatch):
@@ -53,13 +52,14 @@ def test_za_duzy_plik_mowi_jak_zapisac():
 
 
 def test_w_tle_bez_watku_mowi_jak_dalej(monkeypatch):
+    migruj()
     monkeypatch.setattr(komputer, "dostepny", lambda: True)
     token, praca = narzedzia.otworz(GDZIE)
     try:
         wynik, blad = narzedzia.wywolaj(praca, "powloka_uruchom", {"polecenie": "true", "w_tle": True})
     finally:
         narzedzia.zamknij(token)
-    assert blad and "bez w_tle" in wynik and "podziel" in wynik
+    assert blad and "bez w_tle" in wynik and "powloka_podglad" in wynik
 
 
 class _Mac:
@@ -81,7 +81,7 @@ class _Mac:
 def test_uciete_drzewo_mowi_jak_zawezic(monkeypatch):
     mac = _Mac(900)
     monkeypatch.setattr(ne, "_mac", lambda: mac)
-    monkeypatch.setattr(ne, "_zgoda", lambda _z: True)  # zgoda macOS Dostępność: na CI jej nie ma
+    monkeypatch.setattr(ne.zm, "stan", lambda _z: True)  # zgoda macOS Dostępność: na CI jej nie ma
     tekst = ne._drzewo(narzedzia.Praca(GDZIE), {})
     assert "ucięte po 400" in tekst and "szukaj" in tekst and "pagedown" in tekst and "ekran_zrzut" in tekst
     tekst = ne._drzewo(narzedzia.Praca(GDZIE), {"szukaj": "B850"})

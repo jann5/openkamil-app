@@ -161,3 +161,29 @@ def test_warianty_nazwisk_podpowiada_narzedzie_poczty_nie_prompt():
     szukaj = next(n for n in narzedzia_poczty.narzedzia() if n.nazwa == "poczta_szukaj")
     assert "formy podstawowej" in szukaj.wskazowka and "bez polskich znaków" in szukaj.wskazowka
     assert "gadamczyk" not in zachowanie.PROMPT
+
+
+@pytest.mark.parametrize("sesja_wraca", [True, False], ids=["ta_sama_sesja", "nowa_sesja"])
+def test_po_przerwie_na_limit_ochrona_przed_powtorka_tylko_w_nowej_sesji(srodowisko, monkeypatch, sesja_wraca):  # noqa: F811
+    from openkamil import narzedzia
+    from openkamil.__main__ import migruj
+    from openkamil.sterowanie import Sterowanie
+
+    migruj()
+    monkeypatch.setattr(narzedzia, "_adres", "http://127.0.0.1:47615")
+    c, u, d = srodowisko
+    zaloguj(c, u, "claude")
+    otworz, prace = narzedzia.otworz, []
+
+    def otworz_i_zapamietaj(*a, **kw):
+        token, praca = otworz(*a, **kw)
+        prace.append(praca)
+        return token, praca
+
+    monkeypatch.setattr(narzedzia, "otworz", otworz_i_zapamietaj)
+    st = Sterowanie()
+    st.po_czekaniu = True
+    wz = pytania.Wznowienie("claude", "sess-claude", d / "sesja-po-limicie") if sesja_wraca else None
+    wykonaj_tekst("Cześć", usluga=u, katalog_pracy=d, wznowienie=wz, sterowanie=st)
+
+    assert [p.ponownie for p in prace] == [not sesja_wraca]

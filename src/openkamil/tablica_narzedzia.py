@@ -7,7 +7,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from openkamil import listy, nowosci, tablica, ustalenia
+from openkamil import listy, nowosci, tablica, ustalenia, zgody
 from openkamil.db.modele import Tablica
 from openkamil.jezyk_okna import dwa, polacz
 from openkamil.pamiec import BladPamieci
@@ -212,6 +212,13 @@ def podglad(p: Praca, a: dict) -> Podglad:
     return Podglad(pytanie, polacz(polacz(*linie, sep="\n"), zasady, sep="\n\n"), dokad=nazwa or None)
 
 
+def _skutek(p: Praca, a: dict) -> zgody.Skutek:
+    """Tablica tutaj, prywatna albo już stojąca to zwykły krok. Na innym kanale zobaczą ją nowi ludzie."""
+    if a["_numer"] or a["_rozmowa"] == p.miejsce.rozmowa or a["_rozmowa"].startswith("D"):
+        return zgody.BEZ_RYZYKA
+    return zgody.do_ludzi((a["_nazwa"], a["_nazwa"].lstrip("#")))
+
+
 def _bez_drugiej(lista: int, nazwa: str, m: Miejsce) -> None:
     w_tym_miejscu = (Tablica.zespol == m.zespol, Tablica.rozmowa == m.rozmowa, Tablica.lista == lista)
     if jest := tablica.zywe(*w_tym_miejscu):
@@ -311,11 +318,11 @@ def _linia(t: Tablica, listy_: dict[int, str]) -> str:
 
 
 def stan(p: Praca, a: dict) -> str:
-    from openkamil.rutyny.narzedzia_rutyn import _prywatna
+    from openkamil.rutyny.narzedzia_rutyn import _moja_prywatna
 
     m = p.miejsce
     tablice = tablica.wszystkie(Tablica.kanal == "slack", Tablica.zespol == m.zespol, Tablica.rozmowa == m.rozmowa)
-    if _prywatna(m.kanal, m.rozmowa):
+    if _moja_prywatna(p, m):
         tablice += [t for t in _swoje(p) if t.id not in {x.id for x in tablice}]
     if not tablice:
         return f"Nie ma tu żadnej tablicy. Nową, z dowolnej listy, wystawia {WYSTAW}."
@@ -347,8 +354,7 @@ def narzedzia() -> list[Narzedzie]:
             WYSTAW,
             "Wystawia na kanale Slacka żywą tablicę: jedną wiadomość z listą, którą prowadzisz (lista_zaloz), która "
             "sama się odświeża. Status projektu, zadania zespołu, wyniki tygodnia. Zadania ludzie odhaczają kliknięciem. "
-            "Najpierw karta zgody; potem zmieniasz już tylko listę, bez nowych wiadomości. Z numerem zmienia wygląd "
-            "stojącej tablicy.",
+            "Potem zmieniasz już tylko listę, bez nowych wiadomości. Z numerem zmienia wygląd stojącej tablicy.",
             {
                 "lista": ("string", True, "nazwa listy z danymi; nie ma jej jeszcze: najpierw lista_zaloz"),
                 "kanal": ("string", False, "„tutaj” (domyślnie), „#kanał” albo „prywatnie”"),
@@ -371,7 +377,7 @@ def narzedzia() -> list[Narzedzie]:
             },
             wykonaj,
             podglad=podglad,
-            tylko_karta=True,
+            skutek=_skutek,
             wraca=False,
             kanal="slack",
             skrot="Żywa tablica na kanale Slacka: jedna wiadomość z listą, sama się odświeża, zadania odhacza się kliknięciem.",

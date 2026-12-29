@@ -11,10 +11,13 @@ from starlette.types import Receive, Scope, Send
 from openkamil import (
     __version__,
     dane_osoby,
+    formularze_api,
+    karta_klienta_api,
     listy_api,
     mowa_api,
     narzedzia,
     pamiec_api,
+    panele_api,
     podpowiedz_serwera_api,
     przypomnienia_api,
     specjalisci_gotowi_api,
@@ -29,13 +32,19 @@ from openkamil.bazy.api import router as router_baz
 from openkamil.bez_usypiania import trwa as kamil_pracuje
 from openkamil.config import ustawienia
 from openkamil.db import silnik
+from openkamil.drugi_komputer import api as drugi_komputer_api
 from openkamil.ekran.narzedzia_ekranu import router as router_ekranu
 from openkamil.jezyk_okna import JezykOkna
 from openkamil.polacz_strona import router as router_polacz
+from openkamil.projekty.pokaz import router as router_projektow
+from openkamil.przegladarka import pokaz_strony
 from openkamil.przegladarka.na_zywo import router as router_na_zywo
 from openkamil.przegladarka.narzedzia_przegladarki import router as router_przegladarki
 from openkamil.rozmowy_aplikacji import router as router_rozmow
 from openkamil.rutyny_api import router as router_rutyn
+from openkamil.urzadzenia import api as urzadzenia_api
+from openkamil.urzadzenia import okno_api
+from openkamil.urzadzenia.okno import TylkoOkno
 from openkamil.wiedza.api import router as router_wiedzy
 from openkamil.zlecenia_api import router as router_zlecen
 
@@ -85,17 +94,25 @@ def utworz_api() -> FastAPI:
         )
 
     api.include_router(router_obecnosci)  # jedyny adres dla strony OpenKamil: „Kamil działa na tym komputerze”
+    # Drugi komputer tej samej osoby: łączenie, zadania, „Zatrzymaj”. Przed kontami AI („/ai/{dostawca}/kod”).
+    api.include_router(drugi_komputer_api.router)
+    api.include_router(urzadzenia_api.router)  # nowe urządzenia: kod QR, prośba z cyframi, wstrzymanie
+    api.include_router(okno_api.router)  # Kamil pracuje na innym komputerze, a tu jest samo okno
     api.include_router(router_ai)
     api.include_router(narzedzia.router)  # narzędzia Kamila (MCP) dla programów AI na tym komputerze
     api.include_router(router_baz)  # bazy danych firmy podłączane w oknie aplikacji
     api.include_router(router_wiedzy)  # notatki Obsidian i inne źródła wiedzy
     api.include_router(router_aplikacji)  # podłączone aplikacje (zdalne serwery MCP)
     api.include_router(router_przegladarki)  # link z czatu, który pokazuje człowiekowi okno przeglądarki Kamila
+    api.include_router(router_projektow)  # strony i aplikacje zrobione przez Kamila: link z rozmowy i podgląd w oknie
     api.include_router(router_na_zywo)  # „Przejmij przeglądarkę”: podgląd karty prośby na żywo
+    api.include_router(pokaz_strony.router)  # „Pokaż Kamilowi”: człowiek robi zadanie, Kamil się go uczy
     api.include_router(router_polacz)  # „Połącz…” z karty prośby: logowanie do poczty, Notion i aplikacji
     api.include_router(router_ekranu)  # link z czatu, który otwiera Ustawienia macOS dla zgody Kamila
     api.include_router(pamiec_api.router)  # ekrany „Pamięć” i „Firma” w aplikacji
     api.include_router(listy_api.router)  # ekran „Listy”: tabele, które Kamil prowadzi na stałe
+    api.include_router(panele_api.router)  # ekran „Panele”: liczby, wykresy i tabele, które same się odświeżają
+    api.include_router(karta_klienta_api.router)  # karta klienta: kontakt, wpłaty, następny krok, ustalenia
     api.include_router(specjalisci_gotowi_api.router)  # ekran „Umiejętności”: gotowi specjaliści
     api.include_router(umiejetnosci_api.router)  # ekran „Umiejętności”: paczki z plikami, eksport, import, gotowe
     api.include_router(router_zlecen)  # zlecenia w toku, „Zatrzymaj” i „Dokończ”
@@ -105,13 +122,15 @@ def utworz_api() -> FastAPI:
     api.include_router(router_rutyn)  # rutyny o stałej porze: lista, Wstrzymaj, Zmień, Usuń
     api.include_router(podpowiedz_serwera_api.router)  # podpowiedź o serwerze po spóźnionym zadaniu
     api.include_router(podpowiedz_serwera_api.router, prefix="/ai")  # to samo dla okna aplikacji i telefonu
+    api.include_router(formularze_api.router)  # formularze Kamila w rozmowie: okno i telefon
     api.include_router(router_rozmow)  # rozmowy z listy w aplikacji: przetrwają restart i aktualizację
-    api.include_router(dane_osoby.router)  # Ustawienia › Profil: profil, Wyloguj, Usuń moje dane
+    api.include_router(dane_osoby.router)  # Ustawienia › Konto: profil, Wyloguj konta AI, Usuń moje dane
     api.include_router(mowa_api.router)  # dyktowanie: mikrofon w polu wiadomości
     if ustawienia().teams_emulator:
         from openkamil.kanaly.teams_lokalny import router as router_teams
 
         api.include_router(router_teams)  # Teams na emulatorze, tylko z tego komputera
+    api.add_middleware(TylkoOkno)
     api.add_middleware(CorsStronyKonfiguracji)
     api.add_middleware(JezykOkna)
     ui = ustawienia().katalog_ui

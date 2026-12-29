@@ -11,14 +11,22 @@ import { BrandColor, type BrandId } from '../ui/Brand';
 import { tloZamyka, useOkno } from '../onboarding/parts';
 import { apiAi, noweKonto, wAplikacji, type ApiAi, type DostawcaZLogowaniem, type OknoLimitu, type OsobaZespolu, type SkrzynkaPoczty, type StanZespolu } from '../onboarding/apiAi';
 import { adresPolaczenia } from '../onboarding/serwery';
-import { paraSerwera } from '../onboarding/serweryApi';
+import { paraSerwera, paraWlasnego } from '../onboarding/serweryApi';
+import { WLASNY_SERWER } from '../onboarding/wlasnyWlaczony';
 import { pilotAktywny } from '../onboarding/telefon';
 import { DoWyprobowania } from './DoWyprobowania';
 import { idKonta, naKontoAplikacji, opisLimitu } from './kontaAi';
+import { DostepWUstawieniach } from './DostepWUstawieniach';
+import { DrugiKomputer } from './DrugiKomputer';
+import { drugiKomputerJest, useDrugiKomputerJest } from './drugiKomputerJest';
+import { mostZgod } from '../onboarding/zgodyMaca';
 import { ModeleLokalne } from '../onboarding/ModeleLokalne';
 import { Logowanie } from '../onboarding/PolaczKonto';
 import { useDostawcyAi } from '../onboarding/dostawcyAi';
-import { slowaWejscia, WejscieSerwera } from './SerwerPodReka';
+import { useLaczenie } from '../konto/laczenie';
+import StronaKonta from '../konto/StronaKonta';
+import { CalaDoba } from './CalaDoba';
+import { slowaWejscia, useOtworzSerwer, WejscieSerwera } from './SerwerPodReka';
 import { wyczyscProfilPrzegladarki } from './profilPrzegladarki';
 import {
   Archiwum,
@@ -26,6 +34,7 @@ import {
   CaretRight,
   Check,
   Desktop,
+  Dom,
   DownloadSimple,
   Dzwonek,
   EnvelopeSimple,
@@ -192,6 +201,8 @@ export type StronaUst =
   | 'aplikacje'
   | 'automatyzacje'
   | 'uprawnienia'
+  | 'dostep'
+  | 'urzadzenia'
   | 'hasla'
   | 'wiedza'
   | 'zespol'
@@ -220,7 +231,7 @@ export const UST_NAV: { grupa: string; pozycje: Poz[] }[] = [
       { id: 'kontaai', ...T.ustawienia.nav.pozycje.kontaai, ikona: <Iskry size={18} /> },
       { id: 'uzycie', ...T.ustawienia.nav.pozycje.uzycie, ikona: <Gauge size={18} /> },
       { id: 'bezpieczenstwo', ...T.ustawienia.nav.pozycje.bezpieczenstwo, ikona: <Tarcza size={18} /> },
-      { id: 'dane', ...T.ustawienia.nav.pozycje.dane, ikona: <Baza size={18} /> },
+      { id: 'dane', ...T.ustawienia.nav.pozycje.dane, ...(WLASNY_SERWER && { slowa: `${T.ustawienia.nav.pozycje.dane.slowa} ${T.wlasnySerwer.wejscia.slowa}` }), ikona: <Baza size={18} /> },
     ],
   },
   {
@@ -239,6 +250,8 @@ export const UST_NAV: { grupa: string; pozycje: Poz[] }[] = [
       { id: 'aplikacje', ...T.ustawienia.nav.pozycje.aplikacje, ikona: <Klocki size={18} /> },
       { id: 'hasla', ...T.ustawienia.nav.pozycje.hasla, ikona: <Klucz size={18} /> },
       { id: 'zgody', ...T.ustawienia.nav.pozycje.zgody, ikona: <Tarcza size={18} /> },
+      ...(mostZgod() ? [{ id: 'dostep' as const, ...T.ustawienia.nav.pozycje.dostep, ikona: <Laptop size={18} /> }] : []),
+      { id: 'urzadzenia', ...T.ustawienia.nav.pozycje.urzadzenia, ikona: <Desktop size={18} /> },
       { id: 'automatyzacje', ...T.ustawienia.nav.pozycje.automatyzacje, ikona: <Piorun size={18} /> },
       { id: 'uprawnienia', ...T.ustawienia.nav.pozycje.uprawnienia, ikona: <Lock size={18} /> },
     ],
@@ -273,13 +286,18 @@ const MAKIETY: Partial<Record<StronaUst, StronaUst>> = {
 export const stronaUst = (s: StronaUst): StronaUst => (naZywo() ? (MAKIETY[s] ?? s) : s);
 
 /** Spis ustawień bez makiet przy prawdziwym Kamilu (panel i wyszukiwarka). */
-export const spisUst = () => (naZywo() ? UST_NAV.map((g) => ({ ...g, pozycje: g.pozycje.filter((p) => !MAKIETY[p.id]) })).filter((g) => g.pozycje.length) : UST_NAV);
+export const spisUst = () => {
+  // „Urządzenia” dopiero, gdy ten Kamil ma włączony drugi komputer (drugiKomputerJest.ts).
+  const jest = (p: Poz) => (p.id === 'urzadzenia' ? naZywo() && drugiKomputerJest() : !naZywo() || !MAKIETY[p.id]);
+  return UST_NAV.map((g) => ({ ...g, pozycje: g.pozycje.filter(jest) })).filter((g) => g.pozycje.length);
+};
 
 /* ---------- spis w panelu ---------- */
 
 export function UstawieniaNav({ strona: chciana, onStrona, s }: { strona: StronaUst; onStrona: (s: StronaUst) => void; s: Setup }) {
   const [q, setQ] = useState('');
   const strona = RODZIC[stronaUst(chciana)] ?? stronaUst(chciana);
+  useDrugiKomputerJest(naZywo());
   const spis = spisUst();
   const szukam = q.trim();
   const pasuje = (p: Poz) => pasujeDo(`${p.nazwa} ${p.slowa}`, q);
@@ -371,6 +389,8 @@ export interface UstCtx {
   poprosKamila: (zdanie: string) => void;
   /** Nowe zlecenie z gotowym tekstem albo z wybraną umiejętnością; wysyła je dopiero człowiek. */
   zacznij: (z: { tekst?: string; umiejetnosc?: string }) => void;
+  /** „Pokaż Kamilowi”; brak tam, gdzie nie da się pokazać przeglądarki Kamila. */
+  pokazKamilowi?: () => void;
   toast: (t: string, cofnij?: () => void) => void;
   idz: (s: StronaUst) => void;
 }
@@ -397,6 +417,10 @@ export function UstawieniaStrona({ strona, c }: { strona: StronaUst; c: UstCtx }
       return <Automatyzacje c={c} />;
     case 'uprawnienia':
       return <Uprawnienia c={c} />;
+    case 'dostep':
+      return <DostepWUstawieniach />;
+    case 'urzadzenia':
+      return <DrugiKomputer toast={(tekst) => c.toast(tekst)} />;
     case 'hasla':
       return <HaslaKamila toast={c.toast} />;
     case 'zespol':
@@ -441,6 +465,7 @@ function Konto({ c }: { c: UstCtx }) {
   const zywo = naZywo();
   const [pyta, setPyta] = useState<'wyloguj' | 'usun' | null>(null);
   const [trwa, setTrwa] = useState(false);
+  const laczenie = useLaczenie().dane !== null;
   const zapis = useRef<ReturnType<typeof setTimeout>>(undefined);
   // Przy prawdziwym Kamilu profil leży na komputerze: wczytaj go raz, a zmiany zapisuj chwilę po pisaniu.
   useEffect(() => {
@@ -485,7 +510,8 @@ function Konto({ c }: { c: UstCtx }) {
   };
   return (
     <UstStrona tytul={t.konto.tytul}>
-      <UstGrupa>
+      {zywo && <StronaKonta toast={toast} />}
+      <UstGrupa tytul={laczenie ? T.kontoKamila.ustawienia.profil : undefined}>
         <UstWiersz nazwa={t.konto.imie} opis={t.konto.imieOpis}>
           <Pole wartosc={s.imie} onZmien={(v) => zmien('imie', v)} etykieta={t.konto.imie} placeholder={t.konto.imiePrzyklad} />
         </UstWiersz>
@@ -1344,6 +1370,7 @@ function Dane({ c }: { c: UstCtx }) {
   ];
   // Przeprowadzki na serwer jeszcze nie ma: prawdziwy Kamil pokazuje tylko, gdzie działa teraz.
   const miejsca = zywy ? wszystkie.filter((m) => m.id === tu) : wszystkie;
+  const otworzSerwer = useOtworzSerwer();
   const [pobieram, setPobieram] = useState(false);
   const pobierz = async () => {
     setPobieram(true);
@@ -1373,7 +1400,15 @@ function Dane({ c }: { c: UstCtx }) {
             )}
           </UstWiersz>
         ))}
+        {WLASNY_SERWER && (
+          <UstWiersz ikona={<Dom size={18} />} nazwa={T.wlasnySerwer.wejscia.nazwa} opis={paraWlasnego() ? T.wlasnySerwer.wejscia.twojOpis : T.wlasnySerwer.wejscia.ustawienia}>
+            <button type="button" className="ka-pill is-ghost is-sm" onClick={() => otworzSerwer('wlasny')}>
+              {T.wlasnySerwer.wejscia.otworz}
+            </button>
+          </UstWiersz>
+        )}
       </UstGrupa>
+      <CalaDoba />
       <UstGrupa tytul={t.dane.twoje}>
         {zywy ? (
           <UstWiersz ikona={<DownloadSimple size={18} />} nazwa={t.dane.pobierz} opis={t.dane.pobierzOpis}>

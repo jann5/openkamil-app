@@ -150,7 +150,7 @@ def test_blad_programu_na_ekranie_mowi_co_dalej():
 
 
 def test_zrzut_bez_zgody_nagrywania_kieruje_do_drzewa(monkeypatch):
-    monkeypatch.setattr(ne, "_zgoda", lambda z: z != "nagrywanie")
+    monkeypatch.setattr(ne.zm, "stan", lambda z: z != "nagrywanie")
     monkeypatch.setattr(ne, "_mac", lambda: pytest.fail("bez zgody nie robimy zrzutu"))
     with pytest.raises(BladPamieci) as e:
         ne._zrzut(None, {})

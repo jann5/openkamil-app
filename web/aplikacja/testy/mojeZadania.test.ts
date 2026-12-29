@@ -48,5 +48,5 @@ test('na ekranie głównym najnowsze są pierwsze, a lista z serwera zostaje jak
 
 test('do pola: krótka prośba wprost, spisane kroki, pliki i długi tekst po nazwie', () => {
   assert.equal(doPola(u('A', { tresc: 'Sprawdź faktury.' })), 'Sprawdź faktury.');
-  for (const x of [{ tresc: '1. Otwórz\n2. Policz' }, { tresc: 'Kroki:\n- raz' }, { tresc: 'x'.repeat(601) }, { pliki: [{}] }]) assert.match(doPola(u('Raport', x)), /„Raport”/);
+  for (const x of [{ tresc: '1. Otwórz\n2. Policz' }, { tresc: 'Kroki:\n- raz' }, { tresc: 'x'.repeat(601) }, { pliki: [{}] }, { skrocona: true }]) assert.match(doPola(u('Raport', x)), /„Raport”/);
 });

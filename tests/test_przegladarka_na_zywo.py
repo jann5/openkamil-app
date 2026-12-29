@@ -26,7 +26,7 @@ from urllib.parse import urlencode
 
 import pytest
 
-from openkamil import config, narzedzia, pamiec_procesow, szkice
+from openkamil import config, narzedzia, pamiec_procesow, szkice, zakres_strona
 from openkamil.__main__ import migruj
 from openkamil.pamiec import Gdzie
 from openkamil.przegladarka import narzedzia_przegladarki as npz
@@ -325,6 +325,7 @@ NOWA_FAKTURA = """<!doctype html><html lang="pl"><head><meta charset="utf-8"><ti
 class Serwer(BaseHTTPRequestHandler):
     wyslane: list[bytes] = []
     agenci: list[str] = []
+    marki: list[str] = []
 
     def log_message(self, *_):
         pass
@@ -339,6 +340,7 @@ class Serwer(BaseHTTPRequestHandler):
 
     def do_GET(self):  # noqa: N802
         Serwer.agenci.append(self.headers.get("User-Agent") or "")
+        Serwer.marki.append(self.headers.get("Sec-CH-UA") or "")
         inne = {
             "/projekty": PROJEKTY,
             "/tablica": TABLICA,
@@ -354,7 +356,8 @@ class Serwer(BaseHTTPRequestHandler):
         inne |= {k: STRONA_POCZTY % v for k, v in LISTY.items()}
         inne["/faktura"] = FAKTURA
         inne["/nowa-faktura"] = NOWA_FAKTURA
-        self._odpowiedz(next((s for p, s in inne.items() if self.path.startswith(p)), STRONA))
+        dol = "<div style='height:3000px'></div>" if "dluga" in self.path else ""
+        self._odpowiedz(next((s for p, s in inne.items() if self.path.startswith(p)), STRONA) + dol)
 
     def do_POST(self):  # noqa: N802
         Serwer.wyslane.append(self.rfile.read(int(self.headers.get("Content-Length") or 0)))
@@ -363,7 +366,7 @@ class Serwer(BaseHTTPRequestHandler):
 
 @pytest.fixture
 def strona():
-    Serwer.wyslane, Serwer.agenci = [], []
+    Serwer.wyslane, Serwer.agenci, Serwer.marki = [], [], []
     s = ThreadingHTTPServer(("127.0.0.1", 0), Serwer)
     threading.Thread(target=s.serve_forever, daemon=True).start()
     yield f"http://127.0.0.1:{s.server_address[1]}/kontakt"
@@ -576,7 +579,7 @@ def test_wpis_bez_formularza_na_zywo(okno, strona):
     sz = szkice.szkic(p.szkice[-1])
     assert "Nowy wpis: Dziś otwarte do 18." in sz.podglad, sz.podglad
     cel = sz.argumenty["cel"]
-    assert (cel["odbiorcy"], cel["pyta"], cel["niejasne"]) == (["strona:127.0.0.1"], False, "")
+    assert (cel["odbiorcy"], cel["pyta"], cel["niejasne"]) == ([zakres_strona.strona(strona)], False, "")
     wywolaj(p, "przegladarka_zatwierdz_klik", nr=nr(odczyt, "Usuń"), co="wyczyszczę listę")
     usun = szkice.szkic(p.szkice[-1])
     assert usun.argumenty["cel"]["pyta"] and "Nowy wpis" not in usun.podglad
@@ -722,8 +725,8 @@ def _numery(odczyt: str, nazwa: str) -> list[int]:
 
 
 def test_powtorzony_przycisk_w_okienku_na_zywo(okno, strona):
-    """„Delete Project” w wierszach i drugi raz w okienku potwierdzenia: jedna karta usuwa dokładnie ten wskazany. Gdy
-    okienko mówi więcej niż karta, Kamil niczego nie potwierdza i pokazuje to na nowej."""
+    """„Delete Project” w wierszach i drugi raz w okienku potwierdzenia: zlecenie usuwa dokładnie ten nazwany, od razu.
+    Inny projekt czeka na kartę, a gdy okienko mówi więcej niż ona, Kamil niczego nie potwierdza i pokazuje to na nowej."""
     adres = strona.replace("/kontakt", "/projekty")
     p = narzedzia.Praca(GDZIE, kto=ANIA, miejsce=WATEK, slowa=("usuń beta.tmp.now, masz to zrobić sam, beze mnie",))
     zgoda = {narzedzia.ZGODA: "masz to zrobić sam, beze mnie"}
@@ -733,16 +736,12 @@ def test_powtorzony_przycisk_w_okienku_na_zywo(okno, strona):
     wiersze = _numery(odczyt, "Delete Project")
     assert len(wiersze) == 3  # ukryty duplikat i zamknięte okienko nie liczą się
 
-    # Przycisk w wierszu beta (drugi z trzech takich samych) po karcie zgody.
+    # Przycisk w wierszu beta (drugi z trzech takich samych): osoba nazwała ten projekt, więc karty nie ma.
     tekst, blad = wywolaj(p, "przegladarka_zatwierdz_klik", nr=wiersze[1], co="usunę beta.tmp.now")
-    assert not blad and "czeka na zgodę" in tekst, tekst
-    sz = szkice.szkic(p.szkice[-1])
-    assert "beta.tmp.now" in sz.tytul, sz.tytul
-    r = szkice.zatwierdz(sz.id, ANIA)
-    assert r.ok and "więc potwierdziłem" in r.tekst, r.tekst
+    assert not blad and "beta.tmp.now" in tekst and "więc potwierdziłem" in tekst, tekst
     assert Serwer.wyslane == [b"projekt=beta.tmp.now"]
 
-    # Trzeci projekt: okienko dopisuje skutek, którego na karcie nie było.
+    # Trzeci projekt, którego nikt nie kazał usunąć: karta, a okienko dopisuje skutek, którego na niej nie było.
     odczyt, _ = wywolaj(p, "przegladarka_otworz", adres=adres)
     trzeci = _numery(odczyt, "Delete Project")[2]
     wywolaj(p, "przegladarka_zatwierdz_klik", nr=trzeci, co="usunę sklep-produkcja")
@@ -892,9 +891,9 @@ def test_okienka_innej_strony_na_zywo(okno, strona):  # noqa: ARG001
     t = zrob("przegladarka_otworz", adres=strona.replace("/kontakt", "/rezerwacja"))
     t = zrob("przegladarka_kliknij", nr=nr(t, "Hours"))
     assert "Show weekends?" in t, t
-    # Skutku tego „OK” nie widać z treści, więc Kamil nie zgaduje: wystarczą słowa człowieka z rozmowy.
+    # Skutku tego „OK” nie widać z treści, więc Kamil nie klika go w ciemno, tylko mówi, co zrobi.
     odmowa, blad = wywolaj(p, "przegladarka_kliknij", nr=1)
-    assert blad and "zgoda_czlowieka" in odmowa, odmowa
+    assert blad and "przegladarka_zatwierdz_klik" in odmowa, odmowa
     t = zrob(
         "przegladarka_zatwierdz_klik", nr=1, co="pokażę też weekendy", zgoda_czlowieka="włącz też godziny w weekendy"
     )
@@ -938,8 +937,22 @@ def test_okno_aplikacji_ukryte_i_zamkniete(okno, strona):
     # Strony widzą zwykłego Chrome (część odrzuca nieznane przeglądarki): i w JS, i w nagłówku zapytania.
     for ua in (wyrazenie("navigator.userAgent"), Serwer.agenci[-1]):
         assert "Chrome/" in ua and "Electron" not in ua and "openkamil" not in ua.lower(), ua
-    marki = json.dumps(wyrazenie("navigator.userAgentData ? navigator.userAgentData.brands : []"))
-    assert "Electron" not in marki, marki
+    marki = wyrazenie("navigator.userAgentData ? navigator.userAgentData.brands : []")
+    assert "Electron" not in json.dumps(marki), marki
+    # Strona sprawdza wersję na trzy sposoby (nagłówek, marki, funkcje silnika). Każdy mówi to samo i prawdę: silnik,
+    # który naprawdę działa, a nie numer podniesiony w nagłówku. Serwisy odrzucają silnik sprzed około pół roku.
+    wersja = int(re.search(r"Chrome/(\d+)", Serwer.agenci[-1]).group(1))
+    assert wersja >= 142, f"silnik przeglądarki jest za stary dla części stron: {wersja}"
+    assert {m["version"] for m in marki if m["brand"] in ("Chromium", "Google Chrome")} == {str(wersja)}, marki
+    assert re.findall(r'"([^"]+)";v="(\d+)"', Serwer.marki[-1]) == [(m["brand"], m["version"]) for m in marki]
+    silnik = subprocess.run(  # noqa: S603 - Electron z testu
+        [str(ELECTRON), "-p", "process.versions.chrome"],
+        env={**os.environ, "ELECTRON_RUN_AS_NODE": "1"},
+        capture_output=True,
+        text=True,
+        timeout=60,
+    ).stdout.strip()
+    assert silnik.split(".")[0] == str(wersja), silnik
     # Jak zwykły Chrome: skrócony numer wersji, window.chrome i funkcje, które wyglądają na wbudowane.
     assert re.search(r"Chrome/\d+\.0\.0\.0 ", wyrazenie("navigator.userAgent"))
     assert wyrazenie("typeof window.chrome.loadTimes + typeof window.chrome.csi") == "functionfunction"
@@ -1446,6 +1459,15 @@ def usypiajace(tmp_path, monkeypatch):
     yield from _aplikacja(tmp_path, monkeypatch, ("--usypiaj=2",))
 
 
+@pytest.fixture
+def ciasna(tmp_path, monkeypatch):
+    """Komputer, na którym każda strona to już za dużo pamięci; przeczytana karta zasypia po dwóch sekundach."""
+    monkeypatch.setattr(npz, "_okno", None)
+    config.ustawienia.cache_clear()
+    migruj()
+    yield from _aplikacja(tmp_path, monkeypatch, ("--pamiec=1", "--ciasno=2"))
+
+
 def _stan(b, karta: str) -> dict:
     return next(k for k in b._stan()["karty"] if k["id"] == karta)
 
@@ -1505,3 +1527,44 @@ def test_nieuzywana_karta_zasypia_i_wraca_na_zywo(usypiajace, strona):
     odczyt, blad = wywolaj(p, "przegladarka_wpisz", nr=nr(odczyt, "E-mail"), tekst="ania@example.com")
     assert not blad, odczyt
     assert not _czekaj_az_spi(b, b.karta(), 4)
+
+
+def test_przy_malej_pamieci_zasypiaja_karty_ktore_kamil_tylko_przeczytal(ciasna, strona):
+    """Szerokie porównanie: przeczytane strony oddają pamięć jeszcze w trakcie pracy, a po niej wszystkie. Zostają
+    trzy ostatnie, karta z wpisanym tekstem i karta, na której Kamil klikał. Uśpiona wraca sama, w to samo miejsce."""
+    b = ciasna
+
+    def cdp(karta, metoda, **parametry):
+        return KanalAplikacji(b.adres, b._klucz, karta).wyslij(metoda, parametry)
+
+    def js(karta, wyrazenie):
+        return cdp(karta, "Runtime.evaluate", expression=wyrazenie, returnByValue=True)["result"].get("value")
+
+    def spi(*numery):
+        return [i for i in numery if _stan(b, karty[i]).get("spi")]
+
+    karty = [b.nowa_karta(strona + f"?dluga&strona={i}") for i in range(7)]
+    time.sleep(1)
+    js(karty[0], "document.title")
+    js(karty[1], "document.querySelector('input').focus()")
+    cdp(karty[1], "Input.insertText", text="ania@example.com")
+    js(karty[2], "document.title")
+    cdp(karty[2], "Input.dispatchMouseEvent", type="mousePressed", x=2, y=2, button="left", clickCount=1)
+    cdp(karty[2], "Input.dispatchMouseEvent", type="mouseReleased", x=2, y=2, button="left", clickCount=1)
+    js(karty[3], "document.querySelector('input').value = 'wpisał to skrypt strony'")
+    dol = js(karty[3], "scrollTo(0, document.documentElement.scrollHeight), Math.round(scrollY)")
+    time.sleep(0.05)  # te trzy mają być używane wyraźnie później
+    for k in karty[4:]:
+        js(k, "document.title")
+    assert _czekaj_az_spi(b, karty[0]) and _czekaj_az_spi(b, karty[3])
+    time.sleep(3)
+    assert spi(*range(7)) == [0, 3], "zostaje wpisany tekst, klikana karta i trzy ostatnie"
+
+    assert js(karty[3], "document.title") and spi(3) == []  # wraca sama
+    time.sleep(0.5)
+    assert dol > 0 and abs(js(karty[3], "scrollY") - dol) <= 5
+
+    b.po_pracy()
+    assert all(_czekaj_az_spi(b, karty[i]) for i in (3, 4, 5, 6))
+    time.sleep(1)
+    assert spi(1, 2) == [] and js(karty[1], "document.querySelector('input').value") == "ania@example.com"

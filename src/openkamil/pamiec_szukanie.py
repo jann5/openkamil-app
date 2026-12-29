@@ -16,7 +16,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from functools import lru_cache
 
-from openkamil import pamiec, pamiec_tekst
+from openkamil import pamiec, pamiec_o_pytaniu, pamiec_tekst, przypiete
 from openkamil.pamiec import AKTUALNY, ZASTAPIONY, Gdzie, WidokFaktu
 
 K1, B = 1.2, 0.75
@@ -178,12 +178,17 @@ def szukaj(g: Gdzie, zapytanie: str, *, limit: int = 20, historia: bool = False)
 
 
 def do_kontekstu(fakty: list[WidokFaktu], g: Gdzie | None, tekst: str, *, pasujacych: int = 12) -> list[WidokFaktu]:
-    """Kolejność faktów w bloku kontekstu: najpierw pasujące do zlecenia, potem najnowsze. Blok ma budżet znaków,
-    więc przy dużej pamięci do modelu trafia to, co ważne dla tego zlecenia, a nie tylko to, co ostatnio zapisane."""
+    """Kolejność faktów w bloku kontekstu: najpierw przypięte, potem pasujące do zlecenia, potem najnowsze.
+    Blok ma budżet znaków, więc przy dużej pamięci do modelu trafia to, co ważne dla tego zlecenia, a nie tylko to, co
+    ostatnio zapisane."""
+    fakty = przypiete.najpierw(fakty)  # te człowiek chce mieć w każdym zleceniu
     if g is None or not fakty or not pamiec_tekst.zbior(tekst):
         return fakty
     from openkamil import pamiec_encje
 
     trafione = [t.fakt for t in _ocen(fakty, tekst, pamiec_encje.fakty_encji_z_tekstu(g, tekst))[:pasujacych]]
     ids = {f.id for f in trafione}
-    return trafione + [f for f in fakty if f.id not in ids]
+    reszta = [f for f in fakty if f.id not in ids]
+    pytac = [f for f in reszta if pamiec_o_pytaniu.o_pytaniu(f.tekst)]  # prośba „pytaj przed…” nie może wypaść z bloku
+    ids |= {f.id for f in pytac}
+    return przypiete.najpierw(trafione + pytac + [f for f in reszta if f.id not in ids])

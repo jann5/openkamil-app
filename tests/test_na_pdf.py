@@ -317,6 +317,7 @@ def test_dluga_tabela_ma_naglowek_na_kazdej_stronie(tmp_path):
 
 
 @na_macu
+@pytest.mark.naprawde_na_macu
 def test_mac_bez_libreoffice(tmp_path, monkeypatch):
     monkeypatch.setattr(podglad_plikow, "_soffice", lambda: None)
     word, arkusz, prez = _komplet(tmp_path)
@@ -330,6 +331,7 @@ def test_mac_bez_libreoffice(tmp_path, monkeypatch):
 
 
 @na_macu
+@pytest.mark.naprawde_na_macu
 def test_mac_nie_oddaje_urwanego_arkusza(tmp_path, monkeypatch):
     """Szybki podgląd macOS kończy kartę na wierszu 4096 i nic o tym nie mówi."""
     monkeypatch.setattr(podglad_plikow, "_soffice", lambda: None)

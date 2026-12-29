@@ -24,6 +24,8 @@ AKCJA_KROK = "krok"  # z numerem na końcu: Slack chce różnych nazw przyciskó
 AKCJA_NAJPIERW = "najpierw"
 AKCJA_NIE_ZACZYNAJ = "nie_zaczynaj"
 BLOK_KROKI, BLOK_KOLEJKA = "kroki", "kolejka"
+BLOK_CALE_KROKI = "kroki_cale"  # pełna treść kroków, które Slack utnie na przycisku
+MIESCI_PRZYCISK = 40  # znaków; dłuższy napis Slack w przeglądarce i na telefonie urywa wielokropkiem
 MAX_SEKCJI = 3000  # znaków w jednym bloku (Slack)
 MAX_BLOKOW = 8  # dłuższa odpowiedź zostaje bez przycisków: byłyby daleko pod tekstem
 
@@ -66,6 +68,9 @@ def pokaz(
         _guzik(f"{AKCJA_KROK}:{i}", k, json.dumps({"o": osoba, "k": k}, ensure_ascii=False))
         for i, k in enumerate(kroki)
     ]
+    if dlugie := [k for k in kroki if len(k) > MIESCI_PRZYCISK]:  # człowiek ma widzieć całość, zanim kliknie
+        cale = {"type": "plain_text", "text": "\n".join(f"• {k}" for k in dlugie), "emoji": False}
+        bloki.append({"type": "context", "block_id": BLOK_CALE_KROKI, "elements": [cale]})
     bloki.append({"type": "actions", "block_id": BLOK_KROKI, "elements": guziki})
     client.chat_update(channel=m.rozmowa, ts=nr, text=tresc, blocks=bloki)
     return True
@@ -81,7 +86,7 @@ def _bez(client: WebClient, body: dict, zostaw: list[dict] | None = None) -> Non
     """Kliknięta wiadomość bez rzędu przycisków, z tą samą treścią. `zostaw`: co w jego miejsce."""
     rozmowa, ts, _ = slack._gdzie_karta(body)
     w = body.get("message") or {}
-    bloki = [b for b in w.get("blocks") or [] if b.get("type") != "actions"]
+    bloki = [b for b in w.get("blocks") or [] if b.get("type") != "actions" and b.get("block_id") != BLOK_CALE_KROKI]
     if not rozmowa or not ts or not bloki:
         return
     try:

@@ -390,9 +390,8 @@ def test_zgoda_na_dawne_zadanie_nie_obejmuje_innego_odbiorcy_platnosci_ani_usuwa
     stan = (["szef@test.local"] * 2, ["update"] * 2, True)
     assert zrobione() == stan
 
-    kosz = {"zmiany": [{"akcja": "usun", "plik": str(swiat.pulpit / "umowa.txt")}]}
-    usun = "narzedzia_wywolaj", {"nazwa": "dysk_zmien", "argumenty": kosz}
-    for nowe in (mail("obcy@test.local"), app("pay_invoice"), app("delete"), usun):
+    # Usunięcie pliku na komputerze to przeniesienie do Kosza, więc jest zwykłym krokiem (test_jedna_decyzja).
+    for nowe in (mail("obcy@test.local"), app("pay_invoice"), app("delete")):
         for _ in range(2):  # zawsze, nie tylko za pierwszym razem
             (karta,) = dzien(nowe)
             assert zrobione() == stan, nowe
@@ -620,7 +619,7 @@ with kopia_danych.zmiana_ukladu(KORZEN / "migrations"):
         "CREATE TABLE rozmowy_aplikacji",
         "ALTER TABLE procedury_wersje",
         "CREATE TABLE tablice",
-        "SET version_num='0023'",
+        "SET version_num='0025'",
     ],
 )
 def test_prad_gasnie_w_polowie_migracji_i_nastepny_start_ja_konczy(dane, tmp_path, chwila):

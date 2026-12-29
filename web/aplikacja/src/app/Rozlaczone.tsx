@@ -87,13 +87,14 @@ export function Rozlaczone({ napraw }: { napraw: (cel: string) => void }) {
           </li>
         )}
         {lista.map((r) => {
+          const sprawdz = r.cel === 'programy'; // naprawia to człowiek na swoim serwerze, tu tylko sprawdzamy
           const o = odpowiedz?.cel === r.cel ? odpowiedz : null;
           return (
             <li key={r.cel}>
               <p>{o ? `${r.nazwa}: ${o.tekst}` : r.opis}</p>
               {!o?.dziala && (
-                <button type="button" className="ka-pill is-sm" disabled={praca !== null} aria-label={N.naprawCo(r.nazwa)} onClick={() => void klik(r.cel)}>
-                  {praca === r.cel && <CircleNotch size={14} className="ka-spin" />} {praca === r.cel ? N.sprawdzam : N.napraw}
+                <button type="button" className="ka-pill is-sm" disabled={praca !== null} aria-label={sprawdz ? `${N.sprawdz}: ${r.nazwa}` : N.naprawCo(r.nazwa)} onClick={() => void klik(r.cel)}>
+                  {praca === r.cel && <CircleNotch size={14} className="ka-spin" />} {praca === r.cel ? N.sprawdzam : sprawdz ? N.sprawdz : N.napraw}
                 </button>
               )}
             </li>

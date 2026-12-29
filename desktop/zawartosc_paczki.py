@@ -15,7 +15,8 @@ import sys
 from pathlib import Path
 
 KOD = Path(__file__).resolve().parent.parent / "src" / "openkamil"
-TYLKO_WINDOWS = {"winpty"}  # biblioteki z kodu, których na Macu słusznie nie ma
+# Biblioteki z kodu, których na tym systemie słusznie nie ma.
+TYLKO_WINDOWS = {"winpty", "winreg", "msvcrt", "comtypes", "_winapi"}
 
 SKRYPT = """import importlib, json, sys
 from pathlib import Path

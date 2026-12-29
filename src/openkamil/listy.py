@@ -143,6 +143,13 @@ def _na_date(v: object) -> str:
     return f"{t:%Y-%m-%d %H:%M}" if m["g"] else f"{t:%Y-%m-%d}"
 
 
+# Telefon i NIP to nie liczby: „600 100 200” straciłoby odstępy, a „+48 600 100 200” plus.
+_NUMER = re.compile(
+    r"\b(?:tel|telefonu?|telefoniczny|kom[oó]rk[aię]|faks|fax|(?:tele|cell)?phone|mobile|nip|regon|pesel|krs|iban)\b",
+    re.IGNORECASE,
+)
+
+
 def _na_liczbe(v: object) -> str:
     if isinstance(v, bool):
         raise ValueError("to nie liczba")
@@ -398,9 +405,15 @@ class Zapis:
         self.przed |= dict.fromkeys(numery)
         return numery
 
-    def zamknij(self, opis: str) -> int:
-        """Numer tej zmiany: „Cofnij” z okna cofa tylko ją, nigdy późniejszą."""
+    def zamknij(self, opis: str, razem: dict | None = None) -> int:
+        """Numer tej zmiany: „Cofnij” z okna cofa tylko ją, nigdy późniejszą. `razem`: znak zmiany kilku list naraz
+        (dane.py) i numery tych list, żeby cofnąć je razem."""
+        from openkamil.odswiezanie_stan import slad  # rutyny korzystają z list, więc nie na górze pliku
+
         przed = {"lista": self.stan, "wiersze": self.przed} | ({"nazwy": self.nazwy} if self.nazwy else {})
+        if razem:
+            przed["razem"] = razem
+        przed |= slad()
         zmiana = ZmianaListy(lista=self.lista.id, autor=self.autor, opis=opis[:300], przed=_json(przed))
         self.s.add(zmiana)
         self.s.flush()
@@ -505,7 +518,7 @@ def kolumny_z_pliku(z: seria.Lista) -> tuple[tuple[Kolumna, ...], list[str]]:
             continue
         pary = [(w.surowe.get(kl), w.teksty.get(kl, "")) for w in z.wiersze if w.teksty.get(kl)]
         czysta = " ".join(nazwa.replace('"', "").split()).lstrip("_ ")[:80]
-        wynik.append({"nazwa": czysta, "typ": _typ(pary)})
+        wynik.append({"nazwa": czysta, "typ": _typ(pary, nazwa)})
         if wynik[-1]["typ"] in ("liczba", "kwota") and (m := next((_WALUTA.search(t) for _, t in pary), None)):
             uwagi.append(f"„{nazwa}”: w pliku kwoty są w {m.group()}, a na liście zostają same liczby.")
     if not wynik:
@@ -513,8 +526,8 @@ def kolumny_z_pliku(z: seria.Lista) -> tuple[tuple[Kolumna, ...], list[str]]:
     return kolumny(wynik), uwagi
 
 
-def _typ(pary: list[tuple[Any, str]]) -> str:
-    if not pary:
+def _typ(pary: list[tuple[Any, str]], nazwa: str = "") -> str:
+    if not pary or _NUMER.search(nazwa):
         return "tekst"
 
     def wszystkie(f: Callable[[object], object]) -> bool:
@@ -529,7 +542,9 @@ def _typ(pary: list[tuple[Any, str]]) -> str:
         return "tak_nie"
     if wszystkie(_na_date):
         return "data"
-    if any(re.match(r"^0\d", t) or re.fullmatch(r"\d{9,}", t) for _, t in pary) or not wszystkie(_na_liczbe):
+    if any(re.match(r"^(?:0\d|\+\d[\d\s]{9})", t) or re.fullmatch(r"\d{9,}", t) for _, t in pary) or not wszystkie(
+        _na_liczbe
+    ):
         return "tekst"
     return "kwota" if any(re.search(r"zł|PLN", t) for _, t in pary) else "liczba"
 
@@ -860,41 +875,92 @@ def usun(g: Gdzie, widok: Widok) -> int:
         return z.zamknij("usunięcie listy")
 
 
-def cofnij(g: Gdzie, widok: Widok) -> str:
-    """Przywraca stan sprzed ostatniej zmiany. Kolejne wywołanie cofa wcześniejszą."""
+def _ostatnia(s: Session, lista: int) -> ZmianaListy | None:
+    q = select(ZmianaListy).where(ZmianaListy.lista == lista).order_by(ZmianaListy.id.desc()).limit(1)
+    return s.scalars(q).first()
+
+
+def razem_z(widok: Widok) -> list[Widok]:
+    """Listy, które wrócą razem z tą przy cofnięciu jej ostatniej zmiany (`cofnij_razem`), z nią na początku."""
+    with sesja() as s:
+        zm = _ostatnia(s, widok.id)
+        grupa = json.loads(zm.przed).get("razem") if zm is not None else None
+        numery = [x for x in (grupa["listy"] if grupa else ()) if x != widok.id]
+        return [widok, *(_widok(x) for x in s.scalars(select(Lista).where(Lista.id.in_(numery))))]
+
+
+def _cofnij_zmiane(z: Zapis, zm: ZmianaListy) -> None:
     from openkamil import tablica
 
+    s, id_ = z.s, z.lista.id
+    przed = json.loads(zm.przed)
+    if przed["lista"]["zakres"] != z.lista.zakres:
+        log.info("lista %s wraca do zakresu %s", id_, przed["lista"]["zakres"])
+    tablica.nazwy_kolumn(s, id_, {nowa: stara for stara, nowa in przed.get("nazwy", {}).items()})
+    for pole, v in przed["lista"].items():
+        setattr(z.lista, pole, v)
+    z.lista.usunieta = None
+    for klucz, stare in przed["wiersze"].items():
+        nr = int(klucz)
+        if stare is None:
+            if (w := z.wiersze.pop(nr, None)) is not None:
+                s.delete(w)
+            continue
+        w = z.wiersze.get(nr)
+        if w is None:
+            w = WierszListy(lista=id_, nr=nr)
+            s.add(w)
+        w.dane, w.autor, w.zmieniono = stare["dane"], stare["autor"], _teraz()
+        w.dodano = datetime.fromisoformat(stare["dodano"])
+    s.delete(zm)
+
+
+class Cofniete(NamedTuple):
+    opis: str
+    listy: list[int]  # numery list, które wróciły do stanu sprzed zmiany
+
+
+def cofnij_razem(g: Gdzie, widok: Widok, miejsce: Miejsce | None = None, *, tylko_ta: bool = False) -> Cofniete:
+    """Przywraca stan sprzed ostatniej zmiany. Kolejne wywołanie cofa wcześniejszą. Zmiana kilku list naraz (dane.py)
+    wraca w całości albo wcale; `tylko_ta` cofa jedną z nich."""
+
+    def razem(zm: ZmianaListy | None) -> dict | None:
+        return json.loads(zm.przed).get("razem") if zm is not None else None
+
     with sesja() as s:
-        z = _otworz(s, widok.id, g.osoba)
-        q = select(ZmianaListy).where(ZmianaListy.lista == widok.id).order_by(ZmianaListy.id.desc())
-        zm = s.scalars(q.limit(1)).first()
+        grupa = None if tylko_ta else razem(_ostatnia(s, widok.id))
+        numery = {widok.id, *(grupa["listy"] if grupa else ())}
+        widac = set(s.scalars(select(Lista.id).where(Lista.id.in_(numery), _widoczne(g, miejsce)))) | {widok.id}
+        if numery - widac:
+            raise BladPamieci(
+                f"nic nie cofnąłem: ostatnia zmiana listy „{widok.nazwa}” objęła też listę, której w tej rozmowie nie "
+                "widać. Całość cofa osoba, która to zrobiła, w rozmowie, w której o to prosiła. Samą tę listę cofa "
+                "lista_cofnij z tylko_ta: true"
+            )
+        zapisy = {id_: _otworz(s, id_, g.osoba) for id_ in sorted(numery)}
+        zmiany = {id_: _ostatnia(s, id_) for id_ in zapisy}
+        zm = zmiany[widok.id]
         if zm is None:
             raise BladPamieci(
                 f"na liście „{widok.nazwa}” nie ma już zmian do cofnięcia (zostają {DNI_COFANIA} dni). Całą listę usuwa "
                 "lista_zmien"
             )
-        przed = json.loads(zm.przed)
-        if przed["lista"]["zakres"] != z.lista.zakres:
-            log.info("lista %s wraca do zakresu %s", z.lista.id, przed["lista"]["zakres"])
-        tablica.nazwy_kolumn(s, widok.id, {nowa: stara for stara, nowa in przed.get("nazwy", {}).items()})
-        for pole, v in przed["lista"].items():
-            setattr(z.lista, pole, v)
-        z.lista.usunieta = None
-        for klucz, stare in przed["wiersze"].items():
-            nr = int(klucz)
-            if stare is None:
-                if (w := z.wiersze.pop(nr, None)) is not None:
-                    s.delete(w)
-                continue
-            w = z.wiersze.get(nr)
-            if w is None:
-                w = WierszListy(lista=widok.id, nr=nr)
-                s.add(w)
-            w.dane, w.autor, w.zmieniono = stare["dane"], stare["autor"], _teraz()
-            w.dodano = datetime.fromisoformat(stare["dodano"])
-        opis = zm.opis
-        s.delete(zm)
-        return opis
+        if grupa and (inne := [id_ for id_, x in zmiany.items() if (razem(x) or {}).get("znak") != grupa["znak"]]):
+            nazwy = ", ".join(f"„{zapisy[id_].lista.nazwa}”" for id_ in inne)
+            raise BladPamieci(
+                f"nic nie cofnąłem: ta zmiana objęła kilka list naraz, a potem zmieniło się jeszcze: {nazwy}. Powiedz o "
+                "tym osobie. Najpierw cofnij tamtą późniejszą zmianę (lista_cofnij) albo cofnij samą tę listę "
+                "(tylko_ta: true)"
+            )
+        opisy = []
+        for id_ in [widok.id, *(x for x in zapisy if x != widok.id)]:
+            opisy.append(f"„{zapisy[id_].lista.nazwa}”: {zmiany[id_].opis}" if len(zapisy) > 1 else zmiany[id_].opis)
+            _cofnij_zmiane(zapisy[id_], zmiany[id_])
+        return Cofniete("; ".join(opisy), list(zapisy))
+
+
+def cofnij(g: Gdzie, widok: Widok) -> str:
+    return cofnij_razem(g, widok).opis
 
 
 def ostatnie_zmiany(widok: Widok, ile: int = 3) -> str:
@@ -970,19 +1036,21 @@ def _q(nazwa: str) -> str:
     return '"' + nazwa.replace('"', '""') + '"'
 
 
-def _tabela(c: sqlite3.Connection, w: Widok) -> None:
-    pola = [_q(NR)]
+def _tabela(c: sqlite3.Connection, w: Widok, nazwa: str = "", nr: str = "") -> dict[int, str]:
+    """Kopia listy jako tabela. Zwraca wiersze tak, jak stoją w bazie: po nich widać, czy ktoś zmienił listę w trakcie."""
+    nazwa = nazwa or w.nazwa
+    pola = [f"{_q(NR)} {nr}"]
     for k in w.kolumny:
         pola.append(_q(k.nazwa) if k.typ in ("liczba", "kwota") else f"{_q(k.nazwa)} COLLATE pl")
     pola += [_q("_dodano"), _q("_zmieniono"), _q("_kto")]
-    c.execute(f"CREATE TABLE {_q(w.nazwa)} ({', '.join(pola)})")
+    c.execute(f"CREATE TABLE {_q(nazwa)} ({', '.join(pola)})")
     with sesja() as s:
         q = select(WierszListy).where(WierszListy.lista == w.id).order_by(WierszListy.nr)
-        wiersze, imiona = [], {}
+        wiersze, imiona, surowe = [], {}, {}
         for x in s.scalars(q):
             if x.autor not in imiona:
                 imiona[x.autor] = _kto(x.autor)
-            d = json.loads(x.dane)
+            d, surowe[x.nr] = json.loads(x.dane), x.dane
             wiersze.append(
                 [
                     x.nr,
@@ -992,7 +1060,8 @@ def _tabela(c: sqlite3.Connection, w: Widok) -> None:
                     imiona[x.autor],
                 ]
             )
-    c.executemany(f"INSERT INTO {_q(w.nazwa)} VALUES ({', '.join('?' * len(pola))})", wiersze)  # noqa: S608
+    c.executemany(f"INSERT INTO {_q(nazwa)} VALUES ({', '.join('?' * len(pola))})", wiersze)  # noqa: S608
+    return surowe
 
 
 _WOLNO = {sqlite3.SQLITE_SELECT, sqlite3.SQLITE_READ, sqlite3.SQLITE_FUNCTION, sqlite3.SQLITE_RECURSIVE}
@@ -1011,18 +1080,42 @@ class Wynik:
     wiecej: bool
 
 
+def _polacz() -> sqlite3.Connection:
+    """Pusta baza w pamięci, która porównuje i sortuje teksty po polsku."""
+    c = sqlite3.connect(":memory:", isolation_level=None)
+    # Literówka w nazwie kolumny ma być błędem, a nie po cichu tekstem.
+    c.setconfig(sqlite3.SQLITE_DBCONFIG_DQS_DML, False)  # noqa: FBT003
+    c.create_collation("pl", _porzadek)
+    for arg in (2, 3):
+        c.create_function("like", arg, _like, deterministic=True)
+    c.create_function("lower", 1, lambda t: t.lower() if isinstance(t, str) else t, deterministic=True)
+    c.create_function("upper", 1, lambda t: t.upper() if isinstance(t, str) else t, deterministic=True)
+    return c
+
+
+def _ogranicz(c: sqlite3.Connection, pozwol: Callable[..., int]) -> None:
+    """Od tej chwili działa tylko to, na co pozwala `pozwol`, i najwyżej przez `LIMIT_ZAPYTANIA_S`."""
+    c.setlimit(sqlite3.SQLITE_LIMIT_LENGTH, 5_000_000)
+    c.set_authorizer(pozwol)
+    koniec = time.monotonic() + LIMIT_ZAPYTANIA_S
+    c.set_progress_handler(lambda: time.monotonic() > koniec, 10_000)
+
+
+def _wynik(k: sqlite3.Cursor, ile: int) -> Wynik:
+    wiersze = k.fetchmany(ile + 1)
+    if k.description is None:
+        raise BladPamieci("zapytanie: tylko odczyt, zaczyna się od SELECT albo WITH")
+    nazwy = [d[0] for d in k.description]
+    # „SELECT _wiersz, *” daje tę samą kolumnę dwa razy; druga nic nie wnosi, a w pliku wygląda jak błąd.
+    zostaje = [i for i, n in enumerate(nazwy) if (j := nazwy.index(n)) == i or any(x[i] != x[j] for x in wiersze)]
+    return Wynik([nazwy[i] for i in zostaje], [tuple(x[i] for i in zostaje) for x in wiersze[:ile]], len(wiersze) > ile)
+
+
 def zapytaj(widok: Widok, sql: str, wszystkie: Iterable[Widok] = (), *, ile: int = W_ODPOWIEDZI) -> Wynik:
     """SELECT na kopii listy w pamięci. `lista` to ta lista; inne widoczne są pod swoimi nazwami, gdy zapytanie je
     wymienia. Nic poza odczytem nie przejdzie, a za długie zapytanie samo się kończy."""
     male = sql.casefold()
-    with closing(sqlite3.connect(":memory:")) as c:
-        # Literówka w nazwie kolumny ma być błędem, a nie po cichu tekstem.
-        c.setconfig(sqlite3.SQLITE_DBCONFIG_DQS_DML, False)  # noqa: FBT003
-        c.create_collation("pl", _porzadek)
-        for arg in (2, 3):
-            c.create_function("like", arg, _like, deterministic=True)
-        c.create_function("lower", 1, lambda t: t.lower() if isinstance(t, str) else t, deterministic=True)
-        c.create_function("upper", 1, lambda t: t.upper() if isinstance(t, str) else t, deterministic=True)
+    with closing(_polacz()) as c:
         _tabela(c, widok)
         nazwy = {widok.nazwa.casefold(), "lista"}
         for x in wszystkie:
@@ -1031,30 +1124,11 @@ def zapytaj(widok: Widok, sql: str, wszystkie: Iterable[Widok] = (), *, ile: int
                 _tabela(c, x)
         if widok.nazwa.casefold() != "lista":
             c.execute(f"CREATE VIEW lista AS SELECT * FROM {_q(widok.nazwa)}")  # noqa: S608
-        c.commit()
-        c.setlimit(sqlite3.SQLITE_LIMIT_LENGTH, 5_000_000)
-        c.set_authorizer(_pozwol)
-        koniec = time.monotonic() + LIMIT_ZAPYTANIA_S
-        c.set_progress_handler(lambda: time.monotonic() > koniec, 10_000)
+        _ogranicz(c, _pozwol)
         try:
-            k = c.execute(sql.strip().rstrip(";"))
-            wiersze = k.fetchmany(ile + 1)
+            return _wynik(c.execute(sql.strip().rstrip(";")), ile)
         except (sqlite3.Error, sqlite3.Warning) as e:
             raise BladPamieci(_blad_sql(e, widok)) from None
-        if k.description is None:
-            raise BladPamieci("zapytanie: tylko odczyt, zaczyna się od SELECT albo WITH")
-        nazwy_kolumn = [d[0] for d in k.description]
-        # „SELECT _wiersz, *” daje tę samą kolumnę dwa razy; druga nic nie wnosi, a w pliku wygląda jak błąd.
-        zostaje = [
-            i
-            for i, n in enumerate(nazwy_kolumn)
-            if (j := nazwy_kolumn.index(n)) == i or any(x[i] != x[j] for x in wiersze)
-        ]
-        return Wynik(
-            [nazwy_kolumn[i] for i in zostaje],
-            [tuple(x[i] for i in zostaje) for x in wiersze[:ile]],
-            len(wiersze) > ile,
-        )
 
 
 def _blad_sql(e: Exception, w: Widok) -> str:

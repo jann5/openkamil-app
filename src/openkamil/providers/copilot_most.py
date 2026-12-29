@@ -36,7 +36,7 @@ from copilot.session_events import (
 
 SERWER = "kamil"
 CO_ILE_PING_S = 20.0  # program, który padł w trakcie pracy, nie kończy tury sam: sprawdzamy, czy żyje
-CZAS_NARZEDZIA_MS = 180_000  # narzędzia Kamila pracują do 2 min
+CZAS_NARZEDZIA_MS = 660_000  # tyle co u pozostałych: polecenie na Macu i czekanie trwają do 10 min
 _BRAK_LOGOWANIA = "To konto Copilot nie jest zalogowane."
 
 

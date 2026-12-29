@@ -19,6 +19,7 @@
 const { spawn } = require('node:child_process');
 const fs = require('node:fs');
 const path = require('node:path');
+const { argumenty } = require('./bez-peku');
 
 // Ile sekund nowa wersja ma na wczytanie swojego kodu, a ile na pokazanie ekranu Kamila (w tym zmiany w bazie).
 const LIMIT_LADUJE_S = 90;
@@ -28,6 +29,8 @@ const LIMIT_ZAMKNIEC = 3;
 
 const SKRYPT = String.raw`
 pid="$1"; stara="$2"; pakiet="$3"; dane="$4"; wydanie="$5"; limit_laduje="$6"; limit_dziala="$7"; limit_zamkniec="$8"; od_razu="$9"
+shift 9 # dalej są argumenty aplikacji: próba zostaje próbą, a zwykła aplikacja nie ma żadnych
+otworz() { if [ $# -gt 0 ]; then open "$pakiet" --args "$@"; else open "$pakiet"; fi; }
 kat="$dane/aktualizacja"; baza="$dane/dane"
 # Procesy uruchomione z tej aplikacji (okno i serwer Kamila), po początku ścieżki programu.
 procesy() { ps -axww -o pid=,command= | P="$pakiet/Contents/" awk '{ p = $1; sub(/^ *[0-9]+ +/, ""); if (index($0, ENVIRON["P"]) == 1) print p }'; }
@@ -47,7 +50,7 @@ for p in "$baza"/openkamil.db*; do
   cp -cp "$p" "$kat/baza/" 2>/dev/null || cp -p "$p" "$kat/baza/" || kopia=nie
 done
 echo start > "$kat/stan"
-open "$pakiet"
+otworz "$@"
 ostatnio=$(date +%s); minelo=0; ladowanie=0; byl=nie; brak=0; zamkniecia=0; od_otwarcia=nie
 while :; do
   sleep 1
@@ -95,13 +98,13 @@ if [ $doszla = tak ] && [ $kopia = tak ] && [ -e "$kat/baza/openkamil.db" ]; the
 fi
 echo "$wydanie" > "$dane/aktualizacja-cofnieta"
 rm -rf "$zla" "$kat/baza" "$kat/stan" "$kat/pid"
-open "$pakiet"
+otworz "$@"
 `;
 
 /** Po podmianie, tuż przed zamknięciem starej kopii: skrypt uruchomi nową i dopilnuje, że wstała. */
-function pilnuj({ pid, stara, pakiet, dane, wydanie, limitLaduje = LIMIT_LADUJE_S, limitDziala = LIMIT_DZIALA_S, limitZamkniec = LIMIT_ZAMKNIEC, odRazu = false, env = process.env }) {
-  const argumenty = [pid, stara, pakiet, dane, wydanie, limitLaduje, limitDziala, limitZamkniec, odRazu ? 'tak' : 'nie'].map(String);
-  const dziecko = spawn('/bin/sh', ['-c', SKRYPT, 'sh', ...argumenty], { detached: true, stdio: 'ignore', env });
+function pilnuj({ pid, stara, pakiet, dane, wydanie, limitLaduje = LIMIT_LADUJE_S, limitDziala = LIMIT_DZIALA_S, limitZamkniec = LIMIT_ZAMKNIEC, odRazu = false, aplikacji = argumenty(), env = process.env }) {
+  const skryptu = [pid, stara, pakiet, dane, wydanie, limitLaduje, limitDziala, limitZamkniec, odRazu ? 'tak' : 'nie', ...aplikacji].map(String);
+  const dziecko = spawn('/bin/sh', ['-c', SKRYPT, 'sh', ...skryptu], { detached: true, stdio: 'ignore', env });
   dziecko.unref();
   return dziecko;
 }

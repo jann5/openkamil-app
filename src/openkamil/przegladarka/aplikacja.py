@@ -10,18 +10,22 @@ sejf aplikacji („Hasła Kamila”): Kamil prosi most o wpisanie hasła w pole,
 from __future__ import annotations
 
 import base64
+import contextlib
 import json
+import threading
 import urllib.error
 import urllib.request
 from typing import TYPE_CHECKING
 
+from openkamil import bez_usypiania
 from openkamil.przegladarka.cdp import BladCDP, OkienkoStrony
-from openkamil.przegladarka.okno import BladPrzegladarki, Przegladarka
+from openkamil.przegladarka.okno import PUSTA, BladPrzegladarki, Przegladarka, parametry_zrzutu
 from openkamil.przegladarka.przegladarki import GLOWNA
 from openkamil.przegladarka.strona import RUSZA
 from openkamil.zdania_serwera import tu
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
     from pathlib import Path
 
 NIEDOSTEPNA = tu(
@@ -72,9 +76,11 @@ def zapytanie(adres: str, klucz: str, metoda: str, sciezka: str, dane: dict | No
 class KanalAplikacji:
     """To samo co cdp.Polaczenie dla jednej karty (wyslij), ale przez most aplikacji."""
 
-    def __init__(self, adres: str, klucz: str, karta: str, *, rusza: bool = False) -> None:
-        """`rusza`: polecenia przewijają albo zmieniają stronę, więc most odmówi, gdy na karcie pomaga człowiek."""
-        self._adres, self._klucz, self._karta, self._rusza = adres, klucz, karta, rusza
+    def __init__(self, adres: str, klucz: str, karta: str, *, rusza: bool = False, zmienia: bool = False) -> None:
+        """`rusza`: polecenia przewijają albo zmieniają stronę, więc most odmówi, gdy na karcie pomaga człowiek.
+        `zmienia`: po poleceniu w polach strony jest coś, czego nie przywróci wczytanie, więc karta tak łatwo nie zaśnie."""
+        self._adres, self._klucz, self._karta = adres, klucz, karta
+        self._znaki = {k: True for k, jest in (("rusza", rusza), ("zmienia", zmienia)) if jest}
 
     def __enter__(self) -> KanalAplikacji:
         return self
@@ -84,9 +90,7 @@ class KanalAplikacji:
 
     def wyslij(self, metoda: str, parametry: dict | None = None, czas: float | None = None) -> dict:
         limit = float(czas or 20)
-        d = {"karta": self._karta, "metoda": metoda, "parametry": parametry or {}, "czas": limit}
-        if self._rusza:
-            d["rusza"] = True
+        d = {"karta": self._karta, "metoda": metoda, "parametry": parametry or {}, "czas": limit, **self._znaki}
         return zapytanie(self._adres, self._klucz, "POST", "/cdp", d, czas=limit + 13).get("wynik") or {}
 
 
@@ -183,17 +187,31 @@ class OknoAplikacji(Przegladarka):
         if self.aktywna == karta:
             self.aktywna = None
 
+    def _w_drodze(self, karta: str, adres: str) -> bool:
+        """O zdarzeniach strony wie aplikacja. Starsza nie podaje `wDrodze`: wtedy widać tylko nową kartę bez strony."""
+        karty = self._most("GET", "/karty", czas=5).get("karty") or []
+        k = next((k for k in karty if str(k.get("id")) == karta), {})
+        if "wDrodze" in k:
+            return k["wDrodze"] is True
+        return adres == PUSTA and (k.get("adres") or "") not in ("", PUSTA)
+
     def _strona(self, karta: str) -> KanalAplikacji:  # type: ignore[override]
         return KanalAplikacji(self.adres, self._klucz, karta)
 
     def _pomocnik(self, karta: str, op: str) -> KanalAplikacji:
-        return KanalAplikacji(self.adres, self._klucz, karta, rusza=op in RUSZA)
+        return KanalAplikacji(self.adres, self._klucz, karta, rusza=op in RUSZA, zmienia=op == "wybierz")
 
-    def zrzut(self, karta: str) -> bytes:
+    def emuluj(self, karta: str, polecenia: list[tuple[str, dict]]) -> None:
+        """Połączenie z kartą trzyma aplikacja, więc widok zostaje na karcie bez powtarzania."""
+        with self._strona(karta) as c:
+            for metoda, parametry in polecenia:
+                c.wyslij(metoda, parametry)
+
+    def zrzut(self, karta: str, wycinek: dict | None = None) -> bytes:
         """Bez osobnego /przelacz: most sam pokazuje kartę przed zrzutem. /przelacz odmawia przy każdej otwartej prośbie
         do człowieka (także na innej karcie, do 10 minut), więc zrzut padał, choć klik i odczyt działały."""
         with self._strona(karta) as c:
-            r = c.wyslij("Page.captureScreenshot", {"format": "png"}, czas=30)
+            r = c.wyslij("Page.captureScreenshot", parametry_zrzutu(wycinek), czas=30)
         self.aktywna = karta
         if not r.get("data"):
             raise BladCDP("most nie oddał obrazu")
@@ -227,18 +245,30 @@ class OknoAplikacji(Przegladarka):
 
     # --- człowiek i sejf ----------------------------------------------------------------------------------------------
     def pokaz(
-        self, karta: str | None = None, *, sejf: bool = False, logowanie: bool = False, wymus: bool = False
+        self,
+        karta: str | None = None,
+        *,
+        sejf: bool = False,
+        logowanie: bool = False,
+        wymus: bool = False,
+        strona: str = "",
     ) -> dict:
         """Pokazuje człowiekowi okno przeglądarki na karcie albo (sejf) stronę „Hasła Kamila” w aplikacji.
 
         `logowanie`: okno otwiera się tylko, gdy na karcie jest formularz logowania (chyba że `wymus`). Zwraca
-        {"pokazano": bool, "formularz": bool | None}.
+        {"pokazano": bool, "formularz": bool | None}. `strona`: adres wpisany na stronie z hasłami zamiast adresu karty.
         """
         d = {"karta": karta, "sejf": sejf}
+        if strona:
+            d["strona"] = strona
         if logowanie:
             d |= {"logowanie": True, "wymus": wymus}
         r = self._most("POST", "/pokaz", d)
         return {"pokazano": r.get("pokazano", True) is not False, "formularz": r.get("formularz")}
+
+    def w_sejfie(self, strona: str) -> bool:
+        """Czy jest zapisane konto do tej strony, bez otwierania jej. Loginów i haseł most tu nie podaje."""
+        return bool(self._most("POST", "/sejf/strona", {"strona": strona}, czas=2).get("jest"))
 
     def sejf(self, karta: str) -> dict:
         """Strona karty i zapisane do niej konta: {"strona", "wpisy": [{"id", "strona", "login", "dwuetapowe", …}]}.
@@ -310,6 +340,10 @@ class OknoAplikacji(Przegladarka):
         r = self._most("GET", "/obecnosc")
         return {"nieobecny": r.get("nieobecny") is True, "widac": r.get("widac") is True}
 
+    def po_pracy(self) -> None:
+        """Kamil skończył wszystkie zlecenia: karty, które tylko czytał, mogą oddać pamięć (wracają przy użyciu)."""
+        self._most("POST", "/po-pracy", {}, czas=5)
+
     def trzymaj(self, karta: str) -> None:
         """Krok na tej karcie czeka na zgodę człowieka: strona ma dotrwać, więc karta przez dobę nie zasypia."""
         self._most("POST", "/trzymaj", {"karta": karta})
@@ -353,3 +387,18 @@ class OknoAplikacji(Przegladarka):
     def zaloguj_http_z_sejfu(self, karta: str, wpis: str) -> dict:
         """Odpowiedź z sejfu na okienko systemowe „login i hasło” (HTTP); karta się odświeża."""
         return self._most("POST", "/sejf/http", {"karta": karta, "id": wpis})
+
+
+def gdy_skonczy_prace(okno: Callable[[], Przegladarka | None]) -> None:
+    """Karty, które Kamil tylko czytał, zasypiają zaraz po pracy, a nie po kwadransie. W tle: odpowiedź nie czeka."""
+
+    def powiedz(b: OknoAplikacji) -> None:
+        with contextlib.suppress(BladCDP, OSError):  # aplikacja właśnie się zamyka albo jest starsza
+            b.po_pracy()
+
+    def koniec() -> None:
+        b = okno()
+        if isinstance(b, OknoAplikacji):  # most jest jeden dla wszystkich przeglądarek aplikacji
+            threading.Thread(target=powiedz, args=(b,), name="przegladarka-po-pracy", daemon=True).start()
+
+    bez_usypiania.po_pracy.append(koniec)

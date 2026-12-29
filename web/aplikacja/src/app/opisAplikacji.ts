@@ -14,11 +14,15 @@ const A = T.aplikacjePodlaczone;
 export type NaprawaAplikacji = 'zaloguj' | 'klucz' | 'sprawdz' | 'kamil' | null;
 export type OpisAplikacji = { znak: Znak; zdanie: string; naprawa: NaprawaAplikacji };
 
-type Aplikacja = Pick<PodlaczonaAplikacja, 'logowanie' | 'polaczona' | 'wygaslo' | 'zespol' | 'test'>;
+type Aplikacja = Pick<PodlaczonaAplikacja, 'logowanie' | 'polaczona' | 'wylaczona' | 'wygaslo' | 'zespol' | 'test'>;
+
+/** Wyłączona przez człowieka. Gdy logowanie wygasło, ważniejsze jest ono: samo włączenie nic by nie dało. */
+export const jestWylaczona = (a: Pick<Aplikacja, 'polaczona' | 'wylaczona' | 'wygaslo'>): boolean => !!a.wylaczona && a.polaczona && !a.wygaslo;
 
 export function opisAplikacji(a: Aplikacja, teraz?: 'loguje' | 'sprawdzam'): OpisAplikacji {
   if (teraz === 'loguje') return { znak: 'dokoncz', zdanie: A.stan.loguje, naprawa: 'zaloguj' };
   if (teraz === 'sprawdzam') return { znak: 'sprawdzam', zdanie: '', naprawa: null };
+  if (jestWylaczona(a)) return { znak: 'wylaczone', zdanie: A.stan.wylaczona, naprawa: null };
   if (a.wygaslo) return { znak: 'nie', zdanie: A.stan.zaloguj, naprawa: 'zaloguj' };
   if (!a.polaczona) return a.logowanie === 'klucz' ? { znak: 'dokoncz', zdanie: A.stan.brakKlucza, naprawa: 'klucz' } : { znak: 'dokoncz', zdanie: A.stan.brakLogowania, naprawa: 'zaloguj' };
   if (!a.test) return { znak: 'podlaczone', zdanie: A.stan.nieznany, naprawa: 'sprawdz' };
@@ -43,7 +47,7 @@ export function opisAplikacji(a: Aplikacja, teraz?: 'loguje' | 'sprawdzam'): Opi
 
 /** Ostatnie sprawdzenie starsze niż godzina (albo żadne): po otwarciu ekranu sprawdzamy jeszcze raz. */
 export function doSprawdzenia(a: Aplikacja, teraz = Date.now()): boolean {
-  if (!a.polaczona || a.wygaslo) return false;
+  if (!a.polaczona || a.wygaslo || a.wylaczona) return false;
   const kiedy = a.test?.kiedy ? Date.parse(a.test.kiedy) : NaN;
   return Number.isNaN(kiedy) || !a.test?.ok || teraz - kiedy > 3_600_000;
 }

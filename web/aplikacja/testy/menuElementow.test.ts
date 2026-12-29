@@ -7,15 +7,15 @@ const nic = () => {};
 const uloz = (l: ListaMenu) => ulozMenu(l, 'Więcej').filter((x): x is PozycjaMenu => x !== '-');
 const ids = (l: ListaMenu) => uloz(l).map((x) => x.id).join(' ');
 const zadanie = { uruchom: nic, przelacz: nic, pora: nic, wyniki: nic, kopia: nic, usun: nic };
-const plik = { otworz: nic, pokaz: nic, daj: nic, pdf: nic, pobierz: nic, zachowaj: nic, usun: nic };
+const plik = { otworz: nic, pokaz: nic, daj: nic, pdf: nic, pobierz: nic, folder: nic, zachowaj: nic, usun: nic };
 
 test('usuwanie i odłączanie na dole i na czerwono, najwyżej osiem pozycji', () => {
-  const fakt = { popraw: nic, przenies: nic, historia: nic, zapomnij: nic, przywroc: nic };
+  const fakt = { popraw: nic, przypnij: nic, przenies: nic, historia: nic, zapomnij: nic, przywroc: nic };
   for (const m of [
     menuPliku({ nazwa: 'a.docx' }, plik),
     menuZadania({ on: true, naZywo: { ostatnio: 'x', kopiowalne: true } }, zadanie),
     menuFaktu({ aktualny: true, zakres: 'osoba', lekcja: false }, fakt),
-    menuUmiejetnosci({ uzyj: nic, popraw: nic, podglad: nic, wersje: nic, pobierz: nic, usun: nic }),
+    menuUmiejetnosci({ uzyj: nic, popraw: nic, podglad: nic, wersje: nic, pobierz: nic, wylacz: nic, usun: nic }),
     menuListy({ otworz: nic, dodaj: nic, przypomnij: nic, excel: nic, usun: nic }),
     menuWiersza({ popraw: nic, przypomnij: nic, dodaj: nic, usun: nic }),
     menuPolaczenia({ otworz: nic, sprawdz: nic, ponownie: nic, domyslne: nic, odlacz: nic }),
@@ -61,5 +61,7 @@ test('pamięć: kto to widzi, a zapomniane da się tylko przywrócić', () => {
   for (const zakres of ['osoba', 'zespol']) uloz(menuFaktu({ aktualny: true, zakres, lekcja: false }, c)).find((x) => x.id === 'widzi')!.onClick!();
   assert.deepEqual(gdzie, ['zespol', 'osoba']);
   assert.equal(ids(menuFaktu({ aktualny: true, zakres: 'osoba', lekcja: true }, c)), 'popraw historia zapomnij');
+  assert.equal(ids(menuFaktu({ aktualny: true, zakres: 'osoba', lekcja: true, przypiety: true }, { ...c, przypnij: nic })), 'popraw odepnij historia zapomnij');
+  assert.equal(ids(menuFaktu({ aktualny: false, zakres: 'osoba', lekcja: false }, { ...c, przypnij: nic })), 'historia przywroc');
   assert.equal(ids(menuFaktu({ aktualny: false, zakres: 'osoba', lekcja: false }, c)), 'historia przywroc');
 });

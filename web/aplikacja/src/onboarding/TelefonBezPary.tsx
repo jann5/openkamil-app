@@ -5,9 +5,10 @@
  */
 import '../app/app.css';
 import { naIos } from './telefonEkran';
-import { odlaczonaOdSerwera } from './serweryApi';
+import { odlaczonaOdSerwera, odlaczonaOdWlasnego } from './serweryApi';
 import { odlaczonyNaKomputerze, zamknijOdlaczenie } from './telefon';
 import { urzadzenie } from './telefonPwa';
+import { ADRES_WEJSCIA_MAILEM, WEJSCIE_MAILEM } from '../konto/drogaMaila';
 import { T } from '../i18n';
 
 const B = T.telefon.bezPary;
@@ -16,6 +17,16 @@ export default function TelefonBezPary() {
   const u = urzadzenie();
   const ios = naIos(u);
   const odlaczony = odlaczonyNaKomputerze();
+  if (odlaczonaOdWlasnego())
+    return (
+      <main className="kt-bez-pary">
+        <h1>{T.wlasnySerwer.odlaczone.tytul}</h1>
+        <p>{T.wlasnySerwer.odlaczone.opis}</p>
+        <p>
+          <code>{T.wlasnySerwer.naSerwerze.polacz}</code>
+        </p>
+      </main>
+    );
   if (odlaczonaOdSerwera())
     return (
       <main className="kt-bez-pary">
@@ -35,6 +46,7 @@ export default function TelefonBezPary() {
         <li>{B.zeskanuj}</li>
         {ios && <li>{B.doEkranu}</li>}
       </ol>
+      {WEJSCIE_MAILEM && <a href={ADRES_WEJSCIA_MAILEM}>{T.kontoKamila.telefon.mailem}</a>}
       {odlaczony && !u.zEkranu && (
         <button
           type="button"

@@ -10,10 +10,11 @@ import pytest
 from slack_bolt.request import BoltRequest
 from slack_sdk import WebClient
 
-from openkamil import dane_osoby, nastepny_krok, nowosci, poprawka
+from openkamil import dane_osoby, krok_a_wynik, nastepny_krok, nowosci, poprawka
 from openkamil import kolejka as kol
 from openkamil.bot import utworz_bota
 from openkamil.config import ustawienia
+from openkamil.czynnosci import Czynnosc
 from openkamil.db import sesja
 from openkamil.db.modele import Meta, ZlecenieWKolejce
 from openkamil.jezyk_okna import po_angielsku
@@ -39,6 +40,8 @@ class Biuro:
         self.ok = True
         self.model = json.dumps({"dalej": KROKI})
         self.pytania = 0
+        self.opis: dict = {}  # czym porównanie z oddanym różni się od „nowe, możliwe i tylko dla tej osoby”
+        self.porownane: list[str] = []
         self.trzymaj: threading.Event | None = None
         monkeypatch.setattr(poprawka, "zapytaj", self._zapytaj)
         self.podepnij()
@@ -53,7 +56,11 @@ class Biuro:
         )
         self.s.app = self.app
 
-    def _zapytaj(self, *_):
+    def _zapytaj(self, system, tresc, *_):
+        if system == krok_a_wynik.POROWNANIE:
+            self.porownane.append(tresc)
+            opis = {"nowe": True, "jest": True, "zobacza": "nikt", "dane": []} | self.opis
+            return json.dumps({"kroki": [{"nr": nr, **opis} for nr in (1, 2, 3)]})
         self.pytania += 1
         if isinstance(self.model, Exception):
             raise self.model
@@ -162,6 +169,39 @@ def test_pod_gotowa_odpowiedzia_sa_kroki_a_tekst_zostaje(biuro):
     assert wiad["text"] == biuro.wynik and bloki(wiad)[0]["text"]["text"] == biuro.wynik
     assert wiad["ts"] == biuro.nr(biuro.wynik)
     assert biuro.teksty() == [biuro.wynik]  # bez drugiej wiadomości i bez drugiego powiadomienia
+
+
+def test_krok_jest_porownany_z_plikiem_i_czynnosciami_a_powtorzony_znika(biuro, tmp_path):
+    plik = tmp_path / "faktury.txt"
+    plik.write_text("Tabela: 12 faktur, razem 4300 zł", encoding="utf-8")
+    biuro.wynik = Odpowiedz("Gotowe, tabela jest w pliku.", pliki=(plik,))
+    biuro.opis = {"nowe": False, "juz_jest": "faktury.txt"}
+    wykonaj = biuro._wykonaj
+    biuro.przed = lambda z: z.sterowanie.czynnosc(Czynnosc("Pracuję nad tabelą", "Working on a table", "faktury"))
+    biuro._wykonaj = lambda z: (biuro.przed(z), wykonaj(z))[1]
+    biuro.podepnij()
+    biuro.pisz("1.1", "policz faktury")
+    gotowe()
+    czekaj_az(lambda: biuro.porownane)
+    spokoj(biuro)
+    [t] = biuro.porownane
+    assert "razem 4300 zł" in t and "Pracuję nad tabelą: faktury" in t and KROKI[0] in t
+    assert biuro.rzedy(slack_krok.BLOK_KROKI) == []
+
+
+def test_dlugi_krok_ma_cala_tresc_nad_przyciskiem_i_znika_razem_z_nim(biuro):
+    dlugi = "Ustaw codziennie o 6:48 wpis na kanale produkcja"
+    biuro.model = json.dumps({"dalej": [dlugi, KROKI[0]]})
+    biuro.pisz("1.1", "policz faktury")
+    wiad, guziki = biuro.pokazane()
+    tresc, cale, rzad = bloki(wiad)
+    assert cale["elements"][0]["text"] == f"• {dlugi}"  # krótki krok widać w całości na przycisku
+    assert rzad["elements"] == guziki and wiad["text"] == tresc["text"]["text"] == biuro.wynik
+    biuro.model = '{"dalej": []}'
+    biuro.klik(wiad, guziki[0])
+    gotowe(2)
+    assert biuro.zlecenia[1].tekst == dlugi
+    assert [b["type"] for b in bloki(biuro.zmiany()[-1])] == ["section"]
 
 
 def test_klikniecie_to_jedno_zlecenie_w_tym_watku_i_nie_zgoda(biuro):

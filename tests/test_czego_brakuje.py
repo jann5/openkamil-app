@@ -86,6 +86,7 @@ def test_nie_wlasciciel_dowiaduje_sie_kogo_poprosic(swiat, monkeypatch):
     from openkamil import zgody
 
     monkeypatch.setattr(zgody, "_jest_wlascicielem", lambda kto: kto in (KTO, WLASCICIEL))
+    swiat.modul("openkamil.bazy.narzedzia_baz")
     sz = _karta(kto="slack:T1:UANIA")
     swiat.jest = False
     tekst = szkice.zatwierdz(sz.id, "slack:T1:UANIA").tekst

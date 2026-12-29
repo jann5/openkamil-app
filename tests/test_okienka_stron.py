@@ -214,10 +214,10 @@ def test_zakup_i_usuniecie_w_okienku_na_karte_mimo_slow(otworz, slowa, pytanie_s
 def test_inne_ostateczne_pytanie_przechodzi_ze_slowami(otworz):
     s, p, odczyt = otworz({"Dalej": [pytanie("Wysłać zgłoszenie do biura?")]}, slowa=("wyślij to zgłoszenie",))
     wywolaj(p, "przegladarka_kliknij", nr=nr(odczyt, "Dalej"))
-    assert "zgoda_czlowieka" in wywolaj(p, "przegladarka_kliknij", nr=1)[0] and s.odpowiedzi == []
+    assert "przegladarka_zatwierdz_klik" in wywolaj(p, "przegladarka_kliknij", nr=1)[0] and s.odpowiedzi == []
     slowa = {ZGODA: "wyślij to zgłoszenie"}
     tekst, blad = wywolaj(p, "przegladarka_zatwierdz_klik", nr=1, co="wyślę zgłoszenie do biura", **slowa)
-    assert not blad and "bez karty" in tekst and len(s.odpowiedzi) == 1, tekst
+    assert not blad and not p.szkice and len(s.odpowiedzi) == 1, tekst
 
 
 @pytest.mark.parametrize(
@@ -284,6 +284,45 @@ def test_co_strona_pyta_po_zgodzie_na_jedna_rzecz(otworz, po, odpowiedzi):
     r = szkice.zatwierdz(p.szkice[-1], ANIA)
     assert r.ok and [o[1] for o in s.odpowiedzi] == odpowiedzi, r.tekst
     assert odpowiedzi or "strona dopytuje w okienku" in r.tekst
+
+
+SERNIK_PL = {"kontekst": "Coś słodkiego na osób: 15 Ewa: sernik (na osób: 15) Popraw Usuń"}
+SERNIK_EN = {"kontekst": "Something sweet for 15 Eve: cheesecake (for 15) Edit Delete"}
+
+
+@pytest.mark.parametrize(
+    ("przycisk", "co", "kontekst", "po", "potwierdza"),
+    [
+        ("Usuń", "usunę sernik Ewy (na 15 osób)", SERNIK_PL, "Czy na pewno usunąć wpis: sernik (Ewa)?", True),
+        ("Usuń", "usunę sernik Ewy (na 15 osób)", {}, "Czy na pewno usunąć wpis: sernik (Ewa)?", True),
+        ("Usuń", "usunę rezerwację Oli", {}, "Usunąć rekord Ola?", True),
+        ("Delete", "I will delete Eve's cheesecake", SERNIK_EN, "Delete this entry: cheesecake (Eve)?", True),
+        ("Delete", "I will delete Eve's cheesecake", {}, "Are you sure you want to delete this record?", True),
+        # Inna osoba, inna rzecz, więcej rzeczy albo inna liczba: strona pyta o co innego niż karta.
+        ("Usuń", "usunę sernik Ewy (na 15 osób)", SERNIK_PL, "Czy na pewno usunąć wpis: sernik (Jan)?", False),
+        ("Usuń", "usunę rezerwację Oli", {}, "Usunąć wpis: Olaf?", False),
+        ("Usuń", "usunę sernik Ewy (na 15 osób)", SERNIK_PL, "Usunąć wszystkie?", False),
+        ("Usuń", "usunę sernik Ewy (na 15 osób)", SERNIK_PL, "Usunąć wszystkie wpisy?", False),
+        ("Usuń", "usunę wpis Ewy", {}, "Usunąć wpisy?", False),
+        ("Usuń", "usunę wpis Ewy", {}, "Usunąć wpis i konto?", False),
+        ("Usuń", "usunę wpis Ewy", {}, "Usunąć 3 wpisy?", False),
+        ("Delete", "I will delete Eve's entry", {}, "Delete entries?", False),
+        ("Delete", "I will delete Eve's entry", {}, "Delete all?", False),
+        ("Delete", "I will delete Eve's entry", {}, "Delete this folder?", False),
+    ],
+)
+def test_na_pewno_o_te_sama_rzecz_miesci_sie_w_jednej_zgodzie(otworz, przycisk, co, kontekst, po, potwierdza):
+    """Próba na żywo: strona nazwała rzecz „wpisem”, karta nie, więc po każdej zgodzie przychodziła następna karta."""
+    s, p, _ = otworz({przycisk: [pytanie(po)]})
+    if kontekst:  # kilka takich samych przycisków: na karcie jest wtedy wiersz, przy którym stoi ten właściwy
+        s.elementy[0].update(kontekst)
+        s.elementy.append({**s.elementy[0], "kontekst": "Kasia: pierogi"})
+    odczyt = wywolaj(p, "przegladarka_odczyt")[0]
+    tekst, blad = wywolaj(p, "przegladarka_zatwierdz_klik", nr=nr(odczyt, przycisk), co=co)
+    assert not blad, tekst
+    r = szkice.zatwierdz(p.szkice[-1], ANIA)
+    assert r.ok and [o[1] for o in s.odpowiedzi] == [potwierdza], r.tekst
+    assert ("zapytam osobno" in r.tekst) is not potwierdza, r.tekst
 
 
 def test_zgoda_obejmuje_jedno_okienko(otworz):

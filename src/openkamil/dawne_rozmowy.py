@@ -245,7 +245,7 @@ def _z_dziennika(p: Praca, kanal: str | None, tylko: str | None, tutaj: bool) ->
         ).all()
     osoby = {(k, t): o for k, t, o in reversed(konta)}
     calosc = _wlasciciel(p) or not _prywatnie(p)
-    oddane = pliki_oddane.z_komunikatorow() if watki else {}
+    oddane = pliki_oddane.z_komunikatorow(niewyslane=True) if watki else {}
     for k, zespol, rozmowa, watek in watki:
         klucz = f"{zespol}|{rozmowa}|{watek}"
         if tylko and _znak(k, klucz) != tylko:
@@ -273,8 +273,8 @@ def _z_dziennika(p: Praca, kanal: str | None, tylko: str | None, tutaj: bool) ->
         if wiadomosci:
             kiedy = [w.kiedy for w in wiadomosci]
             pliki = oddane.get((k, zespol, rozmowa, watek), [])
-            if not (calosc or sama):
-                pliki = [f for f in pliki if f.dla == ja]
+            # Plik, który został u Kamila, widział tylko on: bierze go ten, dla kogo powstał.
+            pliki = [f for f in pliki if f.dla == ja or (f.wyslany and (calosc or sama))]
             yield Rozmowa(k, klucz, wiadomosci[0].tekst, min(kiedy), max(kiedy), sama, wiadomosci, pliki)
 
 
@@ -339,7 +339,7 @@ def _pliki(p: Praca, r: Rozmowa, czego: str = "") -> list[str]:
     opisy = []
     for f in kolejno[:MAX_PLIKOW]:
         p.znalezione_w_rozmowach[f.znak] = f.sciezka
-        czyj = "zrobiłeś Ty" if f.od_kamila else "od osoby"
+        czyj = ("zrobiłeś Ty" if f.wyslany else "zrobiłeś Ty, nie wysłany") if f.od_kamila else "od osoby"
         opisy.append(f"[{f.znak}] „{f.sciezka.name}” ({czyj}, {f.kiedy.astimezone(_strefa()):%d.%m.%Y %H:%M})")
     reszta = f"; i {len(kolejno) - MAX_PLIKOW} starszych" if len(kolejno) > MAX_PLIKOW else ""
     return [f"   Pliki: {'; '.join(opisy)}{reszta}"]

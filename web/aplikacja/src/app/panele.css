@@ -1,0 +1,1112 @@
+/* „Panele”: bez ramek wokół kafelków. Porządek robią światło, rozmiar liczb i cienkie linie. */
+
+.ka {
+  --kpn-1: #2340e8;
+  --kpn-2: #d97a06;
+  --kpn-3: #0e9f6e;
+  --kpn-4: #c2369a;
+  --kpn-tlo: #8c8c8c;
+  --kpn-dobrze: #0b7a53;
+  --kpn-zle: #b42318;
+}
+
+.ka[data-motyw="ciemny"] {
+  --kpn-1: #6d82ff;
+  --kpn-2: #c97210;
+  --kpn-3: #1fae80;
+  --kpn-4: #c23a86;
+  --kpn-dobrze: #4cc38a;
+  --kpn-zle: #ff8a80;
+}
+
+.kpn {
+  position: relative;
+  min-height: 0;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+}
+
+.kpn-tresc {
+  max-width: 968px;
+  box-sizing: border-box;
+  margin: 0 auto;
+  padding: 28px 40px 128px;
+  color: var(--k-text);
+}
+
+.kpn-tresc p {
+  margin: 0;
+}
+
+/* ---------- nagłówek ---------- */
+
+.kpn-glowa {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px 24px;
+}
+
+.kpn-glowa > div:first-child {
+  min-width: 0;
+  flex: 1 1 280px;
+}
+
+.kpn h1,
+.kpn-start h1 {
+  margin: 0;
+  font-size: 28px;
+  line-height: 34px;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+  text-wrap: balance;
+  overflow-wrap: anywhere;
+}
+
+.kpn-dopisek {
+  margin-top: 6px !important;
+  max-width: 60ch;
+  color: var(--k-2);
+  font-size: 15px;
+  line-height: 22px;
+}
+
+.kpn-stan {
+  margin-top: 6px !important;
+  color: var(--k-3);
+  font-size: 13px;
+  line-height: 18px;
+}
+
+.kpn-narzedzia,
+.kpn-wybory {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.kpn-wybor .ks-select {
+  height: 36px;
+  max-width: 260px;
+  border-radius: 18px;
+  padding: 0 10px 0 14px;
+  box-shadow: inset 0 0 0 1px var(--k-line);
+}
+
+.kpn-ikony {
+  display: flex;
+  gap: 2px;
+}
+
+.kpn-ikony .ka-ib {
+  border-radius: 50%;
+}
+
+.kpn-innym {
+  position: relative;
+}
+
+/* ---------- układ ---------- */
+
+.kpn-siatka {
+  margin-top: 36px;
+  display: grid;
+  gap: 44px;
+  transition: opacity 120ms var(--k-ease);
+}
+
+.kpn-siatka.is-czeka {
+  opacity: 0.45;
+}
+
+.kpn-rzad {
+  display: grid;
+  gap: 56px;
+  align-items: start;
+}
+
+.kpn-kolumna {
+  min-width: 0;
+  display: grid;
+  gap: 32px;
+}
+
+.kpn-kafelek {
+  min-width: 0;
+}
+
+.kpn-kafelek h2 {
+  margin: 0 0 12px;
+  font-size: 16px;
+  line-height: 22px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.kpn-kafelek h2.is-podpis {
+  margin: 0;
+  color: var(--k-2);
+  font-size: 14px;
+  line-height: 20px;
+  font-weight: 400;
+}
+
+/* ---------- liczby ---------- */
+
+.kpn-liczba {
+  margin-top: 2px !important;
+  font-size: 48px;
+  line-height: 56px;
+  font-weight: 600;
+  letter-spacing: -0.035em;
+  white-space: nowrap;
+}
+
+.kpn-liczba span {
+  color: var(--k-2);
+  font-size: 24px;
+  font-weight: 500;
+  letter-spacing: -0.01em;
+}
+
+/* Dwie i więcej liczb obok siebie albo pod sobą: mniejsze, żeby żadna nie wyszła poza kolumnę. */
+.kpn-rzad:has(> .kpn-kolumna:nth-child(3)) .kpn-liczba,
+.kpn-kolumna:has(> .kpn-kafelek:nth-child(2)) .kpn-liczba {
+  font-size: 34px;
+  line-height: 42px;
+}
+
+.kpn-rzad:has(> .kpn-kolumna:nth-child(3)) .kpn-liczba span,
+.kpn-kolumna:has(> .kpn-kafelek:nth-child(2)) .kpn-liczba span {
+  font-size: 19px;
+}
+
+.kpn-porownanie {
+  margin-top: 6px !important;
+  max-width: 34ch;
+  color: var(--k-2);
+  font-size: 14px;
+  line-height: 20px;
+}
+
+.kpn-porownanie b {
+  color: var(--k-text);
+  font-weight: 600;
+}
+
+.kpn-porownanie b.is-dobrze {
+  color: var(--kpn-dobrze);
+}
+
+.kpn-porownanie b.is-zle {
+  color: var(--kpn-zle);
+}
+
+.kpn-postep {
+  height: 8px;
+  margin-top: 10px;
+  overflow: hidden;
+  border-radius: 4px;
+  background: var(--k-on);
+}
+
+.kpn-postep i {
+  height: 100%;
+  display: block;
+  border-radius: 4px;
+  background: var(--kpn-1);
+}
+
+/* Odświeżenie się nie udało: liczby zostają, ale widać, że nie są z teraz. */
+.is-stary .kpn-liczba,
+.is-stary .kpn-liczba span {
+  color: var(--k-3);
+}
+
+.is-stary :is(.kpn-os svg, .kpn-paski, .kpn-postep, .kpn-widok) {
+  opacity: 0.5;
+}
+
+.kpn-uwaga {
+  margin-top: 8px !important;
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  color: var(--k-text);
+  font-size: 13px;
+  line-height: 18px;
+}
+
+.kpn-uwaga svg {
+  flex: none;
+  margin-top: 1px;
+  color: var(--k-wait);
+}
+
+.kpn-uwaga.kpn-calosc {
+  margin-top: 20px !important;
+}
+
+.kpn-pusto,
+.kpn-tekst {
+  color: var(--k-2);
+  font-size: 14px;
+  line-height: 20px;
+}
+
+.kpn-tekst {
+  max-width: 68ch;
+  color: var(--k-text);
+  font-size: 15px;
+  line-height: 23px;
+  white-space: pre-line;
+}
+
+.kpn-link {
+  display: inline;
+  border: 0;
+  padding: 0;
+  background: transparent;
+  color: var(--k-accent);
+  font: inherit;
+  font-weight: 500;
+  text-align: start;
+  cursor: pointer;
+}
+
+.kpn-link:hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.kpn-link:disabled {
+  opacity: 0.5;
+  text-decoration: none;
+}
+
+.kpn-kafelek > .kpn-link,
+.kpn-tabela > .kpn-link {
+  min-height: 32px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 8px;
+  font-size: 14px;
+}
+
+/* ---------- wykresy ---------- */
+
+.kpn-legenda {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+  margin: -4px 0 12px;
+  padding: 0;
+  color: var(--k-2);
+  font-size: 13px;
+  line-height: 18px;
+  list-style: none;
+}
+
+.kpn-legenda li {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.kpn-legenda i,
+.kpn-dymek i {
+  width: 8px;
+  height: 8px;
+  flex: none;
+  border-radius: 3px;
+}
+
+.kpn-os {
+  position: relative;
+  border-radius: 8px;
+  outline: 0;
+  touch-action: pan-y;
+}
+
+.kpn-os:focus-visible {
+  box-shadow: 0 0 0 2px var(--k-accent);
+}
+
+.kpn-os svg {
+  position: absolute;
+  inset: 0;
+  overflow: visible;
+}
+
+.kpn-os line {
+  stroke: var(--k-soft);
+}
+
+.kpn-os line.is-zero,
+.kpn-os line.is-celownik {
+  stroke: var(--k-line);
+}
+
+.kpn-os text {
+  fill: var(--k-3);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+.kpn-punkt {
+  stroke: var(--k-bg);
+  stroke-width: 2px;
+}
+
+.kpn-dymek {
+  position: absolute;
+  top: 0;
+  z-index: 2;
+  max-width: 220px;
+  display: grid;
+  gap: 3px;
+  border-radius: 10px;
+  padding: 8px 12px;
+  background: var(--k-menu);
+  box-shadow: var(--k-shadow);
+  color: var(--k-2);
+  font-size: 13px;
+  line-height: 18px;
+  pointer-events: none;
+}
+
+.kpn-dymek[hidden] {
+  display: none;
+}
+
+.kpn-dymek-w {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.kpn-dymek b {
+  color: var(--k-text);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.kpn-dymek-w > span + b {
+  margin-left: auto;
+  padding-left: 8px;
+}
+
+.kpn-paski {
+  display: grid;
+  gap: 14px;
+  margin: 0;
+  padding: 0;
+  font-size: 14px;
+  line-height: 20px;
+  list-style: none;
+}
+
+.kpn-paski li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 5px 12px;
+}
+
+.kpn-paski li > span:first-child {
+  overflow-wrap: anywhere;
+}
+
+.kpn-paski b {
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+
+.kpn-paski i {
+  height: 8px;
+  min-width: 2px;
+  display: block;
+  border-radius: 0 4px 4px 0;
+}
+
+.kpn-paski li > i {
+  grid-column: 1 / -1;
+}
+
+.kpn-pasek {
+  grid-column: 1 / -1;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 12px;
+}
+
+.kpn-pasek small {
+  color: var(--k-2);
+  font-size: 13px;
+  line-height: 16px;
+  font-variant-numeric: tabular-nums;
+}
+
+.kpn-widok {
+  overflow: hidden;
+  border-radius: 12px;
+  background: #fff;
+}
+
+/* ---------- tabela ---------- */
+
+.kpn-tabela {
+  min-width: 0;
+  overflow-x: auto;
+}
+
+.kpn-tabela table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 14px;
+  line-height: 20px;
+}
+
+.kpn-tabela :is(th, td) {
+  border-top: 1px solid var(--k-soft);
+  padding: 10px 0 10px 20px;
+  text-align: start;
+  vertical-align: top;
+}
+
+.kpn-tabela :is(th, td):first-child {
+  padding-left: 0;
+}
+
+.kpn-tabela th {
+  border-top: 0;
+  padding-top: 0;
+  padding-bottom: 8px;
+  color: var(--k-3);
+  font-size: 13px;
+  font-weight: 400;
+}
+
+.kpn-tabela .is-liczba {
+  text-align: end;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.kpn-tabela td.is-krotka {
+  white-space: nowrap;
+}
+
+.kpn-tabela tfoot td {
+  border-top-color: var(--k-line);
+  font-weight: 600;
+}
+
+.kpn-spis {
+  margin: 0;
+  padding: 0;
+  font-size: 15px;
+  line-height: 21px;
+  list-style: none;
+}
+
+.kpn-spis li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 1px 12px;
+  border-top: 1px solid var(--k-soft);
+  padding: 10px 0;
+}
+
+.kpn-spis li:first-child {
+  border-top: 0;
+  padding-top: 0;
+}
+
+.kpn-spis .is-naglowek {
+  color: var(--k-3);
+  font-size: 13px;
+  line-height: 18px;
+}
+
+.kpn-spis .is-naglowek b {
+  font-weight: 400;
+}
+
+.kpn-spis .is-naglowek + li {
+  border-top-color: var(--k-line);
+}
+
+.kpn-spis li > span {
+  overflow-wrap: anywhere;
+}
+
+.kpn-spis b {
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.kpn-spis small {
+  grid-column: 1 / -1;
+  color: var(--k-3);
+  font-size: 13px;
+  line-height: 18px;
+}
+
+.kpn-spis small span + span::before {
+  content: " · ";
+}
+
+.kpn-spis .is-suma {
+  border-top-color: var(--k-line);
+  font-weight: 600;
+}
+
+.kpn-spis .is-suma b {
+  font-weight: 600;
+}
+
+/* ---------- prośba o zmianę ---------- */
+
+.kpn-zmiana {
+  position: absolute;
+  inset: auto 12px 0 0; /* pasek przewijania zostaje odsłonięty */
+  padding: 28px 40px 20px;
+  background: linear-gradient(transparent, var(--k-bg) 40%);
+  border-radius: 0 0 16px 0;
+  pointer-events: none;
+}
+
+.kpn-zmiana div {
+  max-width: 640px;
+  height: 48px;
+  display: flex;
+  align-items: center;
+  box-sizing: border-box;
+  margin: 0 auto;
+  border: 1px solid var(--k-line);
+  border-radius: 24px;
+  padding: 0 6px 0 18px;
+  background: var(--k-bg);
+  box-shadow: 0 2px 10px rgb(0 0 0 / 0.05);
+  pointer-events: auto;
+}
+
+.kpn-zmiana div:focus-within {
+  border-color: var(--k-3);
+}
+
+.kpn-zmiana input {
+  min-width: 0;
+  flex: 1;
+  border: 0;
+  padding: 0;
+  background: transparent;
+  color: var(--k-text);
+  font: inherit;
+  font-size: 15px;
+  outline: 0;
+}
+
+.kpn-zmiana input::placeholder {
+  color: var(--k-3);
+}
+
+/* ---------- pusto i spis obok ---------- */
+
+.kpn-start {
+  max-width: 560px;
+  box-sizing: border-box;
+  margin: 0 auto;
+  padding: min(16vh, 140px) 24px 40px;
+}
+
+.kpn-start p {
+  margin: 10px 0 0;
+  color: var(--k-2);
+  font-size: 15px;
+  line-height: 22px;
+}
+
+.kpn-start ul {
+  margin: 28px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.kpn-start li + li {
+  border-top: 1px solid var(--k-soft);
+}
+
+.kpn-start li button {
+  width: 100%;
+  min-height: 52px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  border: 0;
+  padding: 12px 0;
+  background: transparent;
+  color: var(--k-text);
+  font: inherit;
+  font-size: 15px;
+  line-height: 22px;
+  text-align: start;
+  cursor: pointer;
+}
+
+.kpn-start li button svg {
+  flex: none;
+  color: var(--k-3);
+  transition: transform 160ms var(--k-ease);
+}
+
+.kpn-start li button:hover svg {
+  color: var(--k-accent);
+  transform: translateX(3px);
+}
+
+.kpn-usuniety {
+  color: var(--k-3);
+}
+
+/* ---------- telefon i wąskie okno ---------- */
+
+@media (max-width: 1000px) {
+  .kpn-rzad {
+    gap: 36px;
+  }
+}
+
+@media (max-width: 768px) {
+  .kpn-tresc {
+    padding: 8px 16px 112px;
+  }
+
+  .kpn h1,
+  .kpn-start h1 {
+    font-size: 24px;
+    line-height: 30px;
+  }
+
+  .kpn-glowa > div:first-child {
+    flex-basis: 100%;
+  }
+
+  .kpn-narzedzia {
+    width: 100%;
+  }
+
+  .kpn-wybor .ks-select {
+    height: 40px;
+  }
+
+  /* Przyciski stoją w górnym pasku obok menu, więc są pod palcem także po przewinięciu. */
+  .kpn-ikony {
+    position: absolute;
+    top: -46px;
+    right: 10px;
+    z-index: 3;
+    -webkit-app-region: no-drag;
+  }
+
+  .kpn-ikony .ka-ib {
+    width: 40px;
+    height: 40px;
+  }
+
+  /* Menu wyboru liczy położenie od całego wiersza, nie od przycisku: żaden filtr nie wychodzi za ekran. */
+  .kpn-wybory {
+    position: relative;
+  }
+
+  .kpn-wybor > * {
+    position: static !important;
+  }
+
+  .kpn-wybor .km.is-right {
+    right: auto;
+    left: 0;
+    max-width: 100%;
+  }
+
+  .kpn-siatka {
+    margin-top: 28px;
+    gap: 34px;
+  }
+
+  .kpn-rzad {
+    grid-template-columns: minmax(0, 1fr) !important;
+    gap: 34px;
+  }
+
+  .kpn-liczba {
+    font-size: 44px;
+    line-height: 52px;
+  }
+
+  .kpn-porownanie {
+    max-width: none;
+  }
+
+  .kpn-kafelek > .kpn-link,
+  .kpn-tabela > .kpn-link {
+    min-height: 44px;
+  }
+
+  .kpn-zmiana {
+    right: 0;
+    padding: 24px 12px calc(12px + env(safe-area-inset-bottom));
+    border-radius: 0;
+  }
+
+  .kpn-zmiana input {
+    font-size: 16px; /* mniejsze pismo iPhone sam powiększa */
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .kpn-siatka,
+  .kpn-start li button svg {
+    transition: none;
+  }
+}
+
+/* ---------- karta klienta ---------- */
+
+.kpn-szukaj {
+  width: calc(100% - 20px);
+  height: 32px;
+  box-sizing: border-box;
+  margin: 2px 10px 6px;
+  border: 0;
+  border-radius: 8px;
+  padding: 0 10px;
+  background: var(--k-soft);
+  color: var(--k-text);
+  font: inherit;
+  font-size: 14px;
+}
+
+.kpn-szukaj::placeholder {
+  color: var(--k-3);
+}
+
+.kk-kontakt {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 20px;
+  margin: 12px 0 0;
+  padding: 0;
+  font-size: 15px;
+  line-height: 24px;
+  list-style: none;
+}
+
+.kk-kontakt li {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.kk-zpliku {
+  margin: 4px 0 0;
+  color: var(--k-2);
+  font-size: 13px;
+}
+
+.kk-kontakt a,
+.kk-kontakt button,
+.kk-krok small button {
+  border: 0;
+  padding: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+  text-decoration: underline;
+  text-decoration-color: var(--k-line);
+  text-underline-offset: 4px;
+  cursor: pointer;
+}
+
+.kk-kontakt button:hover,
+.kk-krok small button:hover {
+  text-decoration-color: currentcolor;
+}
+
+.kk-uklad {
+  margin-top: 40px;
+  display: grid;
+  grid-template-columns: minmax(0, 8fr) minmax(0, 5fr);
+  gap: 44px 64px;
+  align-items: start;
+}
+
+.kk-uklad.is-jedna {
+  max-width: 600px;
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.kk-kolumna {
+  min-width: 0;
+  display: grid;
+  gap: 44px;
+}
+
+.kk h2 {
+  margin: 0 0 12px;
+  font-size: 16px;
+  line-height: 22px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.kk ul {
+  list-style: none;
+}
+
+.kk-malo {
+  margin-top: 32px;
+}
+
+.kk .kpn-link.is-dalej {
+  min-height: 32px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 14px;
+}
+
+.kk-malo .kpn-link {
+  margin-top: 12px;
+}
+
+.kk-krok {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+}
+
+.kk-krok > div {
+  min-width: 0;
+}
+
+.kk-krok p {
+  font-size: 15px;
+  line-height: 22px;
+  overflow-wrap: anywhere;
+}
+
+.kk-krok.is-glowny p {
+  font-size: 22px;
+  line-height: 29px;
+  font-weight: 500;
+  letter-spacing: -0.012em;
+}
+
+.kk-krok small,
+.kk-wiedza small {
+  display: block;
+  margin-top: 2px;
+  color: var(--k-2);
+  font-size: 13px;
+  line-height: 19px;
+}
+
+.kk-krok small > * + *::before {
+  content: "·";
+  content: "·" / "";
+  display: inline-block;
+  padding: 0 6px;
+  text-decoration: none;
+}
+
+.kk-krok small b {
+  color: var(--k-text);
+  font-weight: 500;
+}
+
+.kk-krok small b.is-zle {
+  color: var(--kpn-zle);
+}
+
+.kk-ptak {
+  position: relative;
+  width: 22px;
+  height: 22px;
+  flex: none;
+  display: grid;
+  place-items: center;
+  border: 0;
+  border-radius: 50%;
+  padding: 0;
+  background: transparent;
+  box-shadow: inset 0 0 0 1.5px var(--k-3);
+  color: transparent;
+  cursor: pointer;
+}
+
+.kk-ptak::after {
+  position: absolute;
+  inset: -11px;
+  content: "";
+}
+
+.is-glowny .kk-ptak {
+  margin-top: 4px;
+}
+
+.kk-ptak:hover,
+.kk-ptak:disabled {
+  box-shadow: none;
+  background: var(--kpn-3);
+  color: #fff;
+}
+
+.kk-kroki {
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 14px;
+}
+
+.kk-zrobione {
+  margin-top: 14px;
+}
+
+.kk-zrobione summary {
+  width: fit-content;
+  color: var(--k-2);
+  font-size: 13px;
+  line-height: 24px;
+  cursor: pointer;
+}
+
+.kk-zrobione ul {
+  margin-top: 10px;
+}
+
+.kk-zrobione p {
+  color: var(--k-2);
+}
+
+.kk-zrobione svg {
+  flex: none;
+  margin-top: 3px;
+  color: var(--k-ok);
+}
+
+.kk-suma {
+  margin-bottom: 22px !important;
+}
+
+.kk-suma .kpn-liczba {
+  font-size: 34px;
+  line-height: 42px;
+}
+
+.kk-suma .kpn-porownanie {
+  max-width: none;
+  margin-top: 0 !important;
+}
+
+.kk-czynnosci {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 24px;
+  margin-top: 10px;
+  font-size: 14px;
+}
+
+.kk-wiedza {
+  display: grid;
+  gap: 14px;
+  margin: 0;
+  padding: 0;
+  font-size: 15px;
+  line-height: 22px;
+}
+
+.kk-wiedza li {
+  overflow-wrap: anywhere;
+}
+
+.kk-wiedza + .kpn-link {
+  margin-top: 12px;
+  font-size: 14px;
+  line-height: 24px;
+}
+
+.kk-wiedza dl {
+  display: grid;
+  gap: 4px;
+  margin: 0;
+}
+
+.kk-wiedza dl > div {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+  gap: 12px;
+}
+
+.kk-wiedza dt {
+  color: var(--k-2);
+}
+
+.kk-wiedza dd {
+  margin: 0;
+}
+
+@media (max-width: 1000px) {
+  .kk-uklad {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (max-width: 768px) {
+  .kpn-szukaj {
+    height: 40px;
+    font-size: 16px;
+  }
+
+  .kk-kontakt {
+    gap: 0 20px;
+  }
+
+  /* Imię bez linku stoi w jednej linii z numerem, który ma wysokość palca. */
+  .kk-kontakt li,
+  .kk-kontakt a {
+    display: flex;
+    align-items: center;
+  }
+
+  .kk-kontakt li,
+  .kk-kontakt a,
+  .kk-kontakt button,
+  .kk-krok small button,
+  .kk .kpn-link {
+    min-height: 40px;
+  }
+
+  .kk-krok small button {
+    margin: -10px 0;
+  }
+
+  .kk-uklad {
+    margin-top: 28px;
+  }
+
+  .kk-uklad,
+  .kk-kolumna {
+    gap: 34px;
+  }
+}

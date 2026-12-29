@@ -18,6 +18,8 @@ ostrzejszy limit zmian procedur).
 from __future__ import annotations
 
 import functools
+import hashlib
+import json
 import logging
 import re
 import secrets
@@ -37,15 +39,19 @@ from typing import TYPE_CHECKING
 from openkamil import (
     bez_usypiania,
     czynnosci,
+    dawne_prosby,
     dokument,
     druga_opinia,
     dysk,
     grafika,
+    inna_droga,
+    instrukcja_kanalu,
     jezyk_wybrany,
     karta_slowem,
     komputer,
     konto_czeka,
     listy,
+    mocniejszy_model,
     naprawy,
     narzedzia,
     obiecana_karta,
@@ -54,16 +60,22 @@ from openkamil import (
     odpowiedz_plik,
     pamiec,
     pamiec_firma,
+    pamiec_o_pytaniu,
     pamiec_szukanie,
     pamiec_wyciaganie,
+    panele_rozmowa,
+    plan_zadania,
     pliki,
     pliki_oddane,
     pliki_rozmowy,
     pomocnicy,
     pomocnicy_pliki,
+    powtorki,
+    przeczytane,
     przepisy,
     przerwanie,
     pytania,
+    samo_tak,
     slad_pracy,
     specjalisci_praca,
     szkice,
@@ -72,8 +84,11 @@ from openkamil import (
     uczenie_sposob,
     umiejetnosci,
     uwaga,
+    wybor_plikow,
     zachowanie,
     zgoda_cofnij,
+    zgoda_prawda,
+    zgoda_start,
 )
 from openkamil.ai.komunikatory import WyborPracy
 from openkamil.ai.komunikatory import dla_innej as wybor_dla_innej
@@ -93,12 +108,15 @@ from openkamil.jezyk import angielski
 from openkamil.jezyk_okna import po_angielsku
 from openkamil.kanaly import slack_wpis, zewnetrzne
 from openkamil.pamiec import Gdzie
+from openkamil.projekty import pokaz
 from openkamil.providers import Busy, ProviderAdapter, RunRequest, opisy, uzycie
+from openkamil.przegladarka import dalsza_droga, slad_stron, widok
 from openkamil.rozmowa import dziennik, przytoczone
 from openkamil.rozmowa.model import Miejsce, Nadawca, Odpowiedz, Przycisk, Zlecenie
 from openkamil.rutyny import pochodzenie, zrodla_wysylki
-from openkamil.sterowanie import Sterowanie, nota_dopisku, slowa_po_zmianach, tresc_po_zmianach
+from openkamil.sterowanie import Sterowanie, nota_dawnych, nota_dopisku, slowa_po_zmianach, tresc_po_zmianach
 from openkamil.udawana_zgoda import BEZ_KARTY, BEZ_NOWEJ_KARTY, udawana_zgoda
+from openkamil.wybor_plikow import Wybor
 from openkamil.zdania_serwera import tu
 from openkamil.zespol import odpowiedz_tylko_wlasciciel
 
@@ -113,9 +131,24 @@ LIMIT_S = 15 * 60
 LIMIT_CALOSCI_S = 60 * 60
 MAX_CIAGOW = 4
 # Zlecenie z kolejki ma „Zatrzymaj”, więc może pracować dłużej: do 3 godzin, dalszymi ciągami tej samej sesji.
-LIMIT_CALOSCI_STEROWANE_S = 3 * 60 * 60
-MAX_CIAGOW_STEROWANE = 12
+LIMIT_CALOSCI_STEROWANE_S = 24 * 60 * 60
+MAX_CIAGOW_STEROWANE = 100
+# Tyle przebiegów z rzędu może skończyć się limitem czasu bez nowego śladu pracy (plan, plik, zapis, karta, część)
+# i tyle razy sama zapowiedź może dostać dalszy ciąg: praca, która stoi w miejscu, nie kręci się dobę.
+MAX_BEZ_POSTEPU = 8
+MAX_ZAPOWIEDZI = 12
 MAX_TUR_DOPISKOW = 3
+MAX_PYTAN_O_PLIKI = 2  # druga tylko wtedy, gdy po pierwszym Kamil nadal nic nie postanowił
+# Krótka prośba nie czeka do końca przebiegu długiej pracy: gdy miejsc brak, praca, która działa już tyle w tym
+# przebiegu, przerywa go (jak po limicie czasu), oddaje miejsce i wraca do tej samej sesji. Krótsza zwykle zaraz skończy.
+USTAP_PO_S = 20
+USTAP_PO_NARZEDZIU_S = 1.0  # program zapisuje w sesji wynik narzędzia, zanim go przerwiemy
+PO_USTAPIENIU = (
+    "[OpenKamil: na chwilę oddałeś miejsce innej, krótkiej prośbie i teraz wracasz do tego samego zlecenia. Nikt "
+    "niczego do niego nie dopisał (jeśli wynik narzędzia tak mówił, chodziło o tamtą prośbę). Kontynuuj dokładnie od "
+    "miejsca, w którym przerwałeś; nie zaczynaj od nowa i nie powtarzaj zrobionych kroków. Wyniku pomocnika, którego "
+    "nie masz, pobierz jeszcze raz przez pomocnicy_wynik z jego numerem.]"
+)
 ZATRZYMANE = "Zatrzymałem to zlecenie na Twoją prośbę. Nic więcej w nim nie robię."
 ZATRZYMANE_SZKICE = (
     "Zatrzymałem to zlecenie na Twoją prośbę. Nic więcej w nim nie robię; to, co zdążyłem przygotować, "
@@ -136,6 +169,8 @@ class Wynik:
     szkice: tuple[int, ...] = ()  # szkice do zgody zapisane w tym zleceniu (karta Zatwierdź / Odrzuć / Popraw)
     prosby: tuple[str, ...] = ()  # prośby o pomoc człowieka, które jeszcze czekają (karta „Wymaga uwagi”)
     pliki: tuple[Path, ...] = ()  # gotowe pliki z tego zlecenia, do wysłania do wątku
+    projekty: tuple[str, ...] = ()  # pokazane strony i aplikacje: przycisk albo podgląd w oknie (projekty/pokaz.py)
+    pokazane: tuple[int, ...] = ()  # panele z tej rozmowy: przycisk „Otwórz panel” (panele_rozmowa.py)
     pytania: tuple[str, ...] = ()  # ankiety z pytaniami do człowieka (karta z odpowiedziami do kliknięcia)
     pamiec: tuple[int, ...] = ()  # fakty zapisane wprost w tym zleceniu (pod odpowiedzią: „Cofnij”, „Tylko dla mnie”)
     model: str | None = None  # model, na którym program naprawdę pracował, jeśli go podał (Claude Code)
@@ -164,12 +199,16 @@ BEZ_ZAPISU: frozenset[str] = frozenset({"gemini"})
 
 # Dopiski do wiadomości, gdy Kamil ma mniej narzędzi niż zwykle: mówią, czego brakuje i jak to odblokować,
 # żeby odpowiedź nie kończyła się na „nie mogę”. Nie zastępują narzędzi, tylko dają drogę dalej.
-NA_SERWERZE = tu(
+BEZ_NARZEDZI = tu(  # wspólny serwer wielu osób
     "\n\n[OpenKamil: to zlecenie działa na serwerze OpenKamil, bez komputera właściciela. Tu rozmawiasz, liczysz, "
     "piszesz i analizujesz tekst z wiadomości i załączników, ale nie masz narzędzi, pamięci, plików ani internetu. "
     "Pełny Kamil ze wszystkim naraz działa na komputerze po zainstalowaniu aplikacji OpenKamil "
     "({strona}). Zrób samym tekstem wszystko, co się da. Gdy zlecenie wymaga czegoś spoza tej listy, powiedz wprost, "
     "czego brakuje, i podaj ten adres.]"
+)
+NA_SERWERZE = (  # serwer jednej osoby: wszystkie narzędzia, tylko nie jej komputer
+    "\n\n[OpenKamil: pracujesz na serwerze, a nie na komputerze człowieka. Folderów i ekranu jego komputera nie "
+    "widzisz. Gdy potrzebujesz pliku, który tam leży, poproś, żeby człowiek wrzucił go w panelu Kamila albo w Slacku.]"
 )
 BEZ_ZAPISU_DOPISEK = tu(
     "\n\n[OpenKamil: na tym koncie AI ({dostawca}) nie mam narzędzi zapisujących (wysyłka, zapis, usuwanie). "
@@ -287,11 +326,16 @@ def _kontekst(
     if gdzie:
         widoczne, _ = pamiec.dla_czytajacych(gdzie, widoczne)
     fakty = [f.linia() for f in pamiec_szukanie.do_kontekstu(widoczne, gdzie, tekst)]
+    lekcje = uczenie.linie_lekcji(gdzie, tekst) if gdzie else []
+    if pierwsze := lekcje or fakty:  # zanim model przeczyta pierwszy wpis
+        pierwsze.insert(0, pamiec_o_pytaniu.NAGLOWEK)
     if gdzie and not gdzie.tylko_osoba():
         fakty[:0] = [umiejetnosci.TU_WSPOLNE, pamiec.TU_CZYTAJA_INNI]
     moje = umiejetnosci.dla_czytajacych(gdzie)[0] if gdzie else []
     if gdzie and mcp and (prowadzone := listy.do_kontekstu(gdzie, miejsce)):
         fakty.insert(0, prowadzone)
+    if gdzie and miejsce and (instrukcja := instrukcja_kanalu.do_kontekstu(gdzie, miejsce)):
+        fakty.insert(0, instrukcja)
     procedury = umiejetnosci.do_kontekstu(moje, f"{tekst}\n{watek[-3000:]}")
     return zachowanie.kontekst(
         skad=skad,
@@ -306,7 +350,7 @@ def _kontekst(
         slack=slack,
         komputer=komputer,
         rozmowa=rozmowa,
-        lekcje=uczenie.linie_lekcji(gdzie, tekst) if gdzie else None,
+        lekcje=lekcje,
         wlasciciel=gdzie is not None and gdzie.osoba == pamiec.WLASCICIEL,
         firma=pamiec_firma.skrot(gdzie, tekst),
     )
@@ -327,6 +371,7 @@ class Przebieg:
     szczegol: str = ""
     krok: str = ""
     model: str | None = None  # model, który program uruchomił (Claude Code podaje go na początku sesji)
+    ustapil: bool = False  # przerwany nie przez czas, tylko żeby oddać miejsce krótkiej prośbie
 
     @property
     def przerwany(self) -> bool:
@@ -347,14 +392,18 @@ def _przebieg(
     """`czynnosc`: komu mówić o wyszukiwaniu w sieci, gdy przebieg nie ma dopisków (pomocnik)."""
     czynnosc = czynnosc or getattr(req.dopiski, "czynnosc", None)
     blad: str | None = None
-    uzyl = po_czasie = False
+    uzyl = po_czasie = ustapil = False
     sesja: str | None = None
     szczegol = krok = ""
     model: str | None = None
     teksty: list[str] = []
     przed: list[list[str]] = []  # teksty sprzed kolejnych narzędzi, dopisków i komunikatów
+    zgloszona: str | None = None
     for ev in ad.run(acct, req):
         sesja = ev.session_id or (ev.data.get("session_id") if ev.kind == "session" else None) or sesja
+        if sesja and sesja != zgloszona and (przy := getattr(req, "przy_sesji", None)) is not None:
+            zgloszona = sesja
+            przy(sesja)  # od razu, nie po przebiegu: po zamknięciu aplikacji zlecenie wraca do tej samej sesji
         if ev.kind == "session":
             model = ev.data.get("model") or model
         if ev.kind == "text" and ev.text:
@@ -368,6 +417,9 @@ def _przebieg(
             # Tekst sprzed narzędzia to zapowiedź („Sprawdzam stronę…”), nie odpowiedź: do człowieka idzie to, co po nim.
             uzyl = True
             if ev.data.get("builtin"):
+                if (rozne := getattr(req, "wywolania", None)) is not None:
+                    co = ev.data.get("input") or ev.data.get("co")
+                    rozne.add(hash((ev.tool, json.dumps(co, sort_keys=True, default=str))))
                 if isinstance(we := ev.data.get("input"), dict) and isinstance(we.get("url"), str):
                     req.otwarte.append(we["url"])
                 czynnosci.zglos(czynnosc, czynnosci.z_wbudowanego(ev.tool or "", ev.data.get("input")))
@@ -385,7 +437,9 @@ def _przebieg(
             if ev.data.get("limit_czasu"):
                 # Przerwany w trakcie pracy: ostatni tekst to zapowiedź kolejnego kroku, nie wynik. Wykonawca wznawia sesję.
                 po_czasie = True
-                log.info("zlecenie na %s: limit czasu przebiegu, sesja %s", dostawca, "jest" if sesja else "brak")
+                ustapil = bool(ev.data.get("ustapil"))
+                czemu = "ustępuję krótkiej prośbie" if ustapil else "limit czasu przebiegu"
+                log.info("zlecenie na %s: %s, sesja %s", dostawca, czemu, "jest" if sesja else "brak")
                 continue
             blad = blad or str(ev.data.get("category") or "other")
             if ev.data.get("category") == "lokalny":
@@ -397,7 +451,9 @@ def _przebieg(
             blad = None if ev.data.get("ok") else blad or (None if po_czasie else "other")
     if po_czasie or blad:
         ostatni = (teksty or (przed or [[""]])[-1])[-1]
-        return Przebieg([], blad, uzyl, sesja, po_czasie, ostatni=ostatni, model=model, szczegol=szczegol, krok=krok)
+        return Przebieg(
+            [], blad, uzyl, sesja, po_czasie, ostatni, szczegol, krok, model=model, ustapil=ustapil and po_czasie
+        )
     return Przebieg(teksty or _bez_koncowego_tekstu(przed, dostawca), blad, uzyl, sesja, model=model)
 
 
@@ -423,11 +479,34 @@ def po_polsku(tekst: str) -> str:
     return _WZIELEM.sub(r"\1ziął\2", tekst)
 
 
+# Przebieg stanął przez konto albo treść: nowa sesja na tym samym koncie skończyłaby się tak samo.
+_OD_NOWA_NIE_POMOZE = ("auth", "rate_limit", "billing", "overloaded", "model", "policy", "content", "lokalny")
+
+
 def _polacz(teksty: list[str], dostawca: str) -> str:
     # Claude zwraca całe wiadomości, Gemini kawałki odpowiedzi: łączymy bez zgadywania struktury. Uwagi modelu do naszych
     # notatek (dodatkowe tury) zostają u nas, także gdy sesja wraca później.
     calosc = ("" if dostawca == "gemini" else "\n\n").join(t for t in teksty if t.strip())
     return po_polsku(uczenie_koniec.dla_czlowieka(calosc))
+
+
+def _odcisk_pracy(praca: narzedzia.Praca | None) -> str:
+    """Ślad pracy w tej chwili; ten sam po kolejnych przebiegach znaczy, że praca stoi w miejscu. Pusty: nie ma śladu."""
+    if praca is None:
+        return ""
+    slad = slad_pracy.odczytaj(praca.slad)
+    folder = praca._wyniki
+    pliki_ = sorted((f.name, f.stat().st_size) for f in folder.iterdir() if f.is_file()) if folder else []
+    stan = (
+        praca.plan,
+        pliki_,
+        len(slad.zapisy) if slad is not None else 0,
+        sum(bool(c["wynik"]) + len(c.get("kawalki") or ()) for c in slad.czesci) if slad is not None else 0,
+        len(praca.szkice),
+    )
+    if not any(stan):
+        return ""
+    return hashlib.sha256(json.dumps(stan, ensure_ascii=False).encode()).hexdigest()[:16]
 
 
 def _ze_sladem(f: Callable[..., Wynik]) -> Callable[..., Wynik]:
@@ -442,9 +521,9 @@ def _ze_sladem(f: Callable[..., Wynik]) -> Callable[..., Wynik]:
         kl = slad_pracy.klucz(st, k.get("kto"), k.get("miejsce"))
         wroci = getattr(st, "czy_zatrzymane", False) and not getattr(st, "wycofane", False)
         if wroci and getattr(st, "slad", None) is not None:
-            slad_pracy.zatrzymana(kl, oddane=bool(w.pliki))
+            slad_pracy.zatrzymana(kl, oddane=[x.name for x in w.pliki])
         else:
-            slad_pracy.koniec(kl, ok=w.ok and not wroci, oddane=bool(w.pliki))
+            slad_pracy.koniec(kl, ok=w.ok and not wroci, oddane=[x.name for x in w.pliki])
         return w
 
     return g
@@ -462,9 +541,16 @@ def _pomocnik(
     model: str | None,
     wysilek: str | None,
     sterowanie: Sterowanie | None,
+    dostepny: Callable[[str], str | None] = lambda _: None,
+    mocniejszy: Callable[[str], mocniejszy_model.Decyzja] | None = None,
+    wysilek_modelu: Callable[[str, str], str | None] = lambda _m, _w: None,
 ) -> None:
     """Jedna część zlecenia u pomocnika: osobny program AI z własną sesją narzędzi do odczytu, liczenia i plików.
-    Wynik, błąd i pliki (kopie w katalogu zlecenia) wpisuje do `pm`."""
+    Wynik, błąd i pliki (kopie w katalogu zlecenia) wpisuje do `pm`.
+
+    Część, która już pracowała (przerwa albo dopisek po końcu), wraca do swojej rozmowy i swoich plików. Gdy tej rozmowy
+    nie ma (inne konto, program ją zgubił), nowa dostaje polecenie razem ze wszystkim, co zebrała poprzednia. Dopiski
+    dochodzą w trakcie (na żywo albo w wyniku narzędzia), a te, których nie zobaczył, w kolejnej turze."""
 
     def przy_starcie(proc) -> None:
         pm.sterowanie.przy_starcie(proc)
@@ -478,14 +564,25 @@ def _pomocnik(
 
         grafika.narysuj(pm, praca, baza, rysuje)
         return
-    cwd = Path(tempfile.mkdtemp(prefix="pomocnik-", dir=baza))
-    jego_pliki = Path(tempfile.mkdtemp(prefix="pomocnik-pliki-", dir=baza))
+    czesc = pm.konto is None  # część zlecenia; druga opinia to jedno pytanie bez dalszego ciągu
+    zostaje = czesc and praca.pomocnicy is not None  # miejsce pracy czeka na dopisek albo następną próbę
     obcy = pm.konto is not None and pm.konto.dostawca != dostawca  # inna firma AI: tylko to, na co jest zgoda
-    wydane = pomocnicy_pliki.wydaj(praca, jego_pliki, pm.wskazane if obcy else None)
+    st = pm.stanowisko = pm.stanowisko or pomocnicy_pliki.stanowisko(baza)
+    st.przygotuj()
+    nowe_pliki = pomocnicy_pliki.dostaw(praca, st, pm.wskazane if obcy else None)
+    pm.zapamietaj()
     token, jego = narzedzia.otworz(
-        praca.gdzie, kto=praca.kto, miejsce=praca.miejsce, zapis=False, wejscie=jego_pliki, pomocnik=True, obcy=obcy
+        praca.gdzie, kto=praca.kto, miejsce=praca.miejsce, zapis=False, wejscie=st.pliki, pomocnik=True, obcy=obcy
     )
+    jego._wyniki, jego.pliki = st.wyniki, st.zrobione
+    if czesc:
+        jego.dopiski, jego.przy_kawalku = pm.sterowanie.odbierz, pm.zapisz_kawalek
+        pm.dosylka = lambda: pomocnicy_pliki.dostaw(praca, st)
+    jego.z_komputera = praca.z_komputera  # te same granice, co prowadzący
     jego.udzial = praca.udzial  # te same aplikacje, co prowadzący specjalista
+    jego.dziennik = praca.slad  # co pomocnik zrobił na zewnątrz, wie następna próba zlecenia
+    jego.w_koszu = praca.w_koszu  # masowe wyrzucanie maili liczy się razem, nie na pomocnika
+    jego.rodzic = praca  # widzi pliki robocze zlecenia na swojej kopii folderu, a jego pliki wracają do kopii zlecenia
     jego.pochodzenie, jego.po_rutynie = praca.pochodzenie, zrodla_wysylki.zadanie(praca)  # co przeczyta, wie też Kamil
     jego.skad_dane = praca.skad_dane
     jego.czynnosc = (
@@ -495,17 +592,50 @@ def _pomocnik(
     if pm.konto is not None:  # druga opinia: inne konto albo model
         ad, acct, dostawca = pm.konto.ad, pm.konto.acct, pm.konto.dostawca
         model, wysilek = pm.konto.model, pm.konto.wysilek
+    else:
+        zwykly = (model, pomocnicy.wysilek_czesci(wysilek, pm.trudnosc, dostepny))
+        pm.zrobil = pm.bez_mocniejszego = ""
+        if pm.mocniejszy and mocniejszy is not None:
+            decyzja = mocniejszy(pm.mocniejszy)
+            pm.zrobil, pm.bez_mocniejszego = decyzja.nazwa, decyzja.powod
+        if pm.zrobil:
+            wyzej = pm.mocniejszy
+            model, wysilek = (
+                wyzej,
+                pomocnicy.wysilek_czesci(wysilek, pm.trudnosc, lambda w: wysilek_modelu(wyzej, w)),
+            )
+        else:
+            model, wysilek = zwykly
     zasady = pomocnicy.system(pm)
     systemowy = getattr(ad, "obsluguje_system", False)
+    klucz_konta = f"{dostawca}|{getattr(acct, 'root', '')}"
 
     def zatrzymany() -> bool:
         return pm.sterowanie.czy_zatrzymane or (sterowanie is not None and sterowanie.czy_zatrzymane)
 
+    def przy_sesji(sesja: str) -> None:
+        pm.sesja, pm.konto_sesji = sesja, klucz_konta
+        pm.zapamietaj()
+
     def przebieg(prompt: str, limit: int, sesja: str | None = None) -> Przebieg:
+        nonlocal model, wysilek
+        p = jeden(prompt, limit, sesja)
+        if not (czesc and pm.zrobil and p.blad in mocniejszy_model.WRACA) or zatrzymany():
+            return p
+        # Mocniejszy model tu nie pójdzie: tę samą część kończy model zlecenia, z tym, co już jest.
+        log.info("pomocnik %d: %s nie ruszył (%s), dalej model zlecenia", pm.nr, model, p.blad)
+        powod = przerwanie.Przerwanie(przerwanie.powod_z_kategorii(p.blad), DOSTAWCY[dostawca][1], model=pm.zrobil)
+        pm.zrobil, pm.bez_mocniejszego = "", powod.dlaczego()
+        model, wysilek = zwykly
+        if p.cos_zrobil and (trwa := p.sesja or sesja):
+            return jeden(pomocnicy.DALEJ, limit, trwa)
+        return jeden(prompt, limit, sesja)
+
+    def jeden(prompt: str, limit: int, sesja: str | None) -> Przebieg:
         req = RunRequest(
             prompt=prompt if systemowy or sesja else f"{zasady}\n\n{prompt}",
             system=zasady if systemowy else None,
-            cwd=str(cwd),
+            cwd=str(st.cwd),
             native_session=sesja,
             max_seconds=limit,
             model=model,
@@ -518,13 +648,46 @@ def _pomocnik(
             ad, req, adres, token, zapis=False, tylko=pomocnicy.DLA_OBCEGO if obcy else pomocnicy.DLA_POMOCNIKA
         )
         req.przy_starcie = przy_starcie
+        if czesc:
+            req.dopiski, req.przy_sesji = pm.sterowanie, przy_sesji
         return _przebieg(ad, acct, req, dostawca, jego.czynnosc)
 
+    def w_nowej_sesji(dopisek: str) -> Przebieg:
+        return przebieg(pm.cale_polecenie() + pomocnicy_pliki.nota(st.pliki, st.wyniki) + dopisek, pm.limit_s)
+
+    def pierwszy(zalegle: list[str]) -> Przebieg:
+        dopisek = f"\n\n{nota_dopisku(zalegle)}" if zalegle else ""
+        if pm.sesja and pm.konto_sesji == klucz_konta:
+            skonczona = bool(pm.dotychczas and zalegle)  # nic nie przerwano: doszedł tylko dopisek
+            czesci = (
+                "" if skonczona else pomocnicy.DALEJ,
+                pomocnicy_pliki.nota_nowych(nowe_pliki) if nowe_pliki else "",
+                nota_dopisku(zalegle) if zalegle else "",
+            )
+            p = przebieg("\n\n".join(x for x in czesci if x), pm.limit_s, pm.sesja)
+            if zatrzymany() or p.blad is None or p.cos_zrobil or p.blad in _OD_NOWA_NIE_POMOZE:
+                return p
+            log.info("pomocnik %d: jego rozmowy nie dało się wznowić, nowa z tym, co zebrał", pm.nr)
+        return w_nowej_sesji(dopisek)
+
     try:
-        p = przebieg(pm.polecenie + pomocnicy_pliki.nota(jego_pliki), pomocnicy.LIMIT_S)
-        if p.po_czasie and p.sesja and not zatrzymany():
-            pm.niepelny = True
-            p = przebieg(pomocnicy.PO_CZASIE, pomocnicy.LIMIT_DOMKNIECIA_S, p.sesja)
+        zalegle = pm.sterowanie.do_tury()
+        p = pierwszy(zalegle)
+        pm.sterowanie.po_turze(p.blad is None)
+        sesja, domkniety, pm.niepelny = p.sesja or pm.sesja, False, False
+        while p.blad is None and not zatrzymany():
+            if dopisek := pm.sterowanie.do_tury(domknij=not p.po_czasie or domkniety):
+                pm.dotychczas = _polacz(p.teksty, dostawca) or pm.dotychczas  # zostaje, gdyby ta tura się nie udała
+                domkniety = pm.niepelny = False
+                nota = nota_dopisku(dopisek)
+                p = przebieg(nota, pm.limit_s, sesja) if sesja else w_nowej_sesji(f"\n\n{nota}")
+                pm.sterowanie.po_turze(p.blad is None)
+            elif p.po_czasie and sesja and not domkniety:
+                domkniety = pm.niepelny = True
+                p = przebieg(pomocnicy.PO_CZASIE, pomocnicy.LIMIT_DOMKNIECIA_S, sesja)
+            else:
+                break
+            sesja = p.sesja or sesja
         pm.wynik = _polacz(p.teksty, dostawca)
         if zatrzymany():
             pm.blad = "zatrzymany"  # program skończył, bo tak chciał człowiek: to nie awaria
@@ -539,11 +702,18 @@ def _pomocnik(
                 szczegol=p.szczegol,
             ).dlaczego()
             pm.konto_stoi = powod in (przerwanie.LIMIT, przerwanie.PLATNOSC, przerwanie.LOGOWANIE)
-        pomocnicy_pliki.odbierz(pm, praca, jego, wydane)
+        pomocnicy_pliki.odbierz(pm, praca, jego, st.wydane)
     finally:
+        pm.dosylka = list
         narzedzia.zamknij(token)
-        shutil.rmtree(cwd, ignore_errors=True)
-        shutil.rmtree(jego_pliki, ignore_errors=True)
+        if not zostaje:
+            st.sprzatnij()
+            pm.stanowisko = None
+
+
+def pelny_kamil(u: LogowanieAi) -> bool:
+    """Czy Kamil ma tu narzędzia, pamięć, pliki i internet (`Ustawienia.pelny_kamil`)."""
+    return u.lokalnie or ustawienia().serwer_osoby
 
 
 @bez_usypiania.praca()
@@ -581,6 +751,8 @@ def wykonaj_tekst(
     zapasowe: tuple[WyborPracy, ...] = (),
     udzial: specjalisci_praca.Udzial | None = None,
     po_rutynie: int | None = None,
+    gotowe: tuple[Path, ...] = (),
+    z_komputera: str | None = None,
 ) -> Wynik:
     """Jedno zlecenie na wybranym koncie AI (bez wyboru: pierwsze połączone, kolejność Claude, ChatGPT).
     Model i wysiłek idą do CLI tylko wtedy, gdy są w katalogu modeli tego konta. `gdzie`: czyja pamięć (domyślnie
@@ -598,8 +770,11 @@ def wykonaj_tekst(
     dla prób tego samego zlecenia (powtorki.py). `zapasowe`: konta, na których człowiek pozwolił robić to zlecenie,
     gdy ustawił konto zapasowe; pierwsze to jego główne konto, więc praca może tam wrócić bez pytania.
     `po_rutynie`: stałe zadanie, które to zlecenie kończy po kliknięciu na jego karcie (rutyny/zrodla_wysylki.py).
+    `gotowe`: pliki, które powstały przed tym zleceniem (zadanie w tle); Kamil decyduje o nich jak o swoich.
     `z_linkami`: to samo tło i ta sama historia, ale z linkami do wiadomości; czyta je tylko Kamil w tym zleceniu, a
-    nauka i pamięć dostają tekst bez adresów."""
+    nauka i pamięć dostają tekst bez adresów.
+    `z_komputera`: zlecenie z drugiego komputera tej osoby (jego nazwa). Jej słowa są tylko w `slowa`; `tekst` składa
+    program z opisu od Kamila na tamtym komputerze, więc nie jest zgodą, uwagą ani kliknięciem na karcie."""
     poczatek = datetime.now(UTC)
     u = usluga or domyslna_usluga()
     konto = u.konto_do_pracy(dostawca, konto_ai) or u.konto_mimo_odrzucenia(dostawca, konto_ai)
@@ -622,11 +797,13 @@ def wykonaj_tekst(
             tekst_ = stop_.tekst_bez_kolejki()
         return Wynik(tekst_, dostawca, ok=False, przerwanie=stop_)
     dostawca, ad, acct = konto
+    pelny = pelny_kamil(u)
     if od_innej and tylko_wlasciciela(
         dostawca
     ):  # wykonawca wybiera inne konto wcześniej; tu nic nie ma prawa się prześliznąć
         return Wynik(odpowiedz_tylko_wlasciciel(DOSTAWCY[dostawca][1]), dostawca, ok=False)
     ad = u.zapewnij_pelny_program(dostawca) or ad
+    wybral_model = bool(model)
     if not model:
         # Bez wyboru: domyślny model konta z poziomem medium, nie najmocniejszy z planu (ten szybko zjada limit
         # subskrypcji). Każdy inny człowiek wybiera wprost.
@@ -652,9 +829,9 @@ def wykonaj_tekst(
         cwd.mkdir(parents=True, exist_ok=True)
     else:
         cwd = Path(tempfile.mkdtemp(prefix="zlecenie-", dir=baza))
-    # Pamięć tylko na komputerze człowieka: tam jest jego baza i nasz serwer narzędzi na 127.0.0.1.
+    # Pamięć i narzędzia tam, gdzie Kamil pracuje dla jednej osoby: na jej komputerze albo serwerze.
     # Aplikacja i telefon to rozmowa jeden na jeden z Kamilem: styl zostaje u osoby, do zespołu tylko fakty o firmie.
-    g = (gdzie or Gdzie(autor=zlecajacy, prywatna=True)) if u.lokalnie else None
+    g = (gdzie or Gdzie(autor=zlecajacy, prywatna=True)) if pelny else None
     adres = narzedzia.adres_mcp() if g is not None else None
     zapis = dostawca not in BEZ_ZAPISU
     token, praca = (
@@ -673,27 +850,45 @@ def wykonaj_tekst(
             rutyna=getattr(sterowanie, "rutyna", None),
             zadanie=zadanie,
             zlecenie=zlecenie or f"j{secrets.token_hex(8)}",
+            z_komputera=z_komputera,
+            napisano=datetime.fromtimestamp(kiedy, UTC)
+            if (kiedy := getattr(sterowanie, "napisano", None)) is not None
+            else None,
         )
         if adres and g is not None
         else (None, None)
     )
     wczesniejsze: slad_pracy.Slad | None = None
     zatrzymane: slad_pracy.Zatrzymane | None = None
+    niewyslane: list[str] = []
     if praca is not None:
         praca.od_innej, praca.udzial = od_innej, udzial
+        if hasattr(sterowanie, "przyjmij_katalog"):
+            sterowanie.przyjmij_katalog = lambda k: setattr(praca, "wejscie", k)
+        # Po limicie albo przeciążeniu wraca ta sama sesja i model pamięta, co zrobił. Nowa sesja nie pamięta.
+        po_czekaniu = getattr(sterowanie, "po_czekaniu", False)
+        praca.ponownie = getattr(sterowanie, "ponownie", False) or (po_czekaniu and wznow_sesje is None)
         praca.material = przytoczone.bez(tekst) != tekst or bool(zalaczniki and pliki.lista([zalaczniki]))
-        pliki_oddane.dolacz(praca)
+        praca.material |= z_komputera is not None
+        niewyslane = pliki_oddane.dolacz(praca)
         praca.slad = slad_pracy.klucz(sterowanie, kto, miejsce)
         wczesniejsze = slad_pracy.odczytaj(praca.slad)
         if wczesniejsze is None and udzial is not None and udzial.folder is not None:
-            wczesniejsze = slad_pracy.Slad(udzial.folder, udzial.pliki)  # rozmowa bez śladu: pliki poprzednika
+            # Rozmowa bez śladu: pliki poprzednika i to, co z nich wskazał.
+            wczesniejsze = slad_pracy.Slad(udzial.folder, udzial.pliki, wybrane=udzial.wybrane)
         if wczesniejsze is not None:
             praca._wyniki = wczesniejsze.folder
             praca.pliki.extend(wczesniejsze.pliki)
+            praca.wybor = Wybor(dict(wczesniejsze.wybrane), postanowione=bool(wczesniejsze.wybrane))
             praca.zapisane_wczesniej.extend(wczesniejsze.zapisy)
+            praca.plan = wczesniejsze.plan
+        praca.plan = praca.plan or slad_pracy.plan_z(slad_pracy.klucz_ciagu(kto, zlecenie))
         if (zatrzymane := slad_pracy.zatrzymane(praca.slad)) is not None:
-            zatrzymane = replace(zatrzymane, nazwy=pliki_oddane.z_zatrzymanej(praca, zatrzymane.pliki))
+            zatrzymane = replace(
+                zatrzymane, nazwy=pliki_oddane.z_zatrzymanej(praca, zatrzymane.pliki, zatrzymane.nieoddane)
+            )
             praca.zapisane_w_zatrzymanej.extend(zatrzymane.zapisy)
+        narzedzia.przyjmij_gotowe(praca, gotowe, wczesniejsze.oddane if wczesniejsze is not None else frozenset())
         praca.po_rutynie = po_rutynie
         przejeta = udzial is not None and udzial.swieza  # wiemy dokładnie, co czytał poprzednik
         praca.pochodzenie |= zrodla_wysylki.dotychczas(praca) | pochodzenie.na_starcie(
@@ -713,9 +908,15 @@ def wykonaj_tekst(
             return narzedzia.nowe_slowa(praca, nowe)  # słowa osoby: liczą się do zgody wprost
 
         sterowanie.przy_dopisku = slowa_z_dopisku
+        sterowanie.przyjmij_pliki = lambda nowe: narzedzia.przyjmij_gotowe(praca, nowe, frozenset())
         praca.czynnosc = getattr(sterowanie, "czynnosc", None)
+    bieg_od: list[float | None] = [None]  # od kiedy trwa przebieg programu prowadzącego (None: nic nie działa)
     if praca is not None and adres is not None and getattr(ad, "rownolegle_max", 1) > 1:
         glowne = frozenset(w.dostawca for w in zapasowe[:1] if w)  # po limicie pracujemy na zapasowym
+
+        def malo_limitu() -> bool:
+            return mocniejszy_model.malo_limitu(acct, lambda: odnowa_limitu(ad, acct, dostawca))
+
         praca.pomocnicy = pomocnicy.Zespol(
             lambda pm: _pomocnik(
                 pm,
@@ -728,6 +929,9 @@ def wykonaj_tekst(
                 model=model,
                 wysilek=wysilek,
                 sterowanie=sterowanie,
+                dostepny=lambda w: u.ustawienia_pracy(dostawca, konto_ai, model, w)[1],
+                mocniejszy=lambda slug: mocniejszy_model.na_start(u, dostawca, konto_ai, slug, malo_limitu),
+                wysilek_modelu=lambda m, w: u.ustawienia_pracy(dostawca, konto_ai, m, w)[1],
             ),
             lambda: sterowanie is not None and sterowanie.czy_zatrzymane,
             lambda proszeni, zakazani, zgody, chciani: druga_opinia.wybierz(
@@ -742,6 +946,7 @@ def wykonaj_tekst(
                 zgody=zgody | glowne,
                 dla_innej=bool(od_innej),
                 chciani=chciani,
+                pracowali=praca.pomocnicy.mocniejsze,
             ),
             lambda proszeni, zakazani, zgody: grafika.wybierz(
                 u,
@@ -756,15 +961,24 @@ def wykonaj_tekst(
             ),
             dostawca=dostawca,
             zapisz=lambda czesci: slad_pracy.czesci(praca.slad, czesci),
-            obudz=getattr(sterowanie, "obudz", lambda: False),
+            # Czekanie na pomocników przerywa dopisek osoby, a także krótka prośba, która czeka na to miejsce.
+            obudz=lambda: (
+                getattr(sterowanie, "obudz", lambda: False)()
+                or bool(getattr(sterowanie, "prosby", None))
+                and (bieg_od[0] is None or time.monotonic() - bieg_od[0] >= USTAP_PO_S)
+            ),
             czynnosc=praca.czynnosc,
+            trwaly=praca.slad is not None,
+            mocniejszy=lambda kto_, prosba, proba: mocniejszy_model.wybierz(
+                u, dostawca, konto_ai, model, kto_, prosba, nie_wyszlo=proba, wybrany=wybral_model, malo=malo_limitu
+            ),
         )
     wlasny_komputer = token is not None and komputer.wlaczone()
     wiadomosc = polecenie(
         tekst,
         historia,
         zlecajacy,
-        internet=None if dostawca == LOKALNY else u.lokalnie,
+        internet=None if dostawca == LOKALNY else pelny,
         skad=skad,
         gdzie=g,
         narzedzia_kamila=token is not None,
@@ -777,12 +991,12 @@ def wykonaj_tekst(
         z_linkami=z_linkami,
         miejsce=miejsce,
     )
-    z_karty = uczenie.tresc_uwagi(tekst)
-    slowa_teraz = z_karty or tekst
+    z_karty = uczenie.tresc_uwagi(tekst) if z_komputera is None else None
+    slowa_teraz = z_karty or tekst if z_komputera is None else (slowa[0] if slowa else "")
     skad_dane: list[str] = praca.skad_dane if praca is not None else []
     if praca is not None:
         praca.uwaga = z_karty
-        praca.poprawia_propozycje = uczenie.poprawka_karty(tekst, "rutyna_zaproponuj")
+        praca.poprawia_propozycje = z_komputera is None and uczenie.poprawka_karty(tekst, "rutyna_zaproponuj")
     # Kolejka wraca do tego samego zlecenia, a w oknie następna wiadomość może być już o czymś innym.
     moze_inna_praca = getattr(sterowanie, "slad", None) is not None
     if wczesniejsze is not None:
@@ -791,16 +1005,23 @@ def wykonaj_tekst(
             wiadomosc += wczesniejsze.o_czesciach(czekaja=moze_inna_praca)
     if zatrzymane is not None:
         wiadomosc += zatrzymane.dopisek(pomocnicy=praca.pomocnicy is not None)
+    if praca is not None:
+        # `wiadomosc` trafia tylko do nowej sesji, także gdy dawnej nie uda się wznowić.
+        nowej = praca.ponownie or getattr(sterowanie, "po_czekaniu", False)
+        wiadomosc += powtorki.niepewne(praca.zlecajacy, praca.zlecenie, wszystkie=nowej)
+        wiadomosc += karta_slowem.lista_pytan(praca, w_watku=bool(historia.strip()))
     # Uwaga do wcześniejszej pracy („źle”, „za długie”, „znowu zły adres”): popraw, ustal co było źle, zapisz lekcję.
     wlasne, uwaga_osoby = przytoczone.bez(tekst), None
-    if wlasne or not tekst.strip():  # przekazana cudza wiadomość nie jest uwagą do pracy Kamila
+    if z_komputera is None and (
+        wlasne or not tekst.strip()
+    ):  # przekazana cudza wiadomość nie jest uwagą do pracy Kamila
         uwaga_osoby = uczenie.uwaga_w_rozmowie(
             wlasne,
             slowa,
             byla_praca=bool(historia.strip() or tlo.strip()),
             historia=historia if historia.strip() else tlo,
         )
-    if g is not None and g.zewnetrzna:
+    if g is not None and (g.zewnetrzna or z_komputera is not None):
         pass  # lekcje i procedury to wiedza zespołu: uwagę zapisze przegląd po zleceniu, poza tą rozmową
     elif uwaga_osoby is not None and token is not None:
         wiadomosc += uczenie.dopisek(uwaga_osoby)
@@ -822,21 +1043,25 @@ def wykonaj_tekst(
     widzi_obrazy = getattr(ad, "przyjmuje_obrazy", False)
     wiadomosc += obrazy_wiadomosci.dopisek(dolaczone_widac=widzi_obrazy, narzedzia=token is not None)
     wiadomosc = _dla_dostawcy(ad, wiadomosc)
+    zmienione_zrodla = przeczytane.nota(praca) if praca is not None else ""
     if praca is not None:
-        wiadomosc += przepisy.dopisek(praca) + praca.nota_zgod
+        wiadomosc += przepisy.dopisek(praca) + praca.nota_zgod + zmienione_zrodla
     if udzial is not None:
         wiadomosc += udzial.blok()
     # Teksty programu w poleceniu są po polsku (wynik karty, odpowiedzi na pytania, zmiana zadania) i ciągnęły za sobą
     # język odpowiedzi oraz zapisanych treści.
     jezyk_osoby = PO_ANGIELSKU if praca is not None and praca.en else ""
     wiadomosc += jezyk_osoby
-    if not u.lokalnie:
-        wiadomosc += NA_SERWERZE.format(strona=ustawienia().strona_telefonu)
-    elif token is not None and not zapis:
+    if not pelny:
+        wiadomosc += BEZ_NARZEDZI.format(strona=ustawienia().strona_telefonu)
+    elif ustawienia().serwer_osoby:
+        wiadomosc += NA_SERWERZE
+    if token is not None and not zapis:
         wiadomosc += BEZ_ZAPISU_DOPISEK.format(dostawca=nazwa)
     systemowy = getattr(ad, "obsluguje_system", False)
     przerwany: Przebieg | None = None  # przebieg, na którym praca stanęła
     brakuje = ""  # czego brakuje w przerwanej pracy, jeśli wiadomo
+    zapytany = 0  # ile razy pytaliśmy go o pliki, których nie wskazał
     minuty = 0
     odpowiedz = ""
     sesja: str | None = None
@@ -853,7 +1078,7 @@ def wykonaj_tekst(
                 model=model,
                 effort=wysilek,
                 otwarte=skad_dane,
-                internet=u.lokalnie,  # na komputerze człowieka Kamil czyta strony; na naszym serwerze jeszcze nie
+                internet=pelny,
                 # Nowa sesja dostaje obrazy z wiadomości; wznowiona już je ma.
                 obrazy=obrazy_wiadomosci.sciezki if widzi_obrazy and sesja is None else (),
             )
@@ -875,32 +1100,102 @@ def wykonaj_tekst(
         limit_calosci = LIMIT_CALOSCI_STEROWANE_S if dluzej else LIMIT_CALOSCI_S
         max_ciagow = MAX_CIAGOW_STEROWANE if dluzej else MAX_CIAGOW
 
+        bez_postepu = 0  # przebiegi z rzędu przerwane limitem czasu, po których nie przybył żaden ślad pracy
+        ostatni_odcisk, ostatnio_wywolan = "", 0
+        wywolania: set[int] = set()  # różne wywołania narzędzi: samo czytanie (badanie, przegląd poczty) to też postęp
+
+        def przy_sesji(nowa: str) -> None:
+            if (zapisz := getattr(sterowanie, "przy_sesji", None)) is not None:
+                zapisz(pytania.Wznowienie(dostawca, nowa, cwd, konto_ai, g is not None and g.zewnetrzna, prowadzi))
+
         def przebieg(r: RunRequest) -> Przebieg:
-            nonlocal uzyty_model
-            p = _przebieg(ad, acct, r, dostawca)
+            """Przebieg programu; gdy po drodze ustąpił miejsca krótkiej prośbie, wraca do tej samej sesji."""
+            p = jeden_przebieg(r)
+            while p.ustapil and p.sesja and not stop() and not oddaje():
+                przepusc()
+                if stop():
+                    break
+                plan = plan_zadania.blok(praca.plan) if praca is not None else ""
+                dalej = jeden_przebieg(zadanie(uczenie_koniec.z_koncowka(PO_USTAPIENIU + plan), p.sesja))
+                dalej.uzyl, dalej.sesja = dalej.uzyl or p.uzyl, dalej.sesja or p.sesja
+                p = dalej
+            return p
+
+        def przepusc() -> None:
+            """Między przebiegami długiej pracy: przepuszcza zlecenia, które czekają na to konto albo na miejsce w
+            kolejce, także gdy pomocnicy jeszcze liczą: ich liczbę pilnuje osobny limit (pomocnicy.MIEJSCA), a program
+            prowadzący w tym czasie nie działa."""
+            przerwa = getattr(sterowanie, "przy_przerwie", None)
+            ustap(None if przerwa is None else functools.partial(przerwa, postep))
+            if (odwolaj := getattr(sterowanie, "odwolaj_prosbe", None)) is not None:
+                odwolaj()
+
+        def jeden_przebieg(r: RunRequest) -> Przebieg:
+            nonlocal uzyty_model, bez_postepu, ostatni_odcisk, ostatnio_wywolan
+            od, sesja_znana = time.monotonic(), [r.native_session is not None]
+
+            def przy_nowej_sesji(nowa: str) -> None:
+                sesja_znana[0] = True
+                przy_sesji(nowa)
+
+            def ma_ustapic() -> bool:
+                """Tylko gdy jest do czego wrócić i nic właśnie się nie dzieje na zewnątrz."""
+                return bool(
+                    getattr(sterowanie, "prosby", None)
+                    and sesja_znana[0]
+                    and time.monotonic() - od >= USTAP_PO_S
+                    and not stop()
+                    and not oddaje()
+                    and (
+                        praca is None
+                        or not (praca.pytania or praca.cisza or praca.w_narzedziu)
+                        and time.monotonic() - praca.narzedzie_skonczone >= USTAP_PO_NARZEDZIU_S
+                    )
+                )
+
+            bieg_od[0] = od
+            try:
+                p = _przebieg(ad, acct, replace(r, przy_sesji=przy_nowej_sesji, ustap=ma_ustapic), dostawca)
+            finally:
+                bieg_od[0] = None
             uzyty_model = p.model or uzyty_model
+            wywolania.update(r.wywolania, praca.wywolania if praca is not None else ())
+            odcisk, nowe_wywolania = _odcisk_pracy(praca), len(wywolania) > ostatnio_wywolan
+            if odcisk != ostatni_odcisk:
+                # Trwały ślad (plan, pliki, zapisy, części, karty): kolejka liczy swoje próby od nowa.
+                ostatni_odcisk = odcisk
+                if odcisk and (zapisz := getattr(sterowanie, "przy_postepie", None)) is not None:
+                    zapisz(odcisk)
+                bez_postepu = 0
+            elif nowe_wywolania:
+                bez_postepu = 0
+            elif p.po_czasie and not p.ustapil:
+                bez_postepu += 1
+            ostatnio_wywolan = len(wywolania)
             return p
 
         def pierwszy(zmiany: str = "") -> Przebieg:
             if wznow_sesje is not None:
                 # Po odpowiedziach na pytania: ta sama sesja, sama wiadomość z odpowiedziami. Nie wyszło: od nowa.
-                p = przebieg(zadanie(tekst + zmiany + jezyk_osoby, wznow_sesje.sesja))
+                plan = plan_zadania.blok(praca.plan) if praca is not None else ""
+                u_ciebie = wybor_plikow.o_niewyslanych(niewyslane)
+                calosc = tekst + zmienione_zrodla + zmiany + u_ciebie + plan + jezyk_osoby
+                p = przebieg(zadanie(calosc, wznow_sesje.sesja))
                 # Przerwany, zanim cokolwiek zrobił, z powodu konta: od nowa skończyłby się tak samo.
-                if p.cos_zrobil or p.blad in (
-                    "auth",
-                    "rate_limit",
-                    "billing",
-                    "overloaded",
-                    "model",
-                    "policy",
-                    "content",
-                    "lokalny",
-                ):
+                if p.cos_zrobil or p.blad in _OD_NOWA_NIE_POMOZE:
                     return p
                 log.info("zlecenie na %s: sesji po pytaniach nie dało się wznowić, od nowa", dostawca)
+                if praca is not None:  # świeża sesja nie pamięta, co zrobiła dawna
+                    praca.ponownie = praca.ponownie or getattr(sterowanie, "po_czekaniu", False)
                 if praca is not None and praca.pomocnicy is not None:
                     praca.pomocnicy.od_nowa()
-            return przebieg(zadanie(wiadomosc + zmiany))
+            # Plan bez śladu (powrót po programie w tle): ślad poprzednika zniknął, plan został przy ciągu.
+            brak_w_sladzie = praca is not None and (wczesniejsze is None or not wczesniejsze.plan)
+            plan = plan_zadania.blok(praca.plan) if brak_w_sladzie else ""
+            if praca is not None:
+                plan += plan_zadania.z_watku(praca)
+            dawne = sterowanie.dawne() if sterowanie is not None else []  # świeża sesja ich nie widziała
+            return przebieg(zadanie(wiadomosc + (nota_dawnych(dawne) if dawne else "") + zmiany + plan))
 
         def sedzia(system: str, tresc: str) -> str:
             """Sędzia końca zlecenia: tańszy model bez narzędzi i bez sesji (po kolei, w kolejce tego zlecenia)."""
@@ -940,14 +1235,56 @@ def wykonaj_tekst(
                     zgody_teraz = narzedzia.nowe_slowa(praca, nowe) if praca is not None else ""
                     log.info("zlecenie na %s: dopisek osoby po przebiegu, dalszy ciąg sesji", dostawca)
                     dalszy = przebieg(zadanie(nota_dopisku(nowe) + zgody_teraz + w_toku, sesja))
-                    sterowanie.po_turze(not dalszy.przerwany and bool(dalszy.teksty))
                     sesja = dalszy.sesja or sesja
                     p = dalszy
+                    odpowiedz = _polacz(p.teksty, dostawca) or odpowiedz
+                    ciagnij()
+                    sterowanie.po_turze(not p.przerwany and bool(p.teksty))
                     if p.przerwany and not stop():
                         # Dopisek nie jest uwzględniony: czeka dalej i pójdzie razem ze wznowioną pracą.
                         brakuje = "uwzględnienia Twojego dopisku"
                         break
-                    odpowiedz = _polacz(p.teksty, dostawca) or odpowiedz
+
+            ciagi = zapowiedzi = 0
+
+            def czeka_na_dane() -> bool:
+                """Człowiek ma przed sobą kartę albo formularz tej pracy: „czekam na odpowiedź” to nie porzucone zlecenie."""
+                return praca is not None and bool(_czekajace_karty(praca, sterowanie))
+
+            def ciagnij() -> None:
+                """Praca do końca: przerwany po czasie albo zatrzymany w połowie („teraz zrobię…”, „czy kontynuować?”)
+                dostaje dalszy ciąg w tej samej sesji, a nie oddaje człowiekowi pół zlecenia. Między przebiegami długa
+                praca przepuszcza zlecenia, które czekają na to samo konto."""
+                nonlocal sesja, odpowiedz, p, szukal, ciagi, zapowiedzi
+                while (
+                    ciagi < max_ciagow
+                    and sesja
+                    and not stop()
+                    and not oddaje()
+                    and p.blad is None
+                    and time.monotonic() - start < limit_calosci
+                    and not (praca is not None and (praca.pytania or praca.cisza or czeka_na_dane()))
+                    and (
+                        bez_postepu < MAX_BEZ_POSTEPU
+                        if p.po_czasie
+                        # „Liczę w tle, wrócę z wynikiem” to nie zapowiedź bez pokrycia: wynik naprawdę wróci.
+                        else zapowiedzi < MAX_ZAPOWIEDZI
+                        and not (praca is not None and praca.programy_w_tle)
+                        and zachowanie.niedokonczone(odpowiedz)
+                    )
+                ):
+                    ciagi += 1
+                    zapowiedzi += not p.po_czasie
+                    log.info("zlecenie na %s: dalszy ciąg %d w tej samej sesji", dostawca, ciagi)
+                    notatka = zachowanie.DALEJ_PO_CZASIE if p.po_czasie else zachowanie.dalej(odpowiedz)
+                    if p.po_czasie and praca is not None:
+                        notatka += plan_zadania.blok(praca.plan)
+                    przepusc()
+                    if stop():
+                        break
+                    p = przebieg(zadanie(uczenie_koniec.z_koncowka(notatka), sesja))
+                    sesja, szukal = p.sesja or sesja, szukal or p.uzyl
+                    odpowiedz = uczenie_koniec.calosc(odpowiedz, _polacz(p.teksty, dostawca))
 
             def dopisek_przed_wynikami(zespol: pomocnicy.Zespol) -> bool:
                 """Człowiek dopisał coś, gdy praca czekała na pomocników. False: tura z dopiskiem stanęła."""
@@ -969,6 +1306,9 @@ def wykonaj_tekst(
                     and not praca.pytania
                     and (zostalo := limit_calosci - (time.monotonic() - start)) > 0
                 ):
+                    if getattr(sterowanie, "prosby", None):
+                        przepusc()  # nic teraz nie liczymy, więc miejsce może wziąć ktoś inny
+                        continue
                     nowi = zespol.czekaj(zostalo, po_dopisku=False)
                     if stop():
                         break
@@ -981,25 +1321,48 @@ def wykonaj_tekst(
                     log.info("zlecenie na %s: wyniki %d pomocników w dalszym ciągu sesji", dostawca, len(nowi))
                     p = przebieg(zadanie(uczenie_koniec.z_koncowka(pomocnicy.nota_z_wynikami(nowi)), sesja))
                     sesja = p.sesja or sesja
+                    odpowiedz = uczenie_koniec.calosc(odpowiedz, _polacz(p.teksty, dostawca))
+                    ciagnij()
                     if p.przerwany and not stop():
                         brakuje = "połączenia wyników w jedną odpowiedź"
                         break
-                    odpowiedz = uczenie_koniec.calosc(odpowiedz, _polacz(p.teksty, dostawca))
+
+            def wybor_zalacznikow() -> None:
+                """Kamil zrobił pliki i o nich nie postanowił: pytamy jego, zanim odpowiedź pójdzie do człowieka."""
+                nonlocal sesja, odpowiedz, p, zapytany
+                if praca is None or zapytany >= MAX_PYTAN_O_PLIKI:
+                    return
+                if not (czekaja := wybor_plikow.nierozstrzygniete(praca.pliki, praca.wybor)):
+                    return
+                if not sesja or stop() or oddaje() or p.przerwany or praca.pytania or praca.cisza:
+                    return
+                log.info("zlecenie na %s: %d plików bez decyzji, dodatkowa tura", dostawca, len(czekaja))
+                notatka = uczenie_koniec.z_koncowka(wybor_plikow.pytanie(czekaja), bez_zmian=True)
+                dalszy = przebieg(zadanie(notatka, sesja))
+                sesja = dalszy.sesja or sesja
+                if dalszy.przerwany:
+                    return  # praca była skończona: zostaje jej odpowiedź
+                zapytany += 1
+                p = dalszy
+                odpowiedz = uczenie_koniec.calosc(odpowiedz, _polacz(p.teksty, dostawca))
 
             start = time.monotonic()
             # Zmiany, które czekały na start (kolejka, restart, limit konta): od razu w poleceniu.
             zalegle = sterowanie.do_tury() if sterowanie is not None else []
-            zgody_teraz = narzedzia.nowe_slowa(praca, zalegle) if zalegle and praca is not None else ""
-            p = pierwszy(f"\n\n{nota_dopisku(zalegle)}{zgody_teraz}" if zalegle else "")
+            # Słowa z poprzedniej próby dalej liczą się do zgody wprost, choć model już je zna.
+            slowa_w_trakcie = [*sterowanie.dawne(), *zalegle] if sterowanie is not None else []
+            zgody_teraz = narzedzia.nowe_slowa(praca, slowa_w_trakcie) if slowa_w_trakcie and praca is not None else ""
+            p = pierwszy((f"\n\n{nota_dopisku(zalegle)}" if zalegle else "") + zgody_teraz)
             if zalegle:
                 sterowanie.po_turze(not p.przerwany)
             if stop():
                 return "", None
             sesja = p.sesja or sesja
             odpowiedz = _polacz(p.teksty, dostawca)
+            szukal = p.uzyl
             # Sprawdzenie końca: ma narzędzia do stron, a odmówił bez próby. Jedna dodatkowa tura, nie więcej.
             odmowa = zachowanie.odmowa_bez_proby(odpowiedz, komputer=wlasny_komputer)
-            if u.lokalnie and odpowiedz and not p.blad and not p.uzyl and odmowa and not stop():
+            if pelny and odpowiedz and not p.blad and not p.uzyl and odmowa and not stop():
                 log.info("zlecenie na %s: odmowa bez użycia narzędzi, dodatkowa tura", dostawca)
                 notatka = uczenie_koniec.z_koncowka(zachowanie.ponaglenie(odpowiedz, komputer=wlasny_komputer))
                 if sterowanie is not None and sterowanie.dopiski:  # nowa sesja: dopiski jeszcze raz
@@ -1009,25 +1372,7 @@ def wykonaj_tekst(
                     odpowiedz = o2
             szukal = p.uzyl
             wyniki_pomocnikow()
-            # Praca do końca: przerwany po czasie albo zatrzymany w połowie („teraz zrobię…”, „czy kontynuować?”)
-            # dostaje dalszy ciąg w tej samej sesji, a nie oddaje człowiekowi pół zlecenia.
-            ciagi = 0
-            while (
-                ciagi < max_ciagow
-                and sesja
-                and not stop()
-                and not oddaje()
-                and p.blad is None
-                and time.monotonic() - start < limit_calosci
-                and not (praca is not None and (praca.pytania or praca.cisza))
-                and (p.po_czasie or zachowanie.niedokonczone(odpowiedz))
-            ):
-                ciagi += 1
-                log.info("zlecenie na %s: dalszy ciąg %d w tej samej sesji", dostawca, ciagi)
-                notatka = zachowanie.DALEJ_PO_CZASIE if p.po_czasie else zachowanie.dalej(odpowiedz)
-                p = przebieg(zadanie(uczenie_koniec.z_koncowka(notatka), sesja))
-                sesja, szukal = p.sesja or sesja, szukal or p.uzyl
-                odpowiedz = uczenie_koniec.calosc(odpowiedz, _polacz(p.teksty, dostawca))
+            ciagnij()
             # Dopiski, których model nie zdążył zobaczyć (przebieg skończył się, zanim je wziął): dalszy ciąg tej samej
             # sesji z dopiskiem.
             if not p.blad:
@@ -1047,10 +1392,11 @@ def wykonaj_tekst(
                 and not oddaje()
                 and p.blad is None
                 and not p.po_czasie
-                and time.monotonic() - start < LIMIT_CALOSCI_S
-                and not (praca is not None and (praca.pytania or praca.cisza))
+                and time.monotonic() - start < limit_calosci
+                and not (praca is not None and (praca.pytania or praca.cisza or czeka_na_dane()))
                 and (
                     uczenie_koniec.warto_sprawdzic(tekst, odpowiedz, praca.uzyte if praca is not None else ())
+                    or (praca is not None and praca.plan)
                     or (szukal and zachowanie.nie_znalazl(odpowiedz))  # tylko powód, by zapytać; rozstrzyga sędzia
                 )
             ):
@@ -1058,18 +1404,25 @@ def wykonaj_tekst(
                 dopiski_w_sesji(domknij=False)
                 if tury_dopiskow > przed:
                     continue  # nowa odpowiedź: jeszcze raz warunki, potem ocena
+                mial = narzedzia.bezposrednie(zapis=zapis) if token else ()
                 werdykt = uczenie_koniec.ocen(
                     sedzia,
                     uczenie_koniec.wiadomosc(
-                        tekst + (udzial.dla_sedziego() if udzial is not None else ""),
+                        tekst
+                        + (udzial.dla_sedziego() if udzial is not None else "")
+                        + (plan_zadania.dla_sedziego(praca.plan) if praca is not None else ""),
                         odpowiedz,
                         uzyte=praca.uzyte if praca is not None else (),
-                        narzedzia=narzedzia.bezposrednie(zapis=zapis) if token else (),
+                        narzedzia=mial,
                         szkice=len(praca.szkice) if praca is not None else 0,
-                        pliki=[x.name for x in praca.pliki] if praca is not None else (),
+                        pliki=wybor_plikow.opisane(praca.wybor) if praca is not None else (),
+                        zostaja=[x.name for x in wybor_plikow.zostaja(praca.pliki, praca.wybor)] if praca else (),
                         zalaczniki=pliki_rozmowy.podpisane(zalaczniki, praca.dawne if praca is not None else None),
                         historia=historia,
                         zmiany=list(sterowanie.dopiski) if sterowanie is not None else (),
+                        strony=slad_stron.dla_sedziego(praca) if praca is not None else (),
+                        odsylaja=inna_droga.tylko_odsylaja(praca, mial),
+                        w_tle=praca.programy_w_tle if praca is not None else (),
                     ),
                 )
                 if werdykt is None or not werdykt.dalej:
@@ -1085,23 +1438,36 @@ def wykonaj_tekst(
                     tury,
                     werdykt.brakuje,
                 )
-                p = przebieg(zadanie(uczenie_koniec.notatka(werdykt, odpowiedz), sesja))
+                przepusc()
+                if stop():
+                    break
+                czeka = slad_stron.czeka_na_logowanie(praca) if praca is not None else ""
+                najpierw = dalsza_droga.do_notatki(praca) if praca is not None else ""
+                notatka = uczenie_koniec.notatka(werdykt, odpowiedz, logowanie=czeka, najpierw=najpierw)
+                p = przebieg(zadanie(notatka, sesja))
                 sesja = p.sesja or sesja
-                if p.przerwany:
-                    brakuje = werdykt.brakuje
                 nowa = _polacz(p.teksty, dostawca)
                 odpowiedz = uczenie_koniec.calosc(odpowiedz, nowa)
-                if p.teksty and not nowa:  # Kamil sprawdził i nic nie zmienia: ta odpowiedź idzie do człowieka
+                bez_zmian = bool(p.teksty and not nowa)
+                ciagnij()
+                if p.przerwany:
+                    brakuje = werdykt.brakuje
+                if bez_zmian:  # Kamil sprawdził i nic nie zmienia: ta odpowiedź idzie do człowieka
                     break
             wyniki_pomocnikow()  # zlecił kolejne części w dalszym ciągu
             # Koniec pracy: dopisek z ostatniej chwili idzie jeszcze do tej samej sesji. Dopiero gdy nic nie czeka,
             # zlecenie przestaje przyjmować dopiski i kolejna wiadomość osoby jest już nowym zleceniem.
+            wybor_zalacznikow()
             if not p.przerwany:
                 dopiski_w_sesji(domknij=True)
+            wybor_zalacznikow()  # dopisek mógł przynieść nowy plik
             minuty = round((time.monotonic() - start) / 60)
             return odpowiedz, p if p.przerwany else None
 
-        with KOLEJKA.miejsce(acct.root.as_posix(), w_kolejce, _miejsca(ad), przerwij=stop):
+        miejsce_konta = KOLEJKA.miejsce(
+            acct.root.as_posix(), w_kolejce, _miejsca(ad), przerwij=stop, sterowanie=sterowanie
+        )
+        with miejsce_konta as ustap:
             if zaczynam is not None:
                 zaczynam()
             try:
@@ -1115,9 +1481,14 @@ def wykonaj_tekst(
     except Zatrzymane:
         return Wynik(ZATRZYMANE, dostawca)
     except Busy:
+        oddane = (juz := getattr(sterowanie, "juz_oddane", None)) is not None and juz()
         return Wynik(
-            f"Konto {nazwa} jest teraz zajęte zbyt długo, więc tego zlecenia nie zacząłem. Nic nie zostało zrobione. "
-            "Napisz je jeszcze raz za kilka minut.",
+            f"Konto {nazwa} jest teraz zajęte zbyt długo, więc "
+            + (
+                "dalszej części nie udało się dokończyć. To, co już jest w wątku, zostaje; o resztę napisz za kilka minut."
+                if oddane
+                else "tego zlecenia nie zacząłem. Nic nie zostało zrobione. Napisz je jeszcze raz za kilka minut."
+            ),
             dostawca,
             ok=False,
         )
@@ -1126,7 +1497,9 @@ def wykonaj_tekst(
             log.info("zlecenie na %s: narzędzia %s", dostawca, narzedzia.podsumowanie(praca.uzyte))
         if praca is not None and praca.pomocnicy is not None:
             praca.pomocnicy.zamknij()
-        ankiety = tuple(a.id for a in pytania.czekajace(praca.pytania)) if praca is not None else ()
+        if praca is not None:
+            widok.po_zleceniu(praca)
+        ankiety = _czekajace_karty(praca, sterowanie) if praca is not None else ()
         if ankiety and sesja:
             # Kamil czeka na odpowiedzi: katalog sesji zostaje, żeby po nich pracować dalej w tej samej sesji.
             w = pytania.Wznowienie(dostawca, sesja, cwd, konto_ai, g is not None and g.zewnetrzna, prowadzi)
@@ -1148,23 +1521,60 @@ def wykonaj_tekst(
     zrobione = tuple(praca.szkice) if praca is not None else ()
     if praca is not None:
         zrodla_wysylki.zapamietaj(praca)
-    gotowe = tuple(p for p in praca.pliki if p.is_file()) if praca is not None else ()
-    if praca is not None and praca.pliki:
-        log.info("zlecenie na %s: plików do wątku %d z %d", dostawca, len(gotowe), len(praca.pliki))
+    zatrzymana = sterowanie is not None and sterowanie.czy_zatrzymane
+    oddana = udzial is not None and udzial.oddanie is not None and not ankiety
+    if praca is not None:
+        if not (zapytany or zatrzymana or oddana or ankiety or przerwany is not None or praca.cisza):
+            # Nie dało się go zapytać (brak sesji, tura się urwała): lepszy zbędny plik niż brak raportu.
+            for x in wybor_plikow.nierozstrzygniete(praca.pliki, praca.wybor):
+                praca.wybor.wskaz(x, samo=True)
+        gotowe = praca.wybor.gotowe()
+        u_kamila = wybor_plikow.zostaja(praca.pliki, praca.wybor)
+        if gotowe or u_kamila:
+            log.info("zlecenie na %s: plików do wątku %d, zostaje u Kamila %d", dostawca, len(gotowe), len(u_kamila))
+        if not oddana:  # następny prowadzący jeszcze o nich zdecyduje
+            # W komunikatorze wskazane też: dopiero wysyłka zapisze, że doszły (`oddane`). Gdy się nie uda, Kamil
+            # nadal je ma. W oknie aplikacji pliki są w odpowiedzi od razu.
+            pliki_oddane.zostaly(praca, (*gotowe, *u_kamila) if praca.miejsce is not None else u_kamila)
+        if sterowanie is not None:
+            sterowanie.zostaja = u_kamila
     prosby = tuple(p.id for p in uwaga.czekajace(praca.prosby)) if praca is not None else ()
+    projekty = tuple(praca.projekty) if praca is not None else ()
+    pokazane = tuple(praca.panele) if praca is not None else ()
     zapamietane = tuple(dict.fromkeys(praca.zapamietane)) if praca is not None else ()
     if sterowanie is not None and sterowanie.czy_zatrzymane:
         return Wynik(ZATRZYMANE_SZKICE if zrobione else ZATRZYMANE, dostawca, szkice=zrobione, pliki=gotowe)
     if udzial is not None and udzial.oddanie is not None and praca is not None and not ankiety:
         # Także gdy sesja urwała się już po oddaniu: następny pracuje dalej z tym, co jest.
-        udzial.pochodzenie, udzial.folder, udzial.pliki = set(praca.pochodzenie), praca._wyniki, gotowe
-        return Wynik(odpowiedz, dostawca, szkice=zrobione, pliki=gotowe, prosby=prosby, pamiec=zapamietane)
-    if przerwany is not None and not ankiety:  # z pytaniami do osoby Kamil i tak czeka na jej odpowiedzi
+        udzial.pochodzenie, udzial.folder = set(praca.pochodzenie), praca._wyniki
+        udzial.pliki, udzial.wybrane = (*gotowe, *u_kamila), {x: praca.wybor.pliki[x] for x in gotowe}
+        return Wynik(
+            odpowiedz,
+            dostawca,
+            szkice=zrobione,
+            pliki=gotowe,
+            projekty=projekty,
+            pokazane=pokazane,
+            prosby=prosby,
+            pamiec=zapamietane,
+        )
+    # Karta pokazana w trakcie pracy nie znaczy, że reszta jest zrobiona: po przerwie (limit, czas) praca do niej wraca.
+    po_pracy = [i for i in ankiety if (a := pytania.ankieta(i)) is None or not a.w_toku]
+    if przerwany is not None and not po_pracy:  # z pytaniami na koniec pracy Kamil i tak czeka na odpowiedzi
         return _przerwana_praca(
             przerwany,
             odpowiedz,
             praca,
-            Wynik("", dostawca, ok=False, szkice=zrobione, pliki=gotowe, prosby=prosby),
+            Wynik(
+                "",
+                dostawca,
+                ok=False,
+                szkice=zrobione,
+                pliki=gotowe,
+                projekty=projekty,
+                pokazane=pokazane,
+                prosby=prosby,
+            ),
             u=u,
             konto=(ad, acct, konto_ai),
             brakuje=brakuje,
@@ -1184,11 +1594,16 @@ def wykonaj_tekst(
             sterowanie.cisza = praca.cisza  # nic nowego: osoba nie dostaje wiadomości (rutyny/przebieg.py)
             return Wynik("", dostawca)
     # Pytanie o stały sposób pracy: teraz albo dopiero wtedy, gdy na osobę nic już nie czeka.
-    o_sposob = uczenie_sposob.po_pracy(praca, odpowiedz, czeka=bool(ankiety or prosby))
+    o_sposob = uczenie_sposob.po_pracy(praca, odpowiedz, czeka=bool(ankiety or prosby or z_komputera))
     if not odpowiedz:
         if ankiety:
-            t = _do_osoby("Mam kilka pytań, zanim skończę.", praca)
-            return Wynik(t, dostawca, szkice=zrobione, pliki=gotowe, pytania=ankiety)
+            formularz_czeka = all((a := pytania.ankieta(i)) is not None and a.formularz for i in ankiety)
+            t = _do_osoby(
+                "Dokończę, gdy wypełnisz formularz." if formularz_czeka else "Mam kilka pytań, zanim skończę.", praca
+            )
+            return Wynik(
+                t, dostawca, szkice=zrobione, pliki=gotowe, projekty=projekty, pokazane=pokazane, pytania=ankiety
+            )
         if prosby:  # Kamil poprosił człowieka o pomoc i nic nie dopisał: karta „Wymaga uwagi” mówi resztę
             na_stronie = any(p.z_przegladarki for p in uwaga.czekajace(prosby))
             return Wynik(
@@ -1200,11 +1615,21 @@ def wykonaj_tekst(
                 ),
                 dostawca,
                 szkice=zrobione,
+                projekty=projekty,
+                pokazane=pokazane,
                 prosby=prosby,
             )
         if zrobione:  # szkic powstał, a model nic nie dopisał: karta i tak musi się pojawić
             t = _do_osoby("Przygotowałem szkic. Czeka na Twoje zatwierdzenie.", praca)
-            return Wynik(t, dostawca, szkice=zrobione, pliki=gotowe)
+            return Wynik(t, dostawca, szkice=zrobione, pliki=gotowe, projekty=projekty, pokazane=pokazane)
+        if projekty:
+            return Wynik(
+                _do_osoby("Gotowe, podgląd poniżej.", praca),
+                dostawca,
+                pliki=gotowe,
+                projekty=projekty,
+                pokazane=pokazane,
+            )
         if gotowe:
             return Wynik(_do_osoby("Gotowe, plik w załączniku.", praca), dostawca, pliki=gotowe)
         return Wynik(f"{nazwa} nie zwrócił odpowiedzi. Spróbuj jeszcze raz.", dostawca, ok=False)
@@ -1223,10 +1648,17 @@ def wykonaj_tekst(
         limit = obiecana_karta.LIMIT_S
         return _krotko(ad, acct, dostawca, u, konto_ai, system, tresc, baza, limit, obok=True)
 
-    if cofniete := zgoda_cofnij.po_odpowiedzi(praca, odpowiedz):
-        odpowiedz = f"{odpowiedz}\n\n{cofniete}"
-    if czeka_karta := karta_slowem.po_odpowiedzi(praca, odpowiedz, oceniajacy):
-        odpowiedz = f"{odpowiedz}\n\n{czeka_karta}"
+    if z_komputera is None:  # karty i zgody, o których mówi osoba przy laptopie, są na laptopie
+        if niezapisane := zgoda_start.po_odpowiedzi(praca, odpowiedz):
+            odpowiedz = f"{odpowiedz}\n\n{niezapisane}"
+        if cofniete := zgoda_cofnij.po_odpowiedzi(praca, odpowiedz):
+            odpowiedz = f"{odpowiedz}\n\n{cofniete}"
+        if o_zgodzie := zgoda_prawda.po_odpowiedzi(praca, odpowiedz):
+            odpowiedz = f"{odpowiedz}\n\n{o_zgodzie}"
+        if dawne := dawne_prosby.po_odpowiedzi(praca):
+            odpowiedz = f"{odpowiedz}\n\n{dawne}"
+        if czeka_karta := karta_slowem.po_odpowiedzi(praca, odpowiedz, oceniajacy):
+            odpowiedz = f"{odpowiedz}\n\n{czeka_karta}"
     if not zrobione and (dopisek_karty := uwaga_o_karcie(odpowiedz, praca, oceniajacy)):
         odpowiedz = f"{odpowiedz}\n\n{dopisek_karty}"
     # Po pracy liczy się obecne brzmienie: przegląd i pamięć nie mogą zapisać tego, co osoba już poprawiła.
@@ -1260,7 +1692,8 @@ def wykonaj_tekst(
         """Z tej rozmowy coś już jest w pamięci: każda następna wiadomość może mówić, żeby tego nie zapamiętywać."""
         return g is not None and z_karty is None and bool(pamiec_wyciaganie.swieze(g, zrodlo, f"{historia}\n{tekst}"))
 
-    if przegladac or wyciagac or sa_swieze():
+    # Uczy się Kamil, z którym osoba rozmawia, czyli ten na laptopie. Tu jest tylko zlecona praca.
+    if z_komputera is None and (przegladac or wyciagac or sa_swieze()):
         stan_na = max([poczatek, *(z.kiedy for z in zmiany)])  # kiedy padły ostatnie słowa, z których powstanie wiedza
         g = replace(g, zewnetrzna=False)  # nauka po zleceniu nic nie pisze do rozmowy
 
@@ -1281,6 +1714,7 @@ def wykonaj_tekst(
                     slowa=slowa,
                     miejsce=miejsce,
                     wczesniej="" if bez_lekcji else pamiec_wyciaganie.slowa_ludzi(historia),
+                    stan_na=stan_na,
                 )
             if wyciagac or sa_swieze():
                 _wyciagnij_po_zleceniu(
@@ -1310,6 +1744,8 @@ def wykonaj_tekst(
         dostawca,
         szkice=zrobione,
         pliki=gotowe,
+        projekty=projekty,
+        pokazane=pokazane,
         prosby=prosby,
         pytania=ankiety,
         pamiec=zapamietane,
@@ -1331,6 +1767,8 @@ class Kolejka:
         self._c = threading.Condition()
         self._kolejki: dict[str, deque[int]] = {}
         self._numer = 0
+        self._pilne: set[int] = set()  # czekające bilety próśb od człowieka (nie rutyn)
+        self._kto: dict[int, tuple[object, float]] = {}  # bilet z miejscem -> (sterowanie, od kiedy)
 
     def czeka(self, klucz: str) -> int:
         with self._c:
@@ -1343,8 +1781,10 @@ class Kolejka:
         w_kolejce: Callable[[int], None] | None = None,
         miejsca: int = 1,
         przerwij: Callable[[], bool] | None = None,
-    ) -> Iterator[None]:
+        sterowanie: object = None,
+    ) -> Iterator[Callable[[], None]]:
         n = max(1, miejsca)
+        pilne = getattr(sterowanie, "rutyna", None) is None
         with self._c:
             self._numer += 1
             bilet = self._numer
@@ -1366,14 +1806,60 @@ class Kolejka:
                     if zostalo <= 0:
                         raise Busy(klucz)
                     # Krótkie odcinki: „Zatrzymaj” zlecenia czekającego na konto działa od razu.
-                    self._c.wait(min(zostalo, 1.0) if przerwij is not None else zostalo)
-            yield
+                    if pilne:
+                        self._pilne.add(bilet)
+                        self._popros(q, n)
+                    self._c.wait(min(zostalo, 1.0) if przerwij is not None or pilne else zostalo)
+                self._nie_czeka(q, n, bilet)
+                self._kto[bilet] = (sterowanie, time.monotonic())
+
+            def ustap(przerwa: Callable[[], None] | None = None) -> None:
+                """Długie zlecenie między przebiegami: gdy inne czekają na to konto, staje na końcu i je przepuszcza.
+                `przerwa`: czeka też na miejsce w kolejce zleceń, a konto na ten czas zwalnia."""
+                nonlocal q
+                with self._c:
+                    if przerwa is None and len(q) <= n:
+                        return
+                    q.remove(bilet)
+                    self._c.notify_all()
+                if przerwa is not None:
+                    przerwa()
+                with self._c:
+                    q = self._kolejki.setdefault(klucz, q)  # gdy nikt inny nie czekał, kolejki konta już nie było
+                    q.append(bilet)
+                    self._c.notify_all()
+                    while bilet not in list(q)[:n] and not (przerwij is not None and przerwij()):
+                        self._c.wait(1.0)
+                    self._kto[bilet] = (sterowanie, time.monotonic())
+
+            yield ustap
         finally:
             with self._c:
-                q.remove(bilet)
+                if bilet in q:
+                    q.remove(bilet)
+                self._kto.pop(bilet, None)
+                self._nie_czeka(q, n, bilet)
                 if not q and self._kolejki.get(klucz) is q:
                     del self._kolejki[klucz]
                 self._c.notify_all()
+
+    def _popros(self, q: deque[int], n: int) -> None:
+        """Pod blokadą. Tyle prac ustępuje, ile próśb od człowieka czeka na to konto; najpierw najdłuższe."""
+        czeka = sum(b in self._pilne for b in list(q)[n:])
+        moga = [self._kto[b] for b in list(q)[:n] if b in self._kto and hasattr(self._kto[b][0], "popros_o_miejsce")]
+        brak = czeka - sum("konto" in s.prosby for s, _ in moga)
+        for s, _ in sorted((x for x in moga if "konto" not in x[0].prosby), key=lambda x: x[1])[: max(0, brak)]:
+            s.popros_o_miejsce("konto")
+
+    def _nie_czeka(self, q: deque[int], n: int, bilet: int) -> None:
+        """Pod blokadą. Prośba dostała miejsce albo zrezygnowała: gdy nie czeka już żadna, nikt nie musi ustępować."""
+        if bilet not in self._pilne:
+            return
+        self._pilne.discard(bilet)
+        if not any(b in self._pilne for b in q):
+            for b in list(q)[:n]:
+                if (odwolaj := getattr(self._kto.get(b, (None,))[0], "odwolaj_prosbe", None)) is not None:
+                    odwolaj("konto")
 
 
 class Zatrzymane(Exception):
@@ -1489,6 +1975,7 @@ def _przeglad(
     slowa: tuple[str, ...] = (),
     miejsce: Miejsce | None = None,
     wczesniej: str = "",
+    stan_na: datetime | None = None,
 ) -> None:
     """Krótki przebieg tańszym modelem z narzędziami pamięci; limit zmian procedur 25%. Błąd przeglądu nie szkodzi.
     `wczesniej`: wcześniejsze wiadomości ludzi w wątku, bo mogła tam paść prośba, żeby czegoś nie zapamiętywać.
@@ -1501,7 +1988,8 @@ def _przeglad(
         _przeglady[klucz] = ev
     adres = narzedzia.adres_mcp()
     token, praca = narzedzia.otworz(g, przeglad=True, slowa=slowa)
-    praca.uwaga, praca.watek_uwagi = uczenie.tresc_uwagi(tekst), miejsce
+    praca.uwaga, praca.watek_uwagi, praca.slowa_z = uczenie.tresc_uwagi(tekst), miejsce, stan_na
+    praca.start = stan_na or praca.start  # słowa są sprzed przeglądu: co człowiek odwołał później, to nie wraca
     cwd = Path(tempfile.mkdtemp(prefix="przeglad-", dir=baza))
     try:
         if adres is None:
@@ -1718,6 +2206,14 @@ def slowa_osoby(zl: Zlecenie, ile: int = 20) -> tuple[str, ...]:
 PROG_LIMITU = 95  # procent okna, od którego uznajemy je za wyczerpane
 
 
+def _czekajace_karty(praca: narzedzia.Praca, sterowanie: object | None) -> tuple[str, ...]:
+    """Pytania i formularze tej pracy bez odpowiedzi: pokazane w trakcie, także przed ponownym uruchomieniem, i te,
+    które wyjdą pod odpowiedzią."""
+    moje = pytania.czekajace([*praca.pytania, *praca.formularze])
+    dawne = pytania.karty_pracy(getattr(sterowanie, "id", None))
+    return tuple(dict.fromkeys(a.id for a in (*moje, *dawne)))
+
+
 def _przerwana_praca(
     p: Przebieg,
     odpowiedz: str,
@@ -1783,6 +2279,8 @@ def _z_zapasem(glowne: Wynik, zapas: Wynik) -> Wynik:
     zapas.tekst = "Używam konta zapasowego. " + zapas.tekst
     zapas.szkice = tuple(dict.fromkeys((*glowne.szkice, *zapas.szkice)))
     zapas.pliki = tuple(dict.fromkeys((*glowne.pliki, *zapas.pliki)))
+    zapas.projekty = tuple(dict.fromkeys((*glowne.projekty, *zapas.projekty)))
+    zapas.pokazane = tuple(dict.fromkeys((*glowne.pokazane, *zapas.pokazane)))
     zapas.prosby = tuple(dict.fromkeys((*glowne.prosby, *zapas.prosby)))
     return zapas
 
@@ -1804,11 +2302,27 @@ def _naprawa(w: Wynik) -> Przycisk | None:
     return naprawy.przycisk(cel) if cel else None
 
 
+def _z_projektami(w: Wynik, tekst: str, zl: Zlecenie, naprawa: Przycisk | None = None) -> tuple[str, Przycisk | None]:
+    """Pokazane strony i aplikacje w komunikatorze: przycisk otwiera ostatnią, o reszcie mówią linki w treści."""
+    if not w.projekty and not w.pokazane:
+        return pokaz.popraw_adresy(tekst), naprawa
+    from openkamil import kolejka
+
+    en = kolejka.zleca_po_angielsku(zl)
+    przycisk = (
+        naprawa or pokaz.przycisk(w.projekty, en, bool(zl and zl.prywatna)) or panele_rozmowa.przycisk(w.pokazane, en)
+    )
+    if not w.projekty:
+        return pokaz.popraw_adresy(tekst), przycisk
+    return pokaz.z_linkami(tekst, w.projekty, en=en, pomin=przycisk), przycisk
+
+
 def _co_jest(w: Wynik, zl: Zlecenie) -> str | Odpowiedz:
     """To, co przerwana praca naprawdę dała. Pusty tekst: rdzeń rozmowy nic nie pisze, opis daje kolejka."""
     czesc = w.przerwanie.czesc_dla_czlowieka() if w.przerwanie is not None else ""
-    if w.szkice or w.pliki or w.prosby:
-        return Odpowiedz(czesc, szkice=w.szkice, pliki=w.pliki, prosby=w.prosby, nadawca=w.nadawca)
+    czesc, przycisk = _z_projektami(w, czesc, zl)
+    if w.szkice or w.pliki or w.prosby or przycisk:
+        return Odpowiedz(czesc, przycisk, szkice=w.szkice, pliki=w.pliki, prosby=w.prosby, nadawca=w.nadawca)
     return _podpisana(w, czesc, zl) if czesc and w.nadawca else czesc
 
 
@@ -1891,6 +2405,13 @@ def wykonawca(
                 return bramka.odmowa_konta(zl, nazwa) if bramka else odpowiedz_tylko_wlasciciel(nazwa)
             preferencje, _ = na
 
+        if zl.sterowanie is not None:
+            zl.sterowanie.napisano = zl.przyjeto
+            from openkamil import oddaj
+
+            wczesniej = oddaj.do_kamila(zl.miejsce, zl.zlecajacy, zl.historia[:-1])
+            zl.sterowanie.poprzednia = samo_tak.z_watku(wczesniej, zl.zlecajacy)
+
         def proba(wybor, nota: str = ""):
             return wykonaj_tekst(
                 f"{tekst}\n\n[OpenKamil: {nota}]" if nota else tekst,
@@ -1913,6 +2434,7 @@ def wykonawca(
                 tlo=tlo_dla_modelu(zl),
                 z_linkami=z_linkami(zl),
                 w_tle=zl.w_tle,
+                gotowe=zl.gotowe,
                 zlecenie=zl.ciag,
                 po_rutynie=zrodla_wysylki.zadanie_ciagu(zl),
                 **(wybor.argumenty() if wybor else {}),
@@ -1945,11 +2467,11 @@ def wykonawca(
         if zl.sterowanie is not None and hasattr(zl.sterowanie, "wynik"):
             zl.sterowanie.wynik(w.ok, None if w.ok else w.tekst)  # rutyny: porażka liczy się do alarmu
         nadawca = w.nadawca if p is None else None  # opis przerwanej pracy to słowa programu
-        naprawa = _naprawa(w)
-        if w.szkice or w.pliki or w.prosby or w.pytania or naprawa:
+        tekst_, przycisk = _z_projektami(w, w.tekst, zl, _naprawa(w))
+        if w.szkice or w.pliki or w.prosby or w.pytania or przycisk:
             return Odpowiedz(
-                w.tekst,
-                naprawa,
+                tekst_,
+                przycisk,
                 szkice=w.szkice,
                 pliki=w.pliki,
                 prosby=w.prosby,

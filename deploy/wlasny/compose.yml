@@ -1,0 +1,69 @@
+# OpenKamil przez Docker Compose (Unraid, Synology, Proxmox i każdy homelab z Compose 2.20 lub nowszym).
+#
+#   docker compose up -d                          uruchom (obok tego pliku ma leżeć seccomp.json)
+#   docker compose exec kamil openkamil polacz    kod QR i link do połączenia
+#   docker compose pull && docker compose up -d   aktualizacja (bez samodzielnego powrotu do poprzedniej wersji)
+#
+# Kamil sam łączy się na zewnątrz: nie trzeba otwierać portów. Prąd, internet i kopie zapasowe są po Twojej stronie.
+# Kopia to oba wolumeny: `dane` i `klucz`. Trzymaj je osobno: klucz otwiera hasła zapisane w danych.
+#
+# Na Ubuntu 24.04 i nowszych użyj instalatora (curl -fsSL https://openkamil.com/serwer.sh | bash): Ubuntu pozwala Kamilowi
+# uruchamiać programy i otwierać strony tylko z profilem AppArmor, który tamten instalator wgrywa. Bez niego Kamil
+# rozmawia i pracuje na plikach, a w panelu mówi, że programów i stron tu nie uruchomi.
+name: openkamil
+
+x-zamkniecia: &zamkniecia
+  image: ghcr.io/jann5/openkamil-serwer:${OPENKAMIL_WERSJA:-latest}
+  read_only: true
+  cap_drop: [ALL]
+
+services:
+  # Tylko przy pierwszym starcie zakłada klucz do haseł, w osobnym wolumenie.
+  klucz:
+    <<: *zamkniecia
+    user: "0:0"
+    cap_add: [DAC_READ_SEARCH]
+    network_mode: none
+    security_opt: [no-new-privileges]
+    entrypoint: [python, -m, openkamil.serwer_wlasny.klucz_compose]
+    command: []
+    volumes: ["klucz:/run/openkamil", "dane:/dane"]
+    restart: "no"
+
+  kamil:
+    <<: *zamkniecia
+    depends_on:
+      klucz:
+        condition: service_completed_successfully
+    restart: unless-stopped
+    init: true
+    environment:
+      TZ: ${TZ:-Europe/Warsaw}
+      OPENKAMIL_JEZYK_TERMINALA: ${OPENKAMIL_JEZYK:-pl}
+      OPENKAMIL_KATALOG_DANYCH: /dane
+      OPENKAMIL_KATALOG_CLI: /dane/programy
+      OPENKAMIL_INSTALUJ_PROGRAMY: "true"
+      OPENKAMIL_KONTENER_DEDYKOWANY: "true"
+      OPENKAMIL_WLASNY_SERWER: "true"
+      OPENKAMIL_TRYB_DOSTAWCOW: client_runtime
+      OPENKAMIL_PLIK_KLUCZA_DANYCH: /run/openkamil/klucz-danych
+    volumes: ["dane:/dane", "klucz:/run/openkamil:ro"]
+    tmpfs: ["/tmp:rw,noexec,nosuid,nodev,size=512m"]
+    shm_size: 512m
+    mem_limit: ${OPENKAMIL_PAMIEC:-3g}
+    memswap_limit: ${OPENKAMIL_PAMIEC:-3g}
+    pids_limit: 2048
+    # Programy i strony Kamil zamyka we własnych piaskownicach. Do ich założenia potrzebuje tych trzech ustawień;
+    # uprawnień administratora nie dostaje żadnych (cap_drop: ALL).
+    security_opt:
+      - no-new-privileges
+      - seccomp=./seccomp.json
+      - systempaths=unconfined
+      - apparmor=unconfined
+    logging:
+      driver: json-file
+      options: { max-size: 10m, max-file: "3" }
+
+volumes:
+  dane:
+  klucz:

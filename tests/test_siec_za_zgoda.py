@@ -65,11 +65,11 @@ def test_karta_zgody_potem_polaczenie_i_cofniecie(monkeypatch):
         wynik, blad = _call(praca, "powloka_zezwol_adres", **{"adres": "http://LocalHost:3000/api", "po_co": "test"})
         assert not blad and "czeka na zgodę" in wynik, wynik
         sz = szkice.szkic(praca.szkice[-1])
-        assert "localhost:3000" in sz.tytul and "programu na tym komputerze" in sz.podglad
+        assert sz.tytul == "Połączyć się z programem na tym komputerze?" and "localhost:3000" in sz.podglad
         folder = komputer.katalog(GDZIE.zespol)
         assert komputer.adresy(folder) == []
         r = szkice.zatwierdz(sz.id, praca.zlecajacy)
-        assert r.ok and "localhost:3000" in r.tekst, r.tekst
+        assert r.ok and r.tekst.startswith("Zrobione. ") and "?." not in r.tekst, r.tekst
         assert komputer.adresy(folder) == ["localhost:3000"]
         assert not (folder / komputer.ZGODY_SIECI).exists()  # zgody poza folderem, do którego pisze program
         wynik, _ = _call(praca, "powloka_adresy", **{})
@@ -89,7 +89,7 @@ def test_adres_napisany_przez_osobe_ale_najpierw_chce_zobaczyc(monkeypatch):
     folder = komputer.katalog(GDZIE.zespol)
     try:
         assert narzedzia.POKAZ in narzedzia._po_nazwie("powloka_zezwol_adres").schemat()["properties"]
-        wynik, blad = _call(praca, "powloka_zezwol_adres", **dane, najpierw_pokaz=True)
+        wynik, blad = _call(praca, "powloka_zezwol_adres", **dane, najpierw_pokaz="najpierw pokaż mi zgodę")
         assert not blad and "czeka na zgodę" in wynik and komputer.adresy(folder) == []
         wynik, blad = _call(praca, "powloka_zezwol_adres", **dane)
         assert not blad and "bez karty" in wynik and komputer.adresy(folder) == ["localhost:3000"]

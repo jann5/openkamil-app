@@ -6,6 +6,64 @@ Historia wydań aplikacji OpenKamil, prostym językiem. Najnowsze wydanie jest n
 - **Wersja testowa** trafia najpierw do testów (przycisk „Aktualizuj” w aplikacji testowej). **Wersja publiczna** trafia do wszystkich.
 - Te same nowości aplikacja pokazuje po aktualizacji w oknie „Co nowego” (plik `desktop/nowosci.json`).
 
+## 28 grudnia 2026 · wydanie 1798393887 · Mac, wersja publiczna
+
+**Nowe**
+- Przygotowanie do spotkań: włącz je w Zaplanowanych, a Kamil przed spotkaniem z Kalendarza na Macu zbierze najważniejsze informacje.
+
+**Ulepszone**
+- Włączanie aplikacji jest dopracowane: ikona zawsze siada na swoim miejscu, a ciemny wygląd jest ciemny od pierwszej chwili.
+
+## 27 grudnia 2026 · wydanie 1798381537 · Mac, wersja publiczna
+
+**Ulepszone**
+- Nowe włączanie aplikacji: ikona Kamila wchodzi płynnie i siada na swoim miejscu.
+
+## 27 grudnia 2026 · wydanie 1798349341 · Mac, wersja publiczna
+
+**Nowe**
+- Masz Maca, który zawsze stoi włączony? W Ustawieniach, w części „Dane i prywatność”, włącz „Ten Mac pracuje całą dobę”: Mac nie zaśnie, a Kamil będzie gotowy także nocą. Na początku jest to wyłączone.
+
+**Ulepszone**
+- Ekrany pierwszego uruchomienia mają nowy wygląd, a „Profil” w Ustawieniach nazywa się teraz „Konto”.
+
+## 26 grudnia 2026 · wydanie 1798305112 · Mac, wersja publiczna
+
+**Ulepszone**
+- Rozmowa odświeża się od razu na telefonie i komputerze, a na telefonie widać na bieżąco, co Kamil robi.
+
+## 26 grudnia 2026 · wydanie 1798273087 · Mac, wersja publiczna
+
+**Nowe**
+- Panele: napisz „pokazuj mi co rano sprzedaż i zaległe faktury”, a dostaniesz liczby, wykresy i tabele, które odświeżają się same. Panel zapiszesz jako PDF albo obraz.
+- Gdy Kamil potrzebuje kilku informacji, daje jeden krótki formularz zamiast serii pytań: w aplikacji, w Slacku i na telefonie. Hasła wpisujesz tylko w oknie OpenKamil.
+- „Pokaż Kamilowi”: zrób coś raz w przeglądarce Kamila, a on zapamięta to jako umiejętność.
+- Kamil robi filmy z lektorem, buduje małe aplikacje i daje link, który otwierasz na swoim komputerze.
+- Kamil potrafi poczekać na mail, plik albo zmianę na stronie i wtedy sam wraca do zadania.
+- Szablony wiadomości: napisz „zapisz ten mail jako szablon”. Gdy zabraknie imienia albo kwoty, wiadomość nie wyjdzie. Zanim założysz regułę na pocztę, Kamil pokaże, których ostatnich maili by dotyczyła.
+- Program napisany przez Kamila może pobrać dane z podłączonej usługi, a klucza do niej nie widzi.
+
+**Ulepszone**
+- Po tej aktualizacji Mac raz jeszcze poprosi o zgodę na sterowanie i widok ekranu, jeśli Kamil z nich korzystał. Kliknij „Napraw teraz”. Przy następnych aktualizacjach zgoda powinna już zostać.
+- Kamil rzadziej pyta. Karta pojawia się przy tym, czego nie było w Twoim poleceniu, i mówi prosto, co się stanie, na przykład „Usunąć na stałe 40 plików z folderu Faktury?”.
+- Łączy i liczy dane z kilku plików Excel, CSV i PDF naraz. Zmianę wielu wierszy cofniesz jednym kliknięciem.
+- Jedno zadanie może mieć kilka godzin: „codziennie o 9 i o 15” albo „co 2 godziny od 8 do 16”.
+- Krótkie prośby nie czekają, aż skończy się długie zadanie. To, co trwa, widzisz na liście „Działa w tle” i możesz zatrzymać.
+- Pierwsze uruchomienie na Macu jest prostsze: jeden przycisk „Daj dostęp”. Ikony na pasku bocznym można ukryć i przestawić.
+
+**Naprawione**
+- Po ponownym uruchomieniu Kamil kończy przerwane zadanie i nie robi tego samego drugi raz.
+- Kamil odpowiada na właściwe pytanie, także gdy piszesz kilka wiadomości pod rząd.
+- Kamil wypełnia całe formularze na stronach, także daty i godziny. Gdy strona czegoś nie przyjmie, mówi o tym, zamiast pisać „gotowe”.
+- Plik wysłany do osoby w Slacku trafia do rozmowy z nią. Gdy nie dojdzie, zobaczysz przycisk „Wyślij plik jeszcze raz”.
+- Gdy Kamil robi kilka rzeczy naraz, jedno zadanie nie nadpisuje plików drugiego.
+- Zgoda „bez pytania” na jeden kanał, folder albo kalendarz działa tylko tam.
+
+## 23 grudnia 2026 · poprawka, wydanie 1798013162 · Mac, wersja publiczna
+
+**Naprawione**
+- Gdy odpowiesz Kamilowi „Nie, zawsze pytaj”, będzie pytać za każdym razem. Zgody zapisane wcześniej z takiej odpowiedzi już nie działają. Zajrzyj jednak do Ustawień, „Na co Kamil ma zgodę”, i cofnij to, na co się nie zgadzasz.
+
 ## 23 grudnia 2026 · wydanie 1797994212 · Mac, wersja publiczna
 
 **Ważne po aktualizacji**

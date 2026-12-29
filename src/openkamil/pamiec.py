@@ -26,14 +26,15 @@ import logging
 import re
 import unicodedata
 from collections.abc import Callable, Iterable
-from dataclasses import dataclass, field
-from datetime import UTC, datetime
+from dataclasses import dataclass, field, replace
+from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING
 
 from sqlalchemy import delete, false, func, or_, select
 from sqlalchemy.exc import DBAPIError
+from sqlalchemy.orm import object_session
 
-from openkamil import dla_zespolu, pamiec_tekst, zastrzezenie
+from openkamil import dla_zespolu, pamiec_o_pytaniu, pamiec_tekst, przypiete, zastrzezenie, znaczniki
 from openkamil.db import sesja
 from openkamil.db.modele import (
     DostepFaktu,
@@ -153,6 +154,7 @@ class Gdzie:
     `widzowie`: zamknięta rozmowa (kanał prywatny, rozmowa kilku osób): kto ją widzi. Wiedza „dla zespołu” z takiej
     rozmowy trafia tylko do tych osób (zakres „ograniczony”). None: kanał otwarty dla zespołu albo aplikacja.
     `zewnetrzna`: rozmowę czytają osoby spoza zespołu; wiedzy zespołu tu nie widać (kanaly/zewnetrzne.py).
+    `nieznane`: karta sprzed zapisywania tych pól, więc nie wiadomo, czy rozmowa była prywatna.
     """
 
     osoba: str = WLASCICIEL
@@ -161,6 +163,7 @@ class Gdzie:
     prywatna: bool = False
     widzowie: tuple[str, ...] | None = None
     zewnetrzna: bool = False
+    nieznane: bool = False
 
     def odbiorcy(self) -> frozenset[str] | None:
         """Kto przeczyta odpowiedź Kamila. None: cały kanał zespołu (nieznany krąg osób)."""
@@ -190,6 +193,7 @@ class Zrodlo:
     miejsce: str | None = None
     autor: str | None = None
     opis: str | None = None
+    kiedy: datetime | None = None  # kiedy padły te słowa; None: teraz
 
 
 @dataclass
@@ -394,23 +398,54 @@ class WidokFaktu:
     zastapil: tuple[int, ...] = ()  # numery faktów, które ten fakt właśnie zastąpił
     duplikat: bool = False  # zapis trafił na ten sam fakt: dopisano tylko źródło
     uwaga: str | None = None
+    przypiety: bool = False  # idzie do każdego zlecenia (przypiete.py)
     encje: tuple[str, ...] = field(default=())
+    czyj: str | None = None  # czyja to prośba, gdy ta praca jest dla tej samej osoby; inaczej None
+    powiedziano: datetime | None = None  # kiedy osoba ostatnio to powiedziała (ponowna prośba dopisuje źródło)
 
     def linia(self) -> str:
+        """Wpis dla modelu: numer, czyj jest i treść."""
         zakres = {"osoba": "osoba", "zespol": "zespół", "ograniczony": "zespół, ograniczony"}.get(self.zakres, "")
-        rodzaj = "" if self.rodzaj == "fakt" else f", {self.rodzaj}"
-        dopisek = ""
-        if self.rodzaj == "ustalenie":
-            czesci = [f"kto: {self.kto_obiecal}" if self.kto_obiecal else "", self._termin()]
-            czesci.append("zrobione" if self.zrobione else "otwarte")
-            dopisek = " (" + "; ".join(c for c in czesci if c) + ")"
-        return f"[{self.id}] ({zakres}{rodzaj}) {self.tekst}{dopisek}"
+        rodzaj = ("" if self.rodzaj == "fakt" else f", {self.rodzaj}") + (", przypięty" if self.przypiety else "")
+        return f"[{self.id}] ({zakres}{rodzaj}) {self.tresc()}{self.dopisek()}"
+
+    def pozniejsze_zgody(self) -> list:
+        return pamiec_o_pytaniu.pozniejsze_zgody(self.tekst, self.czyj, self.powiedziano)
+
+    def dopisek(self) -> str:
+        """Co o tym wpisie wiadomo teraz ze zgód osoby (pamiec_o_pytaniu.py)."""
+        return pamiec_o_pytaniu.dopisek(self.tekst, self.pozniejsze_zgody())
+
+    def tresc(self) -> str:
+        if self.rodzaj != "ustalenie":
+            return self.tekst
+        czesci = [f"kto: {self.kto_obiecal}" if self.kto_obiecal else "", self._termin()]
+        czesci.append("zrobione" if self.zrobione else "otwarte")
+        return f"{self.tekst} ({'; '.join(c for c in czesci if c)})"
 
     def _termin(self) -> str:
         return f"do {self.termin:%d.%m.%Y}" if self.termin else ""
 
 
-def _widok(f: Fakt, **dodatki) -> WidokFaktu:  # noqa: ANN003
+POPRAWKA = "poprawka"  # początek opisu źródła, które zostawia zmiana treści wpisu o pytaniu
+
+
+def _powiedziano(f: Fakt) -> datetime:
+    """Kiedy ostatnio padło to, co mówi wpis. Osobne zapytanie tylko dla wpisów o pytaniu przed działaniem."""
+    od, s = _utc(f.zmieniono), object_session(f)
+    if s is None or not pamiec_o_pytaniu.o_pytaniu(f.tekst):
+        return od
+    zrodla = s.execute(select(ZrodloFaktu.zapisano, ZrodloFaktu.opis).where(ZrodloFaktu.fakt == f.id)).all()
+    slowa = max((_utc(k) for k, _ in zrodla), default=None)
+    znana = any((opis or "").startswith(POPRAWKA) for _, opis in zrodla)  # poprawka sama mówi, kiedy padły jej słowa
+    if slowa is None or (not znana and od - _utc(f.utworzono) > timedelta(seconds=1)):  # wpis poprawiono później
+        return max(od, slowa or od)
+    return slowa  # przegląd po rozmowie zapisuje wpis później, niż padły słowa
+
+
+def _widok(f: Fakt, g: Gdzie | None = None, **dodatki) -> WidokFaktu:  # noqa: ANN003
+    """`g`: dla kogo jest ta praca. Prośba z wiedzy zespołu ustępuje tylko zgodzie tego, kto sam ją wypowiedział."""
+    czyj = f.klucz if f.zakres == "osoba" else g.osoba if g is not None and f.autor and f.autor == g.autor else None
     return WidokFaktu(
         f.id,
         f.zakres,
@@ -422,6 +457,8 @@ def _widok(f: Fakt, **dodatki) -> WidokFaktu:  # noqa: ANN003
         f.termin,
         bool(f.zrobione),
         f.stan or AKTUALNY,
+        czyj=czyj,
+        powiedziano=_powiedziano(f),
         **dodatki,
     )
 
@@ -442,7 +479,8 @@ def _wersja(s, f: Fakt, powod: str, autor: str | None) -> None:  # noqa: ANN001
     )
 
 
-def _dodaj_zrodlo(s, fakt: int, z: Zrodlo | None, g: Gdzie) -> None:  # noqa: ANN001
+def _dodaj_zrodlo(s, fakt: int, z: Zrodlo | None, g: Gdzie, kiedy: datetime | None = None) -> None:  # noqa: ANN001
+    """`kiedy`: kiedy padły te słowa, gdy zapis powstaje później."""
     z = z or Zrodlo()
     s.add(
         ZrodloFaktu(
@@ -451,7 +489,7 @@ def _dodaj_zrodlo(s, fakt: int, z: Zrodlo | None, g: Gdzie) -> None:  # noqa: AN
             miejsce=(z.miejsce or None) and z.miejsce[:200],
             autor=(z.autor or g.autor or None) and (z.autor or g.autor)[:160],
             opis=(z.opis or None) and z.opis[:300],
-            zapisano=_teraz(),
+            zapisano=kiedy or z.kiedy or _teraz(),
         )
     )
 
@@ -493,11 +531,11 @@ def zapisz_fakt(
         jest = s.scalars(select(Fakt).where(Fakt.zakres == zakres, Fakt.klucz == klucz, Fakt.stan == AKTUALNY)).all()
         for f in jest:
             if pamiec_tekst.duplikat(f.tekst, t) and (not temat or f.temat in (None, temat)):
-                _dodaj_zrodlo(s, f.id, zrodlo, g)
+                _dodaj_zrodlo(s, f.id, zrodlo, g, stan_na)
                 if temat and not f.temat:
                     f.temat = temat
                 nazwy = pamiec_encje.polacz_fakt(s, g, f, encje)
-                return _widok(f, duplikat=True, encje=nazwy)  # ten sam fakt drugi raz: bez duplikatu
+                return _widok(f, g, duplikat=True, encje=nazwy)  # ten sam fakt drugi raz: bez duplikatu
         if zakres == "osoba" and rodzaj in ("fakt", "ustalenie") and (f := _wie_zespol(s, g, t, temat)) is not None:
             return _widok(f, duplikat=True)  # bez dopisania źródła: cytat z rozmowy prywatnej zostaje u osoby
         stare = [f for f in jest if temat and f.temat == temat]
@@ -531,9 +569,9 @@ def zapisz_fakt(
         if zakres == "ograniczony":
             for osoba in {g.osoba, *(g.widzowie or ()), *(d.strip() for d in dostep if d and d.strip())}:
                 s.add(DostepFaktu(fakt=f.id, osoba=osoba[:160]))
-        _dodaj_zrodlo(s, f.id, zrodlo, g)
+        _dodaj_zrodlo(s, f.id, zrodlo, g, stan_na)
         nazwy = pamiec_encje.polacz_fakt(s, g, f, encje)
-        return _widok(f, zastapil=tuple(st.id for st in stare), encje=nazwy)
+        return _widok(f, g, zastapil=tuple(st.id for st in stare), encje=nazwy)
 
 
 def _wie_zespol(s, g: Gdzie, tekst: str, temat: str | None) -> Fakt | None:  # noqa: ANN001
@@ -562,8 +600,25 @@ _KTO_WIDZIAL = {
 }
 
 
-def zmien_fakt(g: Gdzie, id_: int, tekst: str, *, powod: str = "", limit: LimitPrzegladu | None = None) -> str:
-    """Nowa treść faktu; pusta treść zapomina fakt (do cofnięcia przez `cofnij_fakt`). Tylko fakt widoczny w tej pracy."""
+def _zrodlo_poprawki(s, f: Fakt, g: Gdzie, z: Zrodlo | None = None) -> None:  # noqa: ANN001
+    """Prośba „pytaj przed…” po zmianie treści liczy się od słów, z których jest zmiana (`Zrodlo.kiedy`), a nie od jej
+    zapisu: Kamil dopisuje wyjątek chwilę po zgodzie, o której ta sama wiadomość mówiła."""
+    if pamiec_o_pytaniu.o_pytaniu(f.tekst):
+        z = z or Zrodlo()
+        _dodaj_zrodlo(s, f.id, replace(z, opis=f"{POPRAWKA}: {z.opis}" if z.opis else POPRAWKA), g)
+
+
+def zmien_fakt(
+    g: Gdzie,
+    id_: int,
+    tekst: str,
+    *,
+    powod: str = "",
+    limit: LimitPrzegladu | None = None,
+    zrodlo: Zrodlo | None = None,
+) -> str:
+    """Nowa treść faktu; pusta treść zapomina fakt (do cofnięcia przez `cofnij_fakt`). Tylko fakt widoczny w tej pracy.
+    `zrodlo`: zlecenie, z którego jest poprawka; bez niego to zmiana ręczna, z tej chwili."""
     from openkamil import pamiec_encje
 
     with sesja() as s:
@@ -586,6 +641,7 @@ def zmien_fakt(g: Gdzie, id_: int, tekst: str, *, powod: str = "", limit: LimitP
         f.tekst = nowy
         f.zmieniono = _teraz()
         f.autor = g.autor or f.autor
+        _zrodlo_poprawki(s, f, g, zrodlo)
         pamiec_encje.polacz_fakt(s, g, f, ())
         return f"poprawiono fakt [{id_}]"
 
@@ -610,7 +666,7 @@ def popraw_fakt(
         encje = [f"{e.rodzaj}: {e.nazwa}" for e in s.scalars(q)]
         widza = set(s.scalars(select(DostepFaktu.osoba).where(DostepFaktu.fakt == id_)))
     if stary.zakres == "osoba":
-        return zmien_fakt(g, id_, tekst, powod=powod, limit=limit), None
+        return zmien_fakt(g, id_, tekst, powod=powod, limit=limit, zrodlo=zrodlo), None
     zakres, uwaga = zakres_zapisu(g, stary.zakres, slowa, o_firmie=dotyczy_firmy(stary.rodzaj, encje))
     wolno = zakres == stary.zakres
     if zakres == "ograniczony" and not g.prywatna:  # fakt widzą też osoby spoza tej zamkniętej rozmowy
@@ -619,7 +675,7 @@ def popraw_fakt(
         # Zapomnienie niczego nie zdradza i da się cofnąć, ale powód to zwykle cytat z rozmowy.
         return zmien_fakt(g, id_, "", powod=powod if wolno else "", limit=limit), None
     if wolno:
-        wynik = zmien_fakt(g, id_, tekst, powod=powod, limit=limit)
+        wynik = zmien_fakt(g, id_, tekst, powod=powod, limit=limit, zrodlo=zrodlo)
         if g.prywatna:
             _bez_osobistej_kopii(g, tekst)
             wynik += "; zmiana dotyczy wszystkich, którzy widzą ten fakt. Powiedz to osobie wprost"
@@ -725,6 +781,7 @@ def cofnij_fakt(g: Gdzie, id_: int, *, przy_innych: bool = False) -> str:
         f.zakres, f.klucz = w.zakres or f.zakres, w.klucz or f.klucz  # cofnięcie przeniesienia (osoba ↔ zespół)
         if f.stan == AKTUALNY:
             f.zastapiony_przez = None
+            _zrodlo_poprawki(s, f, g)
         return f"cofnięto ostatnią zmianę faktu [{id_}]" + (
             "" if przy_innych and not dla_czytajacych(g, [_widok(f)])[0] else f": {f.tekst}"
         )
@@ -788,7 +845,7 @@ def fakty_o_numerach(g: Gdzie, ids: Iterable[int]) -> list[WidokFaktu]:
         return []
     with sesja() as s:
         wiersze = s.scalars(select(Fakt).where(Fakt.id.in_(ids), Fakt.stan == AKTUALNY, _widoczne_fakty(g))).all()
-        po_id = {f.id: _widok(f) for f in wiersze}
+        po_id = {f.id: _widok(f, g) for f in wiersze}
     return [po_id[i] for i in ids if i in po_id]
 
 
@@ -852,6 +909,7 @@ def oznacz_zrobione(g: Gdzie, id_: int, zrobione: bool = True) -> str:
         return f"ustalenie [{id_}] {'zrobione' if zrobione else 'znów otwarte'}"
 
 
+@przypiete.zaznacz
 def fakty(g: Gdzie, *, rodzaj: str | None = None, stany: tuple[str, ...] = (AKTUALNY,)) -> list[WidokFaktu]:
     """Fakty widoczne w tej pracy, najnowsze pierwsze. Brak tabeli (stara baza, test bez migracji) to pusta pamięć."""
     try:
@@ -860,7 +918,7 @@ def fakty(g: Gdzie, *, rodzaj: str | None = None, stany: tuple[str, ...] = (AKTU
             if rodzaj:
                 q = q.where(Fakt.rodzaj == rodzaj)
             q = q.order_by(Fakt.zmieniono.desc(), Fakt.id.desc())
-            return [_widok(f) for f in s.scalars(q)]
+            return [_widok(f, g) for f in s.scalars(q)]
     except DBAPIError:
         log.warning("pamięć niedostępna (brak migracji?)")
         return []
@@ -930,6 +988,7 @@ class WidokProcedury:
     zmieniono: datetime | None = None
     pliki: dict[str, tuple[str, int]] = field(default_factory=dict)  # ścieżka: (sha256, rozmiar)
     gotowa: str = ""  # klucz umiejętności wbudowanej w OpenKamil (umiejetnosci.py); pusty: własna
+    wlaczona: bool = True  # wyłączona zostaje zapisana, ale Kamil z niej nie korzysta (umiejetnosci.przelacz_wlasna)
 
 
 def _wp(p: Procedura) -> WidokProcedury:
@@ -960,11 +1019,17 @@ def pliki_procedury(g: Gdzie, id_: int) -> dict[str, bytes]:
         return {sciezka: tresci[sha] for sciezka, (sha, _) in _wp(p).pliki.items() if sha in tresci}
 
 
+def slad_procedury(p: WidokProcedury) -> str:
+    return znaczniki.odcisk(p.zakres, p.klucz, p.nazwa)
+
+
 def procedury(g: Gdzie) -> list[WidokProcedury]:
     try:
         with sesja() as s:
             q = select(Procedura).where(_widoczne(Procedura, g)).order_by(Procedura.nazwa)
-            return [_wp(p) for p in s.scalars(q)]
+            bez = znaczniki.zaznaczone(s, znaczniki.WYLACZONA)
+            w = [_wp(p) for p in s.scalars(q)]
+            return [replace(p, wlaczona=False) if bez.get(p.id) == slad_procedury(p) else p for p in w]
     except DBAPIError:
         log.warning("procedury niedostępne (brak migracji?)")
         return []
@@ -1040,6 +1105,7 @@ def zapisz_procedure(
             p = Procedura(zakres=zakres, klucz=klucz, nazwa=nazwa, opis=opis, tresc=t, wersja=1, zmieniono=_teraz())
             s.add(p)
             s.flush()
+            znaczniki.zdejmij(s, znaczniki.WYLACZONA, p.id)  # numer mógł mieć usunięta o tej samej nazwie
             p.pliki = json.dumps(_zapisz_pliki(s, p.id, pliki or {}), ensure_ascii=False)
             return f"zapisano nową procedurę „{nazwa}”"
         bez = set(usun_pliki)

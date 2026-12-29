@@ -71,7 +71,7 @@ def _zdania():
     wybor = _podklasy()
     for p in sorted(KOD.rglob("*.py")):
         nazwa = p.relative_to(KOD).as_posix()
-        if nazwa in POZA or nazwa.startswith("ekran/"):
+        if nazwa in POZA or nazwa.startswith(("ekran/", "serwer_wlasny/")):  # serwer_wlasny: mówi na samej maszynie
             continue
         drzewo, rodzic = ast.parse(p.read_text()), {}
         for n in ast.walk(drzewo):

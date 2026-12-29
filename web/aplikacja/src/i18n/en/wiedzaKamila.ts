@@ -89,8 +89,15 @@ export const wiedzaKamila: Slownik['wiedzaKamila'] = {
     zapomnijCo: (tekst) => `Forget: ${tekst}`,
     zapomnij: 'Forget',
     zapomnial: 'Kamil forgot this entry.',
+    przypiety: 'pinned',
+    przypieto: 'Pinned. Kamil will read this in every task.',
+    odpieto: 'Unpinned. The entry stays in memory.',
     przywrocone: 'Restored.',
     przywroc: 'Restore',
+    oPytaniu: (co) =>
+      co === 'bez_pytania'
+        ? 'This entry does not give permission. Choose what Kamil may do without asking in Settings › What Kamil may do'
+        : 'You gave permission later, so Kamil no longer asks within its limits. See Settings › What Kamil may do',
     pokazZespolowi: 'Share with the team',
     widziZespol: 'Now the whole team sees this.',
     tylkoDlaMnie: 'Only for me',

@@ -5,17 +5,21 @@ o to samo co tydzień. Tani model czyta ostatnią prośbę i odpowiedź i podpow
 pola wpisu, a wysyła ją człowiek.
 
 Podpowiedź układa model, czasem z cudzego maila albo strony. Dlatego nie liczy się jako zgoda (`polecenia.zaproponuj`):
-wysłana bez zmian prowadzi do zwykłej karty. Adresy i linki przechodzą tylko wtedy, gdy człowiek sam je wcześniej napisał."""
+wysłana bez zmian prowadzi do zwykłej karty. Adresy i linki przechodzą tylko wtedy, gdy człowiek sam je wcześniej napisał.
+
+Zanim się pokaże, `krok_a_wynik` porównuje ją z tym, co człowiek naprawdę dostał: krok, który niczego nie dodaje, znika."""
 
 from __future__ import annotations
 
 import json
 import logging
 import re
-from collections.abc import Callable, Iterable
+from collections.abc import Callable
 
-from openkamil import polecenia
+from openkamil import krok_a_wynik, polecenia
 from openkamil.jezyk import W_JEZYKU_OSOBY, nie_ten_jezyk
+from openkamil.krok_a_wynik import Oddane
+from openkamil.projekty import dla_innych
 
 log = logging.getLogger(__name__)
 
@@ -24,6 +28,7 @@ MAX_ZNAKOW = 90
 MIN_SLOW = 2
 MAX_PROSBY = 2000
 MAX_ODPOWIEDZI = 5000
+MAX_PLIKOW = 4000  # znaków z oddanych plików razem
 LIMIT_S = 40
 
 PROMPT = """Człowiek zlecił coś pracownikowi AI o imieniu Kamil i dostał odpowiedź. Podpowiedz, o co może poprosić \
@@ -33,7 +38,7 @@ wysyłkę gotowego wyniku mailem albo na Slacku lub w Teamsach do wskazanej osob
 porze i przypomina.
 
 Zasady:
-- najwyżej 3 podpowiedzi, każda to gotowa wiadomość do Kamila, od 2 do 9 słów, w języku prośby człowieka, także gdy ta instrukcja \
+- najwyżej 3 podpowiedzi, każda to gotowa wiadomość do Kamila, od 2 do 9 słów i najlepiej do 40 znaków, w języku prośby człowieka, także gdy ta instrukcja \
 jest w innym;
 - każda wynika z tej odpowiedzi i daje konkretny wynik, a nie „powiedz mi więcej”;
 - każda daje inny wynik niż pozostałe. Ta sama zmiana powiedziana inaczej albo jej część to jedna podpowiedź, nie dwie;
@@ -67,14 +72,13 @@ def _proste(t: str) -> str:
     return " ".join(re.findall(r"\w+", t.casefold()))
 
 
-def wiadomosc(prosba: str, odpowiedz: str, pliki: Iterable[str] = ()) -> str:
+def wiadomosc(prosba: str, odpowiedz: str, oddane: Oddane | None = None) -> str:
     czesci = [f"PROŚBA CZŁOWIEKA\n{prosba.strip()[:MAX_PROSBY]}"]
-    odp = odpowiedz.strip()
-    if len(odp) > MAX_ODPOWIEDZI:  # początek mówi, co to jest, a koniec, co zostało albo o co Kamil pyta
-        odp = f"{odp[: MAX_ODPOWIEDZI * 2 // 3]}\n[…]\n{odp[-MAX_ODPOWIEDZI // 3 :]}"
-    czesci.append(f"ODPOWIEDŹ KAMILA\n{odp}")
-    if nazwy := [n for n in pliki if n.strip()]:
-        czesci.append("PLIKI, KTÓRE CZŁOWIEK DOSTAŁ\n" + "\n".join(nazwy[:10]))
+    czesci.append(f"ODPOWIEDŹ KAMILA\n{krok_a_wynik.skrot(odpowiedz, MAX_ODPOWIEDZI)}")
+    if oddane is not None and (opis := oddane.opis(MAX_PLIKOW)):
+        czesci.append(opis)
+    if fakt := dla_innych.do_podpowiedzi(odpowiedz):
+        czesci.append(fakt)
     return "\n\n".join(czesci)
 
 
@@ -132,18 +136,22 @@ def z_odpowiedzi(surowe: str, prosba: str, reszta: str = "") -> list[str]:
     return wynik[:ILE]
 
 
-def podpowiedz(model: Callable[[str, str], str], prosba: str, odpowiedz: str, pliki: Iterable[str] = ()) -> list[str]:
-    """Do trzech podpowiedzi. Błąd albo zajęte konto: pusta lista, bo odpowiedź jest gotowa i bez nich."""
+def podpowiedz(
+    model: Callable[[str, str], str], prosba: str, odpowiedz: str, oddane: Oddane | None = None
+) -> list[str]:
+    """Do trzech podpowiedzi, z których każda dodaje coś do `oddane` i odpowiedzi. Błąd albo zajęte konto: pusta lista, bo odpowiedź jest gotowa i bez nich."""
     if not odpowiedz.strip():
         return []
     try:
-        pliki = list(pliki)
-        pytanie, reszta = wiadomosc(prosba, odpowiedz, pliki), "\n".join([odpowiedz, *pliki])
+        oddane = oddane or Oddane()
+        pytanie, reszta = wiadomosc(prosba, odpowiedz, oddane), "\n".join([odpowiedz, *oddane.nazwy])
         surowe = model(PROMPT, pytanie)
         lista = z_odpowiedzi(surowe, prosba, reszta)
         m = _JEZYK.search(surowe or "")
         if nie_ten_jezyk("\n".join(lista), prosba, m and m[1]):
             lista = z_odpowiedzi(model(PROMPT, pytanie + W_JEZYKU_OSOBY), prosba, reszta)
+        lista = dla_innych.bez_rozsylania(lista, odpowiedz)
+        lista = krok_a_wynik.wnosza(model, lista, prosba, odpowiedz, oddane)
     except Exception as e:  # noqa: BLE001  (dodatek do gotowej odpowiedzi)
         log.info("co dalej: bez podpowiedzi (%s)", type(e).__name__)
         return []

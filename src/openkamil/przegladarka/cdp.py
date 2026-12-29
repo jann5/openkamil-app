@@ -13,6 +13,8 @@ from typing import Any
 
 from websockets.sync.client import connect
 
+MIEDZY_STRONAMI = "Not attached to an active page"
+
 
 class BladCDP(Exception):
     """Przeglądarka odpowiedziała błędem albo połączenie się urwało."""
@@ -70,6 +72,14 @@ class Polaczenie:
             self.urwane = True
             raise BladCDP(f"połączenie z przeglądarką się urwało: {e}") from e
 
+    def sluchaj(self) -> None:
+        """Zdarzenia aż do końca połączenia. Dla osobnego wątku: nikt inny nie może wtedy czekać tu na odpowiedź."""
+        try:
+            while True:
+                self._zdarzenie(json.loads(self._ws.recv()))
+        except Exception:  # noqa: BLE001 - zamknięte albo zerwane połączenie
+            self.urwane = True
+
     def nadaj(self, metoda: str, parametry: dict | None = None, sesja: str = "") -> int:
         """Wysyła polecenie i nie czeka na odpowiedź. Zwraca jego numer."""
         nr = next(self._numery)
@@ -79,7 +89,8 @@ class Polaczenie:
 
     def wyslij(self, metoda: str, parametry: dict | None = None, czas: float | None = None, sesja: str = "") -> dict:
         """`sesja`: karta podpięta do tego połączenia (Target.attachToTarget); bez niej polecenie idzie do jego celu."""
-        koniec = time.monotonic() + (czas or self._czas)
+        start = time.monotonic()
+        koniec = start + (czas or self._czas)
         try:
             nr = self.nadaj(metoda, parametry, sesja)
             while True:
@@ -93,6 +104,11 @@ class Polaczenie:
                         raise OkienkoStrony(okienko)
                     continue
                 if "error" in m:
+                    # Między starą a nową stroną: polecenie odrzucone, nic nie zrobiło, więc idzie jeszcze raz.
+                    if MIEDZY_STRONAMI in str(m["error"]) and time.monotonic() < min(start + 5, koniec - 0.5):
+                        time.sleep(0.05)
+                        nr = self.nadaj(metoda, parametry, sesja)
+                        continue
                     raise BladCDP(str(m["error"].get("message") or m["error"]))
                 return m.get("result") or {}
         except BladCDP:

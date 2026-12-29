@@ -4,6 +4,7 @@ Strony poczty są lokalne (127.0.0.1) i udają różne układy; żaden test nie 
 
 import json
 import threading
+import time
 from datetime import datetime, timedelta
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from types import SimpleNamespace
@@ -70,7 +71,8 @@ def okno(monkeypatch):
     monkeypatch.setattr(pns, "SWIEZE_S", 0.0)
     monkeypatch.setattr(pns, "CZAS_STRONY_S", 0.05)
     monkeypatch.setattr(pns, "CZAS_KARTY_S", 0.05)
-    monkeypatch.setattr(pns.time, "sleep", lambda _s: None)
+    # Bez przerw tylko ten plik: kolejka i czekanie w testach muszą oddawać czas innym wątkom.
+    monkeypatch.setattr(pns, "time", SimpleNamespace(monotonic=time.monotonic, sleep=lambda _s: None))
     return b
 
 
@@ -334,7 +336,7 @@ def strona(tmp_path, monkeypatch):
     b = Przegladarka(BINARKA, tmp_path / "profil", flagi)
     monkeypatch.setattr(npz, "okno", lambda *_a: b)
     monkeypatch.setattr(pns, "skrzynki", lambda: [("glowna", "127.0.0.1")])
-    monkeypatch.setattr(pns, "_adres", lambda _h: f"http://127.0.0.1:{serwer.server_port}/")
+    monkeypatch.setattr(pns, "_adres", lambda _id, _h: f"http://127.0.0.1:{serwer.server_port}/")
     monkeypatch.setattr(pns, "SWIEZE_S", 0.0)
     monkeypatch.setattr(pns, "CZAS_STRONY_S", 6.0)
     pns._ostatnie.clear()

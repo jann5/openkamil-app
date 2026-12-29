@@ -8,6 +8,7 @@ export const polaczenia: Slownik['polaczenia'] = {
     czesciowo: 'Partly working',
     nie: 'Not working',
     podlaczone: 'Connected',
+    wylaczone: 'Off',
   },
   poczta: {
     dziala: 'Kamil reads and sends email from this mailbox.',

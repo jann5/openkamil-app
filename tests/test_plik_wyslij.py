@@ -178,9 +178,22 @@ def test_arkusz_kamila_dostaje_wyniki_formul_a_cudzy_idzie_bez_zmian(praca, pobr
     pobrany = (pobrane / "wyciag.xlsx").read_bytes()
 
     wynik, blad = wyslij(praca, "wydatki.xlsx")
-    assert not blad and "D1 #DIV/0!" in wynik and "Do poprawy" in wynik
+    assert not blad and "D1 #DIV/0!" in wynik and "do poprawy" in wynik
     assert load_workbook(praca.pliki[0], data_only=True).active["C1"].value == 5
     assert not wyslij(praca, "wydatki.xlsx")[1] and len(praca.pliki) == 1  # drugi raz bez drugiej kopii
 
     wynik, blad = wyslij(praca, "wyciag.xlsx")
-    assert not blad and "Do poprawy" not in wynik and praca.pliki[1].read_bytes() == pobrany
+    assert not blad and "do poprawy" not in wynik and praca.pliki[1].read_bytes() == pobrany
+
+
+def test_plik_html_podpowiada_projekt(praca, pobrane, monkeypatch):
+    monkeypatch.setattr(narzedzia.komputer, "widoczne", lambda: True)
+    (pobrane / "Kalkulator.HTML").write_text("<!doctype html><button>Licz</button>")
+    (pobrane / "cennik.pdf").write_bytes(b"%PDF-1.4 cennik")
+    wynik, blad = wyslij(praca, "Kalkulator.HTML")
+    # Plik i tak idzie (ktoś mógł prosić o plik), a Kamil widzi lepszą drogę i jak cofnąć załącznik.
+    assert not blad and [f.name for f in praca.pliki] == ["Kalkulator.HTML"]
+    assert "projekt_uruchom" in wynik and "pliki=[]" in wynik
+
+    zwykly = narzedzia.Praca(OSOBA, kto="slack:T1:UOLA", miejsce=WATEK)
+    assert "projekt_uruchom" not in wyslij(zwykly, "cennik.pdf")[0]

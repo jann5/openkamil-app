@@ -6,6 +6,7 @@ Po polsku wystarcza samo słowo. Po angielsku „offer”, „quote”, „contr
 from __future__ import annotations
 
 import re
+from collections.abc import Collection
 
 from openkamil import dane_osob
 
@@ -118,6 +119,46 @@ def dane(tekst: str) -> frozenset[str]:
     t = str(tekst or "").replace("’", "'")
     pary = ((dane_osob.KONTO, _KONTO), (dane_osob.DOKUMENT, _DOKUMENT))
     return frozenset(k for k, r in pary if r.search(t))
+
+
+# Obietnica, za którą idą pieniądze albo formalna gwarancja. „Przyjadę ósmego” i „odeślę jutro” to zwykła treść.
+_GWARANCJA = _wzor(
+    r"\b(?:gwarant\w*|zobowiązuj\w*|(?:\w+letni\w*|\w+miesięczn\w*|lat[a]?|miesi[ęą]c\w*|nasz\w*|pełn\w*)\s+gwarancj\w*|"
+    r"gwarancj\w*\s+(?:na\s+)?(?:\d+|\w+\s+(?:lata?|miesi[ęą]c\w*)))\b",
+    r"\bwe(?:\s+(?:can|will|do|hereby|also|fully))*\s+(?:guarantee|undertake|pledge|warrant|commit\s+to|commit\s+ourselves)\b",
+    rf"\bi\s+(?:can\s+|will\s+)?(?:guarantee|commit\s+to)\b{_ZDANIE}{{0,60}}?\b(?:deliver\w*|refunds?|warranty|deadline)",
+    *_OBIETNICA_EN[2:5],
+)
+_ZAPLATA = _wzor(
+    r"\b(?:zap[łl]ac|op[łl]ac|dop[łl]ac|wyp[łl]ac|sp[łl]ac)(?:[ęe]|imy)\b",
+    r"\b(?:przelej(?:[ęe]|emy)|przelejemy)\b(?!\s+(?:wod|zup|kaw))",
+    r"\b(?:pokryj(?:[ęe]|emy)\s+(?:\w+\s+){0,2}koszt\w*|(?:zwr[óo]c(?:[ęe]|imy)|odda(?:m|my))\s+(?:\w+\s+){0,3}"
+    r"(?:pieni[ąa]d\w*|koszt\w*|kwot\w*|kaucj\w*|zaliczk\w*|wp[łl]at\w*|\d[\d\s.,]*(?:z[łl]|pln|eur|usd|€|\$)))",
+    r"\b(?:dam|damy|udziel(?:[ęe]|imy))\s+(?:\w+\s+){0,3}zni[żz]k\w*",
+    r"\b(?:i|we)(?:'ll|\s+(?:will|shall|agree\s+to|promise\s+to|can))\s+(?:\w+ly\s+)?(?:pay\b(?!\s+(?:attention|a\s+visit))|refund\b|"
+    r"reimburse\b|compensate\b|cover\s+(?:\w+\s+){0,2}(?:costs?|expenses?|fees?)\b|waive\b)",
+)
+
+
+def zobowiazanie(tekst: str, znane: Collection[str] = ()) -> bool:
+    """Czy ktoś zobowiązuje się tu do pieniędzy albo daje gwarancję. `znane`: klasy tej treści, także od modelu."""
+    t = str(tekst or "").replace("’", "'")
+    if _GWARANCJA.search(t) or _ZAPLATA.search(t):
+        return True
+    return "obietnica" in {*znane, *klasy(t)} and bool(KLASY["kwota"].search(t))
+
+
+_HASLO = re.compile(
+    r"(?<!\w)(?:has[łl][oa]|password|passwd|passcode|pin)(?!\w)[^\n:=]{0,40}(?:[:=]|\s(?:to|is)\s)\s*[„\"']?(?=\S*[\d!@#$%^&*])[^\s,]{4,}",
+    re.I,
+)
+
+
+def haslo(tekst: str) -> bool:
+    """Wartość hasła, PIN-u albo klucza w treści, a nie samo słowo: „hasło do panelu: Zima2026!”."""
+    from openkamil import formularz
+
+    return bool(_HASLO.search(str(tekst or ""))) or formularz.sekret(tekst)
 
 
 def klasy(tekst: str) -> frozenset[str]:

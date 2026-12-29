@@ -1,0 +1,580 @@
+/* Ekrany konta. Przyciski, pola i wybory są z styles.css (.ok-…), okna i listy w Ustawieniach z app.css (.ka-, .ks-, .kt-…). */
+
+/*
+ * Karta konta: węższa od reszty, bo ma jedno pole albo jedno pytanie. Odstępy między częściami daje sama karta (24 px),
+ * więc części nie mają własnych marginesów. `main` wygrywa z marginesami .ok-… ze styles.css.
+ */
+main .ok-setup.is-konto {
+  width: min(100% - 98px, 440px);
+  gap: 24px;
+}
+
+main .ok-setup.is-konto > * {
+  margin-top: 0;
+}
+
+main .ok-setup.is-konto > .ok-header + * {
+  margin-top: 8px;
+}
+
+main .ok-setup.is-konto h1 {
+  font-size: 36px;
+}
+
+/* Jeden przycisk na całą szerokość, dwa po połowie: brzegi zgadzają się z polem i tytułem. */
+.is-konto .ok-actions {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
+}
+
+.is-konto .ok-actions > * {
+  min-width: 0;
+  padding-inline: 12px;
+}
+
+/* Dopisek na końcu karty. */
+main .ok-setup.is-konto > .ok-sr-drobne {
+  border-top: 1px solid var(--line);
+  padding-top: 20px;
+}
+
+.kn-jezyk {
+  display: inline-flex;
+  gap: 2px;
+  border-radius: 8px;
+  padding: 3px;
+  background: var(--surface);
+}
+
+.kn-jezyk button {
+  min-height: 30px;
+  border: 0;
+  border-radius: 6px;
+  padding: 0 12px;
+  background: none;
+  color: var(--ink-3);
+  font-weight: 500;
+}
+
+.kn-jezyk button:hover {
+  color: var(--ink);
+}
+
+.kn-jezyk button[aria-pressed='true'] {
+  background: var(--bg);
+  box-shadow: 0 1px 2px rgb(12 16 48 / 0.12);
+  color: var(--ink);
+}
+
+.kn-wskazowka {
+  display: grid;
+  grid-template-columns: 40px minmax(0, 1fr);
+  align-items: start;
+  gap: 14px;
+  border-radius: 10px;
+  padding: 16px;
+  background: var(--surface);
+  color: var(--ink-2);
+  font-size: var(--text-md);
+  line-height: 1.45;
+}
+
+.kn-wskazowka > span {
+  height: 40px;
+  display: grid;
+  place-items: center;
+  border-radius: 8px;
+  background: var(--bg);
+  color: var(--accent);
+}
+
+.kn-wskazowka b {
+  display: block;
+  color: var(--ink);
+  font-weight: 600;
+}
+
+/* ---------- Kod z maila ---------- */
+
+/* Dwie czwórki jak w mailu: w czwórce kratki stykają się bokami, między czwórkami jest kreska. */
+.kn-kod {
+  position: relative;
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr)) 28px repeat(4, minmax(0, 1fr));
+}
+
+.kn-kod:not(.is-cyfry)::after {
+  content: '';
+  grid-area: 1 / 5;
+  place-self: center;
+  width: 10px;
+  height: 2px;
+  border-radius: 1px;
+  background: var(--ink-3);
+}
+
+.kn-kod span {
+  position: relative;
+  height: 60px;
+  display: grid;
+  place-items: center;
+  margin-left: -1px;
+  border: 1px solid var(--border-strong);
+  background: var(--bg);
+  color: var(--ink);
+  font-family: var(--font-mono);
+  font-size: 24px;
+}
+
+.kn-kod span:nth-of-type(4n + 1) {
+  margin-left: 0;
+  border-radius: 8px 0 0 8px;
+}
+
+.kn-kod span:nth-of-type(4n) {
+  border-radius: 0 8px 8px 0;
+}
+
+/* Przerwa po czterech znakach. */
+.kn-kod span:nth-of-type(5) {
+  grid-column: 6;
+}
+
+/* Cztery cyfry prośby wpisywane w oknie na komputerze. */
+.kn-kod.is-cyfry {
+  grid-template-columns: repeat(4, 60px);
+  margin-top: 20px;
+}
+
+.ka-dlg .kn-kod:not(.is-zly) span:not(.is-teraz) {
+  border-color: color-mix(in srgb, var(--k-text) 32%, transparent);
+}
+
+.kn-kod input {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  width: 100%;
+  border: 0;
+  padding: 0;
+  opacity: 0;
+  cursor: text;
+  font-size: 16px;
+}
+
+.kn-kod.is-zly span {
+  border-color: var(--zle, #a3262b);
+}
+
+.kn-kod input:focus ~ .is-teraz {
+  z-index: 1;
+  border-color: var(--accent);
+  box-shadow: inset 0 0 0 1px var(--accent), 0 0 0 3px color-mix(in srgb, var(--accent) 18%, transparent);
+}
+
+.kn-kod.is-zly input:focus ~ .is-teraz {
+  border-color: var(--zle, #a3262b);
+  box-shadow: inset 0 0 0 1px var(--zle, #a3262b), 0 0 0 3px color-mix(in srgb, var(--zle, #a3262b) 16%, transparent);
+}
+
+.kn-kod.is-off {
+  opacity: 0.5;
+}
+
+/* Te same cyfry na nowym urządzeniu: do przepisania, więc nie wyglądają jak pole. Pod nimi od razu, ile jeszcze działają. */
+.kn-prosba {
+  display: grid;
+  gap: 12px;
+  border-radius: 12px;
+  padding: 24px 16px 20px;
+  background: var(--surface);
+}
+
+.kn-prosba .ok-sr-czekam {
+  justify-content: center;
+  margin: 0;
+}
+
+.kn-prosba > .ok-sr-czekam:first-child {
+  justify-content: flex-start;
+  margin: -4px 4px 0;
+}
+
+.kn-kod.is-duze {
+  grid-template-columns: repeat(4, 64px);
+  justify-content: center;
+  margin: 0;
+}
+
+.kn-kod.is-duze span {
+  height: 64px;
+  margin: 0;
+  border: 0;
+  background: none;
+  color: var(--accent);
+  font-size: 56px;
+  line-height: 1;
+}
+
+.kn-pod-kodem {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 16px;
+  color: var(--ink-3);
+  font-size: var(--text-md);
+  line-height: 1.5;
+}
+
+.kn-pod-kodem p {
+  flex-basis: 100%;
+}
+
+.kn-licznik {
+  font-variant-numeric: tabular-nums;
+}
+
+/* ---------- Listy na karcie ---------- */
+
+.kn-kroki {
+  display: grid;
+  gap: 14px;
+  color: var(--ink-2);
+  font-size: var(--text-lg);
+  line-height: 1.5;
+  list-style: none;
+  counter-reset: krok;
+}
+
+.kn-kroki {
+  margin-bottom: 0;
+  padding: 0;
+}
+
+.kn-kroki li {
+  position: relative;
+  padding-left: 38px;
+  counter-increment: krok;
+}
+
+.kn-kroki li::before {
+  content: counter(krok);
+  position: absolute;
+  top: -1px;
+  left: 0;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-size: var(--text-sm);
+  font-weight: 600;
+  line-height: 24px;
+  text-align: center;
+}
+
+.kn-naglowek {
+  color: var(--ink-3);
+  font-size: var(--text-md);
+  font-weight: 560;
+}
+
+main .ok-setup.is-konto > .kn-naglowek + .ok-routes {
+  margin-top: -12px;
+}
+
+.kn-wlaczony {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+}
+
+.kn-wlaczony::before {
+  content: '';
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--ok);
+}
+
+/* Gdzie wpisać cyfry: urządzenie, a pod nim kiedy ostatnio działało. */
+.kn-lista {
+  display: grid;
+  gap: 16px;
+}
+
+.kn-lista li {
+  display: grid;
+  grid-template-columns: 40px minmax(0, 1fr);
+  align-items: center;
+  column-gap: 14px;
+}
+
+.kn-lista svg {
+  grid-row: 1 / 3;
+  padding: 11px;
+  border-radius: 8px;
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+.kn-lista b {
+  align-self: end;
+  font-size: var(--text-lg);
+  font-weight: 560;
+  line-height: 20px;
+  overflow-wrap: anywhere;
+}
+
+.kn-lista b:last-child {
+  grid-row: 1 / 3;
+  align-self: center;
+}
+
+.kn-lista small {
+  align-self: start;
+  color: var(--ink-3);
+  font-size: var(--text-sm);
+  line-height: 18px;
+}
+
+/* ---------- Okna i Ustawienia ---------- */
+
+.kn-qr {
+  position: relative;
+}
+
+.kn-qr.is-stary > [role='img'] {
+  opacity: 0.08;
+}
+
+.kn-qr-nowy {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  align-content: center;
+  justify-items: center;
+  gap: 12px;
+  color: #0d0d0d;
+  font-size: 14px;
+  line-height: 20px;
+}
+
+.kn-udalo {
+  margin-block: 24px 8px;
+  text-align: center;
+}
+
+.kn-udalo > svg {
+  color: var(--k-ok);
+}
+
+.kn-udalo b {
+  color: var(--k-text);
+  font-size: 16px;
+  font-weight: 600;
+}
+
+.kn-skutek {
+  color: var(--k-2);
+  font-size: 14px;
+  line-height: 20px;
+}
+
+.kn-kod + .kn-skutek,
+.kn-kod + .kn-pomylka + .kn-skutek {
+  margin-top: 12px;
+}
+
+.ks-dlg .kn-skutek + .kn-kod,
+.ks-dlg .kn-skutek + .ks-label {
+  margin-top: 20px;
+}
+
+.kn-kto {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 4px 0 12px;
+  border-radius: 12px;
+  padding: 12px;
+  background: var(--k-bubble);
+}
+
+.kn-kto b {
+  font-weight: 500;
+}
+
+.kn-pomylka {
+  margin-top: 10px;
+  color: var(--k-danger);
+  font-size: 14px;
+  line-height: 20px;
+}
+
+.kn-przyciski {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 20px;
+}
+
+.kn-uwaga {
+  margin: 16px 0 0;
+}
+
+.kn-pusto {
+  padding: 12px 0;
+  color: var(--k-3);
+}
+
+.kn-akcje {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.kn-zacheta {
+  display: grid;
+  justify-items: start;
+  gap: 8px;
+  margin-top: 20px;
+  border: 1px solid var(--k-line);
+  border-radius: 16px;
+  padding: 20px;
+}
+
+.kn-zacheta h2 {
+  font-size: 16px;
+  font-weight: 600;
+  line-height: 24px;
+}
+
+.kn-zacheta p {
+  color: var(--k-2);
+}
+
+.kn-zacheta .ka-pill {
+  margin-top: 8px;
+}
+
+.ok-form > .ok-sr-drobne .ok-link,
+.ok-setup > .ok-sr-drobne .ok-link {
+  color: inherit;
+}
+
+/* Zmiana konta, która czeka: karta nad każdą stroną aplikacji i na ekranach konta. */
+.kn-pasek {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px 16px;
+  margin: 4px 16px 8px;
+  border: 1px solid var(--k-line);
+  border-radius: 14px;
+  padding: 12px 16px;
+}
+
+.kn-pasek > div:first-child {
+  flex: 1 1 280px;
+  min-width: 0;
+}
+
+.kn-pasek h2 {
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 20px;
+  overflow-wrap: anywhere;
+}
+
+.kn-pasek p {
+  color: var(--k-2);
+  font-size: 13px;
+  line-height: 18px;
+}
+
+.kn-czeka {
+  display: grid;
+  justify-items: start;
+  gap: 6px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  padding: 16px;
+}
+
+.kn-czeka h2 {
+  font-size: 16px;
+  font-weight: 600;
+  line-height: 24px;
+}
+
+.kn-czeka p {
+  color: var(--ink-3);
+}
+
+@media (max-width: 620px) {
+  main .ok-setup.is-konto {
+    width: 100%;
+    gap: 20px;
+  }
+
+  main .ok-setup.is-konto h1 {
+    font-size: 32px;
+  }
+
+  /* Palec: jeden pod drugim, najważniejszy na górze. */
+  .is-konto .ok-actions {
+    display: flex;
+    flex-direction: column-reverse;
+    align-items: stretch;
+  }
+
+  /* „Twoje konto”: bez wyróżnionego przycisku zostaje zwykła kolejność, więc „Usuń konto” jest na dole. */
+  main .is-konto .ok-actions:not(:has(.ok-save)) {
+    flex-direction: column;
+  }
+
+  .is-konto .ok-actions > * {
+    flex: none;
+  }
+
+  .kn-kod {
+    grid-template-columns: repeat(4, minmax(0, 1fr)) 18px repeat(4, minmax(0, 1fr));
+  }
+
+  .kn-kod span {
+    height: 52px;
+    font-size: 21px;
+  }
+
+  .kn-kod.is-cyfry {
+    grid-template-columns: repeat(4, 60px);
+  }
+
+  .kn-kod.is-duze {
+    grid-template-columns: repeat(4, minmax(0, 64px));
+  }
+
+  .kn-pod-kodem .ok-link,
+  .kn-jezyk button {
+    min-height: 44px;
+  }
+
+  .kn-przyciski .ka-pill {
+    flex: 1;
+    height: 44px;
+  }
+
+  .kn-pasek .kn-akcje {
+    width: 100%;
+  }
+
+  .kn-pasek .ka-pill {
+    flex: 1;
+    height: 44px;
+  }
+}

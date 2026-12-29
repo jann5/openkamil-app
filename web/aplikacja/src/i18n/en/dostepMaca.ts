@@ -1,0 +1,30 @@
+import type { dostepMaca as pl } from '../pl/dostepMaca.ts';
+
+export const dostepMaca: typeof pl = {
+  tytul: 'Give Kamil access to your Mac',
+  intro: 'You turn on OpenKamil on two lists in your Mac’s Settings. We open them and show you what to do.',
+  wiersze: {
+    sterowanie: { nazwa: 'Control of this Mac', opis: 'Clicks and types in your apps' },
+    ekran: { nazwa: 'Screen view', opis: 'Sees the window he works in' },
+    pliki: { nazwa: 'Files and folders', opis: 'Desktop, Documents and Downloads' },
+    kalendarz: { nazwa: 'Calendar', opis: 'Checks dates and adds meetings' },
+    kontakty: { nazwa: 'Contacts', opis: 'Finds people’s addresses and numbers' },
+    mikrofon: { nazwa: 'Microphone', opis: 'You can talk instead of typing' },
+  },
+  daj: 'Give access',
+  trwa: 'Confirm on your Mac',
+  dokoncz: 'Finish',
+  pozniej: 'I’ll do it later',
+  wlacz: 'Turn on',
+  wUstawieniach: 'Turn on in Settings',
+  jest: 'Done',
+  wlaczone: 'On',
+  nieDziala: 'Not working?',
+  wszystkie: 'Turn on all',
+  nieznane: 'Could not check',
+  pyta: 'Your Mac asks about files, calendar, contacts and the microphone only when they are needed. Kamil still asks before sending, deleting or paying.',
+  przenies: 'Drag OpenKamil to the Applications folder, quit it (⌘Q) and open it from there. Otherwise your Mac will forget the permissions.',
+  blad: 'That did not work. Try again.',
+  strona: 'Mac access',
+  stronaOpis: 'What macOS lets Kamil do. Without control and screen view Kamil cannot work in your apps.',
+};

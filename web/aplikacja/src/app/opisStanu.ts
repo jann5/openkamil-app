@@ -29,7 +29,7 @@ export function uslugaSkrzynki(s: Pick<SkrzynkaPoczty, 'auth' | 'imap_host'>): '
 }
 
 /** Kilka kont w jednym wierszu: pokazujemy to, które najbardziej potrzebuje człowieka. */
-const WAGA: Znak[] = ['nie', 'dokoncz', 'czesciowo', 'sprawdzam', 'podlaczone', 'dziala'];
+const WAGA: Znak[] = ['nie', 'dokoncz', 'czesciowo', 'sprawdzam', 'podlaczone', 'dziala', 'wylaczone'];
 export function najgorszy(znaki: Znak[]): Znak | null {
   return WAGA.find((w) => znaki.includes(w)) ?? null;
 }

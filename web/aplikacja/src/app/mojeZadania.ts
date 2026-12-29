@@ -15,7 +15,7 @@ export const ILE_MOICH = 4;
 /** Do pola wpisu trafia sama treść, dopóki da się ją przeczytać i poprawić na miejscu. */
 const DO_POLA = 600;
 
-type Umiejetnosc = { nazwa: string; tresc: string; zakres: string; zmieniono: string; pliki: unknown[] };
+type Umiejetnosc = { nazwa: string; tresc: string; zakres: string; zmieniono: string; pliki: unknown[]; skrocona?: boolean };
 
 const jednaLinia = (s: string) => s.replace(/\s+/g, ' ').trim();
 
@@ -55,8 +55,9 @@ export function zajeta<U extends Umiejetnosc>(nazwa: string, zakres: string, wla
 /** Na ekran główny: ostatnio zapisane na początku. */
 export const naStart = <U extends Umiejetnosc>(wlasne: U[]): U[] => [...wlasne].sort((a, b) => b.zmieniono.localeCompare(a.zmieniono));
 
-/** Co wstawić do pola po kliknięciu: krótka prośba własnymi słowami, a spisane kroki, pliki i długi tekst po nazwie. */
+/** Co wstawić do pola po kliknięciu: krótka prośba własnymi słowami, a spisane kroki, pliki i długi tekst po nazwie.
+ * `skrocona`: serwer schował kod kanału, więc pełną treść niech Kamil przeczyta sam. */
 export function doPola(u: Umiejetnosc): string {
   const kroki = /^\s*(#|[-*•]\s|\d+[.)]\s)/m.test(u.tresc);
-  return u.pliki.length || kroki || u.tresc.length > DO_POLA ? T.pole.umiejetnosc.samo(u.nazwa) : u.tresc;
+  return u.skrocona || u.pliki.length || kroki || u.tresc.length > DO_POLA ? T.pole.umiejetnosc.samo(u.nazwa) : u.tresc;
 }

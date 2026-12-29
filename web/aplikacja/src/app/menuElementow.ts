@@ -16,7 +16,7 @@ const NA_MACU = typeof navigator !== 'undefined' && /Mac/.test(navigator.userAge
 /** Rodzaje, z których serwer umie zrobić PDF (src/openkamil/pdf_pliku.py). */
 export const daSieNaPdf = (nazwa: string): boolean => /\.(docx?|odt|rtf|xlsx?|xlsm|ods|pptx?)$/i.test(nazwa);
 
-export function menuPliku(p: { nazwa: string; zachowany?: boolean }, c: { otworz?: Czynnosc; pokaz?: Czynnosc; daj?: ((zdanie?: string) => void) | null; pdf?: Czynnosc; pobierz?: Czynnosc; zachowaj?: ((tak: boolean) => void) | null; usun?: Czynnosc }): ListaMenu {
+export function menuPliku(p: { nazwa: string; zachowany?: boolean }, c: { otworz?: Czynnosc; pokaz?: Czynnosc; daj?: ((zdanie?: string) => void) | null; pdf?: Czynnosc; pobierz?: Czynnosc; folder?: Czynnosc; zachowaj?: ((tak: boolean) => void) | null; usun?: Czynnosc }): ListaMenu {
   const { daj, zachowaj } = c;
   const t = M().plik;
   return [
@@ -30,6 +30,7 @@ export function menuPliku(p: { nazwa: string; zachowany?: boolean }, c: { otworz
     poz('dolacz', t.dolacz, daj && (() => daj())),
     poz('wyslij', t.wyslij, daj && (() => daj(t.wyslijTekst)), { opis: t.wyslijOpis }),
     poz('pobierz', M().pobierz, c.pobierz, { wiecej: true }),
+    poz('folder', T.pliki.foldery.menu, c.folder, { wiecej: true }),
     poz('zachowaj', p.zachowany ? t.nieZachowuj : t.zachowaj, zachowaj && (() => zachowaj(!p.zachowany)), { wiecej: true }),
     usuwanie('usun', M().usun, c.usun),
   ];
@@ -57,11 +58,12 @@ export function menuZadania(r: ZadanieDoMenu, c: { uruchom?: Czynnosc; przelacz?
   ];
 }
 
-export function menuFaktu(f: { aktualny: boolean; zakres: string; lekcja: boolean }, c: { popraw: Czynnosc; przenies: (gdzie: 'zespol' | 'osoba') => void; historia: Czynnosc; zapomnij: Czynnosc; przywroc: Czynnosc }): ListaMenu {
+export function menuFaktu(f: { aktualny: boolean; zakres: string; lekcja: boolean; przypiety?: boolean }, c: { popraw: Czynnosc; przypnij?: Czynnosc; przenies: (gdzie: 'zespol' | 'osoba') => void; historia: Czynnosc; zapomnij: Czynnosc; przywroc: Czynnosc }): ListaMenu {
   const t = M().fakt;
   const wspolny = f.zakres === 'zespol';
   return [
     poz('popraw', M().popraw, f.aktualny && c.popraw),
+    poz(f.przypiety ? 'odepnij' : 'przypnij', f.przypiety ? t.odepnij : t.przypnij, f.aktualny && c.przypnij, f.przypiety ? undefined : { opis: t.przypnijOpis }),
     poz('widzi', wspolny ? t.tylkoDlaMnie : t.zespolowi, f.aktualny && !f.lekcja && (() => c.przenies(wspolny ? 'osoba' : 'zespol')), { opis: wspolny ? t.widziZespol : t.widziszTy }),
     poz('historia', t.skad, c.historia),
     poz('przywroc', t.przywroc, !f.aktualny && c.przywroc),
@@ -69,13 +71,15 @@ export function menuFaktu(f: { aktualny: boolean; zakres: string; lekcja: boolea
   ];
 }
 
-export function menuUmiejetnosci(c: { uzyj: Czynnosc; popraw: Czynnosc; podglad: Czynnosc; wersje: Czynnosc; pobierz?: Czynnosc; usun: Czynnosc }): ListaMenu {
+export function menuUmiejetnosci(c: { uzyj?: Czynnosc; popraw: Czynnosc; podglad: Czynnosc; wersje: Czynnosc; pobierz?: Czynnosc; wlacz?: Czynnosc; wylacz?: Czynnosc; usun: Czynnosc }): ListaMenu {
   const t = M().umiejetnosc;
   return [
     poz('uzyj', t.uzyj, c.uzyj),
     poz('popraw', M().popraw, c.popraw),
     poz('otworz', t.podglad, c.podglad),
     poz('historia', t.wersje, c.wersje),
+    poz('wylacz', t.wylacz, c.wylacz),
+    poz('wlacz', t.wlacz, c.wlacz),
     poz('pobierz', M().pobierz, c.pobierz),
     usuwanie('usun', M().usun, c.usun),
   ];
@@ -98,10 +102,11 @@ export function menuWiersza(c: { popraw: Czynnosc; przypomnij: Czynnosc; dodaj: 
 }
 
 /** Konto AI, skrzynka, aplikacja albo komunikator. */
-export function menuPolaczenia(c: { otworz?: Czynnosc; sprawdz?: Czynnosc; ponownie?: Czynnosc; domyslne?: Czynnosc; domyslneOpis?: string; odlacz?: Czynnosc }): ListaMenu {
+export function menuPolaczenia(c: { otworz?: Czynnosc; polacz?: Czynnosc; sprawdz?: Czynnosc; ponownie?: Czynnosc; domyslne?: Czynnosc; domyslneOpis?: string; odlacz?: Czynnosc }): ListaMenu {
   const t = M().polaczenie;
   return [
     poz('otworz', M().otworz, c.otworz),
+    poz('polacz', t.polacz, c.polacz),
     poz('sprawdz', t.sprawdz, c.sprawdz),
     poz('ponownie', t.ponownie, c.ponownie),
     poz('domyslne', t.domyslne, c.domyslne, c.domyslneOpis ? { opis: c.domyslneOpis } : undefined),

@@ -232,11 +232,20 @@ def test_liczby_osobnych_wysylek_ida_prywatnie(zespol, monkeypatch, zalozenie, z
     assert zdanie in dm
 
 
-def test_zadanie_z_rozmowy_prywatnej_dalej_konczy_liczbami(zespol):  # noqa: F811
-    id_ = zaloz(slowa="codziennie wysyłaj raport do ola@firma.pl")
-    slowa = "wysyłaj raport do ola@firma.pl bez pytania"
-    zgodz(rozmowa(slowa), slowa, id_, komu=("ola@firma.pl",), dzialania=["poczta_wyslij"])
-    assert "jednym zdaniu liczby" in zakres.nota(id_)
+@pytest.mark.parametrize(
+    ("komu", "liczby"),
+    [(("ola@firma.pl",), False), (("ola@firma.pl", "jan@firma.pl"), True), (("firma.pl",), True)],
+    ids=["jeden", "dwoje", "cala-firma"],
+)
+def test_liczby_na_koncu_tylko_przy_wielu_odbiorcach(zespol, komu, liczby):  # noqa: F811
+    """Przy jednym adresie albo kanale „dziś zrobione: 1” nic nie mówi: wystarczy zdanie, gdzie to poszło."""
+    do = " i ".join(komu)
+    id_ = zaloz(slowa=f"codziennie wysyłaj raport do {do}")
+    slowa = f"wysyłaj raport do {do} bez pytania"
+    zgodz(rozmowa(slowa), slowa, id_, komu=komu, dzialania=["poczta_wyslij"])
+    nota = zakres.nota(id_)
+    assert ("jednym zdaniu liczby" in nota) is liczby
+    assert ("Wpis jest na #kanał" in nota) is not liczby
 
 
 # --- zdanie przy zakładaniu -------------------------------------------------------------------------------------------

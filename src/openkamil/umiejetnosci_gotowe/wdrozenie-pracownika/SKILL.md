@@ -9,7 +9,7 @@ metadata:
 
 Cel: nowa osoba pierwszego dnia ma wszystko, a firma nie przegapia obowiązku z terminem.
 
-1. Ustal: kto, stanowisko, rodzaj umowy, data rozpoczęcia, miejsce pracy (biuro, zdalnie, mieszanie), kto jest przełożonym. Brakujące dane zbierz jednym pytaniem, a plan zrób od razu z pustymi miejscami.
+1. Ustal: kto, stanowisko, rodzaj umowy, data rozpoczęcia, miejsce pracy (biuro, zdalnie, mieszanie), kto jest przełożonym. Brakujące dane zbierz raz, jednym formularzem (formularz_zadaj), a plan zrób od razu z pustymi miejscami.
 2. Obowiązki przy umowie o pracę wpisz osobno i sprawdź w urzędowym źródle, czy nic się nie zmieniło:
    - przed dopuszczeniem do pracy: umowa albo pisemne potwierdzenie jej warunków, orzeczenie lekarza medycyny pracy, szkolenie wstępne BHP
    - w 7 dni od rozpoczęcia: zgłoszenie do ZUS i informacja o warunkach zatrudnienia

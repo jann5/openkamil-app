@@ -4,6 +4,7 @@ from slack_bolt import App
 from slack_sdk import WebClient
 
 from openkamil.config import Ustawienia
+from openkamil.kanaly import slack_uprawnienia
 from openkamil.kanaly.slack import SlackKanal, zarejestruj
 from openkamil.rozmowa import Rozmowa
 from openkamil.rozmowa.obsluga import Uruchom, Wykonawca, wykonawca_tymczasowy
@@ -22,6 +23,7 @@ def utworz_bota(
     if client is None and not u.slack_wlaczony:
         return None
     client = client or WebClient(token=u.slack_bot_token.get_secret_value())
+    slack_uprawnienia.pilnuj(client)
     app = App(client=client, token_verification_enabled=False, **opcje_bolt)
     rozmowa = Rozmowa(SlackKanal(app.client), wykonawca, uruchom)
     zarejestruj(app, rozmowa)

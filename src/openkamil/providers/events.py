@@ -57,7 +57,10 @@ _AUTH = re.compile(
 _OVERLOADED = re.compile(
     r"overloaded|at capacity|high demand|(temporarily|service) unavailable|(internal )?server error|bad gateway|"
     r"gateway time-?out|stream (disconnected|closed)|error sending request|connection (reset|refused|error|closed)|"
-    r"network error|\b529\b|status:? 5\d\d",
+    r"network error|\b529\b|status:? 5\d\d|"
+    # Zerwany internet: program nie może się połączyć. To nie awaria, próbujemy coraz rzadziej przez kilka godzin.
+    r"(unable|failed|could not) to connect|could not connect|getaddrinfo|fetch failed|socket hang up|"
+    r"request timed out|\b(ENOTFOUND|ECONNRESET|ECONNREFUSED|ETIMEDOUT|EAI_AGAIN|ENETUNREACH|ENETDOWN|EHOSTUNREACH)\b",
     re.I,
 )
 

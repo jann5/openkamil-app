@@ -9,7 +9,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from openkamil import narzedzia, rutyny, szkice, zakres, zakres_karta, zgody
+from openkamil import narzedzia, rutyny, slad_pracy, szkice, zakres, zakres_karta, zgody
 from openkamil.db import sesja
 from openkamil.db.modele import ZlecenieWKolejce
 from openkamil.pamiec import Gdzie
@@ -204,6 +204,16 @@ def test_kazde_wbudowane_narzedzie_ma_zrodlo():
     assert len(wbudowane) > 150 and bez == []
 
 
+def test_plan_nie_wnosi_zrodla_a_po_przerwie_go_nie_gubi():
+    """Sam plan długiego zadania nie każe nic zatwierdzać. Ustalenia z planu przeżywają przerwę, więc wznowiona rutyna,
+    po której został tylko plan, liczy swoją treść jako z nieznanego źródła."""
+    p = praca(1)
+    assert pochodzenie.z_narzedzia(p, "plan_zadania", {"cel": "raport", "kroki": ["a"]}) == frozenset()
+    slad_pracy.zapisz_plan("proba|plan", {"cel": "raport", "kroki": [], "ustalenia": ["kwota z maila"]})
+    assert slad_pracy.odczytaj("proba|plan") is not None  # to on mówi wykonawcy, że praca jest wznowiona
+    assert pochodzenie.INNE in pochodzenie.na_starcie(p, wznowione=True, sam_czyta=False)
+
+
 def test_wlasne_zdanie_ma_kazde_prywatne_zrodlo():
     from openkamil.rutyny.zrodla_zgody import PRYWATNE
 
@@ -216,6 +226,10 @@ def test_wlasne_zdanie_ma_kazde_prywatne_zrodlo():
     [
         ("zbierz_odpowiedzi", set(), set()),
         ("zbieranie_zakoncz", set(), set()),
+        ("slack_kanal", set(), set()),
+        ("slack_kanal_pokaz", set(), set()),
+        ("zadanie_przydziel", set(), set()),
+        ("zadanie_stan", {"dane"}, {"dane"}),
         ("zastepstwo_przekaz", set(), set()),
         ("nowa_osoba_wyslij", set(), set()),
         ("nowa_osoba_sprawdz", {"rozmowa"}, {"rozmowa"}),
@@ -230,6 +244,11 @@ def test_zrodla_zbierania_i_zastepstw(nazwa, na_kanale, prywatnie):
     assert pochodzenie.z_narzedzia(p, nazwa, {}) == na_kanale
     p.gdzie = Gdzie("wlasciciel", prywatna=True)
     assert pochodzenie.z_narzedzia(p, nazwa, {}) == prywatnie
+
+
+def test_dane_innego_kanalu_licza_sie_jak_inna_rozmowa():
+    assert pochodzenie.z_narzedzia(praca(1), "slack_kanal_pokaz", {"kanal": "tutaj"}) == set()
+    assert pochodzenie.z_narzedzia(praca(1), "slack_kanal_pokaz", {"kanal": "#zarzad"}) == {"rozmowa:zarzad"}
 
 
 def test_odpowiedzi_ludzi_nazwane_przez_osobe():
@@ -528,7 +547,7 @@ def test_karta_po_angielsku(slack):  # noqa: F811
 def test_pokaz_najpierw_nie_ustala_nic_na_przyszlosc(slack):  # noqa: F811
     p = praca(zaloz(BEZ_POCZTY), BEZ_POCZTY)
     zrob(p, "poczta_szukaj")
-    napisz(p, **{narzedzia.POKAZ: True})
+    napisz(p, **{narzedzia.POKAZ: p.slowa[0]})
     assert "nie było o tym mowy" in karta(p).podglad and not karta(p).wybory
 
 

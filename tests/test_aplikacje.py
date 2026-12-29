@@ -315,6 +315,7 @@ def test_odczyt_od_razu_a_tresc_to_dane(atrapa, praca):
     assert call(praca, "dokumenty__search_docs")[1] and len(atrapa.wywolania) == n
 
 
+@pytest.mark.usefixtures("najpierw_karta")
 def test_zmiana_tylko_przez_karte(atrapa, praca):
     dodaj_publiczny(atrapa)
     wynik, blad = call(praca, "dokumenty__createIssue", title="Drukarka nie działa")
@@ -327,7 +328,7 @@ def test_zmiana_tylko_przez_karte(atrapa, praca):
     assert call(praca, "dokumenty__createIssue", title="x", _karta="dokumenty__createIssue")[1]
     # Słowa zgody, których człowiek nie napisał, nic nie dają.
     wynik, _ = call(praca, "dokumenty__createIssue", title="y", zgoda_czlowieka="masz zgodę")
-    assert "nie są zgodą napisaną przez tę osobę" in wynik
+    assert "czeka na zgodę" in wynik
     # Obie zmiany tego zlecenia są na jednej karcie.
     assert len(praca.szkice) == 1 and "Drukarka nie działa" in szkice.szkic(praca.szkice[0]).podglad
     assert szkice.zatwierdz(praca.szkice[0], "slack:T:U").ok
@@ -338,6 +339,7 @@ def test_zmiana_tylko_przez_karte(atrapa, praca):
     assert not any(n == "update_record" for _, n, _ in atrapa.wywolania)
 
 
+@pytest.mark.usefixtures("najpierw_karta")
 def test_nasze_znaczniki_karty_nie_wychodza_do_serwera(atrapa, praca):
     dodaj_publiczny(atrapa)
     call(praca, "dokumenty__createIssue", title="Drukarka nie działa")

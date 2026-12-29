@@ -19,7 +19,7 @@ import json
 import logging
 import re
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta
 from threading import Lock
 
@@ -29,12 +29,14 @@ from openkamil import siec
 from openkamil.db import sesja
 from openkamil.db.modele import Szkic
 from openkamil.jezyk_okna import (
+    Dwujezyczny,
     dwa,
     polacz,
     tytul_po_angielsku,
     w_wersji,
     wersja,
     wynik_po_angielsku,
+    wzor_po_angielsku,
     z_bledu,
     z_przekladem,
 )
@@ -54,7 +56,9 @@ MAX_WYNIK = 2000
 WYBOR = "_wybor"  # w argumentach: klucz przycisku klikniętego na karcie z wyborem (`Podglad.wybory`)
 WYCOFANE = "wycofane: "  # w `uwaga` odrzuconego: kartę zdjęło narzędzie, nie klik człowieka; po tym powód
 NA_SLOWA = "człowiek wycofał to w wiadomości"  # powód, za którym stoi decyzja człowieka
+_DRUGA = "druga"  # w `_NA_KARCIE`: pola karty w drugim języku, tylko te, które się różnią; brak: nie znamy ich
 _NA_KARCIE = "_na_karcie"  # „Komu” i „Gdzie” z podglądu, zapisane przy argumentach; do narzędzia nie wracają
+_KRAG = "_krag"  # w argumentach: kto czyta rozmowę, w której karta powstała (`krag`); do narzędzia nie wraca
 
 
 @dataclass(frozen=True)
@@ -75,6 +79,21 @@ class Podglad:
     # się tam, gdzie wyboru nie ma (mail, starsza aplikacja w telefonie). `odmowa`: napis zamiast „Odrzuć”.
     wybory: tuple[tuple[str, str], ...] = ()
     odmowa: str = ""
+    # Tekst wzięty z zapisanej karty: jest tylko w jej języku, więc cała nowa karta też zostaje w tym jednym.
+    jeden_jezyk: bool = False
+
+
+def w_obu(zbuduj: Callable[[bool], Podglad]) -> Podglad:
+    """Jeden podgląd z dwóch: po polsku (`zbuduj(False)`) i po angielsku (`zbuduj(True)`)."""
+    pl, en = zbuduj(False), zbuduj(True)
+
+    def razem(a, b):  # noqa: ANN001, ANN202 (napis, None albo przyciski)
+        if isinstance(a, tuple):
+            return tuple((k, z_przekladem(n, m)) for (k, n), (_, m) in zip(a, b, strict=True))
+        return z_przekladem(a, b) if a and isinstance(a, str) else a
+
+    pola = ("tytul", "tekst", "komu", "dokad", "calosc", "wybory", "odmowa")
+    return replace(pl, **{k: razem(getattr(pl, k), getattr(en, k)) for k in pola})
 
 
 @dataclass(frozen=True)
@@ -103,6 +122,8 @@ class WidokSzkicu:
     en: bool = False  # karta po angielsku: język osoby, która zlecała, ustalony przy tworzeniu szkicu
     dopisek: str = ""  # co program dopisał nad podglądem czekającej karty (zakres_karta.py); jest już w `podglad`
     wycofana: str = ""  # przy odrzuconym: dlaczego karta zniknęła bez kliknięcia (`wycofaj`)
+    druga: dict | None = None  # ta sama karta w drugim języku (`w_jezyku`); None: zapisana tylko w jednym
+    krag: dict | None = None  # kto czyta rozmowę, w której karta powstała (`krag`); None: stara karta, nie wiadomo
 
     @property
     def zdjal_program(self) -> bool:
@@ -116,7 +137,14 @@ class WidokSzkicu:
 
     @property
     def gdzie(self) -> Gdzie:
-        return Gdzie(self.osoba, self.zespol)
+        """Ta sama rozmowa, w której karta powstała, także po restarcie i długo po końcu zlecenia."""
+        return z_kregu(self.osoba, self.zespol, self.krag)
+
+    @property
+    def miejsce(self) -> Miejsce | None:
+        if not (self.kanal and self.rozmowa):
+            return None  # okno aplikacji
+        return Miejsce(self.kanal, (self.zespol or "").removeprefix(f"{self.kanal}:"), self.rozmowa, self.watek or "")
 
     @property
     def samo_dzialanie(self) -> str:
@@ -160,6 +188,30 @@ def _utc(d: datetime) -> datetime:
     return d if d.tzinfo else d.replace(tzinfo=UTC)  # SQLite oddaje daty bez strefy
 
 
+def krag(gdzie: Gdzie) -> dict | None:
+    """Kto czyta tę rozmowę, do zapisania przy karcie. Pusty: kanał otwarty dla zespołu. None: nie wiadomo."""
+    if gdzie.nieznane:
+        return None
+    k: dict = {"prywatna": True} if gdzie.prywatna else {}
+    if gdzie.widzowie is not None:
+        k["widzowie"] = list(gdzie.widzowie)
+    return k | ({"zewnetrzna": True} if gdzie.zewnetrzna else {})
+
+
+def z_kregu(osoba: str, zespol: str | None, k: dict | None) -> Gdzie:
+    """Rozmowa z zapisu. Bez zapisu nikt nie zgaduje, że była otwarta; w oknie aplikacji zawsze czyta jedna osoba."""
+    if k is None:
+        return Gdzie(osoba, zespol, nieznane=zespol is not None)
+    widzowie = k.get("widzowie")
+    return Gdzie(
+        osoba,
+        zespol,
+        prywatna=bool(k.get("prywatna")),
+        widzowie=tuple(widzowie) if widzowie is not None else None,
+        zewnetrzna=bool(k.get("zewnetrzna")),
+    )
+
+
 _PASEK = "_pasek"
 
 
@@ -167,6 +219,7 @@ def _widok(s: Szkic) -> WidokSzkicu:
     argumenty = json.loads(s.argumenty)
     na_karcie = argumenty.pop(_NA_KARCIE, None) or {}
     argumenty.pop(_PASEK, None)  # zapis paska z wątku: to nie argument działania
+    czytaja = argumenty.pop(_KRAG, None)
     dopisek = (na_karcie.get("dopisek") or "") if s.stan == CZEKA else ""
     wycofana = (s.uwaga or "").removeprefix(WYCOFANE) if (s.uwaga or "").startswith(WYCOFANE) else ""
     return WidokSzkicu(
@@ -194,6 +247,79 @@ def _widok(s: Szkic) -> WidokSzkicu:
         bool(na_karcie.get("en")),
         dopisek,
         wycofana,
+        na_karcie.get(_DRUGA),
+        czytaja,
+    )
+
+
+def _tytul(podglad: Podglad, en: bool) -> str:
+    t = podglad.tytul
+    return wersja(t, en) if isinstance(t, Dwujezyczny) or not en else tytul_po_angielsku(t)
+
+
+def _tekst(podglad: Podglad, en: bool) -> str:
+    """Podgląd w jednym języku, nie dłuższy niż karta."""
+    tekst = _bez_kierunku(podglad.tekst, en)
+    if len(tekst) <= MAX_PODGLAD:
+        return tekst
+    skrot = wersja(dwa("(…podgląd skrócony: {} z {} znaków)", MAX_PODGLAD, len(tekst)), en)
+    return f"{tekst[:MAX_PODGLAD].rstrip()}\n{skrot}"
+
+
+def _przycisk(nazwa: str, en: bool) -> str:
+    """Napis przycisku: cały po angielsku albo bez zmian, nigdy pół na pół."""
+    return wersja(nazwa, en) if isinstance(nazwa, Dwujezyczny) or not en else wzor_po_angielsku(nazwa)
+
+
+def _w_drugim(podglad: Podglad, argumenty: dict, en: bool) -> dict:
+    """Pola karty w języku `en`, które różnią się od zapisanych na niej."""
+    komu, dokad = podglad.komu, podglad.dokad
+    if isinstance(poz := argumenty.get("_pozycje"), list):  # seria: komu i gdzie mówi każda pozycja (zgoda.opis)
+        komu, dokad = (
+            polacz(*dict.fromkeys(v_ for x in poz if (v_ := x.get(k))), sep=", ") or v
+            for k, v in (("komu", komu), ("dokad", dokad))
+        )
+    pola = {
+        "tytul": (_tytul(podglad, not en), _tytul(podglad, en)),
+        "podglad": (_tekst(podglad, not en), _tekst(podglad, en)),
+        "komu": (wersja(komu, not en), wersja(komu, en)),
+        "dokad": (wersja(dokad, not en), wersja(dokad, en)),
+        "wybory": tuple([[k, _przycisk(n, e)] for k, n in podglad.wybory] for e in (not en, en)),
+        "odmowa": (_przycisk(podglad.odmowa, not en), _przycisk(podglad.odmowa, en)),
+    }
+    # Zwykłe napisy: zapis karty wybiera wersję każdego tekstu, który zna dwie, a ta ma zostać tą drugą.
+    return json.loads(json.dumps({k: nowe for k, (stare, nowe) in pola.items() if nowe != stare}))
+
+
+def _wynik_w(wynik: str, en: bool) -> str | None:
+    """Zapisany wynik narzędzia, które mówi tylko po polsku, w języku `en`. None: w tym języku go nie znamy."""
+    po_en = wynik_po_angielsku(wynik)
+    return None if po_en == wynik else po_en if en else wynik
+
+
+def w_jezyku(sz: WidokSzkicu, en: bool | None) -> WidokSzkicu:
+    """Cała karta w języku okna (`en`), a gdy nie znamy jej w tym języku, cała w swoim. Nigdy pół na pół."""
+    if en is None or en == sz.en or sz.druga is None:
+        return sz
+    wynik = sz.druga.get("wynik")
+    if wynik is None and sz.wynik:
+        wynik = _wynik_w(sz.wynik, en) if sz.stan == WYKONANY else None
+        if wynik is None:
+            return sz
+    d = sz.druga
+    tekst, dopisek = d.get("podglad", sz.samo_dzialanie), d.get("dopisek", sz.dopisek) if sz.dopisek else ""
+    return replace(
+        sz,
+        en=en,
+        tytul=d.get("tytul", sz.tytul),
+        podglad=f"{dopisek}\n\n{tekst}" if dopisek else tekst,
+        dopisek=dopisek,
+        komu=d.get("komu", sz.komu),
+        dokad=d.get("dokad", sz.dokad),
+        wybory=tuple((k, n) for k, n in d.get("wybory", sz.wybory)),
+        odmowa=d.get("odmowa", sz.odmowa),
+        wynik=wynik,
+        druga=None,
     )
 
 
@@ -208,15 +334,15 @@ def zapisz(
     en: bool = False,
 ) -> WidokSzkicu:
     """Nowy szkic w stanie "czeka". Woła go serwer narzędzi, nie warstwa rozmowy. `en`: zlecający pisze po angielsku."""
-    tekst = _bez_kierunku(podglad.tekst, en)
-    if len(tekst) > MAX_PODGLAD:
-        skrot = wersja(dwa("(…podgląd skrócony: {} z {} znaków)", MAX_PODGLAD, len(tekst)), en)
-        tekst = f"{tekst[:MAX_PODGLAD].rstrip()}\n{skrot}"
     pola = ("komu", "dokad", "wybory", "odmowa")
     na_karcie = {k: v for k in pola if (v := getattr(podglad, k))} | ({"en": True} if en else {})
+    if not podglad.jeden_jezyk:
+        na_karcie[_DRUGA] = _w_drugim(podglad, argumenty, not en)
     if na_karcie:
         argumenty = {**argumenty, _NA_KARCIE: na_karcie}
     argumenty = w_wersji(argumenty, en)
+    if gdzie.zespol is not None and (k := krag(gdzie)) is not None:
+        argumenty[_KRAG] = k
     with sesja() as s:
         ile = len(s.scalars(select(Szkic.id).where(Szkic.kto == kto, Szkic.stan == CZEKA)).all())
         if ile >= MAX_CZEKAJACYCH:
@@ -231,8 +357,8 @@ def zapisz(
             autor=gdzie.autor,
             narzedzie=narzedzie,
             argumenty=json.dumps(argumenty, ensure_ascii=False),
-            tytul=(podglad.tytul or narzedzie).strip()[:200],
-            podglad=tekst,
+            tytul=(wersja(podglad.tytul, en) or narzedzie).strip()[:200],
+            podglad=_tekst(podglad, en),
             plik=podglad.plik,
             stan=CZEKA,
             kanal=miejsce.kanal if miejsce else None,
@@ -243,6 +369,12 @@ def zapisz(
         s.add(sz)
         s.flush()
         return _widok(sz)
+
+
+def przenies(id_: int, rozmowa: str) -> None:
+    """Ta sama rozmowa pod innym numerem: karta stoi w rozmowie, którą zadanie znało tylko po numerze osoby."""
+    with sesja() as s:
+        s.execute(update(Szkic).where(Szkic.id == id_).values(rozmowa=rozmowa))
 
 
 def szkic(id_: int) -> WidokSzkicu | None:
@@ -257,7 +389,8 @@ MAX_POPRZEDNICH = 200
 
 def zastap(stare: list[int], argumenty: dict, podglad: Podglad) -> WidokSzkicu | None:
     """Jedna karta zamiast kilku czekających: nowy szkic powstaje, a `stare` znikają w tej samej transakcji. None, gdy
-    którykolwiek jest już rozstrzygnięty (wtedy nic się nie zmienia)."""
+    którykolwiek jest już rozstrzygnięty (wtedy nic się nie zmienia). Jej treść pochodzi z zapisanych kart, więc jest
+    tylko w ich języku."""
     with sesja() as s:
         wzor = s.get(Szkic, stare[-1])
         ile = len(s.scalars(select(Szkic.id).where(Szkic.id.in_(stare), Szkic.stan == CZEKA)).all())
@@ -270,13 +403,15 @@ def zastap(stare: list[int], argumenty: dict, podglad: Podglad) -> WidokSzkicu |
         karty = [(i, w) for i in stare if (w := s.get(Szkic, i)) is not None]
         dawne = sorted({j for i, w in karty for j in (i, *json.loads(w.argumenty).get(POPRZEDNIE, ()))})
         argumenty = {**argumenty, POPRZEDNIE: dawne[-MAX_POPRZEDNICH:]}
+        if (k := json.loads(wzor.argumenty).get(_KRAG)) is not None:
+            argumenty[_KRAG] = k
         nowy = Szkic(
             **{
                 k: getattr(wzor, k)
                 for k in ("kto", "osoba", "zespol", "autor", "narzedzie", "kanal", "rozmowa", "watek")
             },
             argumenty=json.dumps(argumenty, ensure_ascii=False),
-            tytul=podglad.tytul.strip()[:200],
+            tytul=wersja(podglad.tytul, en).strip()[:200],
             podglad=_bez_kierunku(podglad.tekst, en)[:MAX_PODGLAD],
             plik=podglad.plik,
             stan=CZEKA,
@@ -331,7 +466,19 @@ def na_karcie(id_: int, pola: dict) -> None:
         if sz is not None and sz.stan == CZEKA:
             a = json.loads(sz.argumenty)
             stare = a.get(_NA_KARCIE) or {}
-            a[_NA_KARCIE] = {**stare, **w_wersji(pola, bool(stare.get("en")))}
+            en = bool(stare.get("en"))
+            a[_NA_KARCIE] = {**stare, **w_wersji(pola, en)}
+            if (druga := stare.get(_DRUGA)) is not None:
+                a[_NA_KARCIE][_DRUGA] = {**druga, **w_wersji(pola, not en)}
+            sz.argumenty = json.dumps(a, ensure_ascii=False)
+
+
+def _drugi_wynik(id_: int, wynik: str) -> None:
+    with _uzupelnianie, sesja() as s:
+        sz = s.get(Szkic, id_)
+        if sz is not None:
+            a = json.loads(sz.argumenty)
+            a[_NA_KARCIE][_DRUGA]["wynik"] = wynik
             sz.argumenty = json.dumps(a, ensure_ascii=False)
 
 
@@ -359,6 +506,25 @@ def czekajace(kto: str) -> list[WidokSzkicu]:
             .order_by(Szkic.id)
         )
         return [_widok(x) for x in s.scalars(q)]
+
+
+def ostatni_w_watku(kto: str, miejsce: Miejsce, od: datetime) -> WidokSzkicu | None:
+    """Najnowsza karta tej osoby w tym wątku, także już rozstrzygnięta: na nią odpowiada, gdy pisze „nie, zawsze pytaj”."""
+    with sesja() as s:
+        q = (
+            select(Szkic)
+            .where(
+                Szkic.kto == kto,
+                Szkic.kanal == miejsce.kanal,
+                Szkic.rozmowa == miejsce.rozmowa,
+                Szkic.watek == miejsce.watek,
+                Szkic.utworzono > od,
+            )
+            .order_by(Szkic.id.desc())
+            .limit(1)
+        )
+        x = s.scalars(q).first()
+        return _widok(x) if x is not None else None
 
 
 def czekajace_argumenty(narzedzie: str) -> list[dict]:
@@ -498,8 +664,23 @@ def pasek(id_: int) -> dict | None:
         return json.loads(sz.argumenty).get(_PASEK) if sz else None
 
 
+def _pliki_ze_strony(id_: int) -> None:
+    """Kopie plików, które czekały na stronie razem z kartą (przegladarka/dolaczone.py)."""
+    from openkamil.przegladarka import dolaczone
+
+    try:
+        sz = szkic(id_)
+        if sz is not None and sz.narzedzie == dolaczone.NARZEDZIE:
+            dolaczone.po_karcie(
+                _pojedyncze([sz.argumenty]), wykonana=sz.stan == WYKONANY, zamknieta=sz.stan in (ODRZUCONY, WYGASL)
+            )
+    except Exception:
+        log.exception("pliki ze strony po karcie %s", id_)
+
+
 def po_rozstrzygnieciu(id_: int) -> None:
     """Pasek nad rozstrzygniętą kartą mówi, co się stało."""
+    _pliki_ze_strony(id_)
     sluchacze = _czekaja.pop(id_, [])
     if not sluchacze:  # po restarcie aplikacji
         from openkamil.rozmowa.obsluga import odtworz_pasek  # tu: obsluga importuje ten moduł
@@ -574,16 +755,33 @@ def zatwierdz(
         uzupelnij(id_, {WYBOR: wybor if wybor in klucze else klucze[-1]})
         sz = szkic(id_) or sz
     # tu: one importują szkice
-    from openkamil import czego_brakuje, dwa_teksty, karta_zbiorcza, narzedzia, wysylka_pozniej, zakres_karta
+    from openkamil import (
+        czego_brakuje,
+        dwa_teksty,
+        karta_prosby,
+        karta_zbiorcza,
+        narzedzia,
+        wysylka_pozniej,
+        zakres_karta,
+    )
+
+    drugi = None  # wynik w drugim języku karty, gdy go znamy
+    inna = w_jezyku(sz, not sz.en)
+
+    def w_drugim(powod: Callable[[WidokSzkicu], str]) -> str | None:
+        return dwa_teksty.porazka(inna, powod(inna)) if inna is not sz else None
 
     pelny = None  # tekst dla modelu, gdy na karcie ma stać co innego
     niepewne = koniec = chwilowe = False
     try:
         wynik, stan = narzedzia.wykonaj_zatwierdzone(sz, wroc, stoi), WYKONANY
+        if isinstance(wynik, Dwujezyczny):
+            drugi = wersja(wynik, not sz.en)
         wynik = wersja(wynik, sz.en)
         pelny = (szkic(id_) or sz).argumenty.get(dwa_teksty.DLA_MODELU)  # część pozycji karty się nie udała
     except NieWiadomo as e:
-        wynik = dwa_teksty.porazka(sz, f"{dwa_teksty.niepewny(sz, e)} {dwa_teksty.co_dalej(sz, wroc)}")
+        powod = lambda k, e=e: f"{dwa_teksty.niepewny(k, e)} {dwa_teksty.co_dalej(k, wroc)}"  # noqa: E731
+        wynik, drugi = dwa_teksty.porazka(sz, powod(sz)), w_drugim(powod)
         stan, niepewne = BLAD, True
         pelny = e.dla_modelu or f"{e} {dwa_teksty.SPRAWDZ}"
     except BladPamieci as e:
@@ -591,20 +789,30 @@ def zatwierdz(
         # samo zlecenie w toku, więc powód czyta model.
         if wroc and (czeka := czego_brakuje.karta_czeka(e, _wlasciciel(sz))) is not None and _oddaj(id_):
             return Rozstrzygniecie(False, CZEKA, wersja(czeka, sz.en), szkic(id_), brak=True)
-        wynik, stan = dwa_teksty.porazka(sz, wersja(z_bledu(e), sz.en)), BLAD
+        zdanie = z_bledu(e)
+        wynik, stan = dwa_teksty.porazka(sz, wersja(zdanie, sz.en)), BLAD
+        if zdanie.en != str(zdanie):
+            drugi = w_drugim(lambda k: wersja(zdanie, k.en))
         pelny = f"Nie udało się: {e.dla_modelu}" if e.dla_modelu else None
         koniec, chwilowe = isinstance(e, karta_zbiorcza.WszystkieTakSamo), siec.chwilowe(e)
     except Exception as e:
         log.exception("szkic %s (%s)", sz.id, sz.narzedzie)
         if siec.bez_sieci(e):
             wynik, stan, chwilowe = dwa_teksty.porazka(sz, dwa_teksty.bez_sieci(sz)), BLAD, True
+            drugi = w_drugim(dwa_teksty.bez_sieci)
         else:
-            wynik = dwa_teksty.porazka(sz, f"{dwa_teksty.nieznany_blad(sz)} {dwa_teksty.co_dalej(sz, wroc)}")
+            powod = lambda k: f"{dwa_teksty.nieznany_blad(k)} {dwa_teksty.co_dalej(k, wroc)}"  # noqa: E731
+            wynik, drugi = dwa_teksty.porazka(sz, powod(sz)), w_drugim(powod)
             stan, pelny, niepewne = BLAD, narzedzia.blad_programu(e), True
     pelny = (pelny or wynik or "gotowe")[:MAX_WYNIK]
     wynik = dwa_teksty.bez_wskazowek(wynik or "gotowe", narzedzia.nazwy())[:MAX_WYNIK]
     wynik = wynik or ("gotowe" if stan == WYKONANY else "Nie udało się.")
-    if na_stale := zakres_karta.po_kliknieciu(sz):
+    if na_stale := polacz(zakres_karta.po_kliknieciu(sz), karta_prosby.po_kliknieciu(sz)):
+        if inna is not sz:
+            pierwsza = "" if wynik == "gotowe" else drugi or _wynik_w(wynik, inna.en)
+            na_stale_w = wersja(na_stale, inna.en)
+            drugi = None if pierwsza is None else f"{pierwsza[: MAX_WYNIK - len(na_stale_w) - 1]}\n{na_stale_w}".strip()
+        na_stale = wersja(na_stale, sz.en)
         miejsce = MAX_WYNIK - len(na_stale) - 1
         zrobione_ = "" if wynik == "gotowe" else (wynik_po_angielsku(wynik) if sz.en else wynik)[:miejsce]
         wynik = f"{zrobione_}\n{na_stale}".strip()
@@ -614,6 +822,9 @@ def zatwierdz(
         dopisek[karta_zbiorcza.NIEPEWNY] = True
     if dopisek:
         uzupelnij(id_, dopisek)
+    if drugi and sz.druga is not None:
+        drugi = dwa_teksty.bez_wskazowek(drugi, narzedzia.nazwy())[:MAX_WYNIK]
+        _drugi_wynik(id_, drugi)
     with sesja() as s:
         s.execute(
             update(Szkic)
@@ -625,6 +836,8 @@ def zatwierdz(
     sz = szkic(id_)
     tytul = z_przekladem(sz.tytul, tytul_po_angielsku(sz.tytul))
     glowa = polacz(dwa("Zrobione:"), " ", tytul, ". ") if stan == WYKONANY else polacz(tytul, ": ")
+    if sz.tytul.endswith("?"):  # tytuł jest pytaniem, na które człowiek właśnie odpowiedział
+        glowa = polacz(dwa("Zrobione."), " ") if stan == WYKONANY else polacz(tytul, " ")
     if wysylka_pozniej.ODLOZONE in sz.argumenty:  # zgoda jest, ale wyjdzie dopiero o porze
         glowa = polacz(karta_zbiorcza.tytul({"tytul": sz.tytul}, True), ". ")
     if sz.wybory and sz.odmowa and stan == WYKONANY:
@@ -698,4 +911,5 @@ def odrzuc(id_: int, kto: str, uwaga: str = "") -> Rozstrzygniecie:
         from openkamil import dwa_teksty
 
         return Rozstrzygniecie(True, ODRZUCONY, f"{klikniety(sz)}. {dwa_teksty.po_odmowie(sz)}", sz)
-    return Rozstrzygniecie(True, ODRZUCONY, f"Odrzucone: {sz.tytul}. Nic nie zostało zrobione.", sz)
+    co = "Odrzucone" if sz.tytul.endswith("?") else f"Odrzucone: {sz.tytul}"
+    return Rozstrzygniecie(True, ODRZUCONY, f"{co}. Nic nie zostało zrobione.", sz)
