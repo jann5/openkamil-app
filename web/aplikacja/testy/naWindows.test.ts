@@ -30,7 +30,7 @@ function zdania(w: unknown, droga = ''): [string, string][] {
 }
 const zMaca = /\bMac\b|\bMaca\b|\bMacu\b|macOS|Finder|⌘|\/Users\/|Ustawienia(ch)? systemow|System Settings|pasku menu|menu bar/;
 /** Tu nazwa Maca jest potrzebna: wybór wersji aplikacji, wybór komputera na własny serwer i zgody, które pokazuje tylko Mac. */
-const oWersjach = /^(start\.|kreator\.lokalnie\.|polaczKonto\.maca$|wlasnySerwer\.|dostepMaca\.|ustawienia\.nav\.pozycje\.dostep\.)/;
+const oWersjach = /^(start\.|serwer\.wybor\.komputerTylkoMac$|kreator\.lokalnie\.|polaczKonto\.maca$|wlasnySerwer\.|dostepMaca\.|ustawienia\.nav\.pozycje\.dostep\.)/;
 
 test('system okna rozpoznajemy po przeglądarce, a bez niej nic nie pęka', () => {
   assert.deepEqual([jestWindows(WINDOWS), jestMac(WINDOWS), maKlawiszCmd(WINDOWS)], [true, false, false]);

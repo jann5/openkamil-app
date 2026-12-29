@@ -80,7 +80,6 @@ function Okno({ tekst, onClose, onZapisane }: Parameters<typeof OknoZadania>[0])
         <header className="ka-dlg-head">
           <div>
             <h2 id={`${id}-t`}>{t.tytul}</h2>
-            <p>{t.opis}</p>
           </div>
           <button type="button" className="ka-ib" onClick={onClose} aria-label={T.wspolne.zamknij}>
             <X size={18} />

@@ -226,16 +226,16 @@ function PoleKiedy({ wartosc, onZmien, onZatwierdz, podpowiedzi = PODPOWIEDZI_KI
 
 /** W aplikacji na komputerze: wynik w aplikacji (zawsze działa), do Ciebie w komunikatorze (gdy połączony) albo mailem. */
 const GDZIE_NA_ZYWO = (chat: string, komunikator: boolean): { id: Gdzie; nazwa: string; opis?: string }[] => [
-  { id: 'aplikacja', nazwa: Z.wAplikacji, opis: Z.wAplikacjiOpisBezSlacka },
+  { id: 'aplikacja', nazwa: Z.wAplikacji },
   ...(komunikator ? [{ id: 'dm' as Gdzie, nazwa: Z.doMnie(chat), opis: Z.doMnieOpis }] : []),
-  { id: 'mail', nazwa: Z.mailemDoMnie, opis: Z.mailemDoMnieOpis },
+  { id: 'mail', nazwa: Z.mailemDoMnie },
 ];
 
 const GDZIE = (chat: string): { id: Gdzie; nazwa: string; opis?: string }[] => [
   { id: 'dm', nazwa: Z.doMnie(chat), opis: Z.doMnieOpis },
   { id: 'kanal', nazwa: Z.naKanal(chat), opis: Z.naKanalOpis },
-  { id: 'mail', nazwa: Z.mailemDoWybranych, opis: Z.mailemDoWybranychOpis },
-  { id: 'aplikacja', nazwa: Z.wAplikacji, opis: Z.wAplikacjiOpis },
+  { id: 'mail', nazwa: Z.mailemDoWybranych },
+  { id: 'aplikacja', nazwa: Z.wAplikacji },
 ];
 
 /** Dokąd trafi wynik, jako dalszy ciąg zdania „Kamil zrobi to sam i …”. */
@@ -672,7 +672,7 @@ function RutynaNaZywo({
             />
           </UstWiersz>
         ) : (
-          <UstWiersz nazwa={o ? Z.obserwuje.jakCzestoPole : Z.kiedyPole} opis={o ? Z.obserwuje.jakCzestoOpis : <ZdanieOPorze />}>
+          <UstWiersz nazwa={o ? Z.obserwuje.jakCzestoPole : Z.kiedyPole} opis={o ? undefined : <ZdanieOPorze />}>
             <PoleKiedy podpowiedzi={o ? Z.obserwuje.jakCzesto : undefined} wartosc={kiedy} onZmien={setKiedy} onZatwierdz={(v) => (v && v !== r.kiedy ? onZmien(r.id, { kiedy: poraDlaSerwera(v) }) : setKiedy(r.kiedy))} />
           </UstWiersz>
         )}
@@ -760,7 +760,7 @@ function Gotowe({
       </button>
     );
   return (
-    <UstGrupa tytul={Z.gotowe.tytul} opis={Z.gotowe.opis}>
+    <UstGrupa tytul={Z.gotowe.tytul}>
       <UstWiersz ikona={<SunHorizon size={18} />} nazwa={skrot.nazwa} opis={skrot.kiedyIDokad(komunikator ? chat : null)}>
         {przycisk(skrot.nazwa, jest(skrot.polecenie), () =>
           wlacz({ nazwa: skrot.nazwa, opis: skrot.polecenie, kiedy: poraDlaSerwera(KIEDY[2]), gdzie: komunikator ? 'dm' : 'aplikacja' }),

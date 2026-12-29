@@ -22,6 +22,6 @@ const sluchaj = (f: () => void) => {
 /** Ciemny wygląd ekranów serwera: jak w aplikacji, a poza nią jak w systemie. */
 export function useCiemny(): boolean {
   const nad = useContext(NadAplikacja);
-  const system = useSyncExternalStore(sluchaj, () => systemowy().matches);
+  const system = useSyncExternalStore(sluchaj, () => systemowy().matches, () => false);
   return nad ? nad.ciemny : system;
 }

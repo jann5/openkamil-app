@@ -1,5 +1,7 @@
 /* Łączenie konta AI (onboarding/PolaczKonto.tsx, KrokiLogowania.tsx, okno zgody w parts.tsx). */
 export const polaczKonto = {
+  nauka: (firma: string) => `Na planie osobistym ${firma} może uczyć się na Twoich rozmowach.`,
+  wylaczNauke: 'Wyłącz to',
   bedzieMogl: 'Kamil będzie mógł:',
   zezwol: 'Zezwól',
   niedostepne: 'Tego konta nie da się teraz połączyć na tym komputerze. Spróbuj jeszcze raz za chwilę, wybierz drugie konto albo zajrzyj do Ustawienia › Konta AI.',
@@ -11,19 +13,12 @@ export const polaczKonto = {
   sprawdzam: 'Łączę się z Kamilem',
   tylkoZespol:
     'Łączenie konta AI na tym podglądzie jest na razie tylko dla zespołu OpenKamil. Otwórz raz w tej przeglądarce link zespołu od nas i wróć tutaj.',
-  jestKonto: (konto: string) =>
-    `Na tym komputerze jest już zalogowane konto ${konto}. Kamil może pracować na tym koncie, bez nowego logowania. Nie kopiuje ani nie czyta Twoich haseł.`,
-  /** Copilot: jedno zdanie o uczeniu AI na danych i odnośnik, gdzie to wyłączyć (nazwa pola jak na stronie GitHuba). */
-  uczenieCopilot: { przed: 'W planie osobistym GitHub może uczyć AI na tym, co Kamil tam wysyła; wyłączysz to w', link: 'ustawieniach Copilota', po: 'przy pozycji' },
-  /** Grok: jedno zdanie o uczeniu AI na danych. Bez odnośnika: miejsca, w którym to się wyłącza na stronie, nie potwierdziliśmy. */
-  uczenieGrok: 'W planie osobistym Grok może uczyć się na tym, co Kamil tam wysyła; zależy to od ustawień Twojego konta Grok.',
-  zalogujeszSie: (ai: string) =>
-    `Zalogujesz się swoim kontem ${ai} w przeglądarce. Kamil nie zobaczy hasła, a jego praca liczy się w limicie Twojego planu.`,
+  jestKonto: (konto: string) => `Na tym komputerze jest już zalogowane konto ${konto}.`,
   pobieram: (ai: string) => `Pobieram program ${ai}, to chwila (tylko za pierwszym razem)`,
   przygotowuje: 'Przygotowuję logowanie',
   anulujPoprzednie: 'Anuluj poprzednie',
   aplikacjaOtworzyla: (ai: string) =>
-    `Aplikacja OpenKamil otworzyła stronę logowania ${ai} w Twojej przeglądarce. Zaloguj się, jeśli trzeba, i kliknij „Zezwól”. Kamil sam zauważy, że się udało.`,
+    `Aplikacja OpenKamil otworzyła stronę logowania ${ai} w Twojej przeglądarce. Zaloguj się i kliknij „Zezwól”.`,
   biletWygasl: 'Aplikacja OpenKamil nie otworzyła się na czas, a ten odnośnik jest ważny tylko chwilę. Spróbuj jeszcze raz.',
   otwieramAplikacje:
     'Otwieram aplikację OpenKamil na Twoim komputerze. Jeśli przeglądarka zapyta, czy ją otworzyć, kliknij „Otwórz”, a w aplikacji „Połącz”.',
@@ -32,14 +27,12 @@ export const polaczKonto = {
   albo: 'albo',
   zainstalujIKliknij: ', zainstaluj i kliknij „Otwórz aplikację OpenKamil”.',
   nieDziala: 'Nie działa?',
-  bezAplikacjiOpis: (ai: string) =>
-    `Możesz zalogować się bez aplikacji. Wtedy skopiujesz jedną rzecz ze strony logowania ${ai} i wkleisz ją tutaj.`,
+  bezAplikacjiOpis: (ai: string) => `Skopiujesz jedną rzecz ze strony logowania ${ai} i wkleisz ją tutaj.`,
   bezAplikacji: 'Zaloguj się bez aplikacji',
   otworzylemKod: (ai: string) => `Otworzyłem stronę logowania ${ai} w nowej karcie. Nie widać jej?`,
   kliknijTutaj: 'Kliknij tutaj',
   wpiszKod: 'Wpisz na niej ten jednorazowy kod, już jest w schowku:',
-  otworzylem: (ai: string) =>
-    `Otworzyłem stronę logowania ${ai} w przeglądarce. Zaloguj się, jeśli trzeba, i kliknij „Zezwól”. Kamil sam zauważy, że się udało.`,
+  otworzylem: (ai: string) => `Otworzyłem stronę logowania ${ai} w przeglądarce. Zaloguj się i kliknij „Zezwól”.`,
   otworzPonownie: 'Otwórz stronę logowania jeszcze raz',
   kodZamiast: (ai: string) => `Strona ${ai} pokazała kod zamiast potwierdzenia? Wklej go tutaj.`,
   wylogowuje: 'Wylogowuję…',
@@ -59,17 +52,13 @@ export const polaczKonto = {
     skopiujKod: 'Skopiuj kod',
     kodWSchowku: 'Kod jest już w schowku. Gdyby zniknął, użyj przycisku „Kopiuj”.',
     wklejNaStronie: (ai: string) => `Wklej go na stronie ${ai}`,
-    wklejKodOpis: 'Wklej kod na otwartej stronie (Ctrl+V albo ⌘V) i zatwierdź. Kamil sam zauważy, że się udało.',
+    wklejKodOpis: 'Wklej kod na otwartej stronie (Ctrl+V albo ⌘V) i zatwierdź.',
     skopiujAdres: 'Skopiuj adres strony',
-    skopiujAdresOpis:
-      'Po zatwierdzeniu dostępu zobaczysz stronę z komunikatem, że nie da się jej otworzyć. To normalne, tak ma być. Kliknij pasek adresu u góry przeglądarki i skopiuj cały adres. Użyj adresu z karty otwartej teraz, nie ze starszej.',
-    skopiujKodOpis:
-      'Po zatwierdzeniu dostępu strona pokaże kod. Kliknij „Kopiuj” obok niego albo zaznacz go i skopiuj. Użyj kodu z karty otwartej teraz, nie ze starszej.',
+    skopiujAdresOpis: 'Po zatwierdzeniu strona się nie otworzy, tak ma być. Kliknij pasek adresu u góry przeglądarki i skopiuj cały adres. Użyj karty otwartej teraz, nie starszej.',
+    skopiujKodOpis: 'Po zatwierdzeniu strona pokaże kod. Kliknij „Kopiuj” obok niego. Użyj karty otwartej teraz, nie starszej.',
     wrocDoKarty: 'Wróć do tej karty',
-    samWezmieAdres:
-      'Kamil sam weźmie adres ze schowka i połączy konto. Przeglądarka może raz zapytać o dostęp do schowka: zezwól. Kamil wysyła tylko adres z tej karty logowania, nic innego.',
-    samWezmieKod:
-      'Kamil sam weźmie kod ze schowka i połączy konto. Przeglądarka może raz zapytać o dostęp do schowka: zezwól. Kamil wysyła tylko kod z tej karty logowania, nic innego.',
+    samWezmieAdres: 'Kamil sam weźmie adres ze schowka. Gdy przeglądarka zapyta o schowek, zezwól.',
+    samWezmieKod: 'Kamil sam weźmie kod ze schowka. Gdy przeglądarka zapyta o schowek, zezwól.',
     wklejAdresZeSchowka: 'Wklej adres ze schowka',
     wklejKodZeSchowka: 'Wklej kod ze schowka',
     alboRecznie: 'Albo wklej ręcznie:',
@@ -77,7 +66,6 @@ export const polaczKonto = {
     kodZeStrony: 'Kod ze strony logowania',
     wklejAdresPole: 'Wklej adres (Ctrl+V albo ⌘V)',
     wklejKodPole: 'Wklej kod (Ctrl+V albo ⌘V)',
-    poWklejeniu: 'Po wklejeniu Kamil połączy konto sam.',
     kodWylaczony: 'Strona pisze, że logowanie kodem jest wyłączone?',
     kodWylaczonyOpis:
       'Ta metoda wymaga włączenia logowania kodem w ustawieniach ChatGPT: na koncie osobistym w ustawieniach bezpieczeństwa, na koncie firmowym (Team, Enterprise) administrator robi to w ustawieniach przestrzeni roboczej. Prościej:',

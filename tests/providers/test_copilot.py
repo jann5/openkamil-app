@@ -107,6 +107,7 @@ def test_zwykla_praca_dostaje_tylko_narzedzia_kamila(konto):
     assert next(x for x in z if x.kind == "session").session_id
     [s] = zadania(acct, "session.create")
     assert sorted(s["tools"]["availableTools"]) == ["mcp:kamil-gdzie_jest", "mcp:kamil-wyszukaj"]
+    assert s["tools"]["largeOutput"]["maxSizeBytes"] >= 200_000  # długi wynik trafia do modelu, a nie do pliku
     assert list(s["mcp"]["servers"]) == ["kamil"]
     assert (s["model"], s["inference"]["reasoningEffort"]) == ("claude-sonnet-5.6", "low")
     # Pusty start: nic z komputera człowieka ani z jego repozytoriów nie wchodzi do rozmowy.
@@ -217,6 +218,17 @@ def test_za_dlugo_zatrzymuje_most_i_program(konto):
         ({"opis": "Your organization has blocked further usage: monthly quota reached."}, "rate_limit"),
         ({"status": 402, "opis": "Add credits, see our billing policy."}, "billing"),
         ({"status": 402, "opis": "Payment required"}, "billing"),
+        ({"opis": "You are not licensed to use Copilot."}, "billing"),
+        ({"rodzaj": "authentication", "kod": "not-licensed", "status": 403}, "billing"),
+        ({"opis": "Copilot Pro trials have been temporarily paused. Please upgrade your account."}, "billing"),
+        ({"status": 403, "opis": "Forbidden"}, "billing"),
+        (
+            {
+                "status": 403,
+                "opis": "You are not authorized to use this Copilot feature, it requires an enterprise or organization policy to be enabled.",
+            },
+            "policy",
+        ),
         ({"status": 503, "opis": "try later"}, "overloaded"),
         ({"status": 429, "opis": "slow down"}, "rate_limit"),
     ],

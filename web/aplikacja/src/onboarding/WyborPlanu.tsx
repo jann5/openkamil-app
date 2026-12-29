@@ -12,7 +12,6 @@ import { BladCzlowieka, useCzlowiek } from './Czlowiek';
 import { LinkWlasny } from './LinkWlasny';
 import { NadAplikacja, useCiemny } from './ramaKontekst';
 import Rama, { Tlo, useTytul } from './Rama';
-import { SerwerWkrotce } from './SerwerWkrotce';
 import Zgody from './Zgody';
 import { BEZ_ZGOD, brakujaceZgody, dzienPlatnosci, kwota, minalCzasNaZaplate, mozeKupowac, nastepnaPoZakupie, opisSprzetu, type Oferta, type Sprzet } from './serwery';
 import { linkDoSerwera, linkDoZaplaty, odswiezOferte, planZAplikacji, powodBledu, tekstBledu, wrocDoZamowienia, zakupZAplikacji, zamow, zamowienieZBledu, zapiszZakupZAplikacji } from './serweryApi';
@@ -28,12 +27,14 @@ type Droga = 'strona' | 'aplikacja' | 'potwierdzenie';
 export default function WyborPlanu({ oferta: zGory, onWroc, onMam, onWlasny, onZamowienie }: { oferta: Oferta | null; onWroc: () => void; onMam: () => void; onWlasny: () => void; onZamowienie: () => void }) {
   const [nowsza, setNowsza] = useState<Oferta | null>(null);
   const oferta = nowsza ?? zGory;
-  if (!oferta || oferta.sprzedaz === 'wylaczona')
-    return (
-      <Rama ekran="serwer/wkrotce" tytul={T.kreator.serwerKrok.tytul} intro={T.kreator.serwerKrok.intro} auto>
-        <SerwerWkrotce onBack={onWroc} onWlasny={onWlasny} />
-      </Rama>
-    );
+  // Bez sprzedaży nie ma planów: człowiek wraca tam, skąd przyszedł, zamiast trafić na zapowiedź.
+  const bezSprzedazy = oferta?.sprzedaz === 'wylaczona';
+  const wroc = useRef(onWroc);
+  wroc.current = onWroc;
+  useEffect(() => {
+    if (bezSprzedazy) wroc.current();
+  }, [bezSprzedazy]);
+  if (!oferta || bezSprzedazy) return <Rama ekran="serwer/czekam" tytul="" pusta />;
   const droga: Droga = !mozeKupowac(wOknie(), location.origin) ? 'aplikacja' : planZAplikacji() ? 'potwierdzenie' : 'strona';
   return <Zakup droga={droga} oferta={oferta} onOferta={setNowsza} onWroc={onWroc} onMam={onMam} onWlasny={onWlasny} onZamowienie={onZamowienie} />;
 }
@@ -146,7 +147,6 @@ function Zakup({ droga, oferta, onOferta, onWroc, onMam, onWlasny, onZamowienie 
               <h1 id="ok-title" ref={h} tabIndex={-1}>
                 {P.tytul}
               </h1>
-              <p className="ok-zakup-intro">{P.intro}</p>
               <p className="ok-zakup-cena-telefon">
                 {cena} {P.naOkres[oferta.vat][plan.okres]}
               </p>
@@ -160,7 +160,9 @@ function Zakup({ droga, oferta, onOferta, onWroc, onMam, onWlasny, onZamowienie 
                 ))}
               </ul>
               <p className="ok-zakup-konto">
-                <b>{P.konto.tytul}</b> {P.konto.opis}
+                {P.konto}
+                <br />
+                {P.pliki}
               </p>
               <LinkWlasny onWlasny={onWlasny} />
             </section>
@@ -168,12 +170,9 @@ function Zakup({ droga, oferta, onOferta, onWroc, onMam, onWlasny, onZamowienie 
 
           <section className="ok-zakup-ile" aria-labelledby={droga === 'potwierdzenie' ? 'ok-title' : 'ok-zakup-h2'}>
             {droga === 'potwierdzenie' ? (
-              <>
-                <h1 id="ok-title" ref={h} tabIndex={-1}>
-                  {P.zAplikacji.tytul}
-                </h1>
-                <p className="ok-zakup-intro">{P.zAplikacji.intro}</p>
-              </>
+              <h1 id="ok-title" ref={h} tabIndex={-1}>
+                {P.zAplikacji.tytul}
+              </h1>
             ) : (
               <h2 id="ok-zakup-h2">{P.zamowienie}</h2>
             )}
@@ -206,16 +205,6 @@ function Zakup({ droga, oferta, onOferta, onWroc, onMam, onWlasny, onZamowienie 
               {wolne && oferta.zwrot && ` ${oferta.zwrot}`}
               {oferta.tylkoPolska && ` ${P.tylkoPolska}`}
             </p>
-            {droga !== 'potwierdzenie' && (
-              <ol className="ok-zakup-kroki" aria-label={P.krokiNazwa}>
-                {P.kroki.map((k, i) => (
-                  <li key={k}>
-                    <span aria-hidden="true">{i + 1}</span>
-                    {k}
-                  </li>
-                ))}
-              </ol>
-            )}
             <div className="ok-zakup-dol">
               {wolne && droga !== 'aplikacja' && <Zgody oferta={oferta} zaznaczone={zgody} wskaz={wskaz} opis={komunikat} onZmiana={(z, jest) => setZgody((x) => ({ ...x, [z]: jest }))} />}
               <Komunikat id={komunikat} rodzaj={!wolne || kupuje ? 'status' : 'alert'}>
@@ -223,18 +212,13 @@ function Zakup({ droga, oferta, onOferta, onWroc, onMam, onWlasny, onZamowienie 
               </Komunikat>
               {czlowiek.pole}
               {droga === 'aplikacja' && wolne ? (
-                <a className="ok-save ok-sr-zamow ok-pobierz" href={linkDoZaplaty(klucz, plan.id)} target="_blank" rel="noopener noreferrer" onClick={wPrzegladarce} aria-describedby={komunikat}>
+                <a className="ok-save ok-sr-zamow ok-pobierz" href={linkDoZaplaty(klucz, plan.id)} target="_blank" rel="noopener noreferrer" onClick={wPrzegladarce}>
                   {T.serwer.wPrzegladarce.przycisk}
                 </a>
               ) : (
                 <button type="submit" className={`ok-save ok-sr-zamow${wolne ? '' : ' is-nieczynny'}`} aria-disabled={kupuje || !wolne || undefined} aria-describedby={wolne ? undefined : komunikat}>
                   {droga === 'aplikacja' ? T.serwer.wPrzegladarce.przycisk : P.przycisk}
                 </button>
-              )}
-              {droga === 'aplikacja' && wolne && (
-                <p id={komunikat} className="ok-zakup-drobne ok-zakup-pod">
-                  {T.serwer.wPrzegladarce.pod}
-                </p>
               )}
             </div>
           </section>

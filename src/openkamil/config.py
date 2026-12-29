@@ -78,8 +78,8 @@ class Ustawienia(BaseSettings):
     katalog_cli: Path | None = None
     # Aplikacja na komputer: brakujący program dostawcy Kamil pobiera sam z oficjalnego źródła do katalog_cli/bin.
     instaluj_programy: bool = False
-    # Konta AI, które są gotowe, ale czekają na próbę na żywo albo na zgodę dostawcy: domyślnie wyłączone i niewidoczne.
-    # Id po przecinku (dziś: copilot, grok), np. OPENKAMIL_DODATKOWE_AI=copilot.
+    # Dodatkowe konta AI, id po przecinku (dziś: copilot, gemini, cursor, grok). Działają tylko na komputerze właściciela
+    # konta, więc włącza je aplikacja (desktop/main.js), a serwery ich nie mają. Czego tu nie ma, jest niewidoczne.
     dodatkowe_ai: str = ""
     # Serwer zespołu (bez aplikacji na komputerze): polecenie, które łączy konto AI. Kamil podaje je w wiadomościach, gdy
     # konta brakuje albo logowanie wygasło. Bez niego wiadomości odsyłają do ustawień w aplikacji.

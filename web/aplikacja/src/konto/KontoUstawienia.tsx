@@ -130,7 +130,7 @@ export default function KontoUstawienia({ mail, zalozone, poZmianieMaila, konto,
       )}
       {mail ? (
         <UstGrupa>
-          <UstWiersz ikona={<EnvelopeSimple size={18} />} nazwa={mail} opis={U.zalogowany}>
+          <UstWiersz ikona={<EnvelopeSimple size={18} />} nazwa={mail}>
             <div className="kn-akcje">
               {moze && zmienMail}
               <button type="button" className="ka-pill is-ghost is-sm" disabled={pracuje || bezPolaczenia} onClick={() => setPytanie({ rodzaj: 'wyloguj' })}>
@@ -165,7 +165,7 @@ export default function KontoUstawienia({ mail, zalozone, poZmianieMaila, konto,
         </section>
       )}
       {mail && komputery && komputery.length > 0 && (
-        <UstGrupa tytul={U.komputery} opis={U.komputeryOpis}>
+        <UstGrupa tytul={U.komputery}>
           {komputery.map((k) => (
             <UstWiersz key={k.id} ikona={k.serwer ? <HardDrives size={18} /> : <Desktop size={18} />} nazwa={nazwa(k.nazwa, k.ten)} opis={k.wlaczony ? U.teraz : kiedy(k.ostatnio)}>
               {zaufane && !k.ten && odlacz({ rodzaj: 'komputer', id: k.id, nazwa: k.nazwa }, k.nazwa)}
@@ -200,7 +200,7 @@ export default function KontoUstawienia({ mail, zalozone, poZmianieMaila, konto,
       )}
       {mail && (
         <UstGrupa>
-          <UstWiersz ikona={<Tarcza size={18} />} nazwa={U.wszedzie} opis={U.wszedzieOpis}>
+          <UstWiersz ikona={<Tarcza size={18} />} nazwa={U.wszedzie}>
             <button type="button" className="ka-pill is-danger is-sm" disabled={pracuje || bezPolaczenia} onClick={() => setPytanie({ rodzaj: 'wszedzie' })}>
               {U.wszedzie}
             </button>

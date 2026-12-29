@@ -125,7 +125,7 @@ export function PodgladPliku({ p, onZlecenie, onClose }: { p: PlikDoPodgladu; on
               <DownloadSimple size={16} /> {T.pliki.pobierz}
             </a>
             {dane?.otwiera && (
-              <button type="button" className="ka-pill is-sm" onClick={otworz} title={P.otworzOpis}>
+              <button type="button" className="ka-pill is-sm" onClick={otworz}>
                 <Zewnetrzny size={16} /> {T.wspolne.otworz}
               </button>
             )}

@@ -178,7 +178,7 @@ function Email({ toast }: Props) {
         </p>
       )}
 
-      <UstGrupa tytul={E.jakToDziala.tytul} opis={E.jakToDziala.opis}>
+      <UstGrupa tytul={E.jakToDziala.tytul}>
         {E.jakToDziala.kroki.map((krok, i) => (
           <UstWiersz key={krok} nazwa={`${i + 1}. ${krok}`} />
         ))}
@@ -216,7 +216,6 @@ function Email({ toast }: Props) {
             <label className="kh-pole is-szerokie">
               <span>{E.skrzynka.haslo}</span>
               <input className="ks-input" type="password" value={haslo} onChange={(e) => setHaslo(e.target.value)} autoComplete="new-password" spellCheck={false} required />
-              <small>{E.skrzynka.hasloOpis}</small>
             </label>
             {bladFormularza && (
               <p className="kh-info is-blad" role="alert">
@@ -271,7 +270,7 @@ function Email({ toast }: Props) {
             <textarea className="ks-input" rows={3} value={inni} onChange={(e) => setInni(e.target.value)} placeholder={E.kto.inniPrzyklad} spellCheck={false} />
             <small>{E.kto.inniOpis}</small>
           </label>
-          <UstWiersz nazwa={E.kto.obcy} opis={obcy === 'info' ? E.kto.obcyInfoOpis : E.kto.obcyOpis}>
+          <UstWiersz nazwa={E.kto.obcy} opis={obcy === 'info' ? E.kto.obcyInfoOpis : undefined}>
             <Segmenty
               wartosc={obcy}
               etykieta={E.kto.obcy}

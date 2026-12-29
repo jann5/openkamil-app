@@ -1,13 +1,13 @@
 # openkamil.providers: warstwa dostawców AI
 
-Kamil uruchamia oficjalne CLI dostawcy (Claude, Codex, Gemini `agy`) jako podproces na koncie osoby zlecającej. Nasze
+Kamil uruchamia oficjalne CLI dostawcy (Claude, Codex, Copilot, Gemini `agy`, Cursor i Grok) jako podproces na koncie osoby zlecającej. Nasze
 narzędzia trafiają do CLI przez MCP, strumień jest zamieniany na wspólne zdarzenia (`events.py`). Subskrypcja użytkownika jest
 główną ścieżką. Kamil nie czyta poświadczeń: logowanie, odświeżanie i wylogowanie robi samo CLI.
 
 ## Moduły
 - `accounts.py`: konto = osobny katalog domowy i stanu (0700), środowisko procesu budowane od zera.
 - `policy.py`: bramka warunków: gdzie wolno pracować na koncie danego dostawcy.
-- `base.py`, `claude.py`, `codex.py`, `gemini_agy.py`: adaptery i parsery. `opisy.py`: opisy modeli po polsku.
+- `base.py`, `claude.py`, `codex.py`, `copilot.py`, `gemini_agy.py`, `cursor.py`, `grok.py`: adaptery i parsery. `opisy.py`: opisy modeli po polsku.
 - `uzycie.py`: zużycie limitów kont. `login.py`: logowanie przez pseudoterminal.
 - `sandbox.py`, `egress_proxy.py` (z `policy.py`): kontener bez uprawnień i proxy wyjścia z listą domen. Na razie
   używane tylko w testach; zostają na hosting u nas.

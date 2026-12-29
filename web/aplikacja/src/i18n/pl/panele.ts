@@ -11,7 +11,7 @@ export const panele = {
   nowy: 'Nowy panel',
   nowyTekst: 'Pokazuj mi co rano sprzedaż i zaległe faktury',
   pusto: 'Zobacz swoje liczby bez pytania',
-  pustoOpis: 'Napisz Kamilowi, co chcesz mieć przed oczami. Ułoży z tego panel z liczbami, wykresami i tabelami, który sam się odświeża.',
+  pustoOpis: 'Napisz Kamilowi, co chcesz mieć przed oczami.',
   przyklady: [
     'Pokazuj mi co rano sprzedaż i zaległe faktury',
     'Zrób panel ze zleceniami na ten tydzień: ile nowych, ile po terminie i kto je prowadzi',

@@ -17,7 +17,7 @@
     {
       "binding": "BAZA",
       "database_name": "openkamil-konto",
-      "database_id": "WPISZ_PO_ZALOZENIU_BAZY_W_UE",
+      "database_id": "8ef330ba-5f6b-48c4-9030-9bd101e49660",
       "migrations_dir": "migrations"
     }
   ],

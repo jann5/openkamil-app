@@ -245,7 +245,7 @@ function PoleceniaSerwera() {
   const M = T.wlasnySerwer.moj;
   return (
     <>
-      <div className="ok-wl-polecenia">
+      <div className="ok-wl-polecenia is-pary">
         {(['status', 'polacz', 'aktualizuj', 'kopia'] as const).map((k) => (
           <Polecenie key={k} tekst={T.wlasnySerwer.naSerwerze[k]} opis={M.polecenia[k]} />
         ))}
@@ -271,13 +271,14 @@ const Wiecej = ({ tytul, lista, dodatek }: { tytul: string; lista: readonly stri
   </details>
 );
 
-/** Uczciwie o tym, kto za co odpowiada, i droga do serwera, który prowadzimy my, gdy da się go kupić. */
-export function Stopka({ onPlatny }: { onPlatny: () => void }) {
+/** Czyj jest sprzęt (raz, na wyborze) i droga do serwera, który prowadzimy my, gdy da się go kupić. */
+export function Stopka({ onPlatny, wybor = false }: { onPlatny: () => void; wybor?: boolean }) {
   const W = T.wlasnySerwer.wspolne;
   const sprzedaz = useSprzedaz();
+  if (!wybor && !sprzedaz) return null;
   return (
     <div className="ok-wl-stopka">
-      <p>{W.odpowiedzialnosc}</p>
+      {wybor && <p>{W.odpowiedzialnosc}</p>}
       {sprzedaz && (
         <p>
           {W.platny}{' '}
@@ -318,7 +319,7 @@ export default function WlasnySerwer({ onWroc, onPlatny }: { onWroc: () => void;
           <Route icon={<Desktop size={23} />} title={W.mac} detail={W.macOpis} onClick={() => setWidok('mac')} />
         </li>
       </ul>
-      <Stopka onPlatny={onPlatny} />
+      <Stopka wybor onPlatny={onPlatny} />
     </Rama>
   );
 }
@@ -349,7 +350,7 @@ function Linux({ proba, onWroc, onDocker, onPlatny }: { proba: ZywaProba; onWroc
   }
   if (!p || !e || proba.tworze)
     return (
-      <Rama {...wspolne} tytul={L.tworze.tytul} intro={L.tworze.intro}>
+      <Rama {...wspolne} tytul={L.tworze.tytul}>
         <p role="status" className="ok-sr-czekam">
           <Spinner /> <span className="ok-sr">{L.tworze.tytul}</span>
         </p>
@@ -358,7 +359,7 @@ function Linux({ proba, onWroc, onDocker, onPlatny }: { proba: ZywaProba; onWroc
 
   if (e === 'sprawdzam')
     return (
-      <Rama {...wspolne} tytul={L.sprawdzam.tytul} intro={L.sprawdzam.intro}>
+      <Rama {...wspolne} tytul={L.sprawdzam.tytul}>
         <p role="status" className="ok-sr-czekam">
           <Spinner /> <span className={proba.bezSieci ? undefined : 'ok-sr'}>{proba.bezSieci ? L.sprawdzam.bezLacznosci : L.sprawdzam.tytul}</span>
         </p>
@@ -376,7 +377,6 @@ function Linux({ proba, onWroc, onDocker, onPlatny }: { proba: ZywaProba; onWroc
             <PrzyciskKopiuj tekst={tekst} nazwa={C.kopiuj} klasa="ok-save" />
             <PrzyciskKopiuj tekst={L.dlaAgenta(tekst)} nazwa={C.agent} klasa="ok-later" ikona={<Robot size={17} aria-hidden="true" />} />
           </div>
-          <p className="ok-sr-drobne">{C.agentOpis}</p>
           <p className="ok-wl-czas">
             <span>
               {C.wygasa} <time>{zegar(p, teraz)}</time>
@@ -452,13 +452,10 @@ function Linux({ proba, onWroc, onDocker, onPlatny }: { proba: ZywaProba; onWroc
               {R.porzuc}
             </button>
           )}
-          <button type="button" className="ok-save" disabled aria-describedby="ok-wl-potem">
+          <button type="button" className="ok-save" disabled>
             {R.otworz}
           </button>
         </div>
-        <p id="ok-wl-potem" className="ok-sr-drobne ok-wl-prawo">
-          {R.otworzPotem}
-        </p>
       </Rama>
     );
   }
@@ -571,9 +568,6 @@ function Polaczony({ p, teraz, nowe, onOtwarte, onWroc }: { p: Proba; teraz: num
   }
   return (
     <Rama {...wspolne} tytul={O.tytul} intro={<span role="status">{O.intro(nazwa)}</span>} wstecz={onWroc}>
-      <p className="ok-wl-dobrze">
-        <CheckCircle size={20} weight="fill" aria-hidden="true" /> <span>{O.dalej}</span>
-      </p>
       <div className="ok-actions ok-wl-lewo">
         {wOknie() ? (
           <a className="ok-save" href={cel.adres} target="_blank" rel="noopener noreferrer">
@@ -587,9 +581,6 @@ function Polaczony({ p, teraz, nowe, onOtwarte, onWroc }: { p: Proba; teraz: num
       </div>
       {wOknie() && <p className="ok-sr-drobne">{O.otworzWPrzegladarce}</p>}
       <Polecenie tekst={T.wlasnySerwer.naSerwerze.polacz} opis={O.telefon} />
-      <div className="ok-wl-stopka">
-        <p>{T.wlasnySerwer.wspolne.odpowiedzialnosc}</p>
-      </div>
     </Rama>
   );
 }

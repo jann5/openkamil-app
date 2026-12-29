@@ -83,7 +83,6 @@ export function KalendarzNaSerwerze({ toast, poprosKamila }: Props) {
   return (
     <UstGrupa
       tytul={K.tytul}
-      opis={K.opis}
       akcja={
         sa && !forma ? (
           <button type="button" className="ka-pill is-ghost is-sm" onClick={() => setForma(true)}>

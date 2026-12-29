@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { pozycje, tylkoWAplikacji } from '../src/app/czekaWAplikacji.ts';
+import { mowiWiecej, pozycje, tylkoWAplikacji } from '../src/app/czekaWAplikacji.ts';
 import { zgody as en } from '../src/i18n/en/zgody.ts';
 import { zgody as pl } from '../src/i18n/pl/zgody.ts';
 
@@ -26,4 +26,11 @@ test('zdanie odmienia się przez liczby', () => {
   for (const [n, z] of Object.entries(zdania)) assert.equal(pl.czekaNaDecyzje(Number(n)), `${z} na Twoją decyzję`);
   assert.equal(en.czekaNaDecyzje(1), '1 thing is waiting for your decision');
   assert.equal(en.czekaNaDecyzje(3), '3 things are waiting for your decision');
+});
+
+test('karta nie powtarza tytułu, ale kwota i odbiorca zostają', () => {
+  assert.equal(mowiWiecej('Wpis na #zespol-przyklad', 'Wysłać ten wpis na #zespol-przyklad?'), false);
+  assert.equal(mowiWiecej('Zapłacić 120 zł firmie Lipa', 'Zapłacić 120 zł firmie Lipa'), false);
+  assert.equal(mowiWiecej('Płatność 120 zł dla Lipa', 'Zapłacić fakturę?'), true);
+  assert.equal(mowiWiecej('Zapłacić 1200 zł', 'Zapłacić 120 zł?'), true);
 });

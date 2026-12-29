@@ -26,20 +26,20 @@ const NA_STRONIE = 100;
 
 type Wspolne = { toast: UstCtx['toast']; zacznij: UstCtx['zacznij'] };
 
-export function Listy({ tytul, opis, lista, ...c }: Wspolne & { tytul: string; opis: string; lista?: number | null }) {
+export function Listy({ tytul, lista, ...c }: Wspolne & { tytul: string; lista?: number | null }) {
   const [otwarta, setOtwarta] = useState<number | null>(lista ?? null); // `lista`: otwarta od razu, z odnośnika w innej sekcji
   const [zNowym, setZNowym] = useState(false); // „Dodaj wiersz” w menu na spisie
   const [wersja, setWersja] = useState(0); // po „Cofnij” usunięcia listy spis wczytuje się od nowa
   const tu = useTuUstawiasz();
   if (!naZywo() || (pilotAktywny() && !tu))
     return (
-      <UstStrona tytul={tytul} opis={opis}>
+      <UstStrona tytul={tytul}>
         <p className="kl-info">{tu === null ? T.wspolne.wczytuje : pilotAktywny() ? t.naKomputerze : t.tylkoWAplikacji}</p>
       </UstStrona>
     );
   if (otwarta !== null) return <Otwarta key={otwarta} id={otwarta} zNowym={zNowym} onWroc={() => setOtwarta(null)} onPrzywrocona={() => setWersja((n) => n + 1)} {...c} />;
   return (
-    <UstStrona key="spis" tytul={tytul} opis={opis}>
+    <UstStrona key="spis" tytul={tytul}>
       <Spis
         key={wersja}
         onOtworz={(id, nowy = false) => {

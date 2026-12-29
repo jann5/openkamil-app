@@ -14,7 +14,7 @@ export const listy: Slownik['listy'] = {
   zespol: 'whole team',
   zmieniono: (kiedy) => `changed ${kiedy}`,
   pusto: 'You don’t have any lists yet',
-  pustoOpis: 'Kamil can keep track of complaints, requests, equipment or training sign-ups for you. Tell him once what goes in the table, then add to it in plain words, in the app or on Slack.',
+  pustoOpis: 'Kamil can keep track of complaints, requests, equipment or training sign-ups for you.',
   zaloz: 'Start a list with Kamil',
   zalozTekst: 'Start a list of complaints: date, customer, what it’s about, amount and status (new, in progress, done).',
   zRozmow: 'Lists from private channels and closed conversations stay visible only there.',

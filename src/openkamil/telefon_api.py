@@ -113,7 +113,7 @@ DOZWOLONE: dict[str, tuple[str, ...]] = {
         _KOMPUTER,
     ),
 }
-_AI = "(claude|chatgpt|copilot|grok)"
+_AI = "(claude|chatgpt|copilot|gemini|cursor|grok)"
 _KOM = "(slack|teams|telegram|discord)"
 _SKRZYNKA = "(?!(?:oauth|przegladarka)$)[a-z0-9-]{1,80}"  # tak wygląda id z poczta.konta.nowe_id
 _STRONA_POCZTY = "/poczta/przegladarka/(gmail|outlook)"

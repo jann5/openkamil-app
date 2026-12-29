@@ -224,7 +224,7 @@ export function PlikiWidok({ filtr, pliki, onPlik, onBlad, onUsun, onZachowaj, o
   const caly = pliki.flatMap((p) => (folder && p.folder === folder && p.klucz ? [p.klucz] : []));
   const wybrane = przenoszone ? pliki.filter((p) => p.klucz && przenoszone.klucze.includes(p.klucz)) : [];
   return (
-    <UstStrona tytul={folder || FILTRY.find((f) => f.id === filtr)!.nazwa} opis={folder ? T.pliki.foldery.opis : onZachowaj ? `${T.pliki.opis} ${T.pliki.zachowywanie.opis}` : T.pliki.opis}>
+    <UstStrona tytul={folder || FILTRY.find((f) => f.id === filtr)!.nazwa} opis={folder ? T.pliki.foldery.opis : onZachowaj ? T.pliki.zachowywanie.opis : undefined}>
       <PasekPlikow q={q} setQ={setQ} z={onUsun ? z : undefined} ile={zKluczem.length} obok={folder && onPrzenies && (
         <>
           <button type="button" className="ka-pill is-ghost" onClick={() => setPrzenoszone({ klucze: caly, nazwa: true })}>

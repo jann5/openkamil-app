@@ -1,4 +1,4 @@
-/* Jedyne wejście do „Własny serwer” poza Ustawieniami: mały link pod ofertą serwera. */
+/* Jedyne wejście do „Własny serwer” poza Ustawieniami: mały link pod ofertą serwera, a gdy serwera nie sprzedajemy, na pierwszym ekranie. */
 import { T } from '../i18n';
 import { WLASNY_SERWER } from './wlasnyWlaczony';
 

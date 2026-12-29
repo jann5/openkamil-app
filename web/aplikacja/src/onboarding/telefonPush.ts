@@ -42,7 +42,7 @@ export function opisPowiadomien(s: Srodowisko): string {
     case 'wlaczone':
       return t.wlaczone;
     default:
-      return s.ios ? `${t.uwagaIos} ${t.mozeszIos}` : t.mozesz;
+      return s.ios ? t.uwagaIos : '';
   }
 }
 

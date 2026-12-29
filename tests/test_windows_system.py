@@ -202,7 +202,7 @@ def test_wykryty_posrednik_trafia_do_kamila_od_razu(monkeypatch, tmp_path, bez_s
     monkeypatch.setattr(windows._zmiana_sieci, "clear", lambda: None)
     with pytest.raises(SystemExit):
         petla[0]()
-    assert len(razy) == 3
+    assert len(razy) == 3 and len(petla) == 1  # start Windowsa rusza w tle tylko pilnowanie sieci
 
 
 def certyfikat(nazwa: str, urzad: bool = True, dni: int = 30) -> bytes:

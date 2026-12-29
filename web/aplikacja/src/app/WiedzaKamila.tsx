@@ -161,7 +161,7 @@ function EkranPamieci({ toast, widok = 'pamiec' }: Props & { widok?: WidokPamiec
   const aktualne = stan.fakty.filter((f) => f.stan === 'aktualny' && pasuje(f));
   const zwykle = (f: FaktApi) => f.rodzaj !== 'ustalenie' && f.rodzaj !== 'lekcja';
 
-  const grupa = (tytul: string, opis: string, lista: FaktApi[], pusto: string) => (
+  const grupa = (tytul: string, opis: string | undefined, lista: FaktApi[], pusto: string) => (
     <UstGrupa tytul={`${tytul}${lista.length ? ` (${lista.length})` : ''}`} opis={opis}>
       {lista.length ? lista.map((f) => <WierszFaktu key={f.id} f={f} zrob={zrob} />) : <p className="kw-pusto">{s ? t.pamiec.nicNiePasuje : pusto}</p>}
     </UstGrupa>
@@ -179,7 +179,7 @@ function EkranPamieci({ toast, widok = 'pamiec' }: Props & { widok?: WidokPamiec
     </label>
   );
   const zapomnianeGrupa = (
-    <UstGrupa tytul={t.pamiec.zapomniane} opis={t.pamiec.zapomnianeOpis}>
+    <UstGrupa tytul={t.pamiec.zapomniane}>
       <UstWiersz nazwa={t.pamiec.pokazZapomniane}>
         <Przelacznik wl={zapomniane} onZmien={setZapomniane} etykieta={t.pamiec.pokazZapomniane} />
       </UstWiersz>
@@ -236,7 +236,7 @@ function EkranPamieci({ toast, widok = 'pamiec' }: Props & { widok?: WidokPamiec
       {grupa(t.pamiec.zespolu, t.pamiec.zespoluOpis, aktualne.filter((f) => f.zakres === 'zespol' && zwykle(f)), t.pamiec.zespoluPusto)}
       {aktualne.some((f) => f.zakres === 'ograniczony' && zwykle(f)) &&
         grupa(t.pamiec.wybrani, t.pamiec.wybraniOpis, aktualne.filter((f) => f.zakres === 'ograniczony' && zwykle(f)), '')}
-      {grupa(t.pamiec.lekcje, t.pamiec.lekcjeOpis, aktualne.filter((f) => f.rodzaj === 'lekcja'), t.pamiec.lekcjePusto)}
+      {grupa(t.pamiec.lekcje, undefined, aktualne.filter((f) => f.rodzaj === 'lekcja'), t.pamiec.lekcjePusto)}
 
       <PlikiMd toast={toast} odswiezPamiec={odswiez} />
 
@@ -691,7 +691,6 @@ function EkranFirmy({ toast }: Props) {
       )}
       <UstGrupa
         tytul={t.firma.dane}
-        opis={t.firma.daneOpis}
         akcja={
           <button type="button" className="ka-pill is-sm" disabled={!zmienione.length || zapis} onClick={zapisz}>
             {zapis ? <CircleNotch size={14} className="ka-spin" /> : <Check size={14} />} {t.firma.zapisz(zmienione.length)}
@@ -763,7 +762,7 @@ function EkranFirmy({ toast }: Props) {
       </UstGrupa>
 
       {stan.wersje_cennika.length > 0 && (
-        <UstGrupa tytul={t.firma.wczytane} opis={t.firma.wczytaneOpis}>
+        <UstGrupa tytul={t.firma.wczytane}>
           {stan.wersje_cennika.map((w) => (
             <UstWiersz
               key={w.id}

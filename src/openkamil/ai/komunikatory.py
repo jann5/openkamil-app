@@ -12,7 +12,7 @@ from openkamil.telefon import wczytaj_wybor
 
 Kanal = Literal["slack", "teams", "telegram", "discord"]
 # Dostawcy, których id przyjmujemy z okna i z zapisanego wyboru; które naprawdę działają, mówi logowanie.DOSTAWCY.
-Dostawca = Literal["claude", "chatgpt", "gemini", "lokalny", "copilot", "grok"]
+Dostawca = Literal["claude", "chatgpt", "gemini", "lokalny", "copilot", "cursor", "grok"]
 
 
 class WyborPracy(BaseModel):

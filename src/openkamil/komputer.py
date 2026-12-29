@@ -54,6 +54,9 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 from urllib.parse import urlsplit
 
+from sqlalchemy.engine import make_url
+from sqlalchemy.exc import ArgumentError
+
 from openkamil import (
     arkusz_wyniki,
     bez_usypiania,
@@ -214,6 +217,7 @@ def limit_pamieci() -> int:
 # w aplikacji na komputerze właściciela (tam „sieć lokalna” to jego sieć, nie sieć naszego serwera).
 ZGODY_SIECI = "komputer_siec.json"
 MAX_ADRESOW = 50
+PORT_BAZY = 5432  # Postgres, gdy adres bazy nie mówi inaczej
 _zgody_blokada = threading.Lock()
 _chronione: set[int] = set()
 
@@ -228,10 +232,32 @@ def chron_port(adres: str | None) -> None:
         _chronione.add(port)
 
 
+def _porty_bazy() -> set[int]:
+    """Port bazy Kamila, gdy działa ona na tym komputerze (SQLite to plik, więc nie ma portu)."""
+    try:
+        u = make_url(ustawienia().url_bazy)
+    except (ArgumentError, ValueError):
+        return set()
+    if u.get_backend_name() == "sqlite":
+        return set()
+
+    def z_adresu(nazwa: str) -> list[str]:  # adres i port mogą też stać po „?”, nawet kilka po przecinku
+        w = u.query.get(nazwa, ())
+        return [x.strip() for kawalek in ((w,) if isinstance(w, str) else w) for x in kawalek.split(",")]
+
+    hosty = [h for h in (u.host, *z_adresu("host"), *z_adresu("hostaddr")) if h]
+    # Bez adresu albo z folderem gniazda baza też jest tutaj, a zwykle słucha i na porcie.
+    if hosty and not any(
+        h.startswith("/") or h.lower().rstrip(".") == "localhost" or komputer_siec.lokalny(h.strip("[]")) for h in hosty
+    ):
+        return set()
+    return {int(x) for x in (str(u.port or ""), *z_adresu("port")) if x.isdigit()} or {PORT_BAZY}
+
+
 def chronione() -> frozenset[int]:
-    """Porty Kamila na tym komputerze: serwer narzędzi, most przeglądarki i DevTools jego okna przeglądarki."""
+    """Porty Kamila na tym komputerze: serwer narzędzi, baza, most przeglądarki i DevTools jego okna przeglądarki."""
     chron_port(ustawienia().przegladarka_most)
-    porty = set(_chronione)
+    porty = _chronione | _porty_bazy()
     # Porty DevTools okien przeglądarek Kamila (losowe, każde okno zapisuje swój w swoim profilu).
     for plik in ustawienia().katalog_danych.glob("przegladarka-profil*/DevToolsActivePort"):
         try:
@@ -282,7 +308,8 @@ def adresy(praca: Path) -> list[str]:
     w rozmowach prywatnych i zamkniętych, a zgoda z takiej rozmowy zostaje w niej."""
     if not siec_lokalna():
         return []
-    d = _zgody_sieci()
+    with _zgody_blokada:  # programy pytają tu co chwilę, a Windows nie podmieni pliku, który ktoś właśnie czyta
+        d = _zgody_sieci()
     return list(dict.fromkeys([*d.get(_zespol_folderu(praca), []), *d.get(praca.name, [])]))
 
 
@@ -934,7 +961,8 @@ class _Przebieg:
         bez_node = self.powloka and node is None
         posrednik = (
             komputer_siec.Posrednik(
-                dozwolone=frozenset(adresy(self.zespol or self.praca)),
+                # Na bieżąco: cofnięcie działa też w trakcie programu.
+                dozwolone=lambda: adresy(self.zespol or self.praca),
                 chronione=chronione(),
                 gniazdo=linux,
                 uslugi=self.uslugi,

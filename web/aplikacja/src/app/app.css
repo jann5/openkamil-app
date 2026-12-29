@@ -2767,6 +2767,7 @@ a.ka-pill {
   background: none;
   color: var(--k-2);
   font-size: 14px;
+  text-align: start;
 }
 
 .ka-start-poczta:hover {
@@ -6066,25 +6067,6 @@ div.kf-row:hover {
 .ka .ok-save:disabled {
   background: var(--k-soft);
   color: var(--k-3);
-}
-
-/* Przyciski pierwszego konta AI na pulpicie. Biały przycisk z jasnym napisem był w ciemnym motywie nieczytelny.
-   Kafelek ze znakiem zostaje biały, bo znak ChatGPT jest rysowany kolorem tekstu, a znaki marek są na jasne tło. */
-.ka[data-motyw="ciemny"] .ok-pierwsze-btn {
-  border-color: var(--border-strong);
-  background: var(--surface);
-}
-
-.ka[data-motyw="ciemny"] .ok-pierwsze-btn.is-glowny {
-  border-color: var(--ink);
-}
-
-.ka[data-motyw="ciemny"] .ok-pierwsze-btn .ok-tile {
-  color: #0c1030;
-}
-
-.ka[data-motyw="ciemny"] .ok-pierwsze-btn small {
-  color: var(--ink-2);
 }
 
 /* Biały znak na jasnym tle w ciemnym motywie: odwracamy na kolor tła. */

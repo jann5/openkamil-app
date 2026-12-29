@@ -420,6 +420,13 @@ def test_czlowiek_dostaje_calosc_nawet_gdy_kamil_nie_poczekal(zlec, odbiera, tmp
     assert not narzedzia._sesje
 
 
+def test_pomocnik_bez_narzedzi_nie_oddaje_ustalen(zlec, monkeypatch):
+    """Program pomocnika nie wczytał narzędzi Kamila: Kamil dostaje powód, a nie zmyślone ustalenia."""
+    monkeypatch.setattr(narzedzia, "wczytane", lambda token, _: token is None or not narzedzia._sesje[token].pomocnik)
+    w = zlec(Program(odbiera=True))
+    assert "ustalone" not in w.tekst and "nie miał teraz dostępu do moich narzędzi" in w.tekst
+
+
 def test_przerwa_przy_skladaniu_wynikow_to_praca_do_dokonczenia(zlec):
     w = zlec(Program(pada=True))
     assert not w.ok and w.przerwanie is not None and w.przerwanie.powod == "limit"

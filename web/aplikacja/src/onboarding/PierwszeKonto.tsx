@@ -1,6 +1,6 @@
 /*
- * Ekran „Połącz swoje konto Claude albo ChatGPT” przy pierwszym uruchomieniu aplikacji (i na pulpicie, dopóki żadne konto
- * nie jest połączone). Jeden przycisk na dostawcę: konto już zalogowane na tym komputerze łączy się od razu, a gdy go nie
+ * Ekran „Połącz swoje konto…” przy pierwszym uruchomieniu aplikacji (i na pulpicie, dopóki żadne konto nie jest połączone).
+ * Kafelek na dostawcę, a pod nimi jeden przycisk: konto już zalogowane na tym komputerze łączy się od razu, a gdy go nie
  * ma, ten sam przycisk otwiera logowanie w przeglądarce. Bez pola „Nazwa konta”: przy pierwszym koncie nie ma czego odróżniać.
  */
 import { useEffect, useRef, useState } from 'react';
@@ -8,22 +8,15 @@ import { apiAi, type DostawcaZLogowaniem, type KontoAi, type KontoZKomputera } f
 import { AI_NAME } from './data';
 import { ModeleLokalne } from './ModeleLokalne';
 import { Logowanie, Spinner } from './PolaczKonto';
-import { BrandColor, type BrandId } from '../ui/Brand';
+import { KafelekAi, KafleAi, PLAN_AI } from './KafelkiAi';
 import { przyciskiKont } from '../app/pierwszeKonto';
 import { useDostawcyAi } from './dostawcyAi';
 import { T } from '../i18n';
 
-const OPIS: Record<DostawcaZLogowaniem, string> = {
-  claude: T.kreator.pierwsze.subClaude,
-  chatgpt: T.kreator.pierwsze.subChatgpt,
-  gemini: T.kreator.ai.subGemini,
-  copilot: T.kreator.ai.subCopilot,
-  grok: T.kreator.ai.subGrok,
-};
-
 export function PierwszeKonto({ onOk }: { onOk: (k: KontoAi) => void }) {
   const [lokalne, setLokalne] = useState<KontoZKomputera[] | null>(null);
   const [laczy, setLaczy] = useState<DostawcaZLogowaniem | null>(null);
+  const [wybor, setWybor] = useState<DostawcaZLogowaniem | null>(null);
   const [nieUdalo, setNieUdalo] = useState(false);
   const [logowanie, setLogowanie] = useState<DostawcaZLogowaniem | null>(null);
   const dostawcy = useDostawcyAi();
@@ -66,39 +59,43 @@ export function PierwszeKonto({ onOk }: { onOk: (k: KontoAi) => void }) {
 
   const P = T.kreator.pierwsze;
   const przyciski = przyciskiKont(dostawcy, lokalne ?? []);
+  // Kto ma już konto na tym komputerze, ma je od razu zaznaczone i łączy jednym kliknięciem.
+  const wybrany = przyciski.find((p) => p.dostawca === wybor) ?? (wybor ? null : przyciski.find((p) => p.lokalne)) ?? null;
+  const wybierz = (d: DostawcaZLogowaniem) => {
+    if (wybrany?.dostawca !== d) setLogowanie(null);
+    setNieUdalo(false);
+    setWybor(d);
+  };
   return (
     <div className="ok-pierwsze">
-      <p className="ok-pierwsze-lead">{P.lead}</p>
-      <section className="ok-pierwsze-lokalne" aria-label={T.kreator.ai.kontoAi}>
-        {przyciski.map(({ dostawca: d, lokalne: k }) => (
-          <div key={d} className="ok-pierwsze-inne">
-            <button type="button" className={`ok-pierwsze-btn${k ? ' is-glowny' : ''}`} onClick={() => void polacz(d)} disabled={laczy !== null || logowanie === d}>
-              <span className="ok-tile">
-                <BrandColor id={d as BrandId} size={22} />
-              </span>
-              <span className="ok-row-id">
-                <b>{P.polacz(AI_NAME[d])}</b>
-                <small>{k ? P.bezLogowania(k.tozsamosc) : OPIS[d]}</small>
-              </span>
-              {laczy === d && <Spinner />}
-            </button>
-            {logowanie === d && (
-              <>
-                {nieUdalo && <p role="status">{P.nieUdaloZKomputera}</p>}
-                <Logowanie ai={d} bezKomputera odRazu onAnuluj={() => setLogowanie(null)} onOk={onOk} />
-              </>
-            )}
-            {k && logowanie !== d && laczy === null && (
-              <small>
-                <button type="button" className="ok-link" onClick={() => zaloguj(d)}>
-                  {P.inneKonto(AI_NAME[d])}
-                </button>
-              </small>
-            )}
-          </div>
+      <KafleAi>
+        {przyciski.map(({ dostawca: d }) => (
+          <KafelekAi key={d} ai={d} wybrany={wybrany?.dostawca === d} onClick={() => wybierz(d)} disabled={laczy !== null} />
         ))}
-        <ModeleLokalne klasa="ok-pierwsze-btn" ikona={22} kafel onOk={onOk} />
-      </section>
+        <ModeleLokalne klasa="ok-ai-kafel" ikona={26} kafel onOk={onOk} />
+      </KafleAi>
+      {wybrany && (
+        <div className="ok-ai-panel" key={wybrany.dostawca}>
+          {logowanie === wybrany.dostawca ? (
+            <>
+              {nieUdalo && <p role="status">{P.nieUdaloZKomputera}</p>}
+              <Logowanie ai={wybrany.dostawca} bezKomputera odRazu onAnuluj={() => setLogowanie(null)} onOk={onOk} />
+            </>
+          ) : (
+            <>
+              <p>{wybrany.lokalne ? P.bezLogowania(wybrany.lokalne.tozsamosc) : PLAN_AI[wybrany.dostawca]}</p>
+              <button type="button" className="ok-small is-dark" onClick={() => void polacz(wybrany.dostawca)} disabled={laczy !== null}>
+                {laczy ? <Spinner /> : null} {P.polacz(AI_NAME[wybrany.dostawca])}
+              </button>
+              {wybrany.lokalne && laczy === null && (
+                <button type="button" className="ok-link" onClick={() => zaloguj(wybrany.dostawca)}>
+                  {P.inneKonto(AI_NAME[wybrany.dostawca])}
+                </button>
+              )}
+            </>
+          )}
+        </div>
+      )}
       {lokalne !== null && !przyciski.some((p) => p.lokalne) && (
         <details className="ok-nie-dziala">
           <summary>{P.nieMam}</summary>

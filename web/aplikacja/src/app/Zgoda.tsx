@@ -13,7 +13,7 @@ import { jezyk, slownik, T } from '../i18n';
 import { useTrwaDyktowanie } from './Dyktowanie';
 import { OtworzEkran, useEkranZTekstu } from './OtworzEkran';
 import { PoleGlosem } from './PoleGlosem';
-import { pozycje, tylkoWAplikacji, type Pozycja, type Rozmowa } from './czekaWAplikacji';
+import { mowiWiecej, pozycje, tylkoWAplikacji, type Pozycja, type Rozmowa } from './czekaWAplikacji';
 
 const Z = T.zgody;
 
@@ -174,14 +174,14 @@ export function KartaSzkicu({ id }: { id: number }) {
 
   const stanKarty = sz.stan === 'wykonany' ? 'tak' : sz.stan === 'czeka' ? (trwa ? 'trwa' : 'czeka') : 'nie';
   const odznaka = sz.wycofana ? Z.wycofane : sz.stan === 'czeka' ? null : Z.odznaki[sz.stan];
-  const pokazCo = sz.co !== sz.tytul; // zwykle to samo zdanie co nagłówek: drugi raz nic nie mówi
+  const pokazCo = mowiWiecej(sz.co, sz.tytul); // zwykle to samo zdanie co nagłówek: drugi raz nic nie mówi
   return (
     <section className={`ka-ask is-${stanKarty}`} aria-labelledby={tid}>
       <div className="ka-ask-head">
         <span className="ka-ask-icon">{sz.skad !== 'aplikacja' ? <BrandColor id={sz.skad} size={18} /> : <EnvelopeSimple size={18} />}</span>
         <span className="ka-ask-title">
           <b id={tid}>{sz.tytul}</b>
-          <small>{otwarty ? Z.czekaNaZgode : Z.szkic}</small>
+          {!otwarty && <small>{Z.szkic}</small>}
         </span>
         {odznaka && (
           <span className={`ka-state${sz.stan === 'wykonany' ? ' is-ok' : ''}`}>
@@ -346,6 +346,7 @@ export function CzekaNaDecyzje({ rozmowy, onOpen }: { rozmowy: (Rozmowa & { tytu
     p.rozmowa ? onOpen(p.rozmowa) : setOtwarte((o) => (p.karty.some((id) => o.includes(id)) ? o.filter((id) => !p.karty.includes(id)) : [...o, ...p.karty]));
   const jedna = lista.length === 1 ? lista[0] : undefined;
   const otwarta = (p: Pozycja) => (p.rozmowa ? undefined : p.karty.some((id) => otwarte.includes(id)));
+  const napisLinijki = (p: Pozycja) => (otwarta(p) ? T.aplikacja.pulpit.zwin : T.aplikacja.pulpit.otworz);
 
   return (
     <section className="ka-inbox ka-decyzje" aria-label={Z.czekaNaDecyzje(karty.length)}>
@@ -357,7 +358,7 @@ export function CzekaNaDecyzje({ rozmowy, onOpen }: { rozmowy: (Rozmowa & { tytu
           <span className="ka-inbox-text">
             <b>{Z.czekaNaDecyzje(karty.length)}</b>
           </span>
-          <span className="ka-inbox-go">{jedna ? T.aplikacja.pulpit.otworz : rozwiniete ? <CaretUp size={14} /> : <CaretDown size={14} />}</span>
+          <span className="ka-inbox-go">{jedna ? napisLinijki(jedna) : rozwiniete ? <CaretUp size={14} /> : <CaretDown size={14} />}</span>
         </button>
       )}
       {!jedna && rozwiniete && (
@@ -370,7 +371,7 @@ export function CzekaNaDecyzje({ rozmowy, onOpen }: { rozmowy: (Rozmowa & { tytu
                   <b>{wszystkie.get(p.karty[0])?.co}</b>
                   {p.rozmowa && <small>{rozmowy.find((r) => r.id === p.rozmowa)?.tytul}</small>}
                 </span>
-                <span className="ka-inbox-go">{T.aplikacja.pulpit.otworz}</span>
+                <span className="ka-inbox-go">{napisLinijki(p)}</span>
               </button>
             </li>
           ))}

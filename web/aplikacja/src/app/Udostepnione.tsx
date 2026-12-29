@@ -19,19 +19,6 @@ const TRYBY: { id: TrybPuli; nazwa: string }[] = (['bez_pytania', 'za_zgoda', 'n
 
 const OPIS_TRYBU: Record<TrybPuli, string> = U.opisTrybu;
 
-/** Wyjaśnienie z dokumentu „Kamil–Kamil: wspólne dane zespołu”: to samo w kreatorze i w Ustawieniach. */
-export function JakToDziala() {
-  return (
-    <div className="kw-jak">
-      {U.jak.map((a) => (
-        <p key={a.mocno}>
-          <b>{a.mocno}</b> {a.reszta}
-        </p>
-      ))}
-    </div>
-  );
-}
-
 type Zestaw = { id: string; nazwa: string; opis: string; zrodla: (stare: ZrodloPuli[]) => ZrodloPuli[] };
 
 const zTrybem = (zrodla: ZrodloPuli[], tryb: (z: ZrodloPuli) => TrybPuli) => zrodla.map((z) => ({ ...z, tryb: tryb(z) }));
@@ -146,7 +133,6 @@ function UstawieniaPuli({ toast, kreator, onDalej }: Props) {
 
   return (
     <div className="kw">
-      {!kreator && <JakToDziala />}
       {!stan.dostepne && (
         <div className="ks-alert">
           <i className="ka-dot" aria-hidden="true" />
@@ -159,7 +145,7 @@ function UstawieniaPuli({ toast, kreator, onDalej }: Props) {
         </p>
       )}
 
-      <UstGrupa tytul={U.gotoweZestawy} opis={U.gotoweZestawyOpis}>
+      <UstGrupa tytul={U.gotoweZestawy}>
         {ZESTAWY.map((z) => (
           <UstWiersz key={z.id} nazwa={z.nazwa} opis={z.opis}>
             <button type="button" className="ka-pill is-ghost is-sm" disabled={zapis} onClick={() => zapisz({ zrodla: z.zrodla(stan.zrodla) }, U.ustawiono(z.nazwa))}>
@@ -171,7 +157,6 @@ function UstawieniaPuli({ toast, kreator, onDalej }: Props) {
 
       <UstGrupa
         tytul={U.zrodla}
-        opis={U.zrodlaOpis}
         akcja={zapis ? <CircleNotch size={16} className="ka-spin" aria-label={T.wspolne.zapisuje} /> : undefined}
       >
         {stan.zrodla.map((z, i) => (
@@ -278,7 +263,7 @@ function UstawieniaPuli({ toast, kreator, onDalej }: Props) {
       </UstGrupa>
 
       {!kreator && (
-        <UstGrupa tytul={U.coWzieli} opis={U.coWzieliOpis}>
+        <UstGrupa tytul={U.coWzieli}>
           {dziennik.length === 0 ? (
             <p className="kw-pusto">{U.nikt}</p>
           ) : (

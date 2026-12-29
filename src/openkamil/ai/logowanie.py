@@ -49,9 +49,11 @@ from openkamil.jeden import jeden_na_proces
 from openkamil.providers import (
     AccountError,
     AccountStore,
+    AgyAdapter,
     ClaudeAdapter,
     CodexAdapter,
     CopilotAdapter,
+    CursorAdapter,
     GrokAdapter,
     LokalnyAdapter,
     PolicyError,
@@ -87,13 +89,14 @@ DOSTAWCY: dict[str, tuple[str, str, bool]] = {
 # Ollama i LM Studio (providers/lokalny.py). Nie ma tu logowania ani planu: „konto” to program z modelem na komputerze
 # człowieka, a rozmowę prowadzi Codex. Kont domyślnych nie ma, id konta to klucz z SERWERY.
 LOKALNY = "lokalny"
-# Dostawcy wyłączeni w tym wydaniu (id API -> nazwa). Gemini: program agy nie ma listy dozwolonych narzędzi, więc nie da
-# się go zamknąć tak jak Claude i Codexa (tylko narzędzia Kamila). Adapter zostaje w providers/gemini_agy.py.
-WYLACZENI = {"gemini": "Gemini"}
-# Dostawcy gotowi w kodzie, ale wyłączeni i nigdzie niewidoczni, dopóki nie ma ich w `dodatkowe_ai` (config.py). Copilot
-# i Grok czekają na próbę na prawdziwym koncie.
+# Dostawcy, których nigdzie nie widać, dopóki nie ma ich w `dodatkowe_ai` (config.py). Aplikacja na komputer włącza
+# Copilota, Gemini i Groka (desktop/main.js; na Windowsie jeszcze żadnego), każdego po próbie zamknięcia na prawdziwym
+# programie z podstawionym modelem.
+# Cursor czeka: program nie pozwala podstawić swojego serwera, więc bez konta zamknięcia nie da się pokazać.
 DODATKOWI: dict[str, tuple[str, str, bool]] = {
     "copilot": ("copilot", "GitHub Copilot", False),
+    "gemini": ("gemini", "Gemini", True),
+    "cursor": ("cursor", "Cursor", False),
     "grok": ("grok", "Grok", False),
 }
 DOSTAWCY |= {k: v for k, v in DODATKOWI.items() if k in ustawienia().dodatkowe_ai.replace(" ", "").split(",")}
@@ -107,9 +110,7 @@ NA_WLASNYM = (*NA_SERWERZE, "chatgpt", LOKALNY)
 
 def nazwa_wylaczonego(dostawca: str | None) -> str | None:
     """Nazwa dostawcy, którego ta wersja nie włącza, a ktoś wybrał go wcześniej; inaczej None."""
-    if dostawca in DODATKOWI and dostawca not in DOSTAWCY:
-        return DODATKOWI[dostawca][1]
-    return WYLACZENI.get(dostawca or "")
+    return DODATKOWI[dostawca][1] if dostawca in DODATKOWI and dostawca not in DOSTAWCY else None
 
 
 def tylko_wlasciciela(dostawca: str) -> bool:
@@ -125,6 +126,8 @@ PROGRAMY = {
         "claude": "claude",
         "codex": "codex",
         "copilot": f"copilot-{instalator.COPILOT_WERSJA}",
+        "gemini": f"agy-{instalator.AGY_WERSJA}",
+        "cursor": f"cursor-{instalator.CURSOR_WERSJA}",
         "grok": f"grok-{instalator.GROK_WERSJA}",
     }.items()
 }
@@ -136,6 +139,8 @@ KLASY: dict[str, type[ProviderAdapter]] = {
     "claude": ClaudeAdapter,
     "codex": CodexAdapter,
     "copilot": CopilotAdapter,
+    "gemini": AgyAdapter,
+    "cursor": CursorAdapter,
     "grok": GrokAdapter,
 }
 
@@ -200,7 +205,7 @@ class StanKonta:
     samego CLI dostawcy; Kamil nie czyta poświadczeń. tozsamosc to e-mail lub nazwa, jeśli CLI ją podaje (nigdy token).
     """
 
-    dostawca: str  # id API: claude, chatgpt, gemini
+    dostawca: str  # id API: claude, chatgpt, gemini…
     osoba: str
     dostepny: bool
     zalogowany: bool
@@ -390,8 +395,6 @@ class LogowanieAi:
         return gdzie, None
 
     def _wpis(self, dostawca: str) -> tuple[str, str, bool]:
-        if dostawca in WYLACZENI:
-            raise BladAi(400, WYLACZONY.format(nazwa=WYLACZENI[dostawca]))
         if dostawca not in DOSTAWCY:
             raise BladAi(404, f"Nieznany dostawca: {dostawca}")
         return DOSTAWCY[dostawca]
@@ -788,6 +791,7 @@ class LogowanieAi:
             "instalacja": None,
             "limit": uzycie.stan(acct),
             "wskazowka": None,
+            "nauka": policy.nauka_na_ekran(DOSTAWCY[dostawca][0]),
         }
         if dostawca == LOKALNY and acct is None:
             return out  # nic tu jeszcze nie ma, więc nie pobieramy też programu

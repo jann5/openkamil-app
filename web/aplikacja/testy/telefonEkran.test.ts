@@ -28,7 +28,7 @@ test('hasz pary ma ten sam kształt co adres z kodu QR (telefon.py paruj)', () =
 test('podpowiedź dodania do ekranu: brak w ikonie, instrukcja na iOS, przycisk albo menu na Androidzie', () => {
   assert.equal(jakDodacDoEkranu({ ua: IPHONE, dotyk: 5, zEkranu: true }, false), null);
   assert.match(jakDodacDoEkranu({ ua: IPHONE, dotyk: 5, zEkranu: false }, false) ?? '', /Do ekranu początkowego/);
-  assert.match(jakDodacDoEkranu({ ua: ANDROID, dotyk: 5, zEkranu: false }, true) ?? '', /pełnym ekranie/);
+  assert.equal(jakDodacDoEkranu({ ua: ANDROID, dotyk: 5, zEkranu: false }, true), null);
   assert.match(jakDodacDoEkranu({ ua: ANDROID, dotyk: 5, zEkranu: false }, false) ?? '', /trzy kropki/);
 });
 

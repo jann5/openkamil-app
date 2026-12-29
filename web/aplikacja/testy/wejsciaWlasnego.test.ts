@@ -1,5 +1,5 @@
-/* „Własny serwer” ma osobny wyłącznik, domyślnie wyłączony. Po włączeniu: mały link przy ofercie serwera i wiersz w Ustawieniach,
-   nic na starcie ani na telefonie. */
+/* „Własny serwer” ma osobny wyłącznik, domyślnie wyłączony. Po włączeniu: mały link przy ofercie serwera albo, gdy serwera nie sprzedajemy,
+   na pierwszym ekranie, i wiersz w Ustawieniach. */
 import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
 import { test } from 'node:test';
@@ -8,13 +8,14 @@ import { WLASNY_SERWER, wlasnyZAdresu } from '../src/onboarding/wlasnyWlaczony.t
 
 const zrodlo = (p: string) => readFileSync(new URL(`../src/${p}`, import.meta.url), 'utf8');
 
-test('pierwsze uruchomienie, start i telefon nie zapraszają na własny serwer', () => {
-  for (const p of ['onboarding/WyborMiejsca.tsx', 'onboarding/StartStrony.tsx', 'onboarding/TelefonBezPary.tsx', 'onboarding/Konfiguracja.tsx', 'app/PolaczTelefon.tsx'])
+test('przy dwóch drogach i na sparowanym telefonie nie ma zaproszenia na własny serwer', () => {
+  for (const p of ['onboarding/WyborMiejsca.tsx', 'onboarding/DwieDrogi.tsx', 'onboarding/TelefonBezPary.tsx', 'app/PolaczTelefon.tsx'])
     assert.doesNotMatch(zrodlo(p), /wlasnySerwer\.wejscia|WyborWlasnego|<LinkWlasny|otworzSerwer\('wlasny'\)/, p);
 });
 
-test('zostaje link przy ofercie serwera, w obu jej stanach, i wiersz w Ustawieniach', () => {
-  for (const p of ['onboarding/WyborPlanu.tsx', 'onboarding/SerwerWkrotce.tsx']) assert.equal(zrodlo(p).match(/<LinkWlasny /g)?.length, 1, p);
+test('jeden link: przy planach serwera albo na pierwszym ekranie bez sprzedaży, i wiersz w Ustawieniach', () => {
+  for (const p of ['onboarding/WyborPlanu.tsx', 'onboarding/StartStrony.tsx', 'onboarding/Konfiguracja.tsx']) assert.equal(zrodlo(p).match(/<LinkWlasny /g)?.length, 1, p);
+  assert.match(zrodlo('onboarding/StartStrony.tsx'), /\{!sprzedajemy && <LinkWlasny /);
   assert.equal(zrodlo('app/Ustawienia.tsx').match(/otworzSerwer\('wlasny'\)/g)?.length, 1);
 });
 

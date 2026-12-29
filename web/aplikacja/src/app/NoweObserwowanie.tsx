@@ -113,7 +113,7 @@ export function NoweObserwowanie({ opcjeGdzie, onDodaj }: { opcjeGdzie: { id: st
         <PoleGlosem className="ks-textarea" rows={3} value={polecenie} onTekst={setTresc} aria-label={O.coZrobic} />
       </UstGrupa>
       <UstGrupa>
-        <UstWiersz nazwa={O.jakCzestoPole} opis={O.jakCzestoOpis}>
+        <UstWiersz nazwa={O.jakCzestoPole}>
           <Wybor etykieta={O.jakCzestoPole} wartosc={czesto} onZmien={setCzesto} opcje={O.jakCzesto.map((nazwa, i) => ({ id: String(i), nazwa }))} />
         </UstWiersz>
         <UstWiersz nazwa={T.zaplanowane.wynik} opis={cel.opis}>

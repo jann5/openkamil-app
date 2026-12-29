@@ -334,7 +334,7 @@ export default function TwojSerwer({
   if (s.sprzet && maDane) fakty.push([F.sprzet, opisSprzetu(s.sprzet)]);
   if (s.wersja && zyje) fakty.push([F.wersja, s.wersja]);
 
-  const czynnosci: { nazwa: string; opis: string; ikona: Icon; onClick: () => void; grozne?: boolean; wyl?: boolean }[] = [];
+  const czynnosci: { nazwa: string; opis?: string; ikona: Icon; onClick: () => void; grozne?: boolean; wyl?: boolean }[] = [];
   // Rachunki i odstąpienie zostają także wtedy, gdy danych już nie ma.
   const rachunki = { ...P.platnosci, ikona: Receipt, onClick: () => doStripe(() => adresPlatnosci(s.id)) };
   const odstapienie = doOdstapienia ? [{ nazwa: P.odstap.nazwa, opis: P.odstap.opis(dataSlownie(doOdstapienia)), ikona: ArrowUUpLeft, onClick: () => otworz('odstapienie') }] : [];
@@ -345,9 +345,9 @@ export default function TwojSerwer({
     if (moze(s, 'uruchom_ponownie') && o.glowny !== 'uruchom') czynnosci.push({ ...P.uruchom, ikona: ArrowClockwise, onClick: () => otworz('uruchom'), wyl: trwa === 'uruchom_ponownie' });
     if (kopiaTeraz) czynnosci.push({ ...P.kopia, ikona: CloudArrowUp, onClick: () => wyslij('zrob_kopie'), wyl: !!trwa });
     // Listę zna sam serwer, więc widać ją tylko z przeglądarki, która jest z nim połączona.
-    if (zyje && tutaj && !cichy) czynnosci.push({ nazwa: P.urzadzenia.nazwa, opis: P.urzadzenia.opis, ikona: Devices, onClick: () => otworz('urzadzenia') });
+    if (zyje && tutaj && !cichy) czynnosci.push({ nazwa: P.urzadzenia.nazwa, ikona: Devices, onClick: () => otworz('urzadzenia') });
     if (s.adresDoPoprawy) czynnosci.push({ nazwa: P.adres.nazwa, opis: s.adresDoPoprawy, ikona: EnvelopeSimple, onClick: () => otworz('adres') });
-    if (mozeZrezygnowac(s)) czynnosci.push({ nazwa: P.zrezygnuj.nazwa, opis: s.rezygnacjaZwrot ? P.zrezygnuj.zwrot(napisKwoty(s.rezygnacjaZwrot)) : P.zrezygnuj.opis[wRezygnacji(s) === 'doKonca' ? 'doKonca' : 'bezOplat'], ikona: SignOut, onClick: () => otworz('rezygnacja'), wyl: potwierdzana && !dlugoCzeka });
+    if (mozeZrezygnowac(s)) czynnosci.push({ nazwa: P.zrezygnuj.nazwa, opis: s.rezygnacjaZwrot ? P.zrezygnuj.zwrot(napisKwoty(s.rezygnacjaZwrot)) : wRezygnacji(s) === 'doKonca' ? P.zrezygnuj.opis.doKonca : undefined, ikona: SignOut, onClick: () => otworz('rezygnacja'), wyl: potwierdzana && !dlugoCzeka });
     czynnosci.push(...odstapienie);
     if (pobierze) czynnosci.push({ ...P.pobierz, ikona: DownloadSimple, onClick: () => otworz('pobierz') });
     if (moze(s, 'usun_dane')) czynnosci.push({ ...P.usun, ikona: Trash, onClick: () => otworz('usun'), grozne: true });
@@ -424,7 +424,7 @@ export default function TwojSerwer({
           <i aria-hidden="true" /> {P.stan[o.opis].nazwa}
         </b>
         {/* Bez połączenia nie wiemy, czy Kamil ma konto AI, więc nie mówimy, że pracuje. */}
-        {(tutaj || o.opis !== 'dziala') && <p>{nieWznowi ? P.bezWznowienia : P.stan[o.opis].opis}</p>}
+        {(nieWznowi || P.stan[o.opis].opis) && <p>{nieWznowi ? P.bezWznowienia : P.stan[o.opis].opis}</p>}
         {maDane && !pobierze && (cichy || stoi(s) || s.stan === 'wstrzymany' || s.stan === 'do_usuniecia') && !usuwa && <p>{P.daneNaSerwerze}</p>}
         {/* Serwer, który nie ruszył: te same zdania o pieniądzach co na ekranie po zakupie. */}
         {s.stan === 'blad' && s.rezygnacjaZwrot && <p>{T.serwer.zamowienie.bezpieczne.map((x, i) => (i === 1 && s.zwrotSamOd ? P.oddamySami(dataSlownie(s.zwrotSamOd)) : x)).slice(o.opis === 'blad_wznowienie' ? 1 : 0).join(' ')}</p>}
@@ -475,7 +475,7 @@ export default function TwojSerwer({
                 <Ikona size={19} aria-hidden="true" />
                 <span>
                   <b>{nazwa}</b>
-                  <small>{opis}</small>
+                  {opis && <small>{opis}</small>}
                 </span>
                 {nazwa === P.platnosci.nazwa ? <ArrowSquareOut size={15} aria-hidden="true" /> : <CaretRight size={15} aria-hidden="true" />}
               </button>

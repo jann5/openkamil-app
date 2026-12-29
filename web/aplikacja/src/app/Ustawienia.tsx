@@ -26,7 +26,7 @@ import { useDostawcyAi } from '../onboarding/dostawcyAi';
 import { useLaczenie } from '../konto/laczenie';
 import StronaKonta from '../konto/StronaKonta';
 import { CalaDoba } from './CalaDoba';
-import { slowaWejscia, useOtworzSerwer, WejscieSerwera } from './SerwerPodReka';
+import { slowaWejscia, useOtworzSerwer, useWejscieSerwera, WejscieSerwera } from './SerwerPodReka';
 import { wyczyscProfilPrzegladarki } from './profilPrzegladarki';
 import {
   Archiwum,
@@ -158,7 +158,7 @@ export const PREFS_START: Prefs = {
   dwuetapowe: false,
 };
 
-export type Dostawca = 'claude' | 'chatgpt' | 'gemini' | 'lokalny' | 'copilot' | 'grok';
+export type Dostawca = 'claude' | 'chatgpt' | 'gemini' | 'lokalny' | 'copilot' | 'cursor' | 'grok';
 
 export interface KontoAI {
   id: string;
@@ -174,13 +174,14 @@ export interface KontoAI {
   okna?: OknoLimitu[];
 }
 
-export const DOSTAWCA: Record<Dostawca, { nazwa: string; opis: string }> = {
-  claude: { nazwa: 'Claude', opis: T.ustawienia.dostawca.claude },
-  chatgpt: { nazwa: 'ChatGPT', opis: T.ustawienia.dostawca.chatgpt },
-  gemini: { nazwa: 'Gemini', opis: T.ustawienia.dostawca.gemini },
-  copilot: { nazwa: 'GitHub Copilot', opis: T.ustawienia.dostawca.copilot },
-  grok: { nazwa: 'Grok', opis: T.ustawienia.dostawca.grok },
-  lokalny: { nazwa: T.konta.lokalny.nazwa, opis: T.konta.lokalny.opis },
+export const DOSTAWCA: Record<Dostawca, { nazwa: string }> = {
+  claude: { nazwa: 'Claude' },
+  chatgpt: { nazwa: 'ChatGPT' },
+  gemini: { nazwa: 'Gemini' },
+  copilot: { nazwa: 'GitHub Copilot' },
+  cursor: { nazwa: 'Cursor' },
+  grok: { nazwa: 'Grok' },
+  lokalny: { nazwa: T.konta.lokalny.nazwa },
 };
 
 export function IkonaKonta({ d, size = 20 }: { d: Dostawca; size?: number }) {
@@ -301,7 +302,7 @@ export function UstawieniaNav({ strona: chciana, onStrona, s }: { strona: Strona
   const spis = spisUst();
   const szukam = q.trim();
   const pasuje = (p: Poz) => pasujeDo(`${p.nazwa} ${p.slowa}`, q);
-  const serwer = !szukam || pasujeDo(slowaWejscia(), q);
+  const serwer = useWejscieSerwera() && (!szukam || pasujeDo(slowaWejscia(), q));
   return (
     <>
       <label className="ka-find is-nav">
@@ -427,7 +428,7 @@ export function UstawieniaStrona({ strona, c }: { strona: StronaUst; c: UstCtx }
       return <Zespol c={c} />;
     case 'udostepnione':
       return (
-        <UstStrona tytul={t.strony.udostepnione.tytul} opis={t.strony.udostepnione.opis}>
+        <UstStrona tytul={t.strony.udostepnione.tytul}>
           <UdostepnioneZespolowi toast={(tekst) => c.toast(tekst)} />
         </UstStrona>
       );
@@ -435,19 +436,19 @@ export function UstawieniaStrona({ strona, c }: { strona: StronaUst; c: UstCtx }
       return <Dane c={c} />;
     case 'poczta':
       return (
-        <UstStrona tytul={t.strony.poczta.tytul} opis={t.strony.poczta.opis}>
+        <UstStrona tytul={t.strony.poczta.tytul}>
           <PocztaKamila toast={(tekst) => c.toast(tekst)} />
         </UstStrona>
       );
     case 'email':
       return (
-        <UstStrona tytul={t.strony.email.tytul} opis={t.strony.email.opis}>
+        <UstStrona tytul={t.strony.email.tytul}>
           <EmailKamila toast={(tekst) => c.toast(tekst)} />
         </UstStrona>
       );
     case 'zgody':
       return (
-        <UstStrona tytul={t.strony.zgody.tytul} opis={t.strony.zgody.opis}>
+        <UstStrona tytul={t.strony.zgody.tytul}>
           <NaCoKamilMaZgode toast={(tekst) => c.toast(tekst)} />
         </UstStrona>
       );
@@ -512,17 +513,17 @@ function Konto({ c }: { c: UstCtx }) {
     <UstStrona tytul={t.konto.tytul}>
       {zywo && <StronaKonta toast={toast} />}
       <UstGrupa tytul={laczenie ? T.kontoKamila.ustawienia.profil : undefined}>
-        <UstWiersz nazwa={t.konto.imie} opis={t.konto.imieOpis}>
+        <UstWiersz nazwa={t.konto.imie}>
           <Pole wartosc={s.imie} onZmien={(v) => zmien('imie', v)} etykieta={t.konto.imie} placeholder={t.konto.imiePrzyklad} />
         </UstWiersz>
-        <UstWiersz nazwa={t.konto.email} opis={zywo ? undefined : t.konto.emailOpis}>
+        <UstWiersz nazwa={t.konto.email}>
           <Pole wartosc={s.email} onZmien={(v) => zmien('email', v)} etykieta={t.konto.email} typ="email" placeholder={t.konto.emailPrzyklad} />
         </UstWiersz>
-        <UstWiersz nazwa={t.konto.firma} opis={t.konto.firmaOpis}>
+        <UstWiersz nazwa={t.konto.firma}>
           <Pole wartosc={s.firma} onZmien={(v) => zmien('firma', v)} etykieta={t.konto.firma} placeholder={t.konto.firmaPrzyklad} />
         </UstWiersz>
         {!zywo && (
-          <UstWiersz nazwa={t.konto.rola} opis={t.konto.rolaOpis}>
+          <UstWiersz nazwa={t.konto.rola}>
             <span className="ks-val">{t.konto.administrator}</span>
           </UstWiersz>
         )}
@@ -642,7 +643,6 @@ export function DodajKonto({
         <div className="ks-dlg-body">
           {!d ? (
             <>
-              <p className="ks-lead">{t.kontaAi.dodawanie.lead}</p>
               <div className="ks-pick">
                 {dostawcy.map((x) => (
                     <button key={x} type="button" className="ks-pick-i" onClick={() => {
@@ -652,7 +652,6 @@ export function DodajKonto({
                       <IkonaKonta d={x} size={24} />
                       <span>
                         <b>{DOSTAWCA[x].nazwa}</b>
-                        <small>{DOSTAWCA[x].opis}</small>
                       </span>
                       <CaretRight size={16} />
                     </button>
@@ -704,7 +703,7 @@ function KontaAI({ c }: { c: UstCtx }) {
   const [dodaj, setDodaj] = useState(false);
   const { konta, prefs, ustaw } = c;
   return (
-    <UstStrona tytul={t.kontaAi.tytul} opis={t.kontaAi.opis}>
+    <UstStrona tytul={t.kontaAi.tytul}>
       <UstGrupa
         tytul={t.kontaAi.twoje}
         akcja={
@@ -745,19 +744,19 @@ function KontaAI({ c }: { c: UstCtx }) {
       {/* Tych dwóch ustawień Kamil jeszcze nie czyta, więc przy prawdziwym Kamilu ich nie pokazujemy. */}
       {!naZywo() && (
       <UstGrupa tytul={t.kontaAi.limit.tytul}>
-        <UstWiersz nazwa={t.kontaAi.limit.coRobi} opis={t.kontaAi.limit.coRobiOpis}>
+        <UstWiersz nazwa={t.kontaAi.limit.coRobi}>
           <Wybor
             etykieta={t.kontaAi.limit.tytul}
             wartosc={prefs.poLimicie}
             onZmien={(v) => ustaw({ poLimicie: v })}
             opcje={[
-              { id: 'nastepne', nazwa: t.kontaAi.limit.nastepne, opis: t.kontaAi.limit.nastepneOpis },
-              { id: 'czekaj', nazwa: t.kontaAi.limit.czekaj, opis: t.kontaAi.limit.czekajOpis },
+              { id: 'nastepne', nazwa: t.kontaAi.limit.nastepne },
+              { id: 'czekaj', nazwa: t.kontaAi.limit.czekaj },
               { id: 'pytaj', nazwa: t.kontaAi.limit.pytaj, opis: t.kontaAi.limit.pytajOpis(wCzacie(c.s)) },
             ]}
           />
         </UstWiersz>
-        <UstWiersz nazwa={t.kontaAi.limit.kontoRutyn} opis={t.kontaAi.limit.kontoRutynOpis}>
+        <UstWiersz nazwa={t.kontaAi.limit.kontoRutyn}>
           <Wybor etykieta={t.kontaAi.limit.kontoRutyn} wartosc={konta.some((k) => k.id === prefs.kontoRutyn) ? prefs.kontoRutyn : c.aktywneKonto} onZmien={(v) => ustaw({ kontoRutyn: v })} opcje={konta.map((k) => ({ id: k.id, nazwa: `${DOSTAWCA[k.dostawca].nazwa} · ${k.nazwa}` }))} />
         </UstWiersz>
       </UstGrupa>
@@ -787,7 +786,7 @@ function Bezpieczenstwo({ c }: { c: UstCtx }) {
         <UstWiersz nazwa={t.bezpieczenstwo.logowaniePrzez} opis={t.bezpieczenstwo.logowaniePrzezOpis}>
           <span className="ks-val">{c.s.email || t.bezpieczenstwo.kontoFirmowe}</span>
         </UstWiersz>
-        <UstWiersz nazwa={t.bezpieczenstwo.dwuetapowe} opis={t.bezpieczenstwo.dwuetapoweOpis}>
+        <UstWiersz nazwa={t.bezpieczenstwo.dwuetapowe}>
           <Przelacznik wl={prefs.dwuetapowe} onZmien={(v) => ustaw({ dwuetapowe: v })} etykieta={t.bezpieczenstwo.dwuetapowe} />
         </UstWiersz>
       </UstGrupa>
@@ -817,7 +816,7 @@ function Ogolne({ c }: { c: UstCtx }) {
   return (
     <UstStrona tytul={t.ogolne.tytul}>
       <UstGrupa>
-        <UstWiersz nazwa={T.ustawienia.jezyk} opis={T.ustawienia.jezykOpis}>
+        <UstWiersz nazwa={T.ustawienia.jezyk}>
           <Wybor
             etykieta={T.ustawienia.jezyk}
             wartosc={jezyk}
@@ -825,7 +824,7 @@ function Ogolne({ c }: { c: UstCtx }) {
             opcje={JEZYKI.map((j) => ({ id: j, nazwa: NAZWY_JEZYKOW[j] }))}
           />
         </UstWiersz>
-        <UstWiersz nazwa={t.ogolne.naStart} opis={t.ogolne.naStartOpis}>
+        <UstWiersz nazwa={t.ogolne.naStart}>
           <Wybor
             etykieta={t.ogolne.naStart}
             wartosc={prefs.start}
@@ -839,16 +838,16 @@ function Ogolne({ c }: { c: UstCtx }) {
         <UstWiersz nazwa={t.ogolne.enter} opis={prefs.enter ? t.ogolne.enterNowaLinia : t.ogolne.enterPrzycisk(skrot('Enter').replace('⌘Enter', '⌘ + Enter'))}>
           <Przelacznik wl={prefs.enter} onZmien={(v) => ustaw({ enter: v })} etykieta={t.ogolne.enterEtykieta} />
         </UstWiersz>
-        <UstWiersz nazwa={t.ogolne.podpowiedzi} opis={t.ogolne.podpowiedziOpis}>
+        <UstWiersz nazwa={t.ogolne.podpowiedzi}>
           <Przelacznik wl={prefs.podpowiedzi} onZmien={(v) => ustaw({ podpowiedzi: v })} etykieta={t.ogolne.podpowiedzi} />
         </UstWiersz>
         {/* Na telefonie powiadomienia włącza się przy parowaniu. */}
         {!pilotAktywny() && (
-          <UstWiersz nazwa={t.ogolne.powiadamiaj} opis={t.ogolne.powiadamiajOpis}>
+          <UstWiersz nazwa={t.ogolne.powiadamiaj}>
             <Przelacznik wl={prefs.powiadamiaj} onZmien={(v) => ustaw({ powiadamiaj: v })} etykieta={t.ogolne.powiadamiaj} />
           </UstWiersz>
         )}
-        <UstWiersz nazwa={t.ogolne.dzwiek} opis={t.ogolne.dzwiekOpis}>
+        <UstWiersz nazwa={t.ogolne.dzwiek}>
           <Przelacznik wl={prefs.dzwiek} onZmien={(v) => ustaw({ dzwiek: v })} etykieta={t.ogolne.dzwiek} />
         </UstWiersz>
       </UstGrupa>
@@ -918,7 +917,7 @@ function Wyglad({ c }: { c: UstCtx }) {
         </div>
       </UstGrupa>
       <UstGrupa>
-        <UstWiersz nazwa={t.wyglad.akcent} opis={t.wyglad.akcentOpis}>
+        <UstWiersz nazwa={t.wyglad.akcent}>
           <span className="ks-swatches" role="radiogroup" aria-label={t.wyglad.akcent}>
             {AKCENTY.map((a) => (
               <button key={a.id} type="button" role="radio" aria-checked={prefs.akcent === a.id} tabIndex={prefs.akcent === a.id ? 0 : -1} aria-label={a.nazwa} title={a.nazwa} className="ks-swatch" style={{ background: a.kolor }} onClick={() => ustaw({ akcent: a.id })}>
@@ -939,7 +938,7 @@ function Wyglad({ c }: { c: UstCtx }) {
             ]}
           />
         </UstWiersz>
-        <UstWiersz nazwa={t.wyglad.gestosc} opis={t.wyglad.gestoscOpis}>
+        <UstWiersz nazwa={t.wyglad.gestosc}>
           <Segmenty
             etykieta={t.wyglad.gestosc}
             wartosc={prefs.gestosc}
@@ -964,7 +963,7 @@ const KANALY_POW = (s: Setup): { id: Kanal; nazwa: string }[] => [
 
 function Powiadomienia({ c }: { c: UstCtx }) {
   const { prefs, ustaw, s } = c;
-  const rodzaje: { id: string; nazwa: string; opis: string }[] = [
+  const rodzaje: { id: string; nazwa: string; opis?: string }[] = [
     { id: 'gotowe', ...t.powiadomienia.rodzaje.gotowe },
     { id: 'czeka', ...t.powiadomienia.rodzaje.czeka },
     { id: 'blad', ...t.powiadomienia.rodzaje.blad },
@@ -972,7 +971,7 @@ function Powiadomienia({ c }: { c: UstCtx }) {
     { id: 'raport', ...t.powiadomienia.rodzaje.raport },
   ];
   return (
-    <UstStrona tytul={t.powiadomienia.tytul} opis={t.powiadomienia.opis}>
+    <UstStrona tytul={t.powiadomienia.tytul}>
       <UstGrupa>
         {rodzaje.map((r) => (
           <UstWiersz key={r.id} nazwa={r.nazwa} opis={r.opis}>
@@ -1042,7 +1041,7 @@ export function Personalizacja({ c }: { c: UstCtx }) {
           <Pole wartosc={prefs.zwracanie} onZmien={(v) => ustaw({ zwracanie: v })} etykieta={t.personalizacja.zwracanie} placeholder={c.s.imie || t.personalizacja.imie} />
         </UstWiersz>
       </UstGrupa>
-      <UstGrupa tytul={t.personalizacja.instrukcje} opis={t.personalizacja.instrukcjeOpis}>
+      <UstGrupa tytul={t.personalizacja.instrukcje}>
         <PoleGlosem
           className="ks-textarea"
           rows={4}
@@ -1053,10 +1052,10 @@ export function Personalizacja({ c }: { c: UstCtx }) {
         />
       </UstGrupa>
       <UstGrupa tytul={t.personalizacja.pamiec}>
-        <UstWiersz nazwa={t.personalizacja.zapamietuj} opis={t.personalizacja.zapamietujOpis}>
+        <UstWiersz nazwa={t.personalizacja.zapamietuj}>
           <Przelacznik wl={prefs.pamiec} onZmien={(v) => ustaw({ pamiec: v })} etykieta={t.personalizacja.zapamietuj} />
         </UstWiersz>
-        <UstWiersz nazwa={t.personalizacja.pamiecZespolu} opis={t.personalizacja.pamiecZespoluOpis}>
+        <UstWiersz nazwa={t.personalizacja.pamiecZespolu}>
           <Przelacznik wl={prefs.pamiecZespolu} onZmien={(v) => ustaw({ pamiecZespolu: v })} etykieta={t.personalizacja.pamiecZespolu} />
         </UstWiersz>
       </UstGrupa>
@@ -1068,7 +1067,7 @@ export function Personalizacja({ c }: { c: UstCtx }) {
 
 function Komunikatory({ c }: { c: UstCtx }) {
   return (
-    <UstStrona tytul={t.komunikatory.tytul} opis={t.komunikatory.opis}>
+    <UstStrona tytul={t.komunikatory.tytul}>
       <UstGrupa>
         {/* Teams pokazujemy dopiero, gdy działa (albo gdy ktoś już go podłączył), bez „Wkrótce” na liście. */}
         {(['slack', 'teams', 'telegram', 'discord'] as KomId[]).filter((id) => id !== 'teams' || TEAMS_GOTOWY || c.kom.teams.polaczony).map((id) => (
@@ -1116,7 +1115,7 @@ function Aplikacje({ c }: { c: UstCtx }) {
   // Zanim lista skrzynek przyjdzie (albo gdy nie przyszła), nie twierdzimy, że poczty nie podłączono.
   const stanKonta = (n: number) => (n ? t.aplikacje.konta(n) : skrzynki || tu === false ? t.aplikacje.polaczNaPoczcie : null);
   return (
-    <UstStrona tytul={t.aplikacje.tytul} opis={t.aplikacje.opis}>
+    <UstStrona tytul={t.aplikacje.tytul}>
       <UstGrupa
         tytul={t.aplikacje.poczta}
         akcja={
@@ -1155,7 +1154,6 @@ function Aplikacje({ c }: { c: UstCtx }) {
         <UstWiersz
           ikona={<Klucz size={18} />}
           nazwa={t.aplikacje.prawieKazda}
-          opis={t.aplikacje.prawieKazdaOpis}
           onClick={() => c.idz('hasla')}
         >
           <CaretRight size={16} />
@@ -1171,23 +1169,19 @@ function Automatyzacje({ c }: { c: UstCtx }) {
   const { prefs, ustaw } = c;
   return (
     <UstStrona tytul={t.automatyzacje.tytul} opis={t.automatyzacje.opis}>
-      <div className="ks-explain">
-        <Piorun size={18} />
-        <p>{t.automatyzacje.przyklad}</p>
-      </div>
       <UstGrupa tytul={t.automatyzacje.gdyDziala}>
         <UstWiersz nazwa={t.automatyzacje.pytaj} opis={t.automatyzacje.pytajOpis}>
           <Przelacznik wl={prefs.pytajPrzyZmianie} onZmien={(v) => ustaw({ pytajPrzyZmianie: v })} etykieta={t.automatyzacje.pytaj} />
         </UstWiersz>
-        <UstWiersz nazwa={t.automatyzacje.raport} opis={t.automatyzacje.raportOpis(wCzacie(c.s))}>
+        <UstWiersz nazwa={t.automatyzacje.raport}>
           <Przelacznik wl={prefs.raportRutyny} onZmien={(v) => ustaw({ raportRutyny: v })} etykieta={t.automatyzacje.raportEtykieta} />
         </UstWiersz>
-        <UstWiersz nazwa={t.automatyzacje.wstrzymaj} opis={t.automatyzacje.wstrzymajOpis}>
+        <UstWiersz nazwa={t.automatyzacje.wstrzymaj}>
           <Przelacznik wl={prefs.pauzaPoBledach} onZmien={(v) => ustaw({ pauzaPoBledach: v })} etykieta={t.automatyzacje.wstrzymajEtykieta} />
         </UstWiersz>
       </UstGrupa>
       <UstGrupa tytul={t.automatyzacje.czas}>
-        <UstWiersz nazwa={t.automatyzacje.strefa} opis={t.automatyzacje.strefaOpis}>
+        <UstWiersz nazwa={t.automatyzacje.strefa}>
           <Wybor
             etykieta={t.automatyzacje.strefa}
             wartosc={prefs.strefa}
@@ -1211,7 +1205,7 @@ function Automatyzacje({ c }: { c: UstCtx }) {
 
 function Uprawnienia({ c }: { c: UstCtx }) {
   const { prefs, ustaw } = c;
-  const rzeczy: { id: string; nazwa: string; opis: string; bezNigdy?: boolean }[] = [
+  const rzeczy: { id: string; nazwa: string; opis?: string; bezNigdy?: boolean }[] = [
     { id: 'czytanie', ...t.uprawnienia.rzeczy.czytanie },
     { id: 'szkice', ...t.uprawnienia.rzeczy.szkice },
     { id: 'zespol', ...t.uprawnienia.rzeczy.zespol, opis: t.uprawnienia.zespolOpis(wCzacie(c.s)) },
@@ -1368,8 +1362,8 @@ function Dane({ c }: { c: UstCtx }) {
     { id: 'komputer' as const, ...t.dane.komputer, ikona: <Desktop size={18} /> },
     { id: 'serwer' as const, ...t.dane.serwer, ikona: <HardDrives size={18} /> },
   ];
-  // Przeprowadzki na serwer jeszcze nie ma: prawdziwy Kamil pokazuje tylko, gdzie działa teraz.
-  const miejsca = zywy ? wszystkie.filter((m) => m.id === tu) : wszystkie;
+  // Przeprowadzki na serwer nie ma: prawdziwy Kamil pokazuje tylko, gdzie działa teraz.
+  const miejsca = wszystkie.filter((m) => m.id === tu || (!zywy && m.id === 'komputer'));
   const otworzSerwer = useOtworzSerwer();
   const [pobieram, setPobieram] = useState(false);
   const pobierz = async () => {
@@ -1391,8 +1385,6 @@ function Dane({ c }: { c: UstCtx }) {
               <span className="ka-ok">
                 <Check size={14} weight="bold" /> {t.dane.teraz}
               </span>
-            ) : m.id === 'serwer' ? (
-              <span className="ks-val">{t.dane.wkrotce}</span>
             ) : (
               <button type="button" className="ka-pill is-ghost is-sm" onClick={() => set({ path: m.id })}>
                 {t.dane.przenies}
@@ -1411,19 +1403,19 @@ function Dane({ c }: { c: UstCtx }) {
       <CalaDoba />
       <UstGrupa tytul={t.dane.twoje}>
         {zywy ? (
-          <UstWiersz ikona={<DownloadSimple size={18} />} nazwa={t.dane.pobierz} opis={t.dane.pobierzOpis}>
+          <UstWiersz ikona={<DownloadSimple size={18} />} nazwa={t.dane.pobierz}>
             <button type="button" className="ka-pill is-ghost is-sm" disabled={pobieram} aria-busy={pobieram} onClick={() => void pobierz()}>
               <DownloadSimple size={14} /> {t.dane.pobierzPrzycisk}
             </button>
           </UstWiersz>
         ) : (
-          <UstWiersz ikona={<DownloadSimple size={18} />} nazwa={t.dane.eksportuj} opis={t.dane.eksportujOpis}>
+          <UstWiersz ikona={<DownloadSimple size={18} />} nazwa={t.dane.eksportuj}>
             <button type="button" className="ka-pill is-ghost is-sm" onClick={() => toast(t.dane.przygotowuje)}>
               {t.dane.eksportujPrzycisk}
             </button>
           </UstWiersz>
         )}
-        <UstWiersz ikona={<Archiwum size={18} />} nazwa={t.dane.archiwum} opis={t.dane.archiwumOpis}>
+        <UstWiersz ikona={<Archiwum size={18} />} nazwa={t.dane.archiwum}>
           <span className="ks-val">{c.archiwum.length}</span>
         </UstWiersz>
         {c.archiwum.map((z) => (

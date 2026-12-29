@@ -2,13 +2,11 @@ import type { drugiKomputer as pl } from '../pl/drugiKomputer.ts';
 
 export const drugiKomputer: typeof pl = {
   tytul: 'Devices',
-  opis: 'Ask Kamil on one computer and get it done on another, for example the one at home.',
   wylaczone: 'The other computer feature is turned off for now.',
   tutaj: {
     tytul: 'Tasks from another computer',
     opis: (nazwa) => `Your laptop asks and Kamil works here, on “${nazwa}”.`,
     dodaj: 'Add my other computer',
-    dodajOpis: 'I will show a code to paste on the other computer.',
     pokaz: 'Show code',
     kod: 'Code for the other computer',
     kopiuj: 'Copy code',
@@ -32,7 +30,6 @@ export const drugiKomputer: typeof pl = {
   },
   stad: {
     tytul: 'My computer at home',
-    opis: 'You ask here, Kamil does it on that computer and brings the result back to this chat.',
     polacz: 'Connect to my computer',
     polaczOpis: 'Paste the code from that computer: Settings, Devices, “Add my other computer”.',
     pole: 'Code, starts with OK2-',

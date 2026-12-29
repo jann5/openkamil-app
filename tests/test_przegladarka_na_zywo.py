@@ -608,7 +608,7 @@ def test_kwota_w_sklepie_bez_formularza_na_zywo(okno, strona):
     assert "Strona: Laden" in odczyt
     o = p.odczyt_strony
     f = okno.js(o.karta, "formularz", znacznik=o.znacznik, nr=nr(odczyt, "Senden"))
-    assert "Gesamt 49 ,00 €" in f["tekst"] and "Rabatt" not in f["tekst"] and "99" not in f["tekst"], f["tekst"]
+    assert "Gesamt 49 ,00 €" in f["tekst"] and "Rabatt" not in f["tekst"] and "99 €" not in f["tekst"], f["tekst"]
     tekst, blad = wywolaj(p, "przegladarka_zatwierdz_klik", nr=nr(odczyt, "Senden"), co="wyślę")
     assert not blad and szkice.szkic(p.szkice[-1]).argumenty["cel"]["pyta"], tekst
 

@@ -2,7 +2,6 @@ import type { Slownik } from '../pl/index.ts';
 
 export const specjalistaPola: Slownik['specjalistaPola'] = {
   pozycja: 'Specialist',
-  pozycjaOpis: 'Have someone from one field do it, e.g. Accounting.',
   wczytuje: 'Loading specialists…',
   blad: 'Couldn’t load the specialists. Open the screen',
   brak: 'No specialist is turned on yet',

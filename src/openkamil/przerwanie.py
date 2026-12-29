@@ -29,6 +29,7 @@ LOKALNY = "lokalny"  # model na komputerze człowieka (Ollama, LM Studio) nie mo
 MODEL = "model"  # konto albo plan nie przyjmuje wybranego modelu: człowiek wybiera inny, Kamil sam go nie podmienia
 FIRMA = "firma"  # firma człowieka nie pozwala na to konto AI: zmienia to jej administrator, nie Kamil
 TRESC = "tresc"  # dostawca odrzucił treść tej prośby: konto działa, ale ta sama treść nie przejdzie drugi raz
+NARZEDZIA = "narzedzia"  # program AI nie wczytał narzędzi Kamila: odpowiedź modelu bez nich nie jest wynikiem
 BRAK_KONTA = "brak_konta"  # konta AI jeszcze nikt nie połączył
 KONTO = (LOGOWANIE, BRAK_KONTA)  # kolejka sama widzi, że konto wróciło, i od razu rusza
 DO_NAPRAWY = (PLATNOSC, MODEL, FIRMA, TRESC, *KONTO)  # człowiek ma coś zmienić, zanim praca ruszy dalej
@@ -43,6 +44,7 @@ _Z_KATEGORII = {
     "policy": FIRMA,
     "content": TRESC,
     "lokalny": LOKALNY,
+    "narzedzia": NARZEDZIA,
 }
 
 # Po ilu minutach kolejka próbuje sama, gdy dostawca nie podał godziny (kolejne próby; ostatnia liczba się powtarza).
@@ -59,6 +61,7 @@ _ODSTEPY_MIN: dict[str, tuple[int, ...]] = {
     MODEL: (),
     FIRMA: (),
     TRESC: (),
+    NARZEDZIA: (),
 }
 _BEZ_POWTARZANIA = {AWARIA}  # po wyczerpaniu listy koniec prób: program, który ciągle pada, nie naprawi się sam
 
@@ -116,6 +119,7 @@ class Przerwanie:
             else f"{self.konto} nie przyjął wybranego modelu na tym koncie",
             FIRMA: f"Twoja firma nie pozwala mi pracować na koncie {self.konto}",
             TRESC: f"{self.konto} nie przyjął treści tej prośby",
+            NARZEDZIA: f"{self.konto} nie miał teraz dostępu do moich narzędzi",
             CZAS: f"pracowałem {max(self.minuty, 1)} min i to za długo na jeden raz",
             LOKALNY: self.szczegol or tu("model na tym komputerze nie odpowiada"),
         }.get(self.powod, f"program {self.konto} nagle przestał działać")
@@ -168,6 +172,9 @@ class Przerwanie:
         co = "kliknij „Połącz ponownie”" if self.powod == LOGOWANIE else "połącz konto"
         return tu(f"W aplikacji OpenKamil, w Ustawienia → Konta AI, {co}, {potem}.")
 
+    def _inne_konto(self) -> str:
+        return tu("Jeśli to się powtórzy, w aplikacji OpenKamil wybierz inne konto AI.")
+
     def nadal_czeka(self, naprawa: bool = False) -> str:
         """Osoba pisze w wątku zlecenia, które czeka na konto AI, a konta dalej nie ma: co się dzieje i co kliknąć.
         Całość w wątku, bo pytanie „jak?” też jest w wątku, a prywatną wiadomość łatwo przeoczyć."""
@@ -197,11 +204,15 @@ class Przerwanie:
         zapasowe. `prywatnie`: co zrobić z kontem AI, właściciel dostał już w prywatnej wiadomości. `naprawa`: pod
         wiadomością jest przycisk „Napraw”."""
         zdania = [self._wstep(), self._stan(), self.krok]
-        if kiedy is None and not przycisk:
+        if self.powod == NARZEDZIA and przycisk:
+            zdania.append(f"Kliknij „Dokończ”, a spróbuję jeszcze raz. {self._inne_konto()}")
+        elif kiedy is None and not przycisk:
             if self.powod in DO_NAPRAWY:
                 zdania.append(self._napraw("a potem uruchom to stałe zadanie jeszcze raz"))
             else:
                 zdania.append("Uruchom to stałe zadanie jeszcze raz z listy albo poczekaj na kolejną porę.")
+                if self.powod == NARZEDZIA:
+                    zdania.append(self._inne_konto())
         elif kiedy is not None and self.powod in KONTO:
             zdania.append(
                 "Wysłałem Ci prywatnie, co zrobić. Gdy konto będzie połączone, wrócę do tego sam („stop” anuluje)."
@@ -240,6 +251,8 @@ class Przerwanie:
             dalej = "Za kilka minut napisz „dokończ”, a wrócę do tego."
         elif self.powod == LOKALNY and self.krok:
             dalej = "Potem napisz „dokończ”, a wrócę do tego."
+        elif self.powod == NARZEDZIA:
+            dalej = f"Napisz „dokończ”, a spróbuję jeszcze raz. {self._inne_konto()}"
         else:
             dalej = "Napisz „dokończ”, a wrócę do tego."
         opis = " ".join(z for z in (self._wstep(), self._stan(), self.krok, dalej) if z)
@@ -257,6 +270,11 @@ class Przerwanie:
             "Najpierw sprawdź, co już zrobiono. Nie rób drugi raz niczego, co coś wysłało, zapisało, usunęło albo "
             "zmieniło.",
         ]
+        if self.powod == NARZEDZIA:
+            zdania.append(
+                "Twoja ostatnia odpowiedź powstała bez narzędzi Kamila, a osoba jej nie dostała: nic, co w niej napisano, "
+                "nie jest zrobione. Zrób to teraz narzędziami."
+            )
         if self.narzedzia:
             zdania.append(f"Narzędzia użyte przed przerwaniem: {', '.join(self.narzedzia)}.")
         if self.pliki:
