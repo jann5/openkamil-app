@@ -101,8 +101,13 @@ def test_zmiana_wielkosci_liter_nie_kasuje_pliku(folder):
         pytest.skip("system plików rozróżnia wielkość liter")
     kopia = stanowiska.otworz(folder, "z")
     (kopia / "notatka.txt").rename(kopia / "Notatka.txt")
-    stanowiska.zamknij(folder, "z")
-    assert (folder / "notatka.txt").read_text() == "stara"
+    (kopia / "dane").rename(kopia / "Dane")
+    (kopia / "Dane" / "maj" / "faktury.csv").rename(kopia / "Dane" / "maj" / "Faktury.csv")
+    assert stanowiska.zamknij(folder, "z") == []
+    assert (folder / "Notatka.txt").read_text() == "stara"
+    assert (folder / "Dane" / "maj" / "Faktury.csv").read_text() == "a;b\n"
+    assert {"Notatka.txt", "Dane"} <= set(os.listdir(folder)) and not {"notatka.txt", "dane"} & set(os.listdir(folder))
+    assert os.listdir(folder / "Dane" / "maj") == ["Faktury.csv"]
 
 
 def _dowiazanie(gdzie: Path, cel: Path) -> None:

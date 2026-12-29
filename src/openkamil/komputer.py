@@ -63,6 +63,7 @@ from openkamil import (
     komputer_stan,
     komputer_windows,
     komputer_wyjscie,
+    nazwy_plikow,
     node_pobrany,
     pamiec_procesow,
     projekty,
@@ -1961,6 +1962,7 @@ def _oddaj(
         if roboczy(p.name):
             (do / ROBOCZE).mkdir(parents=True, exist_ok=True)
             przenies(str(p), do / ROBOCZE / p.name)
+            nazwy_plikow.nadaj_pisownie(do / ROBOCZE / p.name)
             if robocze is not None:
                 robocze.append(p.name)
             continue
@@ -1969,6 +1971,7 @@ def _oddaj(
         do.mkdir(parents=True, exist_ok=True)
         cel = do / p.name
         przenies(str(p), cel)
+        nazwy_plikow.nadaj_pisownie(cel)
         gotowe.append(cel)
     return gotowe
 
@@ -1995,10 +1998,15 @@ def _nazwy(k: Path) -> set[str]:
 
 def _wycofaj(zostalo: set[str], do: Path, wczesniej: dict[str, tuple[int, int]]) -> list[str]:
     """Plik, który program usunął z do_watku/ (albo zmienił mu nazwę), nie idzie do wątku: gotowy przenosimy do
-    `.robocze/`, więc pomyłkę da się cofnąć, a usunięty roboczy znika. Zwraca nazwy wycofanych gotowych plików."""
+    `.robocze/`, więc pomyłkę da się cofnąć, a usunięty roboczy znika. Zwraca nazwy wycofanych gotowych plików.
+
+    Na dysku, który nie rozróżnia wielkości liter, `Raport.xlsx` zmieniony na `raport.xlsx` to ten sam plik: pod starą
+    nazwą leży właśnie oddany wynik, więc zostaje."""
     wycofane: list[str] = []
     for nazwa in sorted(set(wczesniej) - zostalo):
         gotowy, roboczy_ = do / nazwa, do / ROBOCZE / nazwa
+        if any(nazwy_plikow.ten_sam_plik(p, zostalo) for p in (gotowy, roboczy_)):
+            continue
         if gotowy.is_file():
             roboczy_.parent.mkdir(parents=True, exist_ok=True)
             os.replace(gotowy, roboczy_)

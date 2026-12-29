@@ -26,6 +26,7 @@ from slack_sdk.errors import SlackApiError, SlackRequestError
 from openkamil import (
     karta_zbiorcza,
     nagrania,
+    nazwy_plikow,
     po_zgodzie,
     przeczytane,
     pytania,
@@ -615,12 +616,12 @@ def _host_slacka(adres: str) -> bool:
 
 
 def _bezpieczna_nazwa(nazwa: str, zajete: set[str]) -> str:
-    n = _ZLY_ZNAK.sub("_", Path(nazwa or "plik").name).strip(" .") or "plik"
+    n = _ZLY_ZNAK.sub("_", nazwy_plikow.nfc(Path(nazwa or "plik").name)).strip(" .") or "plik"
     rdzen, roz = Path(n).stem[:90] or "plik", Path(n).suffix.lower()
     kandydat, i = f"{rdzen}{roz}", 2
-    while kandydat.lower() in zajete:
+    while nazwy_plikow.klucz(kandydat) in zajete:
         kandydat, i = f"{rdzen} ({i}){roz}", i + 1
-    zajete.add(kandydat.lower())
+    zajete.add(nazwy_plikow.klucz(kandydat))
     return kandydat
 
 
@@ -812,7 +813,7 @@ def zapisz_pliki(
     pobierz = pobierz or _pobierz_http
     uwagi: list[str] = []
     zapisane: list[str] = []
-    obecne = {f.name.lower(): f for f in katalog.iterdir() if f.is_file()} if katalog.is_dir() else {}
+    obecne = {nazwy_plikow.klucz(f.name): f for f in katalog.iterdir() if f.is_file()} if katalog.is_dir() else {}
     zajete: set[str] = set(obecne)
     razem = 0
     pominiete: list[str] = []
@@ -857,7 +858,7 @@ def zapisz_pliki(
         if razem + rozmiar > MAX_RAZEM:
             pominiete.append(nazwa)
             continue
-        juz = obecne.get(_bezpieczna_nazwa(nazwa, set()).lower())
+        juz = obecne.get(nazwy_plikow.klucz(_bezpieczna_nazwa(nazwa, set())))
         if juz is not None and not pr.znany(juz) and rozmiar and juz.stat().st_size == rozmiar:
             zapisane.append(juz.name)
             continue

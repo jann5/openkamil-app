@@ -19,8 +19,8 @@ import sys
 import time
 from pathlib import Path
 
+from openkamil import nazwy_plikow, pliki_rozmowy
 from openkamil import pliki as pl
-from openkamil import pliki_rozmowy
 from openkamil.config import ustawienia
 from openkamil.kanaly.slack import MAX_PLIKOW, MAX_RAZEM
 from openkamil.kanaly.slack import _bezpieczna_nazwa as bezpieczna_nazwa
@@ -109,11 +109,11 @@ def rozdziel(k: Path, tekst: str, dalszy_ciag: bool = False) -> None:
 
 def _miejsce(k: Path, obecne: list[Path], nazwa: str, tresc: bytes) -> tuple[Path, bool]:
     """Gdzie zapisać plik i czy ten sam (nazwa i treść) już tam leży. Inna treść pod tą samą nazwą dostaje „(2)”."""
-    zapisane = {p.name.lower(): p for p in obecne}
+    zapisane = {nazwy_plikow.klucz(p.name): p for p in obecne}
     zajete: set[str] = set()
     while True:
         cel = k / bezpieczna_nazwa(nazwa, zajete)
-        lezy = zapisane.get(cel.name.lower())
+        lezy = zapisane.get(nazwy_plikow.klucz(cel.name))
         if lezy is None:
             return cel, False
         if lezy.stat().st_size == len(tresc) and lezy.read_bytes() == tresc:

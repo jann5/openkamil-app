@@ -3,6 +3,7 @@
 import base64
 import io
 import time
+import unicodedata
 import zipfile
 from datetime import UTC, datetime
 from pathlib import Path
@@ -280,6 +281,18 @@ def test_kopia_nie_nadpisuje_cudzych_zmian(wiedza):
     assert pamiec_md.odswiez_kopie(_gs(), wymus=True)
     assert not (folder / "Klienci/Hurtownia Demo.md").exists()
     assert "Faktury wysyłamy do Oli." in zespol.read_text(encoding="utf-8")
+
+
+@pytest.mark.parametrize("nowa", ["Hurtownia żółw", unicodedata.normalize("NFD", "Hurtownia Żółw")])
+def test_kopia_po_zmianie_samej_pisowni_nazwy(monkeypatch, nowa):
+    """Na dysku Maca to ten sam plik: sprzątanie starej nazwy nie może zabrać świeżo zapisanej karty."""
+    folder = pamiec_md.folder_kopii()
+    for nazwa in ("Hurtownia Żółw", nowa):
+        monkeypatch.setattr(pamiec_md, "eksport", lambda _, n=nazwa: {f"Klienci/{n}.md": f"# {n}\n"})
+        assert pamiec_md.odswiez_kopie(_gs(), wymus=True)
+    assert [p.name for p in (folder / "Klienci").iterdir()] == [f"{nowa}.md"]
+    assert (folder / "Klienci" / f"{nowa}.md").read_text(encoding="utf-8") == f"# {nowa}\n"
+    assert pamiec_md.stan_kopii().zmienione == []
 
 
 def test_kopia_sama_po_zmianie(wiedza, monkeypatch):

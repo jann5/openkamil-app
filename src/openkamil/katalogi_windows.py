@@ -166,6 +166,10 @@ def replace(z: str, na: str, *, src_dir_fd: Katalog, dst_dir_fd: Katalog) -> Non
         os.replace(skad, dokad)
 
 
+def rename(z: str, na: str, *, src_dir_fd: Katalog, dst_dir_fd: Katalog) -> None:
+    os.rename(src_dir_fd / z, dst_dir_fd / na)
+
+
 def readlink(nazwa: str, *, dir_fd: Katalog) -> str:
     raise OSError(f"dowiązanie: {nazwa}")
 
