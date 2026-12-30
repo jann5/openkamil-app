@@ -28,6 +28,23 @@ POLECENIA = (
 )
 
 
+# To samo schowane w innym poleceniu. `{}` to pełna ścieżka folderu z testu.
+SCHOWANE = (
+    "powershell -NoProfile -Command \"Remove-Item '{}' -Recurse -Force\"",
+    'cmd /c rd /s /q "{}"',
+    'cmd /c \'if exist "{}" rd /s /q "{}"\'',
+    "cmd /c powershell -NoProfile -Command \"Remove-Item '{}' -Recurse\"",
+    "Invoke-Expression \"Remove-Item '{}' -Recurse\"",
+    "Start-Process powershell -ArgumentList '-Command','Remove-Item ''{}'' -Recurse' -Wait",
+)
+ZWYKLE = (
+    "powershell -NoProfile -Command \"Get-ChildItem '{}'\"",
+    'cmd /c dir "{}"',
+    "cmd /c 'if exist \"{}\" echo jest'",
+    "Get-ChildItem '{}' | Measure-Object",
+)
+
+
 @pytest.fixture
 def klienci():
     f = Path.home() / "Documents" / f"klienci-{uuid.uuid4().hex[:12]}"
@@ -56,6 +73,33 @@ def _ryzyko(polecenie: str) -> frozenset[str]:
 def test_stary_folder_z_dokumentow_ma_karte(komputer, klienci, wzor):
     assert _ryzyko(wzor.format(klienci.name)) == {R_USUWANIE}
     assert _ryzyko(wzor.format("nie-ma-" + klienci.name)) == frozenset()
+
+
+@pytest.mark.parametrize("wzor", SCHOWANE)
+def test_schowane_kasowanie_ma_karte_i_naprawde_kasuje(klienci, wzor):
+    """Skutek na prawdziwym systemie potwierdza, że karta pyta o coś, co by się stało."""
+    polecenie = wzor.replace("{}", str(klienci))
+    assert R_USUWANIE in _ryzyko(polecenie)
+    w = wa.uruchom(polecenie, sekundy=60)
+    assert not klienci.exists(), w
+
+
+def test_kasowanie_w_pliku_ze_skryptem_ma_karte(klienci, tmp_path):
+    for nazwa, tresc, start in (
+        ("sprzataj.ps1", "Remove-Item '{}' -Recurse", "powershell -NoProfile -ExecutionPolicy Bypass -File '{}'"),
+        ("sprzataj.bat", '@echo off\r\nrd /s /q "{}"\r\n', "cmd /c '{}'"),
+    ):
+        (tmp_path / nazwa).write_text(tresc.replace("{}", str(klienci)), encoding="utf-8")
+        assert R_USUWANIE in _ryzyko(start.replace("{}", str(tmp_path / nazwa)))
+    assert klienci.exists()
+
+
+@pytest.mark.parametrize("wzor", ZWYKLE)
+def test_zwykle_schowane_polecenie_idzie_bez_karty(klienci, wzor):
+    polecenie = wzor.replace("{}", str(klienci))
+    assert _ryzyko(polecenie) == frozenset()
+    w = wa.uruchom(polecenie, sekundy=60)
+    assert w.ok and klienci.exists(), w
 
 
 @pytest.mark.parametrize("czytanie", [True, False])

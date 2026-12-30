@@ -287,6 +287,11 @@ def _tajne(skrypt: str) -> bool:
     return bool(_TAJNE.search(prosty)) or dane in prosty.casefold()
 
 
+def tajne(polecenie: str) -> bool:
+    """Hasła systemu i dane Kamila albo polecenie zakodowane: tego windows_polecenie nie zrobi nawet po zgodzie."""
+    return _tajne(polecenie) or bool(_ZAKODOWANE.search(polecenie))
+
+
 def _sprawdz(skrypt: str) -> None:
     if not skrypt:
         raise BladPamieci("podaj polecenie PowerShella, np. Get-Process | Select-Object -First 5 Name, CPU")

@@ -380,7 +380,46 @@ def element_w_punkcie(x: float, y: float) -> dict:
         "aplikacja": o.opis if o else "",
         "okno": _tekst(o.tytul) if o else "",
         "pid": o.pid if o else el.pid or None,
+        "hwnd": o.hwnd if o else 0,
     }
+
+
+# Tu Enter albo przycisk uruchamia to, co stoi w polu: okno „Uruchamianie”, pasek adresu Eksploratora, „Uruchom nowe
+# zadanie” w Menedżerze zadań i szukanie w menu Start.
+_START = frozenset("searchhost searchapp searchui startmenuexperiencehost".split())
+_URUCHAMIA = _START | {"explorer", "taskmgr"}
+
+
+@_w_ekranie
+def do_uruchomienia(rola: str = "", okno: int = 0) -> list[str] | None:
+    """Teksty z pól, które program w tym miejscu uruchomiłby jak polecenie. None: tu nic takiego się nie dzieje.
+
+    Bez `rola`: Enter w miejscu kursora. Z nią: naciśnięcie przycisku albo pozycji listy, w oknie `okno` albo z przodu."""
+    el = None if rola else ws.element_z_klawiatura()
+    okna = [
+        ws.okno(h)
+        for h in dict.fromkeys((okno or ws.okno_z_przodu(), el.hwnd and ws.okno_glowne(el.hwnd) if el else 0))
+        if h
+    ]
+    okna = [o for o in okna if _rdzen(o.exe) in _URUCHAMIA or o.klasa == "#32770"]
+    if not okna:
+        return None
+    if el is not None and _rola(el) in ("TextField", "TextArea", "ComboBox"):
+        return [_cale_pole(el)]
+    if rola == "ListItem" and not any(_rdzen(o.exe) in _START for o in okna):
+        return []  # wystarczy nazwa pozycji: podpowiedź pod paskiem adresu to samo polecenie
+    return [_cale_pole(w.el) for w in _zbierz(okna, MAX_WEZLOW)[0] if w.rola in ("TextField", "ComboBox")]
+
+
+def _cale_pole(el: ws.El) -> str:
+    if _haslo(el):
+        return ""
+    if el.wartosc:
+        return el.wartosc
+    try:
+        return ws.tekst_dokumentu(el, 4000)
+    except ws.BladSystemu:
+        return ""
 
 
 _SZUKANIE = re.compile(r"search|wyszuk|szukaj", re.I)

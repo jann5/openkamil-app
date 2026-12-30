@@ -16,8 +16,8 @@ import { KrokiWindows } from './NaWindows';
 /** Instalator na Maca. Pełny adres, żeby przycisk działał z każdej strony (podgląd, bramka testowa, localhost). */
 export const POBIERZ_MAC = 'https://openkamil.com/pobierz/OpenKamil-mac.dmg';
 export const POBIERZ_WINDOWS = 'https://openkamil.com/pobierz/OpenKamil-windows.exe';
-/** Wersja na Windows jest odłożona: na stronie nie proponujemy jej pobrania. Kod zostaje; gdy będzie gotowa, zmienić na true */
-export const WINDOWS_GOTOWY = false;
+/** Czy proponujemy pobranie wersji na Windows. */
+export const WINDOWS_GOTOWY = true;
 /** Na jakich systemach jest aplikacja OpenKamil (do zdań na stronie). */
 export const SYSTEMY_APLIKACJI = WINDOWS_GOTOWY ? T.kreator.lokalnie.macAlboWindows : 'Mac';
 
@@ -26,7 +26,7 @@ export const naWindows = () => WINDOWS_GOTOWY && jestWindows(navigator);
 /** Telefon albo tablet: tam aplikacji OpenKamil nie ma, więc Kamil działa tylko na serwerze. iPad udaje Maca, ale ma dotyk. */
 export const naTelefonie = () =>
   /iPhone|iPod|iPad|Android|Mobi/i.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
-/** Komputer Mac, czyli jedyne miejsce, na które aplikacja jest dziś gotowa. */
+/** Komputer Mac (bez iPada, który go udaje). */
 export const naMacu = () => /Macintosh/.test(navigator.userAgent) && !naTelefonie();
 /** Zakup serwera. Prowadzimy tu tylko przy włączonej sprzedaży. */
 const ADRES_SERWERA = () => `${location.pathname}?sciezka=serwer`;

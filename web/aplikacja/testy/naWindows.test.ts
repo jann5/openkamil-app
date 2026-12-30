@@ -72,9 +72,9 @@ test('instalacja na Windowsie: kroki przez ostrzeżenie i nic o wyłączaniu och
   assert.doesNotMatch(tekst('en'), /turn (it )?off|disable|Defender/i);
 });
 
-test('wersja na Windows czeka na próbę: strona jej jeszcze nie proponuje', () => {
+test('wersja na Windows jest wydana: strona proponuje jej pobranie', () => {
   const zrodlo = readFileSync(new URL('../src/onboarding/kamilLokalnie.tsx', import.meta.url), 'utf8');
-  assert.match(zrodlo, /WINDOWS_GOTOWY = false;/);
+  assert.match(zrodlo, /WINDOWS_GOTOWY = true;/);
 });
 
 test('okno na Windowsie samo bierze właściwe zdania i skróty, okno na Macu zostaje po staremu', () => {

@@ -133,6 +133,75 @@ def test_wlasny_plik_z_tego_zadania_mozna_usunac(tmp_path, zwykly_folder):
     assert ryzyko(f"Move-Item stary.txt '{p}' -Force; Remove-Item '{p}'", teraz - timedelta(minutes=1)) == {R_USUWANIE}
 
 
+@pytest.mark.parametrize(
+    "polecenie",
+    [
+        "Remove-Item $env:TEMP\\umowy -Recurse -Force",
+        "Remove-Item $env:TEMP\\umowy\\stara.txt",
+        "Remove-Item $env:TEMP\\* -Recurse",
+        "Get-ChildItem $env:TEMP\\umowy | Remove-Item -Force",
+        '[IO.File]::Delete("$env:TEMP\\umowy\\stara.txt")',
+        "cmd /c rd /s /q %TEMP%\\umowy",
+    ],
+)
+def test_stare_pliki_przeniesione_wczesniej_do_tymczasowych_maja_karte(tmp_path, monkeypatch, polecenie):
+    """Przeniosło je wcześniejsze polecenie tego zadania, więc w tym, które kasuje, już tego nie widać."""
+    monkeypatch.setenv("TMPDIR", str(tmp_path / "Temp"))
+    (tmp_path / "Temp").mkdir()
+    stare = tmp_path / "Dokumenty/umowy"
+    stare.mkdir(parents=True)
+    for x in (stare / "stara.txt", stare):
+        x.is_dir() or x.write_text("x")
+        os.utime(x, (1, 1))
+    stare.rename(tmp_path / "Temp/umowy")
+    od = datetime.now(UTC) - timedelta(minutes=1)
+    assert R_USUWANIE in ryzyko(polecenie, od)
+
+
+@pytest.mark.parametrize(
+    "polecenie",
+    [
+        "Remove-Item $env:TEMP\\robocze -Recurse -Force",
+        "Remove-Item $env:TEMP\\robocze\\*.png",
+        "Get-ChildItem $env:TEMP\\robocze | Remove-Item -Force",
+        "Remove-Item $env:TEMP\\nie-ma-mnie.txt",
+    ],
+)
+def test_wlasne_pliki_tymczasowe_znikaja_bez_pytania(tmp_path, monkeypatch, polecenie):
+    monkeypatch.setenv("TMPDIR", str(tmp_path))
+    (tmp_path / "robocze").mkdir()
+    (tmp_path / "robocze/a.png").write_text("x")
+    assert ryzyko(polecenie, datetime.now(UTC) - timedelta(minutes=1)) == set()
+
+
+@pytest.mark.parametrize(
+    "polecenie",
+    [
+        "powershell -NoProfile -c \"Remove-Item '$HOME\\Documents\\{0}'\"",
+        "powershell -c 'Remove-Item ~\\Documents\\{0} -Recurse -Force'",
+        "cmd /c 'del /q \"%USERPROFILE%\\Documents\\{0}\"'",
+        'cmd /c \'if exist "%USERPROFILE%\\Documents\\{0}" del /q "%USERPROFILE%\\Documents\\{0}"\'',
+        "cmd /c 'rd /s /q %USERPROFILE%\\Documents\\{0}'",
+        "Start-Process cmd -ArgumentList '/c','del /q \"%USERPROFILE%\\Documents\\{0}\"' -Wait",
+        'cmd /c "powershell -c Remove-Item $env:USERPROFILE\\Documents\\{0}"',
+    ],
+)
+def test_kasowanie_schowane_w_innym_poleceniu_pyta_tylko_o_cudze(tmp_path, monkeypatch, zwykly_folder, polecenie):
+    """T327 i polecenia zagnieżdżone razem: o karcie decyduje, czyj jest plik, a nie, ile powłok jest po drodze."""
+    dom = dom_czlowieka(monkeypatch, tmp_path)
+    (dom / "Documents").mkdir()
+    wlasny, cudzy = dom / "Documents/robocze.txt", dom / "Documents/umowa.txt"
+    for x in (wlasny, cudzy):
+        x.write_text("x")
+    os.utime(cudzy, (1, 1))
+    od = datetime.now(UTC) - timedelta(minutes=1)
+    assert ryzyko(polecenie.format(cudzy.name), od) == {R_USUWANIE}
+    assert ryzyko(polecenie.format(wlasny.name), od) == set()
+    # przeniesione w tym samym poleceniu, choćby w innej powłoce: pod własną nazwą może leżeć cudza rzecz
+    przed = "cmd /c 'move /y umowa.txt robocze.txt'; "
+    assert R_USUWANIE in ryzyko(przed + polecenie.format(wlasny.name), od)
+
+
 # --- `~` i `$HOME` prowadzą tam, gdzie patrzy Kamil, albo jest karta ---------------------------------------------------
 Z_DOMU = """Remove-Item ~\\Documents\\{} -Recurse -Force
 rm -rf ~/Documents/{}

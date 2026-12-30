@@ -8,6 +8,8 @@ zleca je właściciel tego komputera. Opis od modelu niczego tu nie zmienia.
 
 from __future__ import annotations
 
+import glob
+import os
 import re
 import shlex
 from collections.abc import Callable
@@ -17,6 +19,7 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 from openkamil import komputer
+from openkamil.ekran import wlasne_pliki
 from openkamil.jezyk_okna import Dwujezyczny, dwa, polacz
 from openkamil.zgody import R_DOSTEP, R_LUDZIE, R_SEKRETY, R_USUWANIE, WLASCICIELA, Skutek
 
@@ -49,12 +52,22 @@ _SEKRET = re.compile(
 _BEZ_ZAGLADANIA = frozenset(
     "ls touch mkdir chmod test [ stat ssh-keygen ssh-add rm echo printf export cd ln ssh source .".split()
 )
-# To, co powstaje samo i da się zrobić od nowa jednym poleceniem.
-_ODTWARZALNE = re.compile(
-    r"(?:^|/)(?:node_modules|\.venv|venv|__pycache__|\.pytest_cache|\.ruff_cache|\.next|\.turbo|\.parcel-cache|dist|build|"
-    r"target|\.ds_store)(?:/|$)|^(?:/private)?/(?:tmp|var/folders)/.|^\$\{?tmpdir\}?/?.|(?:^|/)library/caches/.|(?:^|/)\.trash/.",
+_ODTWARZALNE = wlasne_pliki.ODTWARZALNE
+_TYMCZASOWE = re.compile(r"^(?:/private)?/(?:tmp|var/folders)/.|^\$\{?tmpdir\}?/?.|(?:^|/)library/caches/.", re.I)
+# Po czymś takim pod zwykłą nazwą może leżeć stara rzecz człowieka albo plik na innym komputerze. Samo „mv” ma cel wprost.
+_STARE_POD_NOWA_NAZWA = re.compile(
+    r"(?<![\w.$-])(?:g?mv|g?ln|rename|move|ssh|chroot|mount|mount_\w+|sshfs|unionfs|bindfs)(?![\w-])|-mount(?:point|root|random)\b|"
+    r"\.(?:move|rename|symlink|link)\w*\(|\bos\.replace\(|\bmoveItem|\bFileUtils\.(?:mv|ln)|--remove-(?:source-)?files\b",
     re.I,
 )
+# `~`, `$HOME`, `$TMPDIR` albo gwiazdka znaczą wtedy co innego, niż widzi Kamil.
+_INNE_NAZWY = re.compile(
+    r"(?<![\w$-])(?:HOME|TMPDIR|CDPATH)\+?=|\bunset\b[^;\n]*\b(?:HOME|TMPDIR)\b|[*?\]]\(|\b(?:setopt|shopt|emulate)\b"
+)
+_PETLA = re.compile(r"\b(?:for|while|until|repeat|function)\b|\w\s*\(\s*\)")
+_CD_W_NAWIASIE = re.compile(r"\((?:[^()]*[\s;&|])?(?:cd|pushd)\b")
+_ZMIENNA = re.compile(r"(?<=.)\$(?:\$|\w+|\{\w+\})|(?<=.)(?<!\$)\{[^{}/$]*\}")
+_ROZWIN_MAX = 2000  # tyle najwyżej nazw spod jednej gwiazdki
 _SKRYPT_USUWA = re.compile(
     r"\brmtree\b|os\.(?:remove|rmdir)\(|\bunlink(?:Sync)?\b|\.rm(?:Sync|dir|dirSync)?\(|FileUtils\.rm|(?:File|Dir)\.delete|"
     r"empty (?:the )?trash",
@@ -93,6 +106,7 @@ _RODZAJE = {  # i na rodzaje plików
 
 def _czesci(polecenie: str) -> list[tuple[list[str], str]]:
     """Kolejne polecenia (słowa) i znak, który stał przed każdym."""
+    polecenie = re.sub(r"(?<=\s)\d(?=[<>])", "", polecenie)  # „2>/dev/null”: ta dwójka to nie plik
     czytnik = shlex.shlex(polecenie, posix=True, punctuation_chars="();<>|&\n")
     czytnik.whitespace = " \t\r"
     czytnik.whitespace_split = True
@@ -177,6 +191,10 @@ def _krotko(sciezka: str) -> str:
 
 def _w_folderze(folder: Path | None, s: str) -> Path | None:
     """Pełna ścieżka tego, co polecenie nazwało, albo None, gdy z tekstu nie wiadomo, gdzie to leży."""
+    if m := re.match(r"\$(?:\{(HOME|TMPDIR)\}|(HOME|TMPDIR)(?!\w))", s):
+        n = m[1] or m[2]
+        # Windows nazywa folder tymczasowy inaczej
+        s = (os.environ.get(n) or (os.name == "nt" and n == "TMPDIR" and os.environ.get("TEMP")) or "$") + s[m.end() :]
     if re.search(r"[*?$\[{`]", s) or (s.startswith("~") and not re.match(r"~(?:/|$)", s)):
         return None
     try:
@@ -186,14 +204,60 @@ def _w_folderze(folder: Path | None, s: str) -> Path | None:
     return p if p.is_absolute() else folder / p if folder else None
 
 
-def _z_tego_zadania(stan: Path, od: datetime) -> bool:
-    """Czy ta rzecz powstała już w tym zadaniu albo jej nie ma, więc nie ma czego stracić."""
-    try:
-        return datetime.fromtimestamp(stan.lstat().st_birthtime, od.tzinfo) >= od
-    except FileNotFoundError:
-        return True
-    except (OSError, AttributeError):
+def _rzeczy(folder: Path | None, s: str) -> list[Path] | None:
+    """Wszystko, co kryje się pod nazwą z polecenia, także z gwiazdką; None, gdy z tekstu tego nie wiadomo."""
+    m = re.search(r"[^/]*[*?\[]", s)
+    if m is None:
+        p = _w_folderze(folder, s)
+        # „rm -rf lacze/” kasuje to, na co łącze wskazuje
+        return None if p is None else [Path(os.path.realpath(p))] if s.endswith("/") and p.is_symlink() else [p]
+    nad = _w_folderze(folder, s[: m.start()] or ".")
+    if nad is None or re.search(r"[$`{()~^#]|\*\*", s[m.start() :]):  # to rozumie tylko powłoka
+        return None
+    if not nad.is_dir():
+        return [nad]
+    wynik: list[Path] = []
+    for x in glob.iglob(os.path.join(glob.escape(str(nad)), s[m.start() :])):
+        wynik.append(Path(x))
+        if len(wynik) > _ROZWIN_MAX:
+            return None
+    return wynik
+
+
+def _z_tego_zadania(rzecz: Path, od: datetime) -> bool:
+    """Czy ta rzecz na pewno powstała w tym zadaniu albo na pewno jej nie ma, więc nie ma czego stracić."""
+    return wlasne_pliki.z_tego_zadania(rzecz, od)
+
+
+def _odtworzy_sie(s: str, folder: Path | None) -> bool:
+    """`node_modules`, `build` i podobne. Łącze o takiej nazwie prowadzi do cudzych plików, więc go to nie dotyczy."""
+    if not _ODTWARZALNE.search(s) or ".." in s:
         return False
+    m = re.search(r"[^/]*[*?\[]", s)
+    p = _w_folderze(folder, s[: m.start()] or "." if m else s)
+    if p is None:
+        return True
+    prawdziwa = Path(os.path.realpath(p)) if m or s.endswith("/") else Path(os.path.realpath(p.parent)) / p.name
+    return p == prawdziwa or bool(_ODTWARZALNE.search(f"{prawdziwa}/{s[m.start() :] if m else ''}"))
+
+
+def _tymczasowe(
+    s: str, folder: Path | None, od: datetime | None, wlasne: Callable[[Path, datetime], bool] | None = None
+) -> bool:
+    """Śmieci z folderu tymczasowego, ale nie stara rzecz, którą to zadanie wcześniej tam przeniosło."""
+    if od is None:  # pytanie bez zadania: samo miejsce
+        return bool(_TYMCZASOWE.search(s)) and ".." not in s
+    # „/tmp/raport-$x.png” i „/tmp/{a,b}”: skoro nie wiadomo, który, to każdy pasujący
+    rzeczy = _rzeczy(folder, _ZMIENNA.sub("*", s) if _TYMCZASOWE.search(s) else s)
+    return rzeczy is not None and all(
+        wlasne_pliki.stary_smiec(x, od) or (wlasne or _z_tego_zadania)(x, od) for x in rzeczy
+    )
+
+
+def _zachodza(a: Path, b: Path) -> bool:
+    """Czy to samo miejsce albo jedno leży w drugim."""
+    a, b = (Path(os.path.realpath(x)) for x in (a, b))
+    return a == b or a in b.parents or b in a.parents
 
 
 def _usuwane(
@@ -205,17 +269,29 @@ def _usuwane(
     *,
     wlasne: Callable[[Path, datetime], bool] | None = None,
     odtwarzalne: bool = True,
+    tymczasowe: bool = True,
+    cele: list[Path] | None = None,
 ) -> list[_Grupa]:
-    """`wlasne`: jak poznać rzecz z tego zadania. `odtwarzalne`: czy foldery w rodzaju node_modules idą bez pytania."""
+    """Czego z tych ścieżek nie wolno skasować bez pytania.
+
+    `wlasne`: jak poznać rzecz z tego zadania. `odtwarzalne`: czy foldery w rodzaju node_modules idą bez pytania.
+    `tymczasowe`: czy ocenić tu folder tymczasowy; Windows robi to wcześniej.
+    `cele`: dokąd to samo polecenie coś przeniosło."""
     grupy: list[_Grupa] = []
     for s in sciezki:
-        if odtwarzalne and _ODTWARZALNE.search(s) and ".." not in s:
-            continue
-        pelna = str(_w_folderze(folder, s) or "")
-        if ".." not in s and any(pelna == n or pelna.startswith(n + "/") for n in nowe):
-            continue
-        if od is not None and (stan := _w_folderze(folder, s)):
-            if (wlasne or _z_tego_zadania)(stan, od):
+        rzeczy = _rzeczy(folder, s)
+        miejsca = list(rzeczy or ())
+        if rzeczy is not None and (
+            m := re.search(r"[^/]*[*?\[]", s)
+        ):  # gwiazdka obejmie i to, co „mv” dopiero tam położy
+            miejsca.append(_w_folderze(folder, s[: m.start()] or ".") or Path("/"))
+        if not cele or (rzeczy is not None and not any(_zachodza(x, c) for x in miejsca for c in cele)):
+            if odtwarzalne and (_odtworzy_sie(s, folder) or (tymczasowe and _tymczasowe(s, folder, od, wlasne))):
+                continue
+            pelna = str(_w_folderze(folder, s) or "")
+            if ".." not in s and any(pelna == n or pelna.startswith(n + "/") for n in nowe):
+                continue
+            if od is not None and rzeczy is not None and all((wlasne or _z_tego_zadania)(x, od) for x in rzeczy):
                 continue
         if stare is not None:
             stare.append(s)
@@ -245,6 +321,38 @@ _ZWYKLE_W_ADRESIE = frozenset(
 
 def _argumenty(sl: list[str]) -> list[str]:
     return [x for x in sl[1:] if not x.startswith("-") and not _KONIEC.fullmatch(x)]
+
+
+def _bez_przekierowan(sl: list[str]) -> list[str]:
+    """„rm -rf x 2>/dev/null” kasuje tylko x."""
+    wynik: list[str] = []
+    pomin = False
+    for x in sl:
+        if _KONIEC.fullmatch(x):
+            pomin = True
+        elif pomin:
+            pomin = False
+        else:
+            wynik.append(x)
+    return wynik
+
+
+def _szukane(sl: list[str]) -> tuple[list[str], bool]:
+    """Foldery, które przegląda find, i czy na pewno kasuje tylko to, co w nich znalazł."""
+    i = 1
+    while i < len(sl) and re.fullmatch(r"-[HLPEXdsx]+", sl[i]):
+        i += 1
+    foldery = []
+    for x in sl[i:]:
+        if x.startswith(("-", "!", "(", "\\")):
+            break
+        foldery.append(x)
+    # Za łączem leży co innego, a „-f” podaje kolejny folder.
+    za_laczem = any("L" in x for x in sl[1:i]) or "-follow" in sl or sl[i : i + 1] == ["-f"]
+    reszta = " ".join(sl[i:])
+    wykonuje = re.findall(r"-(?:exec|ok)(?:dir)?\s+(.*?)(?=\s-(?:exec|ok|delete)|$)", reszta)
+    znalezione = re.compile(r"(?:\S*/)?(?:rm|unlink)(?:\s+-\w+)*\s+(?:--\s+)?\{\}\s*[+;\\]?\s*")
+    return foldery or ["."], not za_laczem and all(znalezione.fullmatch(x) for x in wykonuje)
 
 
 _PYTANIA = {  # tytuł karty dla skutku, który nie potrzebuje nazw ani liczb
@@ -307,7 +415,8 @@ class _Zbior:
         self.obce: tuple[str, ...] = ()  # strony, z których uruchamia program
         self.ryzyko: set[str] = set()
         self.folder: Path | None = Path.home()  # gdzie polecenie teraz stoi (po „cd”)
-        self.przenosi = False
+        self.przenosi = False  # pod każdą nazwą może leżeć coś innego, niż widać teraz
+        self.cele: list[Path] = []  # dokąd „mv” z tego polecenia coś przenosi
         self.rzecz: list[_Grupa] = []
 
     def dodaj(self, ryzyko: str, co: str, *rzecz: _Grupa, pytanie: str | None = None, uwaga: str = "") -> None:
@@ -431,23 +540,36 @@ def _jedno(z: _Zbior, sl: list[str], od: datetime | None, nowe: set[str]) -> Non
         if reszta := _bez_przedrostkow([x for x in sl[1:] if x not in ("-S", "-n", "-E", "-H")]):
             _jedno(z, reszta, od, nowe)
         return
+    a = _argumenty(_bez_przekierowan(sl))
+    zasada = {"odtwarzalne": not z.przenosi, "cele": z.cele}
+    if prog in ("mv", "gmv"):
+        cel = _w_folderze(z.folder, a[-1]) if len(a) > 1 and not re.search(r"\s-(?:\w*t\b|-target)", calosc) else None
+        z.przenosi = z.przenosi or cel is None
+        z.cele += [cel] if cel else []
+    elif _STARE_POD_NOWA_NAZWA.search(calosc) and (prog != "git" or a[:1] == ["mv"]):
+        z.przenosi = True
     if prog == "mkdir":
         # „mkdir -p” na folderze, który już jest, nie robi z niego nowego
         gdzie = [] if z.przenosi else [_w_folderze(z.folder, x) for x in a]
         nowe.update(str(x) for x in gdzie if x and not x.exists())
     elif prog in ("cd", "pushd"):
-        z.folder = _w_folderze(z.folder, a[0] if a else "~")
+        z.folder = _w_folderze(z.folder, a[0] if a else "~") if len(sl) == 1 or len(a) == 1 else None  # „cd -”
+    elif prog == "popd":
+        z.folder = None
     elif prog in _KASUJE_PLIKI:
         stare: list[str] = []
-        if grupy := _usuwane(a, od, nowe, z.folder, stare):
+        if grupy := _usuwane(a, od, nowe, z.folder, stare, **zasada):
             z.kasowane.append(Kasowane(tuple(stare), z.folder))
             z.dodaj(R_USUWANIE, dwa("usuwa na stałe: {}", ", ".join(_krotko(x) for x in stare[:5])), *grupy)
     elif prog == "find" and re.search(r"-delete\b|-(?:exec|ok)\w*\s.*\b(?:rm|unlink)\b", calosc):
-        if grupy := _usuwane(a[:1], None, nowe, z.folder):
-            z.kasowane.append(Kasowane(tuple(a[:1]), z.folder, tuple(sl)))
-            z.dodaj(R_USUWANIE, dwa("usuwa na stałe pliki z folderu {}", _krotko(a[0]) if a else "?"), *grupy)
+        foldery, pewne = _szukane(_bez_przekierowan(sl))
+        if not pewne:
+            od, nowe, zasada["odtwarzalne"] = None, set(), False
+        if grupy := _usuwane(foldery, od, nowe, z.folder, **zasada):
+            z.kasowane.append(Kasowane(tuple(foldery), z.folder, tuple(sl)))
+            z.dodaj(R_USUWANIE, dwa("usuwa na stałe pliki z folderu {}", _krotko(foldery[0])), *grupy)
     elif prog == "rsync" and any(x.startswith("--del") for x in sl):
-        if grupy := _usuwane(a[-1:], od, nowe, z.folder):
+        if grupy := _usuwane(a[-1:], od, nowe, z.folder, **zasada):
             co = _krotko(a[-1])
             z.dodaj(
                 R_USUWANIE,
@@ -600,36 +722,63 @@ def _obcy_kod(z: _Zbior, polecenie: str, czesci: list[tuple[list[str], str]]) ->
 
 def przejrzyj(polecenie: str, od: datetime | None = None) -> _Zbior:
     """Wszystko, co wiadomo o poleceniu z jego treści; `skutek` robi z tego ocenę, a `karta_polecenia` kartę."""
-    z, nowe = _Zbior(), set()
-    if re.search(r"\b(?:mv|rename|ssh|chroot)\b", polecenie):
-        od, z.przenosi = None, True  # pod tą ścieżką może leżeć przeniesiona stara rzecz albo plik na innym komputerze
-    kolejka, bylo = [polecenie.replace("\\\n", " ")], 0
+    z = _przebieg(polecenie, od, _Zbior())
+    if z.przenosi or (z.cele and _PETLA.search(polecenie)):  # działa też na to, co stoi w poleceniu wcześniej
+        od_nowa = _Zbior()
+        od_nowa.przenosi, od_nowa.cele = z.przenosi, z.cele
+        z = _przebieg(polecenie, od, od_nowa)
+    return z
+
+
+def _stoi(z: _Zbior, t: str, i: int, czesci: list[tuple[list[str], str]], goly: bool, nowe: set[str]) -> bool:
+    """Czy po „cd” na pewno wiadomo, gdzie polecenie stoi. „cd nie-ma; rm x” kasuje x tam, gdzie stało przedtem."""
+    if _CD_W_NAWIASIE.search(t) or z.folder is None:
+        return False
+    if all(znak == "&&" for _, znak in czesci[i + 1 :]):
+        return True
+    return goly and czesci[i][1] in ("", ";", "\n") and (str(z.folder) in nowe or z.folder.is_dir())
+
+
+def _przebieg(polecenie: str, od: datetime | None, z: _Zbior) -> _Zbior:
+    nowe: set[str] = set()
+    if z.przenosi:
+        od = None
+    kolejka, bylo = [(polecenie.replace("\\\n", " "), z.folder)], 0
     while kolejka and bylo < 20:
-        t, bylo = kolejka.pop(0), bylo + 1
+        (t, z.folder), bylo = kolejka.pop(0), bylo + 1
+        skad = None if re.search(r"\b(?:cd|pushd|popd)\b", t) else z.folder  # gdzie stoi to, co jest w środku
         srodki = [m[4] for m in _TEKST_PO.finditer(t)]
+        # „HOME=/x rm …” znika z listy słów razem z innymi przedrostkami, a tekst po „<<” i to, co w cudzysłowie, nie ma słów
+        z.przenosi = z.przenosi or bool(
+            _INNE_NAZWY.search(t) or any(_STARE_POD_NOWA_NAZWA.search(x) for x in (*srodki, *_wlozone(t)))
+        )
         t = _TEKST_PO.sub(lambda m: m[3], t)
         czesci: list[tuple[list[str], str]] = []
+        gole: list[bool] = []  # bez „then”, „do” i podobnych, po których krok może się nie wykonać
         potok: list[list[str]] = []
         for x, znak in _czesci(t):
             potok = potok if znak == "|" else []
             if sl := _bez_przedrostkow(x):
                 czesci.append((_z_listy(sl, potok, x) if _Z_LISTY & set(x) else sl, znak))
+                gole.append(x[0] == sl[0])
                 potok = [*potok, sl]
-        for sl, _ in czesci:
+        for i, (sl, _) in enumerate(czesci):
             _jedno(z, sl, od, nowe)
+            if sl[0] in ("cd", "pushd") and not _stoi(z, t, i, czesci, gole[i], nowe):
+                z.folder = None
             if sl[0] == "eval":
-                kolejka.append(" ".join(sl[1:]))
+                kolejka.append((" ".join(sl[1:]), z.folder))
             if sl[0].rsplit("/", 1)[-1] in _POWLOKI:
-                kolejka += [sl[i + 1] for i, x in enumerate(sl[:-1]) if re.fullmatch(r"-\w*c", x)]
+                kolejka += [(sl[i + 1], z.folder) for i, x in enumerate(sl[:-1]) if re.fullmatch(r"-\w*c", x)]
             elif sl[0] == "ssh" and len(a := _argumenty(sl)) > 1:
-                kolejka.append(" ".join(a[1:]))
+                kolejka.append((" ".join(a[1:]), None))
         programy = {sl[0].rsplit("/", 1)[-1] for sl, _ in czesci}
         if programy & _POWLOKI or re.search(r"\bchmod\s+\S*(?:x|7)", t):
-            kolejka += srodki  # tekst po „<<” jest tu skryptem, który to polecenie uruchomi
+            kolejka += [(x, skad) for x in srodki]  # tekst po „<<” jest tu skryptem, który to polecenie uruchomi
         if programy & (_INTERPRETERY - _POWLOKI):
             _skrypt(z, "\n".join([t, *srodki]))
         _obcy_kod(z, t, czesci)
-        kolejka += _wlozone(t)
+        kolejka += [(x, skad) for x in _wlozone(t)]
     return z
 
 

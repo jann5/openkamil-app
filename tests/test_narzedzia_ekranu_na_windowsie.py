@@ -473,3 +473,39 @@ def test_pokazane_zadanie_zapisuje_skrotem_tego_systemu(monkeypatch, tmp_path):
         with pytest.raises(Dalej):
             pokaz.procedura(tmp_path, "x", None)
     assert "(Ctrl+S)" in prompty[0] and "Cmd" not in prompty[0] and "(Cmd+S)" in prompty[1]
+
+
+# --- polecenie wpisane tam, gdzie Enter je uruchamia -----------------------------------------------------------------
+EKSPLORATOR = r"C:\Windows\explorer.exe"
+KASUJE = r"cmd /c del /q C:\Umowy\*"
+
+
+def uruchamianie(w, tytul="Uruchamianie", wartosc=""):
+    pole, ok = w.el(n.POLE, "Otwórz"), w.el(n.PRZYCISK, "OK")
+    pole.wartosc = wartosc
+    w.okno_z(tytul, EKSPLORATOR, "Eksplorator", pole, ok)
+    w.klawiatura = pole
+    return pole, ok
+
+
+@pytest.mark.parametrize("tytul", ["Uruchamianie", "Umowy"])
+def test_enter_nie_uruchamia_polecenia_ktore_kasuje(w, p, tytul):
+    uruchamianie(w, tytul)
+    odp = zrob(p, "ekran_wpisz", tekst=KASUJE + "\n")
+    assert "Entera nie nacisnąłem" in odp and "windows_polecenie" in odp
+    assert not skroty(w)
+
+
+def test_enter_osobno_i_przycisk_ok_tez_nie_uruchamiaja(w, p):
+    uruchamianie(w, wartosc=KASUJE)
+    assert "windows_polecenie" in blad(p, "ekran_klawisz", skrot="enter")
+    nr = next(int(x[1]) for x in re.finditer(r"\[(\d+)\][^\n]*OK", str(zrob(p, "ekran_drzewo"))))
+    assert "windows_polecenie" in blad(p, "ekran_kliknij", nr=nr)
+    assert not skroty(w) and not [z for z in w.zdarzenia if z[0] == "klik"]
+
+
+@pytest.mark.parametrize("tekst", [r"C:\Umowy", "%temp%", "notepad", "https://nbp.pl", "cmd /c dir", r"\\serwer\umowy"])
+def test_folder_program_i_adres_ida_bez_pytania(w, p, tekst):
+    uruchamianie(w)
+    assert "Entera nie nacisnąłem" not in zrob(p, "ekran_wpisz", tekst=tekst + "\n")
+    assert skroty(w)

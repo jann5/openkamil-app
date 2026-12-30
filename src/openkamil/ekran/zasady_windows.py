@@ -83,6 +83,29 @@ def litera_naciska(f: dict) -> str:
     )
 
 
+# „%temp%”, „%appdata%\\Firma”: folder wpisany zmienną Windowsa, a nie polecenie.
+_FOLDER_ZE_ZMIENNEJ = re.compile(r"\s*\"?%[\w()]+%(?:\\[^\"&|<>%]*)?\"?\s*")
+
+
+def uruchomi(teksty: list[str]) -> str:
+    """Czemu nie nacisnąć Entera tam, gdzie wpisany tekst idzie do wykonania: ta sama ocena co w windows_polecenie.
+    Pusto, gdy to folder, strona, program albo polecenie, o które i tam nikt nie pyta."""
+    from openkamil.ekran import skutek_windows, windows_apki
+    from openkamil.ekran.zlozone_windows import CMD
+
+    for t in dict.fromkeys(x.strip() for x in teksty):
+        if not t or _FOLDER_ZE_ZMIENNEJ.fullmatch(t):
+            continue
+        if not windows_apki.tajne(t) and not skutek_windows.przejrzyj(t, jezyk=CMD).ryzyko:
+            continue
+        return (
+            "To, co stoi w tym polu, uruchomiłoby się jak polecenie, którego skutku człowiek stąd nie zobaczy. Wyczyść "
+            "pole i wywołaj windows_polecenie z tym samym poleceniem: zlecone pójdzie od razu, a inne pokaże człowiekowi "
+            "na karcie, co zmieni. Sam folder, program i adres strony możesz tu wpisywać dalej."
+        )
+    return ""
+
+
 _POZYCJE = ("ListItem", "List", "TreeItem", "Outline", "Image")
 
 

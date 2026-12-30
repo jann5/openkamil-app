@@ -14,10 +14,10 @@ from datetime import datetime
 from pathlib import Path
 
 from openkamil import komputer
-from openkamil.dokad_powershell import _ZMIENNA, z_powershella
+from openkamil.dokad_powershell import _ZMIENNA, KASUJE, z_powershella
 from openkamil.dokad_wychodzi import NIEZNANY
 from openkamil.ekran import skutek_polecenia as sp
-from openkamil.ekran import wlasne_windows
+from openkamil.ekran import wlasne_windows, zlozone_windows
 from openkamil.jezyk_okna import dwa, polacz
 from openkamil.zgody import R_DOSTEP, R_LUDZIE, R_SEKRETY, R_USUWANIE, WLASCICIELA, Skutek
 
@@ -129,7 +129,7 @@ _Z_ADRESU = re.compile(
 _INTERPRETER = re.compile(rf"{_PRZED}(?:python3?|py|node|ruby|perl|php)(?:\.exe)?\s|{_PRZED}add-type\s", re.I)
 _WARTOSC_OBOK = frozenset("-erroraction -ea -errorvariable -ev -credential -stream -warningaction -wa".split())
 # Pliki tymczasowe: to samo co /tmp na Macu.
-_TYMCZASOWE = re.compile(r"(?:^|/)appdata/local/temp/.|^[a-z]:/windows/temp/.", re.I)
+_TYMCZASOWE = re.compile(r"(?:^|/)appdata/local/temp/.|^[a-z]:/windows/temp/.|^\$tmpdir/.", re.I)
 _OBECNY = re.compile(r"\$(?:_|psitem)\b", re.I)
 _NIEJASNE = "część tego, co się wykona, powstaje dopiero w trakcie"
 
@@ -214,17 +214,28 @@ def _ustawienia(z: sp._Zbior, co: list[str]) -> None:
     )
 
 
+def _swoje_tymczasowe(z: sp._Zbior, s: str, od: datetime | None) -> bool:
+    """Śmieci z folderu tymczasowego. Stara rzecz mogła tam trafić wcześniejszym poleceniem, a daty tego nie pokażą."""
+    if ".." in s or z.przenosi or not _TYMCZASOWE.search(s):
+        return False
+    if od is None:  # pytanie bez zadania: samo miejsce
+        return True
+    rzeczy = sp._rzeczy(z.folder, s)
+    return rzeczy is not None and all(wlasne_windows.z_tego_zadania(x, od) for x in rzeczy)
+
+
 def _kasuj(z: sp._Zbior, sciezki: list[str], od: datetime | None, czesc: bool = False) -> None:
+    """`czesc`: z folderu znika tylko to, co wybrał potok, więc bez pytania idą tam same pliki tymczasowe."""
     nieznane = [x for x in sciezki if not x.replace("$?/", "").strip("/") or re.fullmatch(r"\$[\w?:.]+", x)]
     stare: list[str] = []
-    zostaja = [x for x in sciezki if x not in nieznane and (".." in x or z.przenosi or not _TYMCZASOWE.search(x))]
+    zostaja = [x for x in sciezki if x not in nieznane and not _swoje_tymczasowe(z, x, od)]
     if ustawienia := [x for x in zostaja if _REJESTR.search(x)]:
         _ustawienia(z, ustawienia)
         zostaja = [x for x in zostaja if x not in ustawienia]
     niepewne = [x for x in zostaja if _NIEPEWNE.search(x)]
     pewne = [x for x in zostaja if x not in niepewne]
-    ile = {"wlasne": wlasne_windows.z_tego_zadania, "odtwarzalne": not z.przenosi}
-    grupy = sp._usuwane(pewne, od, set(), z.folder, stare, **ile)
+    ile = {"wlasne": wlasne_windows.z_tego_zadania, "odtwarzalne": not z.przenosi, "tymczasowe": False}
+    grupy = sp._usuwane(pewne, None if czesc else od, set(), z.folder, stare, **ile)
     grupy += sp._usuwane(niepewne, None, set(), None, stare, **ile)
     if nieznane or not sciezki:
         z.dodaj(
@@ -237,18 +248,20 @@ def _kasuj(z: sp._Zbior, sciezki: list[str], od: datetime | None, czesc: bool = 
         )
     elif grupy:
         nazwane = tuple("$?/" + x if x in niepewne else x for x in stare)  # karta nie liczy tego, czego nie znajdzie
-        z.kasowane.append(sp.Kasowane(nazwane, z.folder, czesc=czesc))
+        nowe = sp.Kasowane(nazwane, z.folder, czesc=czesc)
+        if nowe not in z.kasowane:  # to samo widać czasem i z wierzchu, i w tekście podanym powłoce
+            z.kasowane.append(nowe)
         z.dodaj(R_USUWANIE, dwa("usuwa na stałe: {}", ", ".join(sp._krotko(x) for x in stare[:5])), *grupy)
 
 
-def _usuwanie(z: sp._Zbior, kawalki: list[str], od: datetime | None) -> None:
+def _usuwanie(z: sp._Zbior, kawalki: list[str], od: datetime | None, cmd: bool = False) -> None:
     for i, k in enumerate(kawalki):
         if re.search(r"\s-whatif\b(?!:\s*\$false)", k, re.I):
             continue
         for m in (*_USUWA.finditer(k), *_CZYSCI.finditer(k)):
             reszta = re.split(r"[|&]|(?<=\s)\)", k[m.end() :], maxsplit=1)[0]
             sciezki = _sciezki(reszta)
-            if _NIE_POWERSHELL.search(k[: m.end()]):
+            if cmd or _NIE_POWERSHELL.search(k[: m.end()]):
                 sciezki = _bez_domu(sciezki)
             z_potoku = "|" in k[: m.start()] or k[m.start()] == "|"
             if (not sciezki and z_potoku) or (sciezki and all(_OBECNY.search(x) for x in sciezki)):
@@ -262,7 +275,7 @@ def _usuwanie(z: sp._Zbior, kawalki: list[str], od: datetime | None) -> None:
                     "",
                 )
                 zrodlo = _LISTA.search(skad)
-                _kasuj(z, _sciezki(re.split(r"[|]", skad[zrodlo.end() :])[0]) if zrodlo else [], None, czesc=True)
+                _kasuj(z, _sciezki(re.split(r"[|]", skad[zrodlo.end() :])[0]) if zrodlo else [], od, czesc=True)
             else:
                 _kasuj(z, sciezki, od)
         for m in _METODA_USUWA.finditer(k):
@@ -323,16 +336,23 @@ def _wysylanie(z: sp._Zbior, t: str) -> None:
             pytanie=dwa("Wysłać wiadomość do {}?", ", ".join(komu[:3])[:90]) if komu else "Wysłać wiadomość?",
         )
     for host in z_powershella(t):
-        if host == NIEZNANY:
-            z.dodaj(R_LUDZIE, "wysyła dane na zewnątrz", ("?",), pytanie="Wysłać dane na zewnątrz?")
+        _na_strone(z, host, bool(KASUJE.search(t)))
+
+
+def _na_strone(z: sp._Zbior, host: str, kasuje: bool) -> None:
+    if host == NIEZNANY:
+        if kasuje:
+            z.dodaj(R_LUDZIE, "usuwa coś w internecie", ("?",), pytanie="Usunąć coś w internecie?")
         else:
-            nazwy = sp._host(host)
-            z.dodaj(
-                R_LUDZIE,
-                dwa("wysyła dane na stronę {}", nazwy[0]),
-                nazwy,
-                pytanie=dwa("Wysłać dane na stronę {}?", nazwy[0]),
-            )
+            z.dodaj(R_LUDZIE, "wysyła dane na zewnątrz", ("?",), pytanie="Wysłać dane na zewnątrz?")
+        return
+    nazwy = sp._host(host)
+    co, pytanie = (
+        (dwa("usuwa coś na stronie {}", nazwy[0]), dwa("Usunąć coś na stronie {}?", nazwy[0]))
+        if kasuje
+        else (dwa("wysyła dane na stronę {}", nazwy[0]), dwa("Wysłać dane na stronę {}?", nazwy[0]))
+    )
+    z.dodaj(R_LUDZIE, co, nazwy, pytanie=pytanie)
 
 
 def _zabezpieczenia(z: sp._Zbior, t: str) -> None:
@@ -415,8 +435,15 @@ def _obcy(z: sp._Zbior, t: str, kawalki: list[str]) -> None:
     )
 
 
-def niejasne(polecenie: str) -> bool:
+def niejasne(polecenie: str, jezyk: str = zlozone_windows.PS) -> bool:
     """Czy część tego, co się wykona, powstaje dopiero w trakcie, więc z treści polecenia jej nie widać."""
+    srodek, nie_widac = zlozone_windows.warstwy(polecenie, _prosty, jezyk)
+    teksty = [] if jezyk != zlozone_windows.PS else [polecenie]
+    teksty += [w.tekst for w in srodek if w.jezyk == zlozone_windows.PS and not w.z_pliku]
+    return nie_widac or any(map(_niejasny, teksty))
+
+
+def _niejasny(polecenie: str) -> bool:
     t = _prosty(polecenie)
     if _WYKONUJE_TEKST.search(t) or _ZGADYWANE.search(t):
         return True
@@ -428,51 +455,78 @@ def niejasne(polecenie: str) -> bool:
     return False
 
 
+def _z_maca(z: sp._Zbior, inny: sp._Zbior) -> None:
+    """Skutki policzone zasadami z Maca i Linuksa, słowami o tym komputerze."""
+    for k in inny.kroki:
+        if k.ryzyko == R_SEKRETY and "hasła albo klucze" in k.co:
+            continue  # to samo policzył już `_sekrety`, słowami o tym komputerze
+        if "Mac" in k.co:
+            z.dodaj(k.ryzyko, "zmienia ustawienia systemu", ("?",), pytanie="Zmienić ustawienia systemu?")
+        else:
+            z.dodaj(k.ryzyko, k.co, pytanie=k.pytanie or dwa("Usunąć pliki na stałe?"), uwaga=k.uwaga or "")
+    z.rzecz += [r for r in inny.rzecz if r not in z.rzecz]
+    z.ryzyko |= {k.ryzyko for k in inny.kroki}
+
+
+# `curl` bez .exe to w PowerShellu 7 zwykły curl, a w starszym inna nazwa Invoke-WebRequest. Poznać go po argumentach.
+_JAK_CURL = re.compile(r"-X\w*|--(?:request|data|form|json|upload-file)\S*|-[dFT]")
+
+
 def _wspolne(z: sp._Zbior, t: str) -> None:
-    """Programy znane z Maca i Linuksa oraz polecenia dla nich: git push, scp, bash w WSL-u, `ssh serwer …`."""
+    """Programy znane z Maca i Linuksa oraz polecenia dla nich: git push, scp, `ssh serwer …`."""
     for sl, _ in sp._czesci(t.replace("\\", "/")):
         if not sl:
             continue
         prog = re.sub(r"\.(?:exe|cmd|bat)$", "", sl[0].rsplit("/", 1)[-1].casefold())
-        inny = None
-        if prog in _WSPOLNE or (prog in ("curl", "wget") and sl[0].casefold().endswith(".exe")):
+        if prog in _WSPOLNE or (
+            prog in ("curl", "wget") and (sl[0].casefold().endswith(".exe") or any(map(_JAK_CURL.fullmatch, sl[1:])))
+        ):
             inny = sp._Zbior()
             inny.folder = None
             sp._jedno(inny, [prog, *sl[1:]], None, set())
-        elif prog in ("wsl", "bash", "ssh") and len(sl) > 1:
-            reszta = sp._argumenty(sl)
-            inny = sp.przejrzyj(" ".join(reszta[1:] if prog == "ssh" else reszta))
-        if inny is None:
-            continue
-        for k in inny.kroki:
-            if k.ryzyko == R_SEKRETY and "hasła albo klucze" in k.co:
-                continue  # to samo policzył już `_sekrety`, słowami o tym komputerze
-            if "Mac" in k.co:
-                z.dodaj(k.ryzyko, "zmienia ustawienia systemu", ("?",), pytanie="Zmienić ustawienia systemu?")
-            else:
-                z.dodaj(k.ryzyko, k.co, pytanie=k.pytanie or dwa("Usunąć pliki na stałe?"), uwaga=k.uwaga or "")
-        z.rzecz += [r for r in inny.rzecz if r not in z.rzecz]
-        z.ryzyko |= {k.ryzyko for k in inny.kroki}
+            if prog == "curl" and inny.kroki and re.search(r"(?:-X|--request)[ =]*DELETE\b", " ".join(sl)):
+                for adres in [x for x in sl if sp._ADRES.match(x)] or [NIEZNANY]:
+                    _na_strone(z, adres, True)
+                continue
+            _z_maca(z, inny)
+        elif prog == "ssh" and len(sl) > 1:
+            _z_maca(z, sp.przejrzyj(" ".join(sp._argumenty(sl)[1:])))
 
 
-def przejrzyj(polecenie: str, od: datetime | None = None) -> sp._Zbior:
-    """Wszystko, co wiadomo o poleceniu z jego treści; `skutek` robi z tego ocenę, a karta pytanie dla człowieka."""
-    z = sp._Zbior()
-    t = _prosty(polecenie)
-    if re.search(rf"{_PRZED}(?:set-location|push-location|cd|chdir|sl|pushd)(?![\w-])|currentdirectory", t, re.I):
-        z.folder = None  # nie wiadomo, w którym folderze polecenie teraz stoi
-    if wlasne_windows.STARE_POD_NOWA_NAZWA.search(t) or _ZMIENIA_DOM.search(t):
-        od, z.przenosi = None, True  # pod tą ścieżką, także wśród plików tymczasowych, może leżeć stara rzecz
-    kawalki = _kawalki(t)
+def _ocen(z: sp._Zbior, t: str, kawalki: list[str], od: datetime | None, cmd: bool = False) -> None:
     _obcy(z, t, kawalki)
-    _usuwanie(z, kawalki, od)
+    _usuwanie(z, kawalki, od, cmd)
     _wysylanie(z, t)
     _zabezpieczenia(z, t)
     _sekrety(z, kawalki)
     _wspolne(z, t)
     if _INTERPRETER.search(t):
         sp._skrypt(z, t)
-    if niejasne(polecenie) and not z.obce:
+
+
+def przejrzyj(polecenie: str, od: datetime | None = None, jezyk: str = zlozone_windows.PS) -> sp._Zbior:
+    """Wszystko, co wiadomo o poleceniu z jego treści; `skutek` robi z tego ocenę, a karta pytanie dla człowieka.
+
+    Tekst, który polecenie podaje następnej powłoce, przechodzi tę samą ocenę, choćby był kilka powłok w środku."""
+    z = sp._Zbior()
+    srodek, _ = zlozone_windows.warstwy(polecenie, _prosty, jezyk)
+    teksty = [_prosty(polecenie), *(_prosty(w.tekst) for w in srodek)]
+    if any(re.search(rf"{_PRZED}(?:set-location|push-location|cd|chdir|sl|pushd)(?![\w-])|currentdirectory", t, re.I) for t in teksty):  # fmt: skip
+        z.folder = None  # nie wiadomo, w którym folderze polecenie teraz stoi
+    if any(wlasne_windows.STARE_POD_NOWA_NAZWA.search(t) or _ZMIENIA_DOM.search(t) for t in teksty):
+        od, z.przenosi = None, True  # pod tą ścieżką, także wśród plików tymczasowych, może leżeć stara rzecz
+    if jezyk == zlozone_windows.PS:
+        _ocen(z, teksty[0], _kawalki(teksty[0]), od)
+    for w, t in zip(srodek, teksty[1:], strict=True):
+        if w.jezyk == zlozone_windows.SH:
+            _z_maca(z, sp.przejrzyj(w.tekst))
+            _sekrety(z, [w.tekst])
+        elif w.jezyk == zlozone_windows.CMD:
+            for k in map(_prosty, w.polecenia):
+                _ocen(z, k, [k], od, cmd=True)
+        else:
+            _ocen(z, t, _kawalki(t), od)
+    if niejasne(polecenie, jezyk) and not z.obce:
         z.dodaj(R_DOSTEP, _NIEJASNE, ("?",), pytanie="Uruchomić to polecenie na Twoim komputerze?")
     return z
 
