@@ -128,7 +128,9 @@ o nazwie `openkamil`, nie rusza.
 Dochodzi w niej to, czego nie widać w kontenerze: instalacja Dockera przez nasze polecenie, profil AppArmor, prawa kontenera,
 programy, dokumenty i strony w piaskownicach oraz start Kamila razem z systemem. Człowiek zleca też pracę z telefonu: z tabeli
 i kursu na stronie Kamil robi plik i go odsyła. Udawany jest tylko model (`proba/udawane_ai.py`), narzędzia są prawdziwe. To samo
-zadanie wraca po restarcie usług, po aktualizacji i po powrocie danych z kopii.
+zadanie wraca po restarcie usług, po aktualizacji i po powrocie danych z kopii. W kopii nie ma połączonych urządzeń ani logowań
+do AI, więc po jej powrocie próba robi to, co człowiek: łączy telefon nowym linkiem i podłącza AI jeszcze raz. Stary link ma już
+nie działać.
 
 Drugi argument, `stary.tar`, to obraz poprzedniego wydania. Wtedy próba instaluje je od zera, pracuje na nim i aktualizuje do
 nowego. Narzędzie `openkamil` jest przy tym w obu wydaniach to samo, bieżące.
@@ -137,7 +139,8 @@ nowego. Narzędzie `openkamil` jest przy tym w obu wydaniach to samo, bieżące.
 
     sudo env PATH="$PATH" MASZYNA_NA_PROBE=1 python deploy/wlasny/proba/proba_restart.py obraz.tar ubuntu.img
 
-Obie próby na Ubuntu puszcza `.github/workflows/serwer-proba.yml`, bez sekretów i kont. Klucz podpisu powstaje w przebiegu
+Obie próby na Ubuntu puszcza `.github/workflows/serwer-proba.yml`, bez sekretów i kont. Restart rusza także wtedy, gdy pierwsza
+z nich padnie, ale do publikacji potrzebny jest cały zielony przebieg. Klucz podpisu powstaje w przebiegu
 i ginie razem z nim.
 
 Czego żadna z nich nie pokazuje: restartu fizycznego komputera i restartu na arm64, prawdziwego homelabu (Unraid, Synology,

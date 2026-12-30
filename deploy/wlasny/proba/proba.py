@@ -48,10 +48,10 @@ BAZA = os.environ.get("OBRAZ_PROBY", "openkamil-serwer:proba")
 SSH = ["ssh", "-F", str(Path.home() / ".colima/ssh_config")]
 START = time.monotonic()
 SKASUJ = ("openkamil", "odinstaluj", "--razem-z-danymi")
-HASLO = "haslo-do-skrzynki-7Q"
+SKRZYNKA, HASLO = "ania@firma.example", "haslo-do-skrzynki-7Q"
 ZAPISZ = f"""
 from openkamil.poczta import konta
-konta.dodaj(konta.Konto("", "ania@firma.example", "Ania", "imap.firma.example", 993, "smtp.firma.example", 465, "ania"), "{HASLO}")
+konta.dodaj(konta.Konto("", "{SKRZYNKA}", "Ania", "imap.firma.example", 993, "smtp.firma.example", 465, "ania"), "{HASLO}")
 """
 CZYTAJ = "from openkamil.poczta import konta; print(konta.haslo(konta.lista()[0]))"
 # Nowa wersja, która zdążyła przebudować bazę i padła: najgorszy przypadek aktualizacji.
@@ -177,12 +177,24 @@ class Telefon:
                         return t
         raise TimeoutError(f"Kamil nie odpowiedział na „{typ}” w {czas:.0f} s")
 
+    def odpowiada(self) -> bool:
+        try:
+            return bool(self.pytaj("ping", 5))
+        except (OSError, WebSocketException):
+            return False
+
     def polacz_model(self, adres: str) -> None:
         """To samo, co człowiek robi w ustawieniach: podaje adres modelu na innym komputerze w swojej sieci. Za pierwszym
         razem Kamil pobiera wtedy z internetu swój program do rozmowy z AI, dlatego czekamy długo."""
         pola = {"metoda": "POST", "sciezka": "/lokalne/adres", "cialo": {"adres": adres}, "jezyk": "pl"}
         t = self.pytaj("api", 300, **pola)
         dobrze(f"model spod własnego adresu połączony {t.get('blad') or ''}", t.get("status") == 200)
+
+    def widzi_skrzynke(self) -> bool:
+        """Czy człowiek widzi na telefonie pocztę, którą podłączył u Kamila (ZAPISZ)."""
+        t = self.pytaj("api", metoda="GET", sciezka="/poczta", jezyk="pl")
+        dobrze(f"telefon pokazuje pocztę {t.get('blad') or ''}", t.get("status") == 200)
+        return SKRZYNKA in t["tresc"]
 
     def wyslij_plik(self, zlecenie: str, nazwa: str, tresc: bytes) -> None:
         pola = {"wysylka": secrets.token_hex(8), "nazwa": nazwa, "rozmiar": len(tresc), "od": 0}
@@ -356,6 +368,12 @@ class Proba:
             dobrze(f"kod wyjścia {kod}, a jest {r.returncode}: {tekst[-800:]}", False)
         return r.stdout + r.stderr
 
+    def nowy_telefon(self) -> Telefon:
+        t = self.na_maszynie("openkamil polacz")
+        link = re.search(r"https://openkamil\.com/start/#para=\S+", t)
+        dobrze("openkamil polacz pokazuje kod QR i link", link and re.search(r"[█▀▄]", t))
+        return Telefon(link[0])
+
     def stan(self) -> dict:
         d = json.loads(docker("inspect", "openkamil"))[0]
         return {
@@ -521,9 +539,20 @@ class Proba:
         self.na_maszynie(BEZ_OKNA)
         self.telefon.ping()
         dobrze("ponowna instalacja znalazła dane, hasła i telefon", self.dane())
+        self.powrot_z_kopii()
+
+    def powrot_z_kopii(self) -> None:
+        """W kopii celowo nie ma połączonych urządzeń, więc po przywróceniu człowiek łączy telefon od nowa: stary link ma już
+        nie działać, a z nowego ma zobaczyć swoje dane."""
         w_kamilu("from openkamil.poczta import konta; konta.usun(konta.lista()[0].id)")
-        self.na_maszynie("openkamil przywroc /root/kopia.tar.gz")
-        self.telefon.ping()
+        dobrze("przed powrotem kopii skrzynki nie ma", not self.telefon.widzi_skrzynke())
+        t = self.na_maszynie("openkamil przywroc /root/kopia.tar.gz")
+        dobrze("po powrocie kopii Kamil mówi, jak połączyć telefon", "sudo openkamil polacz" in t)
+        dobrze("status: żadnych urządzeń", "Urządzenia: żadne" in self.na_maszynie("openkamil status"))
+        stary, self.telefon = self.telefon, self.nowy_telefon()
+        dobrze("po powrocie kopii telefon łączy się nowym linkiem", self.telefon.ping())
+        dobrze("stary link nie wpuszcza do danych z kopii", not stary.odpowiada())
+        dobrze("z nowego telefonu widać skrzynkę z kopii", self.telefon.widzi_skrzynke())
         dobrze("kopia przywrócona razem z hasłem", self.dane())
 
     def usun_wszystko(self) -> None:

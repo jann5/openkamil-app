@@ -28,7 +28,7 @@ from collections.abc import Callable
 from pathlib import Path
 
 import proba
-from proba import BEZ_OKNA, PORT, ZAPISZ, Proba, Telefon, dobrze, docker, pisz, w_kamilu
+from proba import BEZ_OKNA, PORT, ZAPISZ, Proba, dobrze, docker, pisz, w_kamilu
 from udawane_ai import UdawaneAI, Zadanie
 
 CZLOWIEK = os.environ.get("SUDO_USER") or "root"
@@ -291,10 +291,7 @@ class ProbaUbuntu(Proba):
         )
 
     def drugi_telefon(self) -> None:
-        t = self.na_maszynie("openkamil polacz")
-        link = re.search(r"https://openkamil\.com/start/#para=\S+", t)
-        dobrze("openkamil polacz pokazuje kod QR i link", link and re.search(r"[█▀▄]", t))
-        Telefon(link[0]).ping()
+        self.nowy_telefon().ping()
         self.telefon.ping()
         dobrze("nowy telefon rozmawia, poprzedni też")
 
@@ -401,7 +398,8 @@ class ProbaUbuntu(Proba):
             if kroki:
                 pisz(f"nie sprawdzone, bo Kamil nie wstał: {', '.join(n for n, _ in kroki)}")
             if self.krok("druga instalacja i kopia", self.druga_instalacja):
-                self.krok("zadanie po powrocie danych", lambda: self.zadanie("po powrocie danych"))
+                # Logowań do AI też nie ma w kopii, więc człowiek łączy je jeszcze raz.
+                self.krok("zadanie po powrocie danych", lambda: self.zadanie("po powrocie danych", polacz=True))
             if self.krok("odinstalowanie", self.usun_wszystko, self.nic_nie_zostalo):
                 # Człowiek bez okna aplikacji, na maszynie, na której Docker już jest.
                 self.zrobione = None
@@ -448,9 +446,7 @@ class ProbaUbuntu(Proba):
         self.gotowy()
 
     def drugi_telefon_bez_okna(self) -> None:
-        link = re.search(r"https://openkamil\.com/start/#para=\S+", self.na_maszynie("openkamil polacz"))
-        dobrze("po instalacji od zera bez okna jest link dla telefonu", link)
-        self.telefon = Telefon(link[0])
+        self.telefon = self.nowy_telefon()
         dobrze("instalacja od zera bez okna i z gotowym Dockerem też łączy telefon", self.telefon.ping())
 
     def ze_starego_na_nowe(self) -> None:
@@ -474,6 +470,8 @@ class ProbaUbuntu(Proba):
 
     def dziennik(self) -> None:
         """Po błędzie: co mówi Kamil i system. Na maszynie człowieka nie ma niczyich danych, są tylko sztuczne."""
+        pisz("openkamil status po awarii:")
+        self.na_maszynie("openkamil status", None)
         for a in (
             ["docker", "ps", "-a"],
             ["docker", "logs", "--tail", "80", "openkamil"],

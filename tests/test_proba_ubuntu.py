@@ -48,6 +48,61 @@ def test_dobra_proba_przechodzi_wszystkie_kroki_po_kolei(proba):
     assert proba.byly.count("piaskownice") == 3 and proba.byly.count("zadanie") == 4
 
 
+def test_po_powrocie_danych_czlowiek_laczy_ai_jeszcze_raz(proba, monkeypatch):
+    """Kopia nie ma logowań do AI, więc bez tego zadanie po jej powrocie nie ma na czym ruszyć."""
+    razy = []
+    monkeypatch.setattr(proba, "zadanie", lambda kiedy, polacz=False: razy.append((kiedy, polacz)))
+    proba.scenariusz()
+    assert [k for k, polacz in razy if polacz] == ["po instalacji", "po powrocie danych"]
+
+
+class TelefonPoKopii:
+    def __init__(self, nazwa, serwer):
+        self.nazwa, self.serwer = nazwa, serwer
+
+    def odpowiada(self):
+        return self.nazwa in self.serwer["wpuszcza"]
+
+    def ping(self):
+        if not self.odpowiada():
+            raise SystemExit("Kamil nie odpowiada telefonowi")
+        return {"typ": "pong"}
+
+    def widzi_skrzynke(self):
+        self.ping()
+        return self.serwer["skrzynka"]
+
+
+@pytest.mark.parametrize(
+    ("po_powrocie", "awaria"),
+    [
+        ({"wpuszcza": {"nowy"}, "skrzynka": True}, None),
+        ({"wpuszcza": set(), "skrzynka": True}, "nie odpowiada telefonowi"),
+        ({"wpuszcza": {"nowy"}, "skrzynka": False}, "widać skrzynkę"),
+        ({"wpuszcza": {"nowy", "stary"}, "skrzynka": True}, "stary link"),
+    ],
+)
+def test_po_powrocie_kopii_nowy_telefon_widzi_dane_a_stary_link_nie_dziala(monkeypatch, po_powrocie, awaria):
+    p, serwer = object.__new__(wspolna.Proba), {"wpuszcza": {"stary"}, "skrzynka": True}
+    p.telefon = TelefonPoKopii("stary", serwer)
+
+    def na_maszynie(polecenie):
+        if polecenie.startswith("openkamil przywroc"):
+            serwer.update(po_powrocie)
+        return "sudo openkamil polacz\nUrządzenia: żadne"
+
+    monkeypatch.setattr(wspolna, "w_kamilu", lambda kod: serwer.update(skrzynka=False))
+    monkeypatch.setattr(p, "na_maszynie", na_maszynie)
+    monkeypatch.setattr(p, "nowy_telefon", lambda: TelefonPoKopii("nowy", serwer))
+    monkeypatch.setattr(p, "dane", lambda: True)
+    if awaria:
+        with pytest.raises(SystemExit, match=awaria):
+            p.powrot_z_kopii()
+    else:
+        p.powrot_z_kopii()
+        assert p.telefon.nazwa == "nowy"
+
+
 def test_ze_starym_wydaniem_konczy_sie_aktualizacja_do_nowego(proba):
     proba.stary = Path("stary.tar")
     proba.scenariusz()

@@ -95,6 +95,18 @@ jobs:
           sudo groupdel docker || true
           df -h /
 
+      # Restart całej maszyny ma ruszyć także wtedy, gdy droga człowieka niżej padnie. Osobna nazwa, bo publikacja
+      # (serwer-obraz.yml) bierze tylko pliki obraz-*, a te powstają dopiero po udanej próbie.
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: matrix.procesor == 'amd64'
+        with:
+          name: do-restartu
+          path: obraz-amd64.tar
+          compression-level: 0
+          retention-days: 1
+          if-no-files-found: error
+          overwrite: true
+
       - name: Droga człowieka
         run: |
           sudo env PATH="$PATH" PYTHONUNBUFFERED=1 MASZYNA_NA_PROBE=1 \
@@ -113,6 +125,8 @@ jobs:
   restart:
     name: Restart całej maszyny (amd64)
     needs: proba
+    # Także po awarii w drodze człowieka: ta próba jest osobna. Bez obrazu pada od razu na jego pobraniu.
+    if: ${{ !cancelled() && !github.event.repository.private }}
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
@@ -141,7 +155,7 @@ jobs:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         if: steps.kvm.outputs.jest
         with:
-          name: obraz-amd64
+          name: do-restartu
 
       - name: Maszyna wirtualna i Ubuntu z podpisem Ubuntu
         if: steps.kvm.outputs.jest

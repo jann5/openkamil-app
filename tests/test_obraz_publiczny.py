@@ -213,6 +213,18 @@ def test_obraz_wysyla_tylko_czlowiek_po_udanej_probie():
     assert "build" not in obraz.replace("docker buildx imagetools", "")
 
 
+def test_restart_maszyny_rusza_takze_po_awarii_a_publikacja_dalej_nie():
+    """Obraz do restartu powstaje przed drogą człowieka i ma inną nazwę niż pliki, które bierze publikacja."""
+    if not (plik := REPO / ".github/workflows/serwer-proba.yml").is_file():
+        pytest.skip("przebiegu próby tu nie ma")
+    proba, restart = plik.read_text().split("\n  restart:\n")
+    przed, po = proba.split("- name: Droga człowieka\n")
+    assert re.findall(r"^ +name: (\S.*)$", przed.split("jobs:")[1], re.M)[1:] == ["do-restartu"]
+    assert re.findall(r"^ +name: (\S.*)$", po, re.M) == ["obraz-${{ matrix.procesor }}"]
+    assert "    needs: proba\n" in restart and "if: ${{ !cancelled() && !github.event.repository.private }}" in restart
+    assert "name: do-restartu\n" in restart and "name: obraz-" not in restart
+
+
 def test_jeden_adres_obrazu():
     """Nazwa „openkamil” na GitHubie należy do kogoś obcego, więc stary adres prowadziłby ludzi po cudzy obraz."""
     lista = subprocess.run(["git", "-C", str(REPO), "grep", "-lF", "ghcr.io/" + "openkamil"], capture_output=True)
