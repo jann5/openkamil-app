@@ -41,6 +41,7 @@
       "przegladarka.js",
       "chowanie.js",
       "tlo-okna.js",
+      "okno-w-tle.js",
       "sciezka-programow.js",
       "profil-przegladarki.js",
       "przejecie-okno.js",
@@ -89,9 +90,11 @@
       "pek-mac.js",
       "bez-peku.js",
       "wydanie.json",
+      "windows.js",
       "zasoby/**",
       "!zasoby/dmg-tlo.tiff",
       "!zasoby/instalator-*.bmp",
+      "!zasoby/instalator.nsh",
       "package.json"
     ],
     "extraResources": [
@@ -209,7 +212,8 @@
       "artifactName": "OpenKamil-windows.exe",
       "installerSidebar": "zasoby/instalator-bok.bmp",
       "uninstallerSidebar": "zasoby/instalator-bok.bmp",
-      "installerHeader": "zasoby/instalator-naglowek.bmp"
+      "installerHeader": "zasoby/instalator-naglowek.bmp",
+      "include": "zasoby/instalator.nsh"
     }
   }
 }

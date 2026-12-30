@@ -39,7 +39,9 @@ WSZYSTKO, WSZEDZIE = "wszystko", "*"
 POLECENIA = "polecenia"  # „pytaj mnie przed każdym poleceniem”: sam sposób pracy, a nie jego skutek
 SKUTKI = (WYSYLKA, ZMIANA, USUWANIE, DOSTEP, SEKRETY, POLECENIA, WSZYSTKO)
 PUBLIKACJA = "publikacja"  # oddawanie treści jednemu obcemu serwisowi (obce_miejsce.py); żaden inny krok jej nie używa
-NARZEDZIA_POLECEN = frozenset({"mac_polecenie", "powloka_uruchom", "powloka_napisz", "kod_uruchom"})
+NARZEDZIA_POLECEN = frozenset(
+    {"mac_polecenie", "windows_polecenie", "powloka_uruchom", "powloka_napisz", "kod_uruchom"}
+)
 Z_RYZYKA = {
     zgody.R_LUDZIE: WYSYLKA,
     zgody.R_USUWANIE: USUWANIE,
@@ -452,7 +454,10 @@ def _bije(x: tuple[Wpis, Ranga], y: tuple[Wpis, Ranga], k: Krok) -> bool:
     (w, rx), (v, ry) = x, y
     if w.decyzja == v.decyzja:
         return False
-    pozniej = (w.utworzono, w.id) > (v.utworzono, v.id)
+    if w.dawny == v.dawny:
+        pozniej = (w.utworzono, w.id) > (v.utworzono, v.id)
+    else:  # numery z dwóch tabel nic nie mówią o kolejności: przy tej samej chwili za późniejszą uchodzi ostrożniejsza
+        pozniej = (w.utworzono, w.decyzja != NIE_PYTAJ) > (v.utworzono, v.decyzja != NIE_PYTAJ)
     zgoda_z_prosba = w.decyzja == NIE_PYTAJ and v.decyzja == PYTAJ
     if w.skutek == POLECENIA and zgoda_z_prosba:  # zdejmuje pytanie o same polecenia, nie o to, co polecenie zrobi
         return pozniej and (o_poleceniach(v) or (v.skutek == WSZYSTKO and not v.temat))
@@ -510,7 +515,7 @@ def o_poleceniach(w: Wpis) -> bool:
 
     if w.skutek == POLECENIA:
         return True
-    czynnosc = zasada_pytania._co_robi("mac_polecenie")
+    czynnosc = zasada_pytania._POLECENIA  # nie z narzędzia: na Windowsie nie ma mac_polecenie
     return w.skutek == WSZYSTKO and bool(w.temat) and cofniecie_o_czym.pasuje(w.slowa_tematu, czynnosc)
 
 

@@ -4,6 +4,7 @@ co dalej. Zrzut przeglądarki może pójść do rozmowy jako obraz."""
 
 import json
 import os
+import sys
 
 import pytest
 
@@ -17,6 +18,7 @@ from openkamil.rozmowa.model import Miejsce
 from .test_przegladarka import ANIA, FORMULARZ, Atrapa, baza  # noqa: F401  (fikstura autouse)
 
 OSOBA = Gdzie("slack:T1:UOLA", "slack:T1", autor="UOLA")
+SYSTEM = sys.platform  # prawdziwy: `baza` podstawia Maca
 WATEK = Miejsce("slack", "T1", "D1", "1700000000.0001")
 
 
@@ -94,6 +96,7 @@ def test_teams_mowi_o_karcie_zezwol(praca, pobrane):
 
 
 def test_plik_z_maca_tylko_dla_wlasciciela(praca, tmp_path, monkeypatch):
+    monkeypatch.setattr(sys, "platform", SYSTEM)  # plik kopiuje funkcja systemu, więc każdy sprawdza swoją
     monkeypatch.setenv("OPENKAMIL_DYSK_FOLDERY", "desktop")
     config.ustawienia.cache_clear()
     root = tmp_path / "Dokumenty"

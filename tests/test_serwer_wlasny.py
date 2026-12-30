@@ -24,6 +24,8 @@ from pathlib import Path
 
 import pytest
 
+pytest.importorskip("fcntl", reason="instalator własnego serwera działa na samym serwerze, czyli na Linuksie")
+
 from deploy.wlasny import wydanie as pakowanie
 from openkamil.serwer_wlasny import instalator, klucz_compose, maszyna, polecenia, skrzynka, wydanie
 from openkamil.serwer_wspolny import aktualizacja, klucz_danych

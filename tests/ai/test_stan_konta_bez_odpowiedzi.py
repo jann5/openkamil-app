@@ -16,17 +16,17 @@ PROV = {"claude": "claude", "chatgpt": "codex"}
 @pytest.fixture
 def zajety(monkeypatch):
     """Po `zajety()` pytania o stan konta przekraczają czas (Claude) albo program pada (kod 137); reszta działa."""
-    prawdziwe = subprocess.run
+    prawdziwe = base.ProviderAdapter._krotkie
 
     def wlacz(czym: str = "czas"):
-        def run(argv, **kw):
-            if list(argv)[-2:] in (["auth", "status"], ["login", "status"]):
+        def krotkie(self, args, env, cwd, timeout):
+            if list(args)[-2:] in (["auth", "status"], ["login", "status"]):
                 if czym == "czas":
-                    raise subprocess.TimeoutExpired(argv, kw.get("timeout"))
-                return subprocess.CompletedProcess(argv, -9 if czym == "zabity" else 137, "", "")
-            return prawdziwe(argv, **kw)
+                    raise subprocess.TimeoutExpired(args, timeout)
+                return subprocess.CompletedProcess(args, -9 if czym == "zabity" else 137, "", "")
+            return prawdziwe(self, args, env, cwd, timeout)
 
-        monkeypatch.setattr(base.subprocess, "run", run)
+        monkeypatch.setattr(base.ProviderAdapter, "_krotkie", krotkie)
 
     return wlacz
 

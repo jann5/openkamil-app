@@ -107,6 +107,11 @@ def test_blad_programu_ai_nie_pokazuje_hasla(firma):
     assert "BLAD" in razem and "***@127.0.0.1" in razem and HASLO not in razem and "Zima" not in razem
 
 
+def _oba(*nazwy: str) -> list[str]:
+    """Programy czytają zmienne w obu pisowniach. Windows nie rozróżnia wielkości liter: tam jedna wystarcza."""
+    return [*nazwy, *(() if sys.platform == "win32" else (n.lower() for n in nazwy))]
+
+
 def test_logowanie_limity_i_konto_z_komputera_maja_te_sama_siec(firma, monkeypatch, tmp_path):
     cert = tmp_path / "firma.pem"
     cert.write_text("x")
@@ -116,8 +121,8 @@ def test_logowanie_limity_i_konto_z_komputera_maja_te_sama_siec(firma, monkeypat
         konto = store.account(dostawca, "ania", owner="U_ANIA")
         ad = fake_adapter(dostawca, store)
         for env in (ad.login_env(konto), ad._env(konto), store.system_env(dostawca)):
-            assert env["HTTPS_PROXY"] == env["https_proxy"] == env["HTTP_PROXY"] == env["http_proxy"] == firma.adres
-            assert env["NO_PROXY"] == env["no_proxy"] == "localhost,127.0.0.1,::1"
+            assert {env[k] for k in _oba("HTTPS_PROXY", "HTTP_PROXY")} == {firma.adres}
+            assert {env[k] for k in _oba("NO_PROXY")} == {"localhost,127.0.0.1,::1"}
             assert env["NODE_EXTRA_CA_CERTS"] == env["SSL_CERT_FILE"] == str(cert)
 
 
@@ -125,9 +130,9 @@ def test_zmienne_dla_programow():
     dla = siec_firmowa.dla_programu_ai
     assert dla({"PATH": "/bin", "NO_PROXY": "x"}) == {}  # zwykły komputer: bez zmian
     z = dla({"HTTP_PROXY": "proxy.firma.pl:8080", "no_proxy": ".firma.pl 10.0.0.0/8"})
-    assert z["HTTPS_PROXY"] == z["https_proxy"] == "http://proxy.firma.pl:8080"  # jak połączenie ze Slackiem
+    assert {z[k] for k in _oba("HTTPS_PROXY")} == {"http://proxy.firma.pl:8080"}  # jak połączenie ze Slackiem
     assert z["NO_PROXY"] == ".firma.pl,10.0.0.0/8,localhost,127.0.0.1,::1"
-    assert dla({"HTTPS_PROXY": "http://p:1", "NO_PROXY": "*"})["no_proxy"] == "*"
+    assert dla({"HTTPS_PROXY": "http://p:1", "NO_PROXY": "*"})[_oba("NO_PROXY")[-1]] == "*"
 
 
 def test_certyfikat_podany_dla_claude_dostaje_tez_codex(tmp_path):
@@ -206,7 +211,8 @@ def test_polecenia_nie_dostaja_hasla(firma, monkeypatch, tmp_path):
     monkeypatch.setenv("npm_config_https_proxy", firma.adres)
     czyste = firma.adres.replace(f"kamil:{HASLO}@", "")
     env = ne._srodowisko_polecenia()
-    assert env["HTTPS_PROXY"] == env["http_proxy"] == env["npm_config_https_proxy"] == czyste
+    znane = {k.lower(): v for k, v in env.items()}  # Windows zapisuje nazwy wielkimi literami
+    assert znane["https_proxy"] == znane["http_proxy"] == znane["npm_config_https_proxy"] == czyste
     env |= {"PIASKOWNICA": json.dumps(komputer._srodowisko(tmp_path, tmp_path, tmp_path, "z", 5, None))}
     assert HASLO not in str(env) and "Zima" not in str(env)
 

@@ -14,6 +14,7 @@ from openkamil.jezyk_okna import po_angielsku
 from openkamil.providers import adres_modelu
 from openkamil.providers.adres_modelu import Adres, Adresy, ZlyAdres, rozbierz, sprawdz
 from openkamil.wykonawca import wykonaj_tekst
+from tests.system import tylko_wlasciciel
 
 
 @pytest.fixture
@@ -88,7 +89,7 @@ def test_ollama_z_sieci_od_adresu_do_odpowiedzi(siec):
     assert r.json()["zalogowany"]
     adres = f"http://127.0.0.1:{a.port}"
     assert c.get("/ai/lokalne/adres").json() == [{"serwer": "ollama", "nazwa": "Ollama", "adres": adres}]
-    assert u.adaptery["lokalny"].adresy.plik.stat().st_mode & 0o777 == 0o600
+    tylko_wlasciciel(u.adaptery["lokalny"].adresy.plik)
 
     w = wykonaj_tekst("Cześć", usluga=u, katalog_pracy=u.store.base, dostawca="lokalny", konto_ai="ollama")
     assert w.ok, w.tekst

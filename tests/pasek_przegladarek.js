@@ -37,9 +37,19 @@ async function az(co, f, ms = 8000) {
   for (;;) {
     const w = await f();
     if (w) return w;
-    if (Date.now() > koniec) throw new Error(`nie doczekaliśmy się: ${co}`);
+    if (Date.now() > koniec) throw new Error(`nie doczekaliśmy się: ${co}\n${await uklad().catch(String)}`);
     await spij(50);
   }
+}
+
+/** Do dziennika nieudanej próby: gdzie okno położyło widoki, a jaki rozmiar i widoczność znają same strony. */
+async function uklad() {
+  const o = BrowserWindow.getAllWindows()[0];
+  const widoki = o.contentView.children.map(async (v) => {
+    const strona = v.webContents && (await v.webContents.executeJavaScript('[innerWidth, innerHeight, visibilityState].join()', true));
+    return `${v.webContents?.getURL().split('/').pop().slice(0, 40)}: widok ${JSON.stringify(v.getBounds())}, strona ${strona}`;
+  });
+  return [`okno ${o.getContentSize()}, widać: ${o.isVisible()}`, ...(await Promise.all(widoki))].join('\n');
 }
 
 async function proba() {
@@ -54,6 +64,9 @@ async function proba() {
   await kamil('/nowa', { adres: 'about:blank' });
   const pasek = await az('pasek', () => webContents.getAllWebContents().find((w) => w.getURL().includes('/pasek.html') && !w.isLoading()));
   const js = (kod) => pasek.executeJavaScript(kod, true);
+  // Człowiek klika w pasku tylko pokazanego okna. Windows układa na nowo stronę dopiero w pokazanym; na Macu zostaje
+  // ukryte, żeby nie przeszkadzać komuś, kto właśnie pracuje.
+  if (process.platform === 'win32') BrowserWindow.getAllWindows()[0].showInactive();
   const widac = (id) => js(`document.getElementById('${id}').checkVisibility({ visibilityProperty: true })`);
   const tekst = (id) => js(`document.getElementById('${id}').textContent`);
   const kliknij = (id) => js(`document.getElementById('${id}').click()`);

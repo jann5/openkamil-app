@@ -24,7 +24,7 @@ if TYPE_CHECKING:
     from openkamil.zgody import Zgoda
 
 NAZWA = "polecenie_zgoda"
-W_PIASKOWNICY = decyzje.NARZEDZIA_POLECEN - {"mac_polecenie"}
+W_PIASKOWNICY = decyzje.NARZEDZIA_POLECEN - {"mac_polecenie", "windows_polecenie"}
 ZUZYTA = "polecenie_zgoda:{}"  # Meta: to kliknięcie przepuściło już swoje polecenie
 
 

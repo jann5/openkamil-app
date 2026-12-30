@@ -1,5 +1,7 @@
 """Zgoda raz na całe zadanie na stronach: formularze i wpisy bez kart, a strony, odbiorców i pieniędzy pilnuje kod."""
 
+from types import SimpleNamespace
+
 import pytest
 
 from openkamil import narzedzia, szkice, zakres, zakres_strona
@@ -19,7 +21,7 @@ RAPORT = [
 
 @pytest.fixture(autouse=True)
 def mac(monkeypatch):
-    monkeypatch.setattr("sys.platform", "darwin")
+    monkeypatch.setattr(npz, "sys", SimpleNamespace(platform="darwin"))  # tylko przeglądarka: pliki idą po systemowemu
 
 
 @pytest.fixture

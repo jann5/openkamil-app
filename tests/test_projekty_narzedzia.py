@@ -9,7 +9,7 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from openkamil import komputer, narzedzia
+from openkamil import komputer, narzedzia, projekty
 from openkamil.__main__ import migruj
 from openkamil.pamiec import Gdzie
 from openkamil.projekty import bramka, dane, nasluch, pokaz, rejestr, serwer
@@ -38,6 +38,10 @@ def praca(osoba="wlasciciel", prywatna=True, watek=None):
 
 
 def wolaj(p, nazwa, /, **a):
+    if nazwa.startswith("projekt_") and not projekty.dostepne():
+        pytest.skip(
+            "stron i aplikacji z własnym adresem na Windowsie jeszcze nie ma, więc narzędzia projekt_* są schowane"
+        )
     wynik, blad = narzedzia.wywolaj(p, "narzedzia_wywolaj", {"nazwa": nazwa, "argumenty": a})
     return (wynik if isinstance(wynik, str) else wynik[0]), blad
 

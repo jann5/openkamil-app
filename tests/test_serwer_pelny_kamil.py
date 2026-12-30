@@ -17,6 +17,11 @@ from openkamil.rozmowa.model import Miejsce
 from openkamil.wykonawca import wykonaj_tekst
 from tests.providers.helpers import fake_adapter, new_store
 
+pytestmark = pytest.mark.skipif(
+    sys.platform == "win32",
+    reason="Kamil na serwerze działa w kontenerze z Linuksem; na Windowsie jest tylko aplikacja",
+)
+
 APLIKACJA = {
     "PRZEGLADARKA_MOST": "http://127.0.0.1:9/most",
     "PRZEGLADARKA_KLUCZ": "klucz",

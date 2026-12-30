@@ -1,6 +1,7 @@
 """Komputer Kamila: kod w Pythonie w piaskownicy. Działa, robi pliki do wątku, a poza folderem zespołu nic nie widzi."""
 
 import os
+import sys
 import threading
 
 import pytest
@@ -10,7 +11,9 @@ from openkamil.__main__ import migruj
 from openkamil.pamiec import Gdzie
 
 GDZIE = Gdzie("wlasciciel", "slack:T1", autor="UANIA")
-mac = pytest.mark.skipif(not komputer.dostepny(), reason="na tym komputerze nie ma piaskownicy")
+# Te programy mówią po uniksowemu; na Windowsie to samo sprawdza tests/windows/test_komputer.py.
+WINDOWS = sys.platform == "win32"
+mac = pytest.mark.skipif(WINDOWS or not komputer.dostepny(), reason="tu nie ma piaskownicy z powłoką Uniksa")
 
 
 @pytest.fixture(autouse=True)
@@ -19,6 +22,7 @@ def baza():
     migruj()
 
 
+@pytest.mark.skipif(WINDOWS, reason="profil sandbox-exec jest tylko na macOS i ma ścieżki z ukośnikiem")
 def test_profil_domyslnie_zabrania_i_nie_daje_sieci(tmp_path):
     p = komputer.profil(tmp_path / "praca", tmp_path / "tmp", [tmp_path / "py"], [tmp_path / "py" / "python"])
     assert "(deny default)" in p
@@ -205,6 +209,7 @@ def test_narzedzie_kod_uruchom_oddaje_plik():
     assert [p.name for p in praca.pliki] == ["raport.csv"]
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="projektów (projekt_*) na Windowsie jeszcze nie ma")
 def test_strona_w_wynikach_podpowiada_projekt(tmp_path):
     def wynik(nazwa):
         return komputer.opis_wyniku(komputer.Wynik(kod_wyjscia=0, wyjscie="", czas_s=0, pliki=[tmp_path / nazwa]))
@@ -216,6 +221,7 @@ def test_strona_w_wynikach_podpowiada_projekt(tmp_path):
 def test_wylaczony_bez_piaskownicy(monkeypatch):
     monkeypatch.setattr(komputer, "dostepny", lambda: False)
     monkeypatch.setattr(pamiec_procesow, "LINUX", False)
+    monkeypatch.setattr(komputer.komputer_windows, "WINDOWS", False)  # tam narzędzie zostaje i samo mówi, czego brak
     assert not komputer.wlaczone()
     assert "kod_uruchom" not in narzedzia.bezposrednie()
 
@@ -690,6 +696,7 @@ def _xcode_select(monkeypatch, wynik: str):
     )
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="Xcode i sandbox-exec są tylko na Macu")
 def test_narzedzia_apple_przy_xcode_otwieraja_cala_aplikacje(tmp_path, monkeypatch):
     programista = tmp_path.resolve() / "Xcode.app" / "Contents" / "Developer"
     (programista / "usr").mkdir(parents=True)

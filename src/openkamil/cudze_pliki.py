@@ -5,7 +5,8 @@ serwerze każdy taki plik otwiera się w tej samej piaskownicy co kod Kamila (`k
 haseł i cudzych rozmów, widać tylko folder tej jednej zamiany. Program ma limit czasu, pamięci i miejsca, a gdy pamięci
 zabraknie, system zamyka jego, nie Kamila. Bez działającej piaskownicy plik zostaje nieotwarty i Kamil mówi, co zrobić.
 
-Na Macu i Windowsie program właściciela działa jak dotąd.
+Na Macu program właściciela działa jak dotąd. Na Windowsie po czasie zamyka się razem ze wszystkim, co uruchomił
+(`procesy`), bo inaczej LibreOffice zostaje w tle i trzyma pliki.
 """
 
 from __future__ import annotations
@@ -23,7 +24,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import IO, cast
 
-from openkamil import pamiec_procesow
+from openkamil import pamiec_procesow, procesy
 from openkamil.pamiec import BladPamieci
 
 log = logging.getLogger(__name__)
@@ -52,14 +53,24 @@ class Wynik:
 
 def soffice() -> str | None:
     """LibreOffice na tym komputerze."""
-    for k in (
-        shutil.which("soffice"),
-        "/Applications/LibreOffice.app/Contents/MacOS/soffice",
-        r"C:\Program Files\LibreOffice\program\soffice.exe",
-    ):
+    if procesy.NA_WINDOWS:
+        return _soffice_windows()
+    for k in (shutil.which("soffice"), "/Applications/LibreOffice.app/Contents/MacOS/soffice"):
         if k and Path(k).is_file():
             return k
     return None
+
+
+def _soffice_windows() -> str | None:
+    """`soffice.com` to wejście konsolowe: czeka, aż zamiana się skończy. Instalator nie dopisuje programu do PATH,
+    a bez praw administratora stawia go w profilu człowieka."""
+    korzenie = [os.environ.get(n) for n in ("ProgramFiles", "ProgramFiles(x86)", "ProgramW6432")]
+    korzenie.append(os.path.join(d, "Programs") if (d := os.environ.get("LOCALAPPDATA")) else None)
+    for korzen in dict.fromkeys(k for k in korzenie if k):
+        for nazwa in ("soffice.com", "soffice.exe"):
+            if (p := Path(korzen) / "LibreOffice" / "program" / nazwa).is_file():
+                return str(p)
+    return shutil.which("soffice")
 
 
 def brak_biura() -> str:
@@ -71,7 +82,10 @@ def uruchom(argv: Sequence[str], folder: Path, limit_s: float, *, naraz: bool = 
     """Program na plikach z `folder`; tam też zapisuje wynik. `naraz`: może iść obok innej zamiany (lekki program)."""
     if not LINUX:
         try:
-            r = subprocess.run(list(argv), capture_output=True, timeout=limit_s, check=False)  # noqa: S603 - jw.
+            if procesy.NA_WINDOWS:
+                r = procesy.wykonaj(list(argv), limit_s)
+            else:
+                r = subprocess.run(list(argv), capture_output=True, timeout=limit_s, check=False)  # noqa: S603 - jw.
         except (OSError, subprocess.SubprocessError) as e:
             return Wynik(None, powod=type(e).__name__)
         return Wynik(r.returncode, r.stdout)
@@ -140,6 +154,10 @@ def _w_piaskownicy(argv: list[str], folder: Path, limit_s: float) -> Wynik:
 
 def zabij(proc: subprocess.Popen) -> None:
     if proc.poll() is None:
+        if procesy.NA_WINDOWS:
+            procesy.zakoncz(proc)
+            proc.wait()
+            return
         try:
             os.killpg(proc.pid, signal.SIGKILL)
         except (ProcessLookupError, PermissionError):

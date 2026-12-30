@@ -46,6 +46,7 @@ test('przy samym włączonym koncie nigdzie nie ma „Własny serwer” ani pole
 
   // Każde miejsce, które sięga do działu `wlasnySerwer`, stoi za wyłącznikiem. Nowe miejsce ma tu trafić świadomie.
   const uzywa = (readdirSync(new URL('../src', import.meta.url), { recursive: true }) as string[])
+    .map((p) => p.replaceAll('\\', '/')) // Windows oddaje ścieżki z „\”
     .filter((p) => /\.tsx?$/.test(p) && !p.startsWith('i18n') && /T\.wlasnySerwer\.(?!calaDoba)|<WlasnySerwer /.test(zrodlo(p)))
     .sort();
   assert.deepEqual(uzywa, ['app/SerwerPodReka.tsx', 'app/Ustawienia.tsx', 'onboarding/Konfiguracja.tsx', 'onboarding/LinkWlasny.tsx', 'onboarding/TelefonBezPary.tsx', 'onboarding/WlasnySerwer.tsx']);

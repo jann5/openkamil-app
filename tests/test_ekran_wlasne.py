@@ -49,6 +49,44 @@ def test_okna_aplikacji_ktora_uruchomila_kamila(monkeypatch):
     assert wlasne.moje(78, "com.openkamil.komputer") and not wlasne.moje(78, "com.apple.finder")
 
 
+def test_druga_kopia_na_windowsie_po_nazwie_pliku():
+    for exe in (r"C:\Users\x\AppData\Local\Programs\OpenKamil\OpenKamil.exe", r"D:\OpenKamil Proba.exe"):
+        assert wlasne.nasz_program(exe)
+    for exe in ("", r"C:\OpenKamil\excel.exe", r"C:\Windows\openkamilek.exe"):
+        assert not wlasne.nasz_program(exe)
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="na Windowsie: tests/windows")
+@pytest.mark.parametrize("skad", ["proces aplikacji", "nazwa pliku"])
+def test_na_windowsie_nic_nie_wychodzi(monkeypatch, skad):
+    """To samo na podstawionym Windowsie: ani mysz, ani klawiatura, ani naciśnięcie wprost."""
+    from openkamil.ekran import windows as win
+    from tests import windows_na_niby as n
+
+    w = n.Windows()
+    monkeypatch.setattr(win, "ws", w)
+    monkeypatch.setattr(win, "time", n.Zegar())
+    exe = r"C:\Programy\OpenKamil.exe" if skad == "nazwa pliku" else r"C:\Programy\electron.exe"
+    zatwierdz = w.el(n.PRZYCISK, "Zatwierdź", ramka=(100, 100, 80, 30))
+    okno = w.okno_z("OpenKamil", exe, "OpenKamil", zatwierdz)
+    if skad == "proces aplikacji":
+        monkeypatch.setattr(wlasne, "aplikacja", lambda: okno.pid)
+    wyszlo = []
+    for nazwa in ("kliknij", "nacisnij", "skrot", "znak", "schowek_na_chwile"):
+        monkeypatch.setattr(w, nazwa, lambda *_: wyszlo.append(1))
+    [wezel] = [x for x in win.drzewo()[1] if x.nazwa == "Zatwierdź"]  # czytać wolno
+    for ruch in (
+        lambda: win.kliknij(120, 110),
+        lambda: win.kliknij_wezel(wezel),
+        lambda: win.klawisz("enter"),
+        lambda: win.wpisz("tak"),
+        lambda: win.wklej("tak"),
+    ):
+        with pytest.raises(BladPamieci, match="OpenKamil"):
+            ruch()
+    assert not wyszlo
+
+
 def test_odmowa_mowi_co_dalej():
     with pytest.raises(BladPamieci, match="tylko człowiek.*swoim narzędziem"):
         wlasne.odmow()

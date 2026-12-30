@@ -23,7 +23,16 @@ from datetime import date, datetime, time
 from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 from pathlib import Path
 
-from openkamil import nagrania, obrazy, obrazy_w_tresci, pliki_rozmowy, rodzaje_plikow, tresc_pdf, uklad_kolumn
+from openkamil import (
+    nagrania,
+    obrazy,
+    obrazy_w_tresci,
+    pliki_rozmowy,
+    rodzaje_plikow,
+    sciezki,
+    tresc_pdf,
+    uklad_kolumn,
+)
 from openkamil.pamiec import BladPamieci
 from openkamil.zdania_serwera import tu
 
@@ -96,7 +105,7 @@ class Katalogi(list[Path]):
 def znajdz(nazwa: str, katalogi: list[Path]) -> Path:
     """Plik zlecenia po nazwie albo plik z komputera właściciela po pełnej ścieżce."""
     z_maca = getattr(katalogi, "z_maca", None)
-    if z_maca is None or not (nazwa or "").strip().startswith(("/", "~/")):
+    if z_maca is None or not sciezki.pelna((nazwa or "").strip()):
         return _w_zleceniu(nazwa, katalogi)
     try:
         return z_maca(nazwa.strip())

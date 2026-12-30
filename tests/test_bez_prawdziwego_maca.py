@@ -27,13 +27,24 @@ def test_program_maca_i_terminal_sa_zablokowane(argv, cwd):
     assert _dotyka_maca(argv, False, cwd)
 
 
-@pytest.mark.parametrize("argv", [["/bin/sh", "-c", "echo a; ls"], ["git", "--version"], ["/bin/ps", "-ax"]])
+MA_BIN = pytest.mark.skipif(os.name == "nt", reason="Windows nie ma folderu /bin")
+
+
+@pytest.mark.parametrize(
+    "argv",
+    [
+        pytest.param(["/bin/sh", "-c", "echo a; ls"], marks=MA_BIN),
+        ["git", "--version"],
+        pytest.param(["/bin/ps", "-ax"], marks=MA_BIN),
+    ],
+)
 def test_zwykly_program_w_folderze_testu_dziala(argv):
     assert _dotyka_maca(argv, False, None) is None
     subprocess.run(argv, capture_output=True, check=True)  # noqa: S603
 
 
 def test_proba_jest_zapisana_takze_gdy_program_zlapal_wyjatek(bez_prawdziwego_maca, tmp_path):
+    (tmp_path / "a.txt").write_text("a")  # Windows o plik, którego nie ma, w ogóle nie pyta Kosza
     for zrob in (
         lambda: subprocess.run(["/usr/bin/open", "-a", "NieMaTakiego"], check=False),
         lambda: os.system("true"),  # noqa: S605, S607
@@ -41,7 +52,7 @@ def test_proba_jest_zapisana_takze_gdy_program_zlapal_wyjatek(bez_prawdziwego_ma
     ):
         with contextlib.suppress(OSError, BladPamieci):
             zrob()
-    assert bez_prawdziwego_maca == ["open", "os.system true", "Kosz"]
+    assert bez_prawdziwego_maca == ["open", "os.system true", "Kosz"] and (tmp_path / "a.txt").exists()
     bez_prawdziwego_maca.clear()  # bez tego ten test skończyłby się błędem
 
 

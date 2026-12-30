@@ -272,7 +272,9 @@ def _wolne_porty() -> tuple[int, ...]:
 
 
 def _skrypt(p: Projekt, polecenie: str, tmp: Path, limit_s: int) -> list[str]:
-    return komputer._skrypt_powloki(f"cd {shlex.quote('./' + p.folder)} || exit 1\n{polecenie}", tmp, limit_s)
+    return komputer._skrypt_powloki(
+        f"cd {shlex.quote('./' + p.folder)} || exit 1\n{polecenie}", tmp, limit_s, praca=p.praca
+    )
 
 
 def _zmienne(s: Serwer, tmp: Path, env: dict[str, str]) -> dict[str, str]:

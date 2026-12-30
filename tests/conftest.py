@@ -10,8 +10,10 @@ import re
 import shlex
 import socket
 import subprocess
+import sys
 import tempfile
 import threading
+import time
 from dataclasses import replace
 from pathlib import Path
 
@@ -19,7 +21,19 @@ import pytest
 from sqlalchemy import create_engine, text
 from sqlalchemy.exc import DBAPIError
 
-from openkamil import config, dysk, narzedzia, nowosci, opis_wyjatku, poprawka, straznik, tekst_skanu, zgody
+from openkamil import (
+    config,
+    dysk,
+    dysk_windows,
+    narzedzia,
+    nowosci,
+    opis_wyjatku,
+    poprawka,
+    straznik,
+    tekst_skanu,
+    windows,
+    zgody,
+)
 from openkamil.db import polaczenie as sesja_mod
 from openkamil.kanaly import zewnetrzne
 from openkamil.pamiec import BladPamieci
@@ -35,6 +49,15 @@ except ImportError:
 
 BAZA_TESTOWA = os.environ.get("OPENKAMIL_TEST_BAZA_URL")
 DOM_CZLOWIEKA = Path.home()
+
+if hasattr(time, "tzset"):
+    # Przed wczytaniem testów, bo część z nich liczy godziny już na górze pliku. Sama zmienna nie wystarcza: Mac i Linux
+    # czytają ją dopiero na to wezwanie.
+    os.environ["TZ"] = "Europe/Warsaw"
+    time.tzset()
+
+if sys.platform == "win32":
+    windows._cierpliwe_pliki()  # to samo robi start Kamila: antywirus trzyma świeży plik przez ułamek sekundy
 
 
 @pytest.hookimpl(tryfirst=True)  # przed tym, jak pytest wybierze miejsce na `tmp_path`
@@ -163,6 +186,12 @@ def nowosci_wlaczone(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def strefa_warszawska(monkeypatch):
+    """Godziny w testach są liczone dla komputera w Warszawie, a maszyny do testów stoją zwykle w UTC."""
+    monkeypatch.setenv("TZ", "Europe/Warsaw")
+
+
+@pytest.fixture(autouse=True)
 def bez_czytania_skanow(monkeypatch):
     """Tekst z obrazu czyta system Maca, a testy mają dawać to samo na każdym komputerze. Test, który go potrzebuje, sam
     podstawia odczyt."""
@@ -287,7 +316,19 @@ def bez_prawdziwego_maca(request, monkeypatch):
         k = kosz()
         return nie("Kosz") if k == DOM / ".Trash" else k
 
+    def do_kosza_testu(f: Path) -> Path:
+        """Kosz Windowsa jest jeden na całe konto, więc podstawiony katalog domowy przed nim nie chroni."""
+        k = dysk.kosz()
+        k.mkdir(parents=True, exist_ok=True)
+        cel = k / f.name
+        if os.path.lexists(cel):
+            cel = k / f"{f.stem} {os.urandom(4).hex()}{f.suffix}"
+        os.rename(dysk_windows.dluga(f), dysk_windows.dluga(cel))
+        return cel
+
     kosz = dysk.kosz
+    if os.name == "nt" and request.node.path.name != "test_dysk_windows.py":  # tamten test sprawdza sam Kosz
+        monkeypatch.setattr(dysk_windows, "do_kosza", do_kosza_testu)
     monkeypatch.setattr(subprocess.Popen, "__init__", start)
     monkeypatch.setattr(dysk, "kosz", kosz_testu)
     monkeypatch.setattr(os, "system", lambda polecenie: nie(f"os.system {polecenie}"))

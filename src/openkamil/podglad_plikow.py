@@ -1,7 +1,8 @@
 """Podgląd pliku jako obraz: Kamil ogląda prezentację, PDF, dokument albo wykres tak, jak zobaczy go człowiek.
 
 - PDF rysuje pdfium (pypdfium2), tak samo na każdym systemie.
-- Word, Excel i prezentacja najpierw stają się PDF-em (`na_pdf`: LibreOffice albo sam macOS), więc Kamil widzi wszystkie
+- Word, Excel i prezentacja najpierw stają się PDF-em (`na_pdf`: LibreOffice, sam macOS albo, na Windowsie, Office i
+  biblioteki z paczki), więc Kamil widzi wszystkie
   strony, karty i kolumny, a nie sam początek.
 - Prezentację na Macu bez LibreOffice rysuje systemowy podgląd (`qlmanage`, ten sam, co po naciśnięciu spacji w Finderze).
   Pokazuje tylko pierwszą stronę, więc powstają kopie z kolejnymi slajdami na początku, i źle rysuje wykresy (kołowych
@@ -61,6 +62,7 @@ class Podglad:
     karty: tuple[tuple[str, int], ...] = ()  # karty arkusza i strona, od której każda się zaczyna
     inny_podzial: bool = False  # strony narysował macOS: treść ta sama, ale u człowieka mogą się łamać gdzie indziej
     urwane: tuple[str, ...] = ()  # karty arkusza pokazane nie do końca
+    ciecia: tuple[str, ...] = ()  # ile weszło z ilu (prosty PDF na Windowsie)
 
 
 @dataclass
@@ -71,12 +73,35 @@ class _Rysunek:
     karty: tuple[tuple[str, int], ...] = ()
     inny_podzial: bool = False
     urwane: tuple[str, ...] = ()
+    ciecia: tuple[str, ...] = ()  # ile weszło z ilu (prosty PDF na Windowsie)
 
 
 def umie(plik: Path) -> bool:
     """Czy ten komputer ma czym narysować plik."""
     roz = plik.suffix.lower()
-    return roz == ".pdf" or roz in obrazy.OBRAZY or (roz in BIURO and (sys.platform == "darwin" or bool(_soffice())))
+    return roz == ".pdf" or roz in obrazy.OBRAZY or (roz in BIURO and (sys.platform == "darwin" or ma_czym(roz)))
+
+
+def wierny(roz: str) -> bool:
+    """PDF z takiego pliku ma układ jak w oryginale: LibreOffice albo, na Windowsie, właściwy program Office."""
+    if _soffice():
+        return True
+    if sys.platform != "win32":
+        return False
+    from openkamil import na_pdf_windows
+
+    return na_pdf_windows.program(roz) is not None
+
+
+def ma_czym(roz: str) -> bool:
+    """Bez podglądu macOS: czy da się tu zrobić strony z pliku. Na Windowsie także prostszym sposobem."""
+    if wierny(roz):
+        return True
+    if sys.platform != "win32":
+        return False
+    from openkamil import na_pdf_prosty
+
+    return na_pdf_prosty.umie(roz)
 
 
 def _soffice() -> str | None:
@@ -259,14 +284,17 @@ def _z_biura(plik: Path, strony: list[int] | None, tmp: Path) -> _Rysunek:
 
     mac, program = sys.platform == "darwin", _soffice()
     roz = plik.suffix.lower()
-    if program is None and not mac:
+    if program is None and not mac and not (sys.platform == "win32" and ma_czym(roz)):
+        czym = (
+            "potrzebny jest Office albo LibreOffice" if sys.platform == "win32" else "działa na Macu albo z LibreOffice"
+        )
         raise BrakPodgladu(
             tu(
-                f"na tym komputerze nie ma czym narysować pliku {roz} (działa na Macu albo z LibreOffice). "
+                f"na tym komputerze nie ma czym narysować pliku {roz} ({czym}). "
                 "Treść sprawdź przez plik_czytaj, a człowiekowi napisz, że wyglądu nie obejrzałeś"
             )
         )
-    if program is None and roz == ".pptx":
+    if program is None and mac and roz == ".pptx":
         return _slajdy_mac(plik, strony, tmp)
     try:
         w = na_pdf.zamien([plik], tmp, do_wgladu=True)
@@ -274,17 +302,21 @@ def _z_biura(plik: Path, strony: list[int] | None, tmp: Path) -> _Rysunek:
         raise BrakPodgladu(
             f"{e} Treść sprawdź przez plik_czytaj, a człowiekowi napisz, że wyglądu nie obejrzałeś"
         ) from None
-    except BladPamieci:
+    except BladPamieci as e:
         if mac and roz == ".pptx":
             return _slajdy_mac(plik, strony, tmp)
         if mac and strony in (None, [1]):
             return _Rysunek(_quicklook([plik], tmp, BOK_DUZY), [1], None)
+        if sys.platform == "win32":  # tu błąd niesie prawdziwy powód, więc go nie zastępujemy
+            raise BrakPodgladu(
+                f"{e}. Treść sprawdź przez plik_czytaj, a człowiekowi napisz, że wyglądu nie obejrzałeś"
+            ) from None
         raise BrakPodgladu(
             f"„{plik.name}” nie dał się narysować: jest uszkodzony, ma hasło albo jest bardzo duży. Treść sprawdź przez "
             "plik_czytaj, a człowiekowi napisz, że wyglądu nie obejrzałeś"
         ) from None
     r = _z_pdf(w.pliki[plik], strony, arkusz_z_kartami=roz in ARKUSZE)
-    r.inny_podzial, r.urwane = program is None, tuple(w.urwane)
+    r.inny_podzial, r.urwane, r.ciecia = w.prosty, tuple(w.urwane), tuple(w.ciecia)
     return r
 
 
@@ -349,7 +381,14 @@ def podglad(plik: Path, strony: list[int] | None = None) -> Podglad:
             f"„{plik.name}” się nie otwiera ({type(e).__name__}): plik jest prawdopodobnie uszkodzony"
         ) from e
     return Podglad(
-        arkusz(r.obrazy, r.numery), "image/jpeg", tuple(r.numery), r.wszystkich, r.karty, r.inny_podzial, r.urwane
+        arkusz(r.obrazy, r.numery),
+        "image/jpeg",
+        tuple(r.numery),
+        r.wszystkich,
+        r.karty,
+        r.inny_podzial,
+        r.urwane,
+        r.ciecia,
     )
 
 
@@ -374,7 +413,9 @@ def opis(plik: Path, g: Podglad) -> str:
         tekst += (
             f" Karty i ich strony: {', '.join(spis[:20])}{f' i {len(spis) - 20} dalszych' if len(spis) > 20 else ''}."
         )
-    if g.urwane:
+    if g.ciecia:
+        tekst += f" Na obrazach nie ma wszystkiego ({'; '.join(g.ciecia[:5])}), resztę przeczytasz przez plik_czytaj."
+    elif g.urwane:
         tekst += f" {', '.join(g.urwane[:5])}: na obrazach są tylko pierwsze 4096 wierszy, dalsze przeczytasz przez plik_czytaj."
     if g.inny_podzial and g.wszystkich > 1 and plik.suffix.lower() not in ARKUSZE:
         tekst += " U człowieka strony mogą się łamać w innych miejscach, więc nie podawaj mu ich liczby ani numerów."

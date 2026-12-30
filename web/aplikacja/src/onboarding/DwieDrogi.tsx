@@ -6,7 +6,8 @@
 import { useId, type ReactNode } from 'react';
 import { T } from '../i18n';
 import { Desktop, HardDrives, Laptop } from '../ui/ikony';
-import { naMacu } from './kamilLokalnie';
+import { wOknie } from './apiAi';
+import { naMacu, WINDOWS_GOTOWY } from './kamilLokalnie';
 import { kwota, type Oferta } from './serwery';
 import './dwieDrogi.css';
 
@@ -63,7 +64,7 @@ export default function DwieDrogi({ oferta, telefon, onSerwer, onKomputer }: { o
           tytul={telefon ? W.komputerZTelefonu : W.komputer}
           korzysc={W.komputerOpis}
           cena={W.zaDarmo}
-          dopisek={telefon || naMacu() ? undefined : W.komputerTylkoMac}
+          dopisek={telefon || wOknie() || WINDOWS_GOTOWY || naMacu() ? undefined : W.komputerTylkoMac}
           przycisk={W.wybieramKomputer}
           glowna={!oferta.wolne}
           onClick={onKomputer}

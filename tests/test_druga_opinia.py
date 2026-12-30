@@ -85,6 +85,9 @@ class Usluga:
         d = dostawca or "claude"
         return (d, self.konta[d], KontoNaDysku(self.k)) if d in self.konta else None
 
+    def konto_dziala(self, _konto):
+        pass
+
     def zapewnij_pelny_program(self, _):
         return None
 

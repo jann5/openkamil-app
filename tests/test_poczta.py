@@ -8,7 +8,6 @@ import imaplib
 import json
 import re
 import smtplib
-import stat
 import threading
 import time
 import uuid
@@ -22,6 +21,7 @@ from openkamil.poczta import imap, konta, narzedzia_poczty, odkryj, smtp
 from openkamil.poczta.imap import Skrzynka, do_utf7, mail_z_bajtow, tekst_z_html, z_utf7
 from openkamil.rozmowa.model import Miejsce
 from tests.greenmail import IMAP, SMTP, greenmail
+from tests.system import tylko_wlasciciel
 
 WLASCICIEL = Gdzie("wlasciciel", "slack:T1", autor="U0WL")
 INNA_OSOBA = Gdzie("slack:T1:U0INNA", "slack:T1", autor="U0INNA")
@@ -53,8 +53,8 @@ def test_haslo_zaszyfrowane_w_pliku_0600_i_tylko_przez_haslo():
     k = konta.dodaj(konto(), "Sekret-123")
     plik = config.ustawienia().katalog_danych / "poczta" / "konta.json"
     assert "Sekret-123" not in plik.read_text()
-    assert stat.S_IMODE(plik.stat().st_mode) == 0o600
-    assert stat.S_IMODE((plik.parent / "klucz").stat().st_mode) == 0o600
+    tylko_wlasciciel(plik)
+    tylko_wlasciciel(plik.parent / "klucz")
     assert konta.haslo(k) == "Sekret-123"
     assert not hasattr(konta.lista()[0], "haslo")
 

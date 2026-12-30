@@ -8,7 +8,8 @@ między sprawdzeniem a połączeniem (DNS rebinding) nic nie da. Odmawia:
   adresów zarezerwowanych i dokumentacyjnych; adres IPv4 schowany w IPv6 (::ffff:…, 64:ff9b::…) sprawdzamy jak IPv4,
 - portów innych niż strony WWW (80, 443, 8080, 8443).
 Wyjątek: adres `nazwa:port` albo całe urządzenie `nazwa:*`, na które właściciel zgodził się kartą (`dozwolone`, tylko w aplikacji na jego
-komputerze), może być w sieci lokalnej, na tym komputerze albo na innym porcie. Metadanych chmury, adresów łącza,
+komputerze), może być w sieci lokalnej, na tym komputerze albo na innym porcie. Zgodę czytamy przy każdym połączeniu,
+a po cofnięciu zamykamy też połączenia już otwarte, które bez niej by nie przeszły. Metadanych chmury, adresów łącza,
 multicastu i portów samego Kamila (`chronione`) nie odblokuje żadna zgoda.
 Gdy choć jeden adres nazwy jest wewnętrzny, odmawia całej nazwy. Limity: jednoczesne połączenia, bajty w sumie, czas
 bez ruchu. W firmie z własnym pośrednikiem sieciowym (`siec_firmowa`) sprawdzony adres publiczny idzie dalej przez niego,
@@ -18,17 +19,20 @@ odszyfrowania.
 
 from __future__ import annotations
 
+import io
 import ipaddress
 import logging
+import os
 import selectors
 import shutil
 import socket
 import tempfile
 import threading
-from collections.abc import Callable
+import time
+from collections.abc import Callable, Collection
 from contextvars import ContextVar
 from pathlib import Path
-from typing import TYPE_CHECKING, NoReturn
+from typing import TYPE_CHECKING, Any, NamedTuple, NoReturn
 from urllib.parse import urlsplit
 
 from openkamil import siec_firmowa
@@ -44,6 +48,7 @@ PORTY = frozenset({80, 443, 8080, 8443})
 PORTY_POCZTY = frozenset({25, 465, 587, 2525})
 PUBLICZNY = "publiczny "  # przed kluczem: ten port wolno, ale tylko pod adresem w publicznym internecie
 ZADNA_ZGODA = "tego nie odblokuje żadna zgoda"
+COFNIETA = "właściciel cofnął zgodę na ten adres, więc połączenie zostało zamknięte"
 # Czy program z tego zlecenia może oddać treść temu hostowi (obce_miejsce.py). None: nikt tego nie pilnuje.
 WOLNO_WYSLAC: ContextVar[Callable[[str], bool] | None] = ContextVar("wolno_wyslac", default=None)
 WOLNO_BAJTOW = 8 * 1024  # tyle bez pytania: powitanie szyfrowania, nagłówki i zwykłe zapytania
@@ -60,6 +65,10 @@ LIMIT = (
     f"resztę pobierz w następnym uruchomieniu, {ZADNA_ZGODA})"
 )
 LACZENIE_S = 15.0
+CO_ILE_ZGODY_S = 0.5  # tak często sprawdzamy, czy zgody, na których stoją otwarte połączenia, dalej są
+# Na Windowsie własne `shutdown` nie budzi odczytu, który już czeka: robi to dopiero druga strona, gdy sama się rozłączy.
+# Dlatego czekamy tam krótkimi krokami i po każdym patrzymy, czy zgody nie cofnięto. None: system budzi sam.
+KROK_S: float | None = 0.5 if os.name == "nt" else None
 FIRMOWY = "pośrednik sieciowy firmy"
 
 _ZABLOKOWANE = tuple(
@@ -163,6 +172,22 @@ class Odmowa(Exception):
     pass
 
 
+class _ZaZgoda(NamedTuple):
+    """Połączenie, które bez zgody właściciela by nie powstało: dokąd prowadzi i pod jakie adresy."""
+
+    host: str
+    port: int
+    publiczne: bool
+    lokalne: bool
+
+    def wolno(self, zgody: Collection[str]) -> bool:
+        """Czy któraś z tych zgód dalej je obejmuje (te same zasady co przy łączeniu)."""
+        k = klucz(self.host, self.port)
+        if k in zgody or (self.publiczne and PUBLICZNY + k in zgody):
+            return True
+        return self.port not in PORTY_POCZTY and not self.lokalne and urzadzenie(self.host) in zgody
+
+
 class Posrednik:
     """Pośrednik jednego uruchomienia. `with Posrednik() as p:` → `p.port` albo, z `gniazdo=True` (Linux: program nie
     ma żadnej sieci, tylko plik gniazda), `p.gniazdo`; po wyjściu nie przyjmuje połączeń
@@ -177,7 +202,7 @@ class Posrednik:
         bez_ruchu_s: float = BEZ_RUCHU_S,
         rozwiaz: Rozwiaz = _rozwiaz,
         czy_wolno: Callable[[str], bool] = publiczny,
-        dozwolone: frozenset[str] = frozenset(),
+        dozwolone: Collection[str] | Callable[[], Collection[str]] = frozenset(),
         chronione: frozenset[int] = frozenset(),
         firmowy: Callable[[str, str], siec_firmowa.Wyjscie | None] = siec_firmowa.wyjscie,
         gniazdo: bool = False,
@@ -185,7 +210,10 @@ class Posrednik:
         wolno_wyslac: Callable[[str], bool] | None = None,
     ):
         self.porty, self.max_bajtow, self.max_polaczen, self.bez_ruchu_s = porty, max_bajtow, max_polaczen, bez_ruchu_s
-        self.dozwolone, self.chronione = dozwolone, chronione
+        # Funkcja: zgody czytane na bieżąco (człowiek może je cofnąć, gdy program działa). Zbiór: stałe.
+        self._zgody: Callable[[], Collection[str]] = dozwolone if callable(dozwolone) else lambda: dozwolone
+        self._zgody_na_zywo = callable(dozwolone)
+        self.chronione = chronione
         self._rozwiaz, self._czy_wolno, self._firmowy = rozwiaz, czy_wolno, firmowy
         self.uslugi = uslugi  # usługi z kluczem dla tego programu (klucz_w_programie.py)
         self._wolno_wyslac = wolno_wyslac
@@ -194,6 +222,8 @@ class Posrednik:
         self.bajty = 0
         self._blokada = threading.Lock()
         self._otwarte: set[socket.socket] = set()
+        self._za_zgoda: dict[socket.socket, _ZaZgoda] = {}  # otwarte połączenia, których bez zgody by nie było
+        self._cofniete: set[socket.socket] = set()  # zamknięte przez nas, ale ich wątek może jeszcze czekać na dane
         self._koniec = threading.Event()
         self.gniazdo: Path | None = None
         if gniazdo:
@@ -215,6 +245,8 @@ class Posrednik:
 
     def __enter__(self) -> Posrednik:
         self._watek.start()
+        if self._zgody_na_zywo:
+            threading.Thread(target=self._pilnuj_zgod, name="komputer-siec-zgody", daemon=True).start()
         return self
 
     def __exit__(self, *_: object) -> None:
@@ -322,10 +354,7 @@ class Posrednik:
                         s.close()
                     except OSError:
                         pass
-            with self._blokada:
-                self._otwarte.discard(klient)
-                if cel is not None:
-                    self._otwarte.discard(cel)
+            self._zapomnij(klient, cel)
 
     def _czytaj_naglowek(self, klient: socket.socket) -> tuple[bytes, bytes]:
         dane = b""
@@ -342,10 +371,11 @@ class Posrednik:
     def _polacz(self, host: str, port: int, schemat: str) -> tuple[socket.socket, siec_firmowa.Wyjscie | None]:
         """Połączenie z celem albo z pośrednikiem firmy, przez który trzeba do niego wyjść."""
         host = host.strip().strip("[]").rstrip(".").lower()
-        jeden_port = bool(host) and klucz(host, port) in self.dozwolone
-        cale = bool(host) and not jeden_port and port not in PORTY_POCZTY and urzadzenie(host) in self.dozwolone
+        dozwolone = self._zgody()
+        jeden_port = bool(host) and klucz(host, port) in dozwolone
+        cale = bool(host) and not jeden_port and port not in PORTY_POCZTY and urzadzenie(host) in dozwolone
         zgoda = jeden_port or cale
-        if port not in self.porty and not zgoda and PUBLICZNY + klucz(host, port) not in self.dozwolone:
+        if port not in self.porty and not zgoda and PUBLICZNY + klucz(host, port) not in dozwolone:
             self._odmow(host, f"port {port} (wolno {', '.join(map(str, sorted(self.porty)))})", port)
         if not host:
             self._odmow(host, "pusty adres")
@@ -365,15 +395,19 @@ class Posrednik:
                 self._odmow(host, tu(f"port samego Kamila na tym komputerze: {ZADNA_ZGODA}"))
         elif any(not self._czy_wolno(str(a[1][0])) for a in adresy):
             self._odmow(host, "adres wewnętrzny (ten komputer, sieć lokalna albo chmura)", port)
+        publiczne = all(self._czy_wolno(str(a[1][0])) for a in adresy)
+        stoi_na = None
+        if port not in self.porty or not publiczne:
+            stoi_na = _ZaZgoda(host, port, publiczne, any(lokalny(str(a[1][0])) for a in adresy))
         with self._blokada:
             if host not in self.hosty and len(self.hosty) < 200:
                 self.hosty.append(host)
-        if firma is not None and all(self._czy_wolno(str(a[1][0])) for a in adresy):
+        if firma is not None and publiczne:
             try:
                 s = socket.create_connection((firma.host, firma.port), LACZENIE_S)
             except OSError:
                 self._odmow(host, f"{FIRMOWY} nie odpowiada; {ZADNA_ZGODA}")
-            return self._otwarte_gniazdo(s), firma
+            return self._otwarte_gniazdo(s, stoi_na), firma
         blad: OSError | None = None
         for rodzina, sockaddr in adresy:
             s = socket.socket(rodzina, socket.SOCK_STREAM)
@@ -384,14 +418,96 @@ class Posrednik:
                 blad = e
                 s.close()
                 continue
-            return self._otwarte_gniazdo(s), None
+            return self._otwarte_gniazdo(s, stoi_na), None
         raise blad or OSError("brak adresu")
 
-    def _otwarte_gniazdo(self, s: socket.socket) -> socket.socket:
+    def _otwarte_gniazdo(
+        self, s: socket.socket, stoi_na: _ZaZgoda | None = None, zamiast: socket.socket | None = None
+    ) -> socket.socket:
+        """Zapisuje otwarte połączenie, żeby dało się je zamknąć. `zamiast`: to samo połączenie, teraz szyfrowane."""
         s.settimeout(self.bez_ruchu_s)
         with self._blokada:
             self._otwarte.add(s)
+            if zamiast is not None:
+                self._otwarte.discard(zamiast)
+                stoi_na = self._za_zgoda.pop(zamiast, stoi_na)
+            if stoi_na is not None:
+                self._za_zgoda[s] = stoi_na
+        if stoi_na is not None and not stoi_na.wolno(self._zgody()):  # cofnięta, gdy się łączyliśmy
+            self._zapomnij(s)
+            s.close()
+            self._odmow(stoi_na.host, COFNIETA, stoi_na.port)
         return s
+
+    def _zapomnij(self, *gniazda: socket.socket | None) -> None:
+        with self._blokada:
+            for s in gniazda:
+                if s is not None:
+                    self._otwarte.discard(s)
+                    self._za_zgoda.pop(s, None)
+                    self._cofniete.discard(s)
+
+    def _przerwane(self, *gniazda: socket.socket) -> bool:
+        return self._koniec.is_set() or not self._cofniete.isdisjoint(gniazda)
+
+    def _czytaj(self, s: socket.socket, ile: int) -> bytes:
+        """`recv` z połączenia ze światem, które po cofnięciu zgody kończy się od razu także na Windowsie."""
+        if KROK_S is None:
+            return s.recv(ile)
+        koniec = time.monotonic() + self.bez_ruchu_s
+        try:
+            while not self._przerwane(s):
+                s.settimeout(min(KROK_S, self.bez_ruchu_s))
+                try:
+                    return s.recv(ile)
+                except TimeoutError:
+                    if time.monotonic() >= koniec:
+                        raise
+            raise ConnectionAbortedError(COFNIETA)
+        finally:
+            s.settimeout(self.bez_ruchu_s)
+
+    def _gotowe(self, sel: selectors.BaseSelector, *gniazda: socket.socket) -> list[tuple[selectors.SelectorKey, int]]:
+        """Co ma dane; pusta lista: długo nic nie idzie albo połączenie jest już zamknięte."""
+        if KROK_S is None:
+            return sel.select(self.bez_ruchu_s)
+        koniec = time.monotonic() + self.bez_ruchu_s
+        while not self._przerwane(*gniazda):
+            if (gotowe := sel.select(min(KROK_S, self.bez_ruchu_s))) or time.monotonic() >= koniec:
+                return gotowe
+        return []
+
+    def do_czytania(self, s: socket.socket) -> Any:
+        """To samo gniazdo dla `http.client`, tylko że jego odpowiedź czytamy przez `_czytaj`."""
+        return s if KROK_S is None else _Krokami(self, s)
+
+    def _pilnuj_zgod(self) -> None:
+        """Człowiek cofnął zgodę, a program dalej trzyma połączenie: zamykamy je, zamiast czekać, aż skończy."""
+        while not self._koniec.wait(CO_ILE_ZGODY_S):
+            with self._blokada:
+                otwarte = list(self._za_zgoda.items())
+            if not otwarte:
+                continue
+            try:
+                zgody = self._zgody()
+            except Exception:  # nie wiadomo, na co jest zgoda, więc na nic
+                log.exception("pośrednik komputera: nie da się odczytać zgód")
+                zgody = frozenset()
+            for s, stoi_na in otwarte:
+                if stoi_na.wolno(zgody):
+                    continue
+                try:
+                    # Nie `close`: wątek połączenia, który czeka na dane albo wysyła, musi się od razu obudzić. Wprost
+                    # z klasy gniazda, bo szyfrowane skasowałoby przy tym swój stan pod ręką tego wątku.
+                    socket.socket.shutdown(s, socket.SHUT_RDWR)
+                except OSError:
+                    continue  # właśnie się kończy albo zaczyna szyfrować; wtedy sprawdzi je `_otwarte_gniazdo`
+                tekst = f"{klucz(stoi_na.host, stoi_na.port)}: {COFNIETA}"
+                with self._blokada:
+                    if self._za_zgoda.pop(s, None) is not None:
+                        self._cofniete.add(s)
+                    if tekst not in self.odmowy and len(self.odmowy) < 50:
+                        self.odmowy.append(tekst)
 
     def _tunel(self, s: socket.socket, firma: siec_firmowa.Wyjscie, host: str, port: int) -> None:
         """Prosi pośrednika firmy o tunel do sprawdzonego adresu."""
@@ -400,7 +516,7 @@ class Posrednik:
         s.sendall(f"CONNECT {cel} HTTP/1.1\r\nHost: {cel}\r\n{logowanie}\r\n".encode("latin-1"))
         dane = b""
         while not dane.endswith(b"\r\n\r\n"):  # po bajcie, żeby nie zabrać początku tunelu
-            bajt = s.recv(1)
+            bajt = self._czytaj(s, 1)
             if not bajt or len(dane) > MAX_NAGLOWEK:
                 self._odmow(host, f"{FIRMOWY} przerwał połączenie; {ZADNA_ZGODA}")
             dane += bajt
@@ -444,9 +560,9 @@ class Posrednik:
                 s.setblocking(False)
                 sel.register(s, selectors.EVENT_READ)
             while not self._koniec.is_set():
-                gotowe = sel.select(self.bez_ruchu_s)
+                gotowe = self._gotowe(sel, a, b)
                 if not gotowe:
-                    return  # bez ruchu
+                    return  # bez ruchu albo po cofniętej zgodzie
                 for klucz, _ in gotowe:
                     zrodlo: socket.socket = klucz.fileobj  # type: ignore[assignment]
                     try:
@@ -491,6 +607,35 @@ class Posrednik:
             )
         except OSError:
             pass
+
+
+class _Krokami:
+    """Gniazdo, które `http.client` czyta przez `Posrednik._czytaj`. Zamyka je ten, kto je otworzył."""
+
+    def __init__(self, p: Posrednik, s: socket.socket):
+        self._p, self._s = p, s
+
+    def sendall(self, dane: bytes) -> None:
+        self._s.sendall(dane)
+
+    def makefile(self, _tryb: str = "rb") -> io.BufferedReader:
+        return io.BufferedReader(_Strumien(self._p, self._s))
+
+    def close(self) -> None:
+        """`http.client` zamyka gniazdo, zanim odda treść odpowiedzi; zwykłe gniazdo też wtedy jeszcze czyta."""
+
+
+class _Strumien(io.RawIOBase):
+    def __init__(self, p: Posrednik, s: socket.socket):
+        self._p, self._s = p, s
+
+    def readable(self) -> bool:
+        return True
+
+    def readinto(self, bufor: Any) -> int:
+        dane = self._p._czytaj(self._s, len(bufor))
+        bufor[: len(dane)] = dane
+        return len(dane)
 
 
 def _zapowiedziane(naglowki: list[bytes]) -> int:

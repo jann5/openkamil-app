@@ -6,9 +6,7 @@ Nic nie idzie do internetu. Pomijane tak samo jak test_przegladarka_na_zywo.py.
 
 import contextlib
 import functools
-import json
 import os
-import select
 import subprocess
 import sys
 import threading
@@ -27,7 +25,8 @@ from openkamil.przegladarka.aplikacja import CzlowiekMaOkno, OknoAplikacji
 from openkamil.przegladarka.cdp import BladCDP
 from openkamil.przegladarka.okno import BladPrzegladarki, Przegladarka, znajdz
 from openkamil.przegladarka.przegladarki import GLOWNA
-from tests.test_przegladarka_na_zywo import BINARKA, DESKTOP, ELECTRON
+from tests.okno_na_zywo import brak_okna, okno_aplikacji, pliki_jak_w_programie
+from tests.test_przegladarka_na_zywo import BINARKA, ELECTRON
 
 pytestmark = pytest.mark.skipif(os.environ.get("OPENKAMIL_BEZ_PRZEGLADARKI") == "1", reason="bez przeglądarki")
 
@@ -72,35 +71,16 @@ def strona():
 def _aplikacja(dane: Path, monkeypatch):
     """Jedno uruchomienie aplikacji na tych danych. Koniec tak jak przy zamknięciu aplikacji; dane zostają."""
     if ELECTRON is None:
-        pytest.skip("okno aplikacji: brak Electrona")
+        brak_okna("okno aplikacji: brak Electrona")
     dane.mkdir(parents=True, exist_ok=True)
     (dane / "jezyk.json").write_text('{"jezyk":"pl"}', "utf-8")  # niezależnie od języka systemu
-    env = {k: v for k, v in os.environ.items() if not k.startswith(("ELECTRON_", "OPENKAMIL_PRZEGLADARKA"))}
-    proces = subprocess.Popen(  # noqa: S603 - Electron z testu i nasz skrypt
-        [str(ELECTRON), str(DESKTOP / "przegladarka.js"), "--przegladarka-sam", f"--dane={dane}"],
-        stdin=subprocess.DEVNULL,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.DEVNULL,
-        env=env,
-        text=True,
-    )
-    try:
-        gotowe, _, _ = select.select([proces.stdout], [], [], 60)
-        assert gotowe, "Electron nie podał mostu w 60 s"
-        most = json.loads(proces.stdout.readline())
+    with okno_aplikacji(ELECTRON, dane) as most:
         monkeypatch.setenv("OPENKAMIL_PRZEGLADARKA_MOST", most["adres"])
         monkeypatch.setenv("OPENKAMIL_PRZEGLADARKA_KLUCZ", most["klucz"])
         config.ustawienia.cache_clear()
         _zapomnij(monkeypatch)
         assert isinstance(npz.okno(), OknoAplikacji)
         yield
-    finally:
-        proces.terminate()
-        try:
-            proces.wait(15)
-        except subprocess.TimeoutExpired:
-            proces.kill()
-            proces.wait(5)
 
 
 @contextlib.contextmanager
@@ -108,14 +88,14 @@ def _chrome(dane: Path, monkeypatch):
     """Jedno uruchomienie bez aplikacji: osobne okna Chrome na profilach z katalogu danych."""
     if pamiec_procesow.LINUX and znajdz() is not None:
         assert npz.na_serwerze()  # na Linuksie ta sama próba idzie na oknie serwera
-    elif BINARKA is None or sys.platform != "darwin":
-        pytest.skip("okno Chrome: macOS z Chrome, Edge, Brave albo Chromium, albo Linux z Chromium")
+    elif BINARKA is None:
+        brak_okna("okno Chrome: macOS i Windows z Chrome, Edge, Brave albo Chromium, albo Linux z Chromium")
     else:
         flagi = (
             "--disable-background-networking",
             "--disable-component-update",
             "--disable-sync",
-            "--use-mock-keychain",
+            *(("--use-mock-keychain",) if sys.platform == "darwin" else ()),
         )
         monkeypatch.setattr(npz, "Przegladarka", functools.partial(Przegladarka, dodatkowe=flagi))
     monkeypatch.setenv("OPENKAMIL_KATALOG_DANYCH", str(dane))
@@ -135,6 +115,7 @@ def _zapomnij(monkeypatch) -> None:
 
 @pytest.fixture(params=["aplikacja", "chrome"])
 def uruchom(request, tmp_path, monkeypatch):
+    pliki_jak_w_programie(monkeypatch)
     monkeypatch.setenv("OPENKAMIL_NARZEDZIE_PROBNE", "0")
     monkeypatch.delenv("OPENKAMIL_PRZEGLADARKA_MOST", raising=False)
     monkeypatch.delenv("OPENKAMIL_PRZEGLADARKA_KLUCZ", raising=False)
@@ -266,7 +247,7 @@ def test_bez_aplikacji_usun_moje_dane_czysci_wszystkie(uruchom, strona, tmp_path
 def test_przelacznik_w_pasku_dodawanie_zmiana_i_usuwanie(tmp_path, strona):
     """Człowiek sam dodaje, wybiera, zmienia i usuwa przeglądarkę w pasku okna (tests/pasek_przegladarek.js)."""
     if ELECTRON is None:
-        pytest.skip("okno aplikacji: brak Electrona")
+        brak_okna("okno aplikacji: brak Electrona")
     zrzuty = os.environ.get("OPENKAMIL_ZRZUTY_PASKA")  # katalog: przy okazji zapisz obrazki okna (pokazuje okno)
     r = subprocess.run(  # noqa: S603 - Electron z testu i nasz skrypt
         [

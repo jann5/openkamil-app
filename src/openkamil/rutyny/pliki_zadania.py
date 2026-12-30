@@ -15,7 +15,7 @@ from collections.abc import Iterable, Mapping
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from openkamil import nazwy_plikow, pliki_rozmowy
+from openkamil import nazwy_plikow, pliki_rozmowy, sciezki
 from openkamil import pliki as pl
 from openkamil.pamiec import BladPamieci
 from openkamil.rutyny import warunki
@@ -104,7 +104,7 @@ def od_osoby(id_: int, zrodlo: str) -> bool:
     treść nie jest nowym źródłem. Plik z dysku ma tu pełną ścieżkę i to nie jest on, nawet gdy nazywa się tak samo."""
     rodzaj, _, plik_ = zrodlo.partition(":")
     f = Path(plik_)
-    if rodzaj != "komputer" or not plik_ or ("/" in plik_ and warunki._katalog() not in f.parents):  # noqa: SLF001
+    if rodzaj != "komputer" or not plik_ or (sciezki.z_folderem(plik_) and warunki._katalog() not in f.parents):  # noqa: SLF001
         return False
     klucz = unicodedata.normalize("NFC", f.name).casefold()
     moje = {unicodedata.normalize("NFC", n).casefold(): n for n in nazwy(id_)}

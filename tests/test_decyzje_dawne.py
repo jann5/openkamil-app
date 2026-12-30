@@ -167,3 +167,13 @@ def test_dawne_zapisy_nie_trafiaja_do_nowej_tabeli():
     _krok("mail do Ali", "1900.1", 1)
     with sesja() as s:
         assert s.query(DecyzjaZgody).count() == 0
+
+
+@pytest.mark.parametrize("jest", ["mac_polecenie", "windows_polecenie"])
+@pytest.mark.parametrize(("temat", "o_nich"), [("skrypty", True), ("terminal", True), ("faktury", False)])
+def test_dawna_prosba_o_skrypty_dziala_na_kazdym_systemie(monkeypatch, jest, temat, o_nich):
+    """Windows nie ma mac_polecenie, a Mac windows_polecenie: rozpoznanie nie może zależeć od tego, które tu jest."""
+    zostaja = [n for n in narzedzia.NARZEDZIA if n.nazwa == jest or not n.nazwa.endswith("_polecenie")]
+    monkeypatch.setattr(narzedzia, "NARZEDZIA", zostaja)
+    w = decyzje.Wpis(KTO, decyzje.WSZYSTKO, decyzje.WSZEDZIE, decyzje.PYTAJ, temat=temat)
+    assert decyzje.o_poleceniach(w) is o_nich

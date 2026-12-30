@@ -46,7 +46,7 @@ def test_szukaj_pokazuje_wylaczone_z_droga_wlaczenia():
 
 
 def test_szukaj_bez_trafien_daje_drogi_dalej_a_nie_kopiuj_wklej():
-    tekst = narzedzia._szukaj_w_katalogu(_praca(), {"zapytanie": "zzqx brakujace"})
+    tekst = narzedzia._szukaj_w_katalogu(_praca(), {"zapytanie": "zzqx wwvk"})
     assert tekst == narzedzia.BRAK_W_KATALOGU
     assert "popros_o_mozliwosc" in tekst and "przegladarka_zatwierdz_klik" in tekst
     assert tekst.index("popros_o_mozliwosc") < tekst.index("do skopiowania")  # kopiuj-wklej dopiero na końcu
@@ -93,6 +93,7 @@ def test_kazde_wylaczane_narzedzie_ma_wpis_o_braku():
 
 KAZE_WLACZYC = ("włącz", "ustawie", "podłącz", "połącz", "kliknij", "gotowe", "otwórz w aplikacji")
 SCHOWANE = {"openkamil.drugi_komputer"}  # funkcje, których w wydaniu nie widać: ich przełącznik jest tylko w config.py
+NIE_NA_WINDOWSIE = {"openkamil.projekty", "openkamil.komputer_windows"}  # tam jeszcze nie działają, więc też schowane
 
 
 def _schowane() -> list[narzedzia.Narzedzie]:
@@ -100,8 +101,8 @@ def _schowane() -> list[narzedzia.Narzedzie]:
 
 
 def test_schowana_funkcja_nie_kaze_sie_wlaczyc():
-    assert {m for m, b in czego_brakuje.BRAKI.items() if b.niewydane} == SCHOWANE
-    for modul in SCHOWANE:
+    assert {m for m, b in czego_brakuje.BRAKI.items() if b.niewydane} == SCHOWANE | NIE_NA_WINDOWSIE
+    for modul in SCHOWANE | NIE_NA_WINDOWSIE:
         brak = czego_brakuje.modulu(modul)
         assert not brak.do_podlaczenia
         for wlasciciel in (True, False):
@@ -149,7 +150,7 @@ def test_karta_sam_na_sam_nie_odsyla_do_prywatnej_rozmowy(monkeypatch, kw, praca
 
 
 def test_powody_przegladu_i_odczytu():
-    zapis = next(n for n in narzedzia.NARZEDZIA if n.zapisuje)
+    zapis = next(n for n in narzedzia.NARZEDZIA if n.zapisuje and n.wlaczone is None)
     assert "nie w przeglądzie" in zapis.niedostepne(_praca(przeglad=True))
     assert "tylko czyta" in zapis.niedostepne(_praca(zapis=False))
     assert zapis.niedostepne(_praca()) is None and zapis.dostepne(_praca())

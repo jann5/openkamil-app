@@ -568,10 +568,13 @@ class Laptop:
         try:
             self._krok(numer)
         except Blad as e:
-            if e.kod not in DO_POWTORZENIA:
-                self._ustaw(numer, stan="blad", kod=e.kod, tekst=e.tekst)
-            else:
+            if e.kod in DO_POWTORZENIA:
                 self._za_chwile(numer)
+            else:
+                with self._zmiana:
+                    # Pytanie mogło przegrać z odłączeniem albo zatrzymaniem: tamten koniec zostaje, a to już nie błąd.
+                    if self._zlecenia[numer]["stan"] in ZYWE | {"czeka_na_zgode"}:
+                        self._ustaw(numer, stan="blad", kod=e.kod, tekst=e.tekst)
         except Exception:
             log.exception("drugi komputer: zlecenie %s", numer)
         finally:
@@ -646,6 +649,8 @@ class Laptop:
         if isinstance(o, dict) and o.get("numer") == numer:
             pola = ("stan", "tekst", "postep", "zaczete", "zrobione", "pliki", "karty")
             with self._zmiana:
+                if self._zlecenia[numer]["urz"] not in self._pary:
+                    return  # odpowiedź sprzed odłączenia: zadanie jest już przerwane i nikt go dalej nie dopilnuje
                 if self._nieaktualne(numer, "opis", o.get("wersja")):
                     return
                 # Znak z nowszym krokiem mógł wyprzedzić ten opis: reszta opisu jest potrzebna, krok już nie.

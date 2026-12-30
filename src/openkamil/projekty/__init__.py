@@ -18,3 +18,11 @@ zleceniami, więc „zmień kolor” za tydzień pracuje na tych samych plikach.
 - `kod`: zmiana fragmentu pliku i szukanie po projekcie;
 - `narzedzia_projektow`, `narzedzia_wersji`: narzędzia Kamila.
 """
+
+import sys
+
+
+def dostepne() -> bool:
+    """Program projektu działa w piaskownicy i przyjmuje tam połączenia. Piaskownica Windowsa nie wpuszcza połączeń z
+    zewnątrz, więc na nim Kamil oddaje stronę jako samodzielny plik HTML."""
+    return sys.platform != "win32"

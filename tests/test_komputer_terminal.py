@@ -1,7 +1,6 @@
 """Terminal Kamila: długie polecenie nie ginie, program można podejrzeć, odpowiedzieć mu i go zatrzymać."""
 
 import json
-import os
 import re
 import threading
 import time
@@ -13,6 +12,7 @@ from openkamil import komputer, komputer_miejsca, narzedzia
 from openkamil.__main__ import migruj
 from openkamil.config import ustawienia
 from openkamil.pamiec import Gdzie
+from tests.system import NA_WINDOWS, dziala, po
 
 GDZIE = Gdzie("wlasciciel", "slack:T1", autor="UANIA")
 pytestmark = pytest.mark.skipif(not komputer.dostepny(), reason="na tym komputerze nie ma piaskownicy")
@@ -46,7 +46,7 @@ def _id(tekst: str) -> str:
 
 
 def test_polecenie_po_czasie_dziala_dalej_i_oddaje_pliki(praca):
-    polecenie = "echo start; sleep 12; echo dane > $DO_WATKU/raport.txt; echo meta"
+    polecenie = "echo start; sleep 12; echo dane > $DO_WATKU/raport.txt; echo meta"  # $DO_WATKU działa w obu powłokach
     wynik = _uzyj(praca, "powloka_uruchom", polecenie=polecenie, czas=6)
     assert "start" in wynik and "nie został przerwany" in wynik and not praca.pliki
     wynik = _uzyj(praca, "powloka_podglad", id=_id(wynik), czekaj_s=30)
@@ -56,6 +56,57 @@ def test_polecenie_po_czasie_dziala_dalej_i_oddaje_pliki(praca):
     assert not praca.powroty
 
 
+@pytest.fixture
+def wolny_rozruch(monkeypatch):
+    """Komputer, na którym piaskownica i powłoka wstają długo (Windows po włączeniu), zanim zacznie się polecenie."""
+    prawdziwe = komputer._Przebieg.wykonaj
+
+    def ustaw(sekundy: float) -> None:
+        def wykonaj(self, przygotuj):
+            self.zatrzymaj.wait(sekundy)
+            self.wstal = True
+            return prawdziwe(self, przygotuj)
+
+        monkeypatch.setattr(komputer._Przebieg, "wykonaj", wykonaj)
+        monkeypatch.setattr(
+            komputer._Przebieg, "ruszylo", lambda self: getattr(self, "wstal", False) and self.wyjscie.razem > 0
+        )
+
+    return ustaw
+
+
+def test_wolny_rozruch_nie_zjada_czasu_na_polecenie(praca, wolny_rozruch):
+    wolny_rozruch(4)
+    wynik = _uzyj(praca, "powloka_uruchom", polecenie="echo start; sleep 20; echo meta", czas=2)
+    # Pierwsze słowa widać w trakcie: polecenie trwa jeszcze kilkanaście sekund.
+    assert "start" in wynik and "meta" not in wynik and "nie został przerwany" in wynik
+
+
+def test_polecenie_ktore_jeszcze_nie_ruszylo_nie_udaje_pustego_wyniku(praca, wolny_rozruch, monkeypatch, caplog):
+    monkeypatch.setattr(komputer, "NA_ROZRUCH_S", 1)
+    wolny_rozruch(6)
+    wynik = _uzyj(praca, "powloka_uruchom", polecenie="echo start", czas=1)
+    assert "nie został przerwany" in wynik and "dopiero uruchamia to polecenie" in wynik and "(puste)" not in wynik
+    assert "piaskownica jeszcze się szykuje" in caplog.text
+    assert "start" in _uzyj(praca, "powloka_podglad", id=_id(wynik), czekaj_s=60)  # i nic nie zginęło
+
+
+def test_kiedy_polecenie_ruszylo(tmp_path, monkeypatch):
+    p = komputer._Przebieg(tmp_path, tmp_path, 5, powloka=True, siec=False)
+    monkeypatch.setattr(komputer.komputer_windows, "WINDOWS", False)
+    assert p.ruszylo()  # Mac i Linux: czekanie liczy się tak jak zawsze
+    monkeypatch.setattr(komputer.komputer_windows, "WINDOWS", True)
+    assert not p.ruszylo()
+    p.proc, p.tmp = SimpleNamespace(), tmp_path
+    assert not p.ruszylo()  # PowerShell działa, ale dopiero się szykuje
+    (tmp_path / "env_przed").write_text("")
+    assert p.ruszylo()
+    # Ten sam plik zapisuje nasz start PowerShella, ostatnią rzecz przed poleceniem.
+    slad, polecenie = "_kamil_stan 'env_przed'", "try { . ([ScriptBlock]::Create($polecenie"
+    assert f"{slad}\n{polecenie}" in komputer.komputer_windows._START_PS
+
+
+@pytest.mark.skipif(NA_WINDOWS, reason="na Windowsie Kamil nie ma terminala z odpisywaniem (pole `terminal` schowane)")
 def test_program_pyta_a_kamil_odpowiada(praca):
     od = time.monotonic()
     wynik = _uzyj(praca, "powloka_uruchom", polecenie="read -p 'Imie? ' x; echo \"czesc $x\"", terminal=True, czas=60)
@@ -67,20 +118,25 @@ def test_program_pyta_a_kamil_odpowiada(praca):
 
 
 def test_folder_i_zmienne_zostaja(praca):
-    _uzyj(praca, "powloka_uruchom", polecenie="mkdir -p projekt && cd projekt && export KOLOR=zielony")
-    wynik = _uzyj(praca, "powloka_uruchom", polecenie="echo $KOLOR; pwd; false")
+    ustaw = po("mkdir projekt; cd projekt; export KOLOR=zielony", "mkdir projekt; cd projekt; $env:KOLOR = 'zielony'")
+    _uzyj(praca, "powloka_uruchom", polecenie=ustaw)
+    czytaj = po("echo $KOLOR; pwd; false", "echo $env:KOLOR; pwd; cmd /c exit 1")
+    wynik = _uzyj(praca, "powloka_uruchom", polecenie=czytaj)
     assert "zielony" in wynik and "[folder: projekt" in wynik
     assert "zielony" in _uzyj(praca, "kod_uruchom", kod="import os; print(os.environ['KOLOR'])")
 
 
 def test_zatrzymaj_konczy_tez_programy_potomne(praca):
-    wynik = _uzyj(praca, "powloka_uruchom", polecenie="sleep 60 & echo potomny=$!; wait", czas=6)
+    polecenie = po(
+        "sleep 60 & echo potomny=$!; wait",
+        "$p = Start-Process cmd -ArgumentList '/c', 'ping -n 60 127.0.0.1' -NoNewWindow -PassThru; "
+        "echo potomny=$($p.Id); sleep 60",
+    )
+    wynik = _uzyj(praca, "powloka_uruchom", polecenie=polecenie, czas=6)
     pid = int(re.search(r"potomny=(\d+)", wynik).group(1))
     assert "Przerwano" not in _uzyj(praca, "powloka_zatrzymaj", id=_id(wynik))
     for _ in range(50):
-        try:
-            os.kill(pid, 0)
-        except ProcessLookupError:
+        if not dziala(pid):
             break
         time.sleep(0.1)
     else:

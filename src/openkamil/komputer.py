@@ -25,8 +25,9 @@ Długie polecenia idą w tle (`uruchom_w_tle`): Kamil kończy odpowiedź od razu
 wznawia pracę w tym samym wątku z wynikiem i plikami.
 
 Na serwerze z Linuksem to samo robi bubblewrap (`komputer_linux`): te same foldery, ten sam pośrednik internetu i te
-same limity. Bez piaskownicy nie uruchamiamy kodu nigdzie: na Linuksie narzędzia mówią wtedy, co doinstalować, a na
-innych systemach są wyłączone.
+same limity. Na Windowsie robi to AppContainer (`komputer_windows`), a powłoką jest PowerShell. Bez piaskownicy nie
+uruchamiamy kodu po cichu nigdzie: na Linuksie narzędzia mówią wtedy, co doinstalować, a na Windowsie Kamil może poprosić
+właściciela kartą o zgodę na ten jeden program (`bez_ochrony`).
 """
 
 from __future__ import annotations
@@ -45,13 +46,16 @@ import sysconfig
 import tempfile
 import threading
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from contextlib import contextmanager, suppress
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import TYPE_CHECKING
 from urllib.parse import urlsplit
+
+from sqlalchemy.engine import make_url
+from sqlalchemy.exc import ArgumentError
 
 from openkamil import (
     arkusz_wyniki,
@@ -60,10 +64,12 @@ from openkamil import (
     komputer_miejsca,
     komputer_siec,
     komputer_stan,
+    komputer_windows,
     komputer_wyjscie,
     nazwy_plikow,
     node_pobrany,
     pamiec_procesow,
+    projekty,
     siec_firmowa,
     stanowiska,
     straznik,
@@ -87,6 +93,7 @@ SANDBOX_EXEC = "/usr/bin/sandbox-exec"
 NICE = "/usr/bin/nice"
 POWLOKA = "/bin/bash"
 LIMIT_S = 120
+NA_ROZRUCH_S = 30  # Windows: tyle najwyżej dokładamy do czekania, zanim polecenie w ogóle się zacznie
 LIMIT_W_TLE_S = 6 * 60 * 60  # długie budowy i pobieranie; czekanie na nie nie zużywa AI
 MAX_KOD = 100_000
 MAX_POLECENIE = 20_000
@@ -98,6 +105,7 @@ CISZA_W_TERMINALU_S = 5  # program w terminalu, który coś wypisał i milczy, p
 MAX_W_KOLEJCE = 10  # programów jednej osoby czekających na miejsce
 PROGRAMY = "komputer_programy"  # w katalogu danych: wyjście i stan programów (poza piaskownicą)
 DO_WATKU = "do_watku"
+TEN_KOMPUTER = ("localhost", "127.0.0.1", "::1")
 ZALACZNIKI = "zalaczniki"
 PAKIETY = ".pakiety"
 W_TLE = ".w_tle"
@@ -151,6 +159,9 @@ def _brak() -> str:
     if pamiec_procesow.LINUX:
         _, odczyt, programy = _interpreter()
         return komputer_linux.brak(odczyt, programy)
+    if komputer_windows.WINDOWS:
+        polecenie, odczyt, programy = _interpreter()
+        return komputer_windows.brak(odczyt, programy, polecenie, ustawienia().katalog_danych)
     if sys.platform == "darwin" and os.access(SANDBOX_EXEC, os.X_OK):
         return ""
     return "piaskownica niedostępna na tym systemie"
@@ -159,6 +170,13 @@ def _brak() -> str:
 def _wymagaj_piaskownicy() -> None:
     if not dostepny():
         raise BrakPiaskownicy(_brak() or "piaskownica niedostępna na tym systemie")
+
+
+def _wymagaj(bez_ochrony: bool) -> None:
+    if not bez_ochrony:
+        _wymagaj_piaskownicy()
+    elif not komputer_windows.WINDOWS:
+        raise BrakPiaskownicy("program bez piaskownicy, za zgodą na karcie, ruszy tylko na Windowsie")
 
 
 def dostepny() -> bool:
@@ -170,9 +188,15 @@ def wlaczone() -> bool:
 
 
 def widoczne() -> bool:
-    """Warunek narzędzi do uruchamiania programów. Na serwerze bez piaskownicy zostają na liście i mówią, co opiekun ma
-    doinstalować: znikając po cichu, zostawiłyby Kamila bez odpowiedzi, czemu nie policzy."""
-    return bool(getattr(ustawienia(), "komputer", True)) and (pamiec_procesow.LINUX or dostepny())
+    """Warunek narzędzi do uruchamiania programów. Na serwerze i na Windowsie bez piaskownicy zostają na liście i mówią,
+    co dalej: znikając po cichu, zostawiłyby Kamila bez odpowiedzi, czemu nie policzy."""
+    bez_proby = pamiec_procesow.LINUX or komputer_windows.WINDOWS
+    return bool(getattr(ustawienia(), "komputer", True)) and (bez_proby or dostepny())
+
+
+def z_folderem() -> bool:
+    """Czy Kamil ma tu swój folder z plikami. Na Windowsie bez piaskownicy też: pliki robi program za zgodą na karcie."""
+    return wlaczone() or (komputer_windows.WINDOWS and widoczne())
 
 
 def internet() -> bool:
@@ -194,6 +218,7 @@ def limit_pamieci() -> int:
 # w aplikacji na komputerze właściciela (tam „sieć lokalna” to jego sieć, nie sieć naszego serwera).
 ZGODY_SIECI = "komputer_siec.json"
 MAX_ADRESOW = 50
+PORT_BAZY = 5432  # Postgres, gdy adres bazy nie mówi inaczej
 _zgody_blokada = threading.Lock()
 _chronione: set[int] = set()
 
@@ -208,10 +233,32 @@ def chron_port(adres: str | None) -> None:
         _chronione.add(port)
 
 
+def _porty_bazy() -> set[int]:
+    """Port bazy Kamila, gdy działa ona na tym komputerze (SQLite to plik, więc nie ma portu)."""
+    try:
+        u = make_url(ustawienia().url_bazy)
+    except (ArgumentError, ValueError):
+        return set()
+    if u.get_backend_name() == "sqlite":
+        return set()
+
+    def z_adresu(nazwa: str) -> list[str]:  # adres i port mogą też stać po „?”, nawet kilka po przecinku
+        w = u.query.get(nazwa, ())
+        return [x.strip() for kawalek in ((w,) if isinstance(w, str) else w) for x in kawalek.split(",")]
+
+    hosty = [h for h in (u.host, *z_adresu("host"), *z_adresu("hostaddr")) if h]
+    # Bez adresu albo z folderem gniazda baza też jest tutaj, a zwykle słucha i na porcie.
+    if hosty and not any(
+        h.startswith("/") or h.lower().rstrip(".") == "localhost" or komputer_siec.lokalny(h.strip("[]")) for h in hosty
+    ):
+        return set()
+    return {int(x) for x in (str(u.port or ""), *z_adresu("port")) if x.isdigit()} or {PORT_BAZY}
+
+
 def chronione() -> frozenset[int]:
-    """Porty Kamila na tym komputerze: serwer narzędzi, most przeglądarki i DevTools jego okna przeglądarki."""
+    """Porty Kamila na tym komputerze: serwer narzędzi, baza, most przeglądarki i DevTools jego okna przeglądarki."""
     chron_port(ustawienia().przegladarka_most)
-    porty = set(_chronione)
+    porty = _chronione | _porty_bazy()
     # Porty DevTools okien przeglądarek Kamila (losowe, każde okno zapisuje swój w swoim profilu).
     for plik in ustawienia().katalog_danych.glob("przegladarka-profil*/DevToolsActivePort"):
         try:
@@ -262,7 +309,8 @@ def adresy(praca: Path) -> list[str]:
     w rozmowach prywatnych i zamkniętych, a zgoda z takiej rozmowy zostaje w niej."""
     if not siec_lokalna():
         return []
-    d = _zgody_sieci()
+    with _zgody_blokada:  # programy pytają tu co chwilę, a Windows nie podmieni pliku, który ktoś właśnie czyta
+        d = _zgody_sieci()
     return list(dict.fromkeys([*d.get(_zespol_folderu(praca), []), *d.get(praca.name, [])]))
 
 
@@ -328,6 +376,10 @@ def _interpreter() -> tuple[list[str], list[Path], list[Path]]:
         return [str(exe), "skrypt"], [exe.parent.resolve(), korzen.resolve()], [exe, exe.resolve()]
     korzenie = {Path(sys.prefix).resolve(), Path(sys.base_prefix).resolve(), Path(sys.exec_prefix).resolve()}
     korzenie |= _sciezki_pythona()
+    # Windows: bez trybu UTF-8 zwykłe open() pisze w stronie kodowej systemu; zmiennych Pythona -I nie czyta
+    if komputer_windows.WINDOWS:
+        prosto = Path(komputer_windows.python_wprost())
+        return [str(prosto), "-I", "-B", "-X", "utf8"], sorted(korzenie), [exe, prosto]
     return [str(exe), "-I", "-B"], sorted(korzenie), [exe, exe.resolve(), *_drugi_program_pythona()]
 
 
@@ -389,10 +441,12 @@ def _node() -> Node | None:
     if not znaleziony:
         return None
     node = Path(znaleziony).resolve()
-    katalogi = {node.parent.parent}
+    katalogi = {node.parent if komputer_windows.WINDOWS else node.parent.parent}  # tam node nie ma podkatalogu bin
     npm = npx = None
     if (n := shutil.which("npm", path=sciezka)) is not None:
         cli = Path(n).resolve()
+        if komputer_windows.WINDOWS:  # npm.cmd leży obok katalogu z samym programem
+            cli = cli.parent / "node_modules" / "npm" / "bin" / "npm-cli.js"
         if cli.name == "npm-cli.js" and (cli.parent / "npx-cli.js").is_file():
             npm, npx = cli, cli.parent / "npx-cli.js"
             katalogi.add(cli.parent.parent)
@@ -527,8 +581,10 @@ class Wynik:
     hosty: list[str] = field(default_factory=list)  # adresy w internecie, z którymi program się łączył
     odmowy: list[str] = field(default_factory=list)  # połączenia, których pośrednik nie przepuścił
     trwa: str = ""  # id programu, który nie skończył w czasie czekania i działa dalej w tle
+    nie_ruszylo: bool = False  # Windows: `trwa`, ale samo polecenie jeszcze się nie zaczęło, więc nie ma wyjścia
     folder: str = ""  # folder, w którym skończyło polecenie, gdy inny niż folder pracy
     calosc: str = ""  # nazwa pliku roboczego z całym długim wynikiem
+    bez_ochrony: bool = False  # ruszył poza piaskownicą, za zgodą na karcie (Windows)
 
 
 # Start programu w piaskownicy: limity (miękki = twardy, więc program ich nie podniesie), folder pracy w sys.path
@@ -579,6 +635,11 @@ class _Terminal:
         return (self.poczatek + self.koniec if not self.pominiete else self.koniec).decode("utf-8", "replace")[-znakow:]
 
 
+def _dowiazanie(p: Path) -> bool:
+    """Dowiązanie, także to katalogowe z Windowsa (junction)."""
+    return p.is_symlink() or p.is_junction()
+
+
 def _podmieniony(k: Path) -> bool:
     """Czy program podstawił dowiązanie zamiast tego katalogu albo któregoś nad nim. Kamil działa poza piaskownicą, więc
     idąc za nim, zabrałby pliki człowieka z miejsca, do którego program sam nie ma dostępu."""
@@ -590,7 +651,7 @@ def _wlasny_katalog(praca: Path, k: Path) -> Path:
     p = praca
     for nazwa in k.relative_to(praca).parts:
         p /= nazwa
-        if p.is_symlink() or (p.exists() and not p.is_dir()):
+        if _dowiazanie(p) or (p.exists() and not p.is_dir()):
             p.unlink()
         p.mkdir(exist_ok=True)
     return k
@@ -610,7 +671,7 @@ def _rozmiar(*katalogi: Path, pomin: str = "") -> int:
                     except OSError:
                         continue
                     suma += getattr(st, "st_blocks", 0) * 512 or st.st_size
-                    if e.is_dir(follow_symlinks=False) and e.name != pomin:
+                    if e.is_dir(follow_symlinks=False) and e.name != pomin and not e.is_junction():
                         stos.append(Path(e.path))
         except OSError:
             continue
@@ -627,6 +688,9 @@ def _shimy(tmp: Path, praca: Path, pip: Path | None, node: Node | None, znacznik
     """Polecenia python, pip, node, npm w katalogu tymczasowym (pierwsze w PATH): wskazują na programy, które
     piaskownica pozwala uruchomić, i instalują pakiety do folderu zespołu."""
     bin_ = tmp / "bin"
+    if komputer_windows.WINDOWS:
+        komputer_windows.shimy(bin_, _polecenia(pip, node))
+        return bin_
     bin_.mkdir()
     exe = Path(sys.executable)
     python = f'"{exe}" python' if getattr(sys, "frozen", False) else f'"{exe}"'
@@ -649,6 +713,13 @@ def _shimy(tmp: Path, praca: Path, pip: Path | None, node: Node | None, znacznik
     return bin_
 
 
+def _polecenia(pip: Path | None, node: Node | None) -> dict[str, tuple[str, list[str]]]:
+    """To samo na Windowsie: nazwa polecenia -> program i jego stałe argumenty."""
+    python = [sys.executable, "python"] if getattr(sys, "frozen", False) else [komputer_windows.python_wprost()]
+    n = [str(x) if x else None for x in ((node.node, node.npm, node.npx) if node else (None,) * 3)]
+    return komputer_windows.polecenia(python, pip is not None, *n)
+
+
 def _pakiety(praca: Path) -> list[Path]:
     """Skąd program bierze zainstalowane pakiety: własny folder, potem folder zespołu."""
     return [k / PAKIETY for k in (praca, folder_zespolu(praca)) if k is not None]
@@ -657,6 +728,8 @@ def _pakiety(praca: Path) -> list[Path]:
 def _certyfikaty(tmp: Path) -> dict[str, str]:
     """Certyfikaty dla programów z piaskownicy. Gdy firma podała Kamilowi własny, dokładamy go do systemowych: pośrednik,
     który zagląda w ruch, podpisuje nim strony."""
+    if komputer_windows.WINDOWS:
+        return _certyfikaty_windows(tmp)
     systemowe = komputer_linux.CERTYFIKATY if pamiec_procesow.LINUX else CERTYFIKATY
     if not os.path.isfile(systemowe):
         return {}
@@ -668,8 +741,58 @@ def _certyfikaty(tmp: Path) -> dict[str, str]:
     return dict.fromkeys(nazwy, plik)
 
 
+def _certyfikaty_windows(tmp: Path) -> dict[str, str]:
+    """Python i curl biorą certyfikaty z Windowsa. Własny certyfikat firmy dostają programy, które mają swoją listę."""
+    firmowe = siec_firmowa.certyfikaty_firmy()
+    if not firmowe:
+        return {}
+    razem = tmp / "certyfikaty.pem"
+    try:
+        import certifi
+
+        publiczne = Path(certifi.where()).read_text("latin-1")
+    except (ImportError, OSError):
+        razem.write_text(firmowe, "latin-1")
+        return {"NODE_EXTRA_CA_CERTS": str(razem)}
+    razem.write_text(publiczne + "\n" + firmowe, "latin-1")
+    return dict.fromkeys(("NODE_EXTRA_CA_CERTS", "SSL_CERT_FILE", "REQUESTS_CA_BUNDLE", "PIP_CERT"), str(razem))
+
+
+def _moduly(praca: Path) -> list[str]:
+    """Czysty folder programu bez piaskownicy: gdzie leżą zatwierdzone moduły Pythona."""
+    pomijane = {PAKIETY, "node_modules", *CUDZE}
+    moduly = [p.relative_to(praca) for p in praca.rglob("*.py")]
+    return [
+        str(praca),
+        *sorted({str(praca / m.parent) for m in moduly if len(m.parts) > 1 and m.parts[0] not in pomijane}),
+    ]
+
+
+def _wprost(nasluch: tuple[int, ...], zgody: list[str]) -> list[str]:
+    """Nazwy tego komputera, z którymi program łączy się sam, a nie przez pośrednika.
+
+    Serwer z projektu ma swój port i woła go bezpośrednio. Zwykły program na Macu nie może niczego nasłuchiwać, więc
+    bezpośrednie połączenie i tak by nie wyszło: pośrednik przepuści adres, na który właściciel się zgodził, a przy innym
+    powie, że trzeba o zgodę poprosić. Na innych systemach program widzi własny serwer, więc przez pośrednika idą tylko
+    nazwy ze zgody."""
+    if nasluch:
+        return list(TEN_KOMPUTER)
+    if sys.platform == "darwin":
+        return []
+    ze_zgody = {z.rpartition(":")[0].strip("[]") for z in zgody}
+    return [n for n in TEN_KOMPUTER if n not in ze_zgody]
+
+
 def _srodowisko(
-    praca: Path, tmp: Path, do_watku: Path, znacznik: str, port: int | None, pip: Path | None, dom: Path | None = None
+    praca: Path,
+    tmp: Path,
+    do_watku: Path,
+    znacznik: str,
+    port: int | None,
+    pip: Path | None,
+    dom: Path | None = None,
+    bez_ochrony: bool = False,
+    wprost: list[str] | None = None,
 ) -> dict:
     """Zmienne środowiska programu: tylko to, czego potrzebuje praca. Bez kluczy, tokenów i ścieżek spoza piaskownicy."""
     pakiety = praca / PAKIETY
@@ -718,13 +841,19 @@ def _srodowisko(
         ):
             env[k] = adres
         env["NODE_USE_ENV_PROXY"] = "1"
-        env["NO_PROXY"] = env["no_proxy"] = "localhost,127.0.0.1,::1"  # pośrednik i tak nie prowadzi do tego komputera
+        env["NO_PROXY"] = env["no_proxy"] = ",".join(TEN_KOMPUTER if wprost is None else wprost)
+    if bez_ochrony:
+        env["PYTHONPATH"] = env["KAMIL_PYTHONPATH"] = str(pip or "")
+        env["KAMIL_NA_KONCU"] = os.pathsep.join([str(pakiety / "python"), *_moduly(praca)])
+    if komputer_windows.WINDOWS:
+        return komputer_windows.srodowisko(env, dom or praca, tmp, _pakiety(praca), bez_ochrony)
     return env
 
 
 def _dobij(znacznik: str) -> None:
     """Procesy programu, które wyszły z grupy (np. setsid), znajdujemy po znaczniku w środowisku i kończymy."""
-    if pamiec_procesow.LINUX:  # bubblewrap ma własną listę procesów: wszystkie kończą się razem z nim
+    # bubblewrap ma własną listę procesów, a Windows obiekt zadania: wszystkie kończą się razem z programem
+    if pamiec_procesow.LINUX or komputer_windows.WINDOWS:
         return
     try:
         out = subprocess.run(  # noqa: S603
@@ -751,8 +880,10 @@ class _Przebieg:
     siec: bool
     uslugi: Uslugi | None = None
     wolno_wyslac: Callable[[str], bool] | None = field(default_factory=komputer_siec.WOLNO_WYSLAC.get)
+    bez_ochrony: bool = False  # tylko Windows i tylko po zgodzie człowieka na karcie
+    zespol: Path | None = None  # czyje zgody na sieć, gdy `praca` to czysty folder programu bez ochrony
     znacznik: str = field(default_factory=lambda: secrets.token_hex(8))
-    proc: subprocess.Popen | None = None
+    proc: subprocess.Popen | komputer_windows.Program | None = None
     zatrzymaj: threading.Event = field(default_factory=threading.Event)
     za_duzo_pamieci: int = 0
     # Serwer z projektu (projekty/serwer.py): porty, na których słucha, dodatkowe zmienne i chwila na zapisanie danych.
@@ -767,6 +898,8 @@ class _Przebieg:
     stan: str = ""  # klucz ciągłości (folder i zmienne między poleceniami); "": każde polecenie od zera
     zapisz_stan: bool = True  # program, który przeszedł w tło, nie nadpisuje stanu nowszych poleceń
     wejscie: int | None = None  # deskryptor terminala, gdy program działa
+    tmp: Path | None = None  # Windows: tam start zostawia ślad, że doszedł do polecenia
+    proces_po_s: float = 0.0
 
     def dom(self) -> Path:
         return self.widok or self.praca
@@ -774,12 +907,14 @@ class _Przebieg:
     def tekst(self, dane: bytes) -> str:
         """Bajty z programu jako tekst bez ścieżek piaskownicy i bez sterowania terminalem."""
         t = dane.decode("utf-8", "replace")
+        if komputer_windows.WINDOWS:
+            t = t.replace("\r\n", "\n")
         if self.terminal:
             t = _STERUJACE.sub("", t.replace("\r\n", "\n"))
             t = "\n".join(x.rstrip("\r").rsplit("\r", 1)[-1] for x in t.split("\n"))
         for k in (self.widok, self.praca):
             if k is not None:
-                t = t.replace(str(k) + "/", "").replace(str(k), ".")
+                t = t.replace(str(k) + os.sep, "").replace(str(k), ".")
         return t
 
     def napisz(self, dane: bytes) -> bool:
@@ -793,7 +928,7 @@ class _Przebieg:
         return True
 
     def przerwij_jak_ctrl_c(self) -> bool:
-        if self.proc is None or self.proc.poll() is not None:
+        if self.proc is None or self.proc.poll() is not None or isinstance(self.proc, komputer_windows.Program):
             return False
         try:
             os.killpg(self.proc.pid, signal.SIGINT)
@@ -801,10 +936,10 @@ class _Przebieg:
             return False
         return True
 
-    def _pilnuj_pamieci(self, proc: subprocess.Popen) -> None:
+    def _pilnuj_pamieci(self, proc: subprocess.Popen | komputer_windows.Program) -> None:
         """Osobny wątek, bo liczenie miejsca na dysku trwa czasem sekundy, a pamięć rośnie w tym czasie o gigabajty."""
         limit = limit_pamieci()
-        rodzina = pamiec_procesow.Rodzina(proc.pid)
+        rodzina = proc if isinstance(proc, komputer_windows.Program) else pamiec_procesow.Rodzina(proc.pid)
         try:
             while proc.poll() is None:
                 zajete = rodzina.zajete()
@@ -819,15 +954,19 @@ class _Przebieg:
 
     def wykonaj(self, przygotuj: Callable[[Path], list[str]]) -> Wynik:
         """`przygotuj(tmp)` zapisuje pliki startowe w katalogu tymczasowym i zwraca polecenie w piaskownicy."""
-        linux = pamiec_procesow.LINUX
-        gdzie = komputer_linux.katalog_tymczasowy(ustawienia().katalog_danych) if linux else None
-        tmp = Path(tempfile.mkdtemp(prefix="kamil-kod-", dir=gdzie)).resolve()
-        _, odczyt, programy = _interpreter()
+        linux, windows = pamiec_procesow.LINUX, komputer_windows.WINDOWS
+        if windows:
+            tmp = komputer_windows.nowy_tymczasowy(ustawienia().katalog_danych)
+        else:
+            gdzie = komputer_linux.katalog_tymczasowy(ustawienia().katalog_danych) if linux else None
+            tmp = Path(tempfile.mkdtemp(prefix="kamil-kod-", dir=gdzie)).resolve()
+        polecenie, odczyt, programy = _interpreter()
         pip, node = _pip(), _node() if self.powloka else None
         bez_node = self.powloka and node is None
         posrednik = (
             komputer_siec.Posrednik(
-                dozwolone=frozenset(adresy(self.praca)),
+                # Na bieżąco: cofnięcie działa też w trakcie programu.
+                dozwolone=lambda: adresy(self.zespol or self.praca),
                 chronione=chronione(),
                 gniazdo=linux,
                 uslugi=self.uslugi,
@@ -838,7 +977,7 @@ class _Przebieg:
         )
         start = time.monotonic()
         przekroczony = miejsce = False
-        zamkniete: komputer_linux.Piaskownica | None = None
+        zamkniete: komputer_linux.Piaskownica | komputer_windows.Piaskownica | None = None
         apple: NarzedziaApple | None = None
         master = slave = None
         dom = self.dom()
@@ -858,7 +997,26 @@ class _Przebieg:
                 fcntl.ioctl(slave, termios.TIOCSWINSZ, struct.pack("HHHH", 40, 120, 0, 0))
             zespol = folder_zespolu(self.praca)
             port = posrednik.port if posrednik else None
-            if linux:
+            argv: list[str] = []
+            if windows:
+                zamkniete = komputer_windows.Piaskownica(
+                    dom,
+                    tmp,
+                    czytane,
+                    uruchamiane,
+                    python=polecenie,
+                    zespol=zespol,
+                    pomijane=CUDZE,
+                    port=port,
+                    powloka=self.powloka,
+                    # Strażnik kończy program przy samym limicie i mówi dlaczego; ten jest na wypadek nagłego skoku.
+                    pamiec=limit_pamieci() * 5 // 4,
+                    bez_ochrony=self.bez_ochrony,
+                    pakiety=self.praca / PAKIETY if self.widok else None,
+                ).__enter__()
+                if port and not self.bez_ochrony:
+                    port = komputer_windows.PORT
+            elif linux:
                 zamkniete = komputer_linux.Piaskownica(
                     self.praca,
                     tmp,
@@ -894,7 +1052,8 @@ class _Przebieg:
                 if slave is not None:
                     wewnatrz = _z_terminalem(tmp, wewnatrz)
                 argv = [NICE, "-n", "10", SANDBOX_EXEC, "-p", regulki, *wewnatrz]
-            env = _srodowisko(self.praca, tmp, self.do_watku, self.znacznik, port, pip, dom)
+            wprost = _wprost(self.nasluch, adresy(self.zespol or self.praca))
+            env = _srodowisko(self.praca, tmp, self.do_watku, self.znacznik, port, pip, dom, self.bez_ochrony, wprost)
             if self.zmienne is not None:
                 env |= self.zmienne(tmp, env)
             if apple is not None:
@@ -909,6 +1068,8 @@ class _Przebieg:
                 env = komputer_stan.nalozony(pamietany, env, tmp, dom)
                 if self.powloka:
                     gdzie_start = komputer_stan.folder(pamietany, dom)
+            if windows and self.powloka:  # PowerShell wchodzi tam sam: start.ps1 powstaje przed zapamiętanym stanem
+                env["KAMIL_FOLDER"] = str(gdzie_start)
             if self.uslugi is not None and port:  # po zapamiętanych zmiennych: adresy są nowe przy każdym starcie
                 env |= self.uslugi.zmienne(port)
             kopia = _rozmiar(self.widok) if self.widok else 0
@@ -920,17 +1081,22 @@ class _Przebieg:
 
             # Folder już ponad limitem: wolno sprzątać, ale nie dokładać więcej niż 16 MB.
             limit_bajtow = max(limit_miejsca(), zajete() + 16 * 1024 * 1024)
-            self.proc = subprocess.Popen(  # noqa: S603 - stałe argv, treść modelu tylko w plikach w piaskownicy
-                argv,
-                cwd=gdzie_start,
-                env=env,
-                stdin=subprocess.DEVNULL if slave is None else slave,
-                stdout=subprocess.PIPE if slave is None else slave,
-                stderr=subprocess.STDOUT if slave is None else slave,
-                start_new_session=True,
-                pass_fds=zamkniete.fds if zamkniete else (),
-            )
-            straznik.pilnuj(self.proc)  # po restarcie Kamil uruchomi go od nowa, więc stary nie może liczyć obok
+            if isinstance(zamkniete, komputer_windows.Piaskownica):
+                self.tmp = tmp
+                self.proc = zamkniete.start(wewnatrz, env)  # koniec Kamila kończy też jego zadanie, z całym drzewem
+                self.proces_po_s = time.monotonic() - start
+            else:
+                self.proc = subprocess.Popen(  # noqa: S603 - stałe argv, treść modelu tylko w plikach w piaskownicy
+                    argv,
+                    cwd=gdzie_start,
+                    env=env,
+                    stdin=subprocess.DEVNULL if slave is None else slave,
+                    stdout=subprocess.PIPE if slave is None else slave,
+                    stderr=subprocess.STDOUT if slave is None else slave,
+                    start_new_session=True,
+                    pass_fds=zamkniete.fds if zamkniete else (),
+                )
+                straznik.pilnuj(self.proc)  # po restarcie Kamil uruchomi go od nowa, więc stary nie może liczyć obok
             if slave is not None:
                 os.close(slave)
                 slave, self.wejscie = None, master
@@ -994,9 +1160,9 @@ class _Przebieg:
                 if fd is not None:
                     with suppress(OSError):
                         os.close(fd)
-            shutil.rmtree(tmp, ignore_errors=True)
+            komputer_windows.usun(tmp) if windows else shutil.rmtree(tmp, ignore_errors=True)
         tekst = self.tekst(out)
-        if not linux and self.powloka and apple is None and _BRAK_NARZEDZI_APPLE.search(tekst):
+        if not linux and not windows and self.powloka and apple is None and _BRAK_NARZEDZI_APPLE.search(tekst):
             tekst += (
                 "\nNa tym komputerze nie ma narzędzi programisty Apple (git, make, clang i podobne). Doinstalować je "
                 "może tylko człowiek: w aplikacji Terminal polecenie `xcode-select --install`.\n"
@@ -1016,9 +1182,24 @@ class _Przebieg:
             folder=folder,
         )
 
+    def ruszylo(self) -> bool:
+        """Czy zaczęło się już polecenie, a nie tylko przygotowania. Na Macu i Linuksie to ułamek sekundy, więc nie
+        odróżniamy. Na Windowsie prawa piaskownicy i pierwszy start PowerShella po włączeniu komputera trwają nieraz
+        kilkanaście sekund; tuż przed poleceniem nasz start zapisuje plik ze zmiennymi (komputer_windows._START_PS)."""
+        if not komputer_windows.WINDOWS:
+            return True
+        if self.proc is None:
+            return False
+        return (
+            not self.powloka or self.wyjscie.razem > 0 or (self.tmp is not None and (self.tmp / "env_przed").exists())
+        )
+
+    def rozruch(self) -> str:
+        return "piaskownica jeszcze się szykuje" if self.proc is None else f"proces od {self.proces_po_s:.1f} s"
+
     def _popros_o_koniec(self) -> None:
         """Serwer dostaje chwilę, żeby dopisać dane i zamknąć bazę; zwykły program kończymy od razu."""
-        if self.proc is None or not self.na_koniec_s:
+        if self.proc is None or not self.na_koniec_s or isinstance(self.proc, komputer_windows.Program):
             return
         try:
             os.killpg(self.proc.pid, signal.SIGTERM)
@@ -1032,6 +1213,9 @@ class _Przebieg:
 
     def _zabij(self) -> None:
         if self.proc is None:
+            return
+        if isinstance(self.proc, komputer_windows.Program):
+            self.proc.zabij()
             return
         try:
             os.killpg(self.proc.pid, signal.SIGKILL)
@@ -1078,7 +1262,7 @@ def _przygotuj_folder(praca: Path, zalaczniki: Path | tuple[Path, ...] | None) -
     program policzyłby stary plik o tej samej nazwie albo zobaczył załącznik z cudzej rozmowy. Plik, który program sam
     zmienił w tym zleceniu, zostaje zmieniony."""
     cel = praca / ZALACZNIKI
-    if cel.is_symlink() or (cel.exists() and not cel.is_dir()):
+    if _dowiazanie(cel) or (cel.exists() and not cel.is_dir()):
         cel.unlink()
     cel.mkdir(parents=True, exist_ok=True)
     zrodla = {}
@@ -1092,7 +1276,7 @@ def _przygotuj_folder(praca: Path, zalaczniki: Path | tuple[Path, ...] | None) -
         if not w_tle(praca) and len(_zywe.get(praca, ())) <= 1:
             for p in cel.iterdir():
                 if p.name not in zrodla:
-                    shutil.rmtree(p, ignore_errors=True) if p.is_dir() and not p.is_symlink() else p.unlink()
+                    shutil.rmtree(p, ignore_errors=True) if p.is_dir() and not _dowiazanie(p) else p.unlink()
                     polozone.pop(p.name, None)
         for nazwa, p in zrodla.items():
             wersja = (*_ktory(p), *_stan(p))
@@ -1105,7 +1289,7 @@ def _przygotuj_folder(praca: Path, zalaczniki: Path | tuple[Path, ...] | None) -
 
 
 def _czysty_do_watku(do_watku: Path) -> None:
-    if do_watku.is_symlink() or (do_watku.exists() and not do_watku.is_dir()):
+    if _dowiazanie(do_watku) or (do_watku.exists() and not do_watku.is_dir()):
         do_watku.unlink()
     shutil.rmtree(do_watku, ignore_errors=True)
     do_watku.mkdir(parents=True, exist_ok=True)
@@ -1124,6 +1308,27 @@ class Czekanie:
     odcisk: str = ""  # po nim poznajemy, że to samo polecenie już działa
 
 
+@contextmanager
+def _miejsce(praca: Path, bez_ochrony: bool, pliki: Path | None) -> Iterator[Path]:
+    """Folder, w którym rusza program. Bez piaskownicy nowy i pusty, tylko z plikami z karty: do folderu zespołu pisze
+    każdy program z piaskownicy, więc podłożony tam csv.py, moduł albo node_modules ruszyłby z prawami człowieka."""
+    praca = praca.resolve()
+    if not bez_ochrony:
+        yield praca
+        return
+    czysty = komputer_windows.nowy_tymczasowy(ustawienia().katalog_danych)
+    try:
+        if pliki is not None and pliki.is_dir():
+            shutil.copytree(pliki, czysty, dirs_exist_ok=True)
+        yield czysty
+    finally:
+        with _foldery_blokada:
+            _foldery.pop(czysty, None)
+            _polozone.pop(czysty, None)
+            _pliki.pop(czysty, None)
+        komputer_windows.usun(czysty)
+
+
 def uruchom(
     kod: str,
     praca: Path,
@@ -1136,6 +1341,8 @@ def uruchom(
     czekanie: Czekanie | None = None,
     stan: str = "",
     uslugi: Uslugi | None = None,
+    bez_ochrony: bool = False,
+    pliki: Path | None = None,
 ) -> Wynik:
     """Uruchom kod w Pythonie w folderze `praca`. Załączniki zlecenia kopiujemy do `zalaczniki/`, a pliki, które
     program zapisze w `do_watku/`, przenosimy do `wyniki` (katalog gotowych plików zlecenia) i zwracamy w
@@ -1147,35 +1354,42 @@ def uruchom(
 
     `stanowisko`: klucz kopii roboczej zlecenia (`rodzic`: zlecenia, którego pomocnikiem jest); program pracuje w niej,
     a jej zmiany wracają do folderu po `zamknij_stanowisko`. Bez klucza program pracuje wprost w `praca`.
-    `stan`: klucz ciągłości (zmienne ustawione przez wcześniejsze polecenia tej pracy)."""
-    _wymagaj_piaskownicy()
-    praca = praca.resolve()
-    gdzie = stanowiska.sciezka(praca, stanowisko) if stanowisko else praca
-    polecenie, _, _ = _interpreter()
+    `stan`: klucz ciągłości (zmienne ustawione przez wcześniejsze polecenia tej pracy).
+    `bez_ochrony`: na Windowsie po zgodzie człowieka na ten program; limity zostają, piaskownicy nie ma. Program
+    rusza wtedy w czystym folderze, a z folderu zespołu ma tylko `pliki`: kopię tego, co człowiek widział na karcie."""
+    _wymagaj(bez_ochrony)
+    zespol = praca.resolve()
+    if bez_ochrony:  # czysty folder znika razem z programem: bez kopii roboczej, ciągłości i przejścia w tło
+        stanowisko, stan, czekanie = None, "", None
     limit = LIMIT_W_TLE_S if czekanie and czekanie.w_tlo else LIMIT_S
+    with _miejsce(praca, bez_ochrony, pliki) as praca:
+        gdzie = stanowiska.sciezka(praca, stanowisko) if stanowisko else praca
+        polecenie, _, _ = _interpreter()
 
-    def przygotuj(tmp: Path) -> list[str]:
-        skrypt = tmp / "skrypt.py"
-        skrypt.write_text(kod, encoding="utf-8")
-        start_py = tmp / "start.py"
-        start_py.write_text(
-            START.format(
-                cpu=limit + 5, plik=MAX_PLIK, skrypt=str(skrypt), pakiety=[str(k / "python") for k in _pakiety(praca)]
-            ),
-            encoding="utf-8",
+        def przygotuj(tmp: Path) -> list[str]:
+            skrypt = tmp / "skrypt.py"
+            skrypt.write_text(kod, encoding="utf-8")
+            start_py = tmp / "start.py"
+            pakiety = [str(k / "python") for k in _pakiety(praca)]
+            if komputer_windows.WINDOWS:
+                start = komputer_windows.start_programu(tmp, skrypt, pakiety, bez_ochrony)
+            else:
+                start = START.format(cpu=limit + 5, plik=MAX_PLIK, skrypt=str(skrypt), pakiety=pakiety)
+            start_py.write_text(start, encoding="utf-8")
+            return [*polecenie, str(start_py)]
+
+        przebieg = _Przebieg(
+            praca,
+            gdzie / DO_WATKU,
+            limit,
+            powloka=False,
+            siec=internet() if siec is None else siec,
+            widok=gdzie if stanowisko else None,
+            bez_ochrony=bez_ochrony,
+            zespol=zespol,
         )
-        return [*polecenie, str(start_py)]
-
-    przebieg = _Przebieg(
-        praca,
-        gdzie / DO_WATKU,
-        limit,
-        powloka=False,
-        siec=internet() if siec is None else siec,
-        widok=gdzie if stanowisko else None,
-    )
-    przebieg.stan, przebieg.uslugi = stan, uslugi
-    return _na_pierwszym_planie(przebieg, przygotuj, praca, zalaczniki, wyniki, stanowisko, rodzic, czekanie)
+        przebieg.stan, przebieg.uslugi = stan, uslugi
+        return _na_pierwszym_planie(przebieg, przygotuj, praca, zalaczniki, wyniki, stanowisko, rodzic, czekanie)
 
 
 _zywe: dict[Path, set[int]] = {}  # kopia robocza -> programy, które teraz w niej działają
@@ -1321,16 +1535,19 @@ def _czekaj_albo_w_tlo(z: ZadanieWTle, przygotuj: Callable[[Path], list[str]], c
 
     threading.Thread(target=bieg, name=f"komputer-{z.id}", daemon=True).start()
     koniec = time.monotonic() + czekanie.sekundy
+    ruszylo, najpozniej = przebieg.ruszylo(), koniec + NA_ROZRUCH_S
     razem, cicho_od = 0, time.monotonic()
     while not skonczyl.wait(0.1):
         if czekanie.zatrzymano():
             przebieg.zatrzymaj.set()
             continue
         teraz = time.monotonic()
+        if not ruszylo and (ruszylo := przebieg.ruszylo()):
+            koniec = min(teraz + czekanie.sekundy, najpozniej)  # czas czekania jest na polecenie, nie na rozruch
         if przebieg.wyjscie.razem != razem:
             razem, cicho_od = przebieg.wyjscie.razem, teraz
         pyta = przebieg.terminal and razem and teraz - cicho_od >= CISZA_W_TERMINALU_S
-        if teraz < koniec and not pyta and not czekanie.pilne():
+        if teraz < (koniec if ruszylo else najpozniej) and not pyta and not czekanie.pilne():
             continue
         with zamek:
             if skonczyl.is_set():
@@ -1346,6 +1563,10 @@ def _czekaj_albo_w_tlo(z: ZadanieWTle, przygotuj: Callable[[Path], list[str]], c
             odlaczony = True
         break
     if odlaczony:
+        if not ruszylo:
+            log.warning(
+                "program %s: polecenie nie ruszyło w %.1f s, %s", z.id, time.monotonic() - z.start, przebieg.rozruch()
+            )
         dane, z.pozycja, _ = przebieg.wyjscie.od(0)
         return Wynik(
             None,
@@ -1353,6 +1574,7 @@ def _czekaj_albo_w_tlo(z: ZadanieWTle, przygotuj: Callable[[Path], list[str]], c
             round(time.monotonic() - z.start, 1),
             limit_s=przebieg.limit_s,
             trwa=z.id,
+            nie_ruszylo=not ruszylo,
         )
     try:
         w = oddane[0]
@@ -1383,8 +1605,10 @@ def zamknij_stanowisko(praca: Path, klucz: str) -> list[str]:
     return stanowiska.zamknij(praca, klucz)
 
 
-def _skrypt_powloki(polecenie: str, tmp: Path, limit_s: int, stan: bool = False) -> list[str]:
+def _skrypt_powloki(polecenie: str, tmp: Path, limit_s: int, stan: bool = False, *, praca: Path) -> list[str]:
     """Polecenie w pliku, z limitami ustawionymi przed nim (twarde: program ich nie podniesie)."""
+    if komputer_windows.WINDOWS:
+        return komputer_windows.skrypt_powloki(polecenie, tmp, praca, _polecenia(_pip(), _node()), stan)
     s = tmp / "polecenie.sh"
     zapis = komputer_stan.skrypt_zapisu(tmp) if stan else ""
     s.write_text(
@@ -1423,25 +1647,32 @@ def powloka(
     stan: str = "",
     terminal: bool = False,
     uslugi: Uslugi | None = None,
+    bez_ochrony: bool = False,
+    pliki: Path | None = None,
 ) -> Wynik:
-    """Polecenie powłoki (bash) w folderze `praca`, z tymi samymi zasadami plików co `uruchom`. `stan`: klucz
-    ciągłości, pod którym zostają folder i zmienne dla następnego polecenia."""
-    _wymagaj_piaskownicy()
-    praca = praca.resolve()
-    gdzie = stanowiska.sciezka(praca, stanowisko) if stanowisko else praca
+    """Polecenie powłoki (bash, a na Windowsie PowerShell) w folderze `praca`, z tymi samymi zasadami plików co
+    `uruchom`. `stan`: klucz ciągłości, pod którym zostają folder i zmienne dla następnego polecenia."""
+    _wymagaj(bez_ochrony)
+    zespol = praca.resolve()
+    if bez_ochrony:  # jak w `uruchom`
+        stanowisko, stan, czekanie = None, "", None
     limit = LIMIT_W_TLE_S if czekanie and czekanie.w_tlo else LIMIT_S
-    przebieg = _Przebieg(
-        praca,
-        gdzie / DO_WATKU,
-        limit,
-        powloka=True,
-        siec=internet() if siec is None else siec,
-        widok=gdzie if stanowisko else None,
-    )
-    przebieg.stan, przebieg.terminal = stan, terminal and sys.platform == "darwin"
-    przebieg.uslugi = uslugi
-    skrypt = lambda tmp: _skrypt_powloki(polecenie, tmp, limit, bool(stan))  # noqa: E731
-    return _na_pierwszym_planie(przebieg, skrypt, praca, zalaczniki, wyniki, stanowisko, rodzic, czekanie)
+    with _miejsce(praca, bez_ochrony, pliki) as praca:
+        gdzie = stanowiska.sciezka(praca, stanowisko) if stanowisko else praca
+        przebieg = _Przebieg(
+            praca,
+            gdzie / DO_WATKU,
+            limit,
+            powloka=True,
+            siec=internet() if siec is None else siec,
+            widok=gdzie if stanowisko else None,
+            bez_ochrony=bez_ochrony,
+            zespol=zespol,
+        )
+        przebieg.stan, przebieg.terminal = stan, terminal and sys.platform == "darwin"
+        przebieg.uslugi = uslugi
+        skrypt = lambda tmp: _skrypt_powloki(polecenie, tmp, limit, bool(stan), praca=gdzie)  # noqa: E731
+        return _na_pierwszym_planie(przebieg, skrypt, praca, zalaczniki, wyniki, stanowisko, rodzic, czekanie)
 
 
 # --- programy w tle ---------------------------------------------------------------------------------------------------
@@ -1557,7 +1788,7 @@ def uruchom_w_tle(
     def praca_w_tle() -> None:
         try:
             if komputer_miejsca.czekaj(z.miejsce, przebieg.zatrzymaj.is_set):
-                w = przebieg.wykonaj(lambda tmp: _skrypt_powloki(polecenie, tmp, limit, bool(rozmowa)))
+                w = przebieg.wykonaj(lambda tmp: _skrypt_powloki(polecenie, tmp, limit, bool(rozmowa), praca=widok))
             else:
                 w = Wynik(None, "Zatrzymane, zanim ruszyło (czekało w kolejce).", 0.0)
         except Exception as e:
@@ -1693,7 +1924,7 @@ def _sprzataj_w_tle(praca: Path) -> None:
             continue
         for d in k.iterdir():
             try:
-                if d.name not in trwa and d.is_dir() and not d.is_symlink() and d.stat().st_mtime < granica:
+                if d.name not in trwa and d.is_dir() and not _dowiazanie(d) and d.stat().st_mtime < granica:
                     shutil.rmtree(d, ignore_errors=True)
             except OSError:
                 continue
@@ -1820,6 +2051,22 @@ def _oddaj(
     return gotowe
 
 
+def odloz(praca: Path, katalog: str, pliki: list[Path]) -> list[str]:
+    """Kopie plików w podkatalogu folderu zespołu; zwraca ścieżki względne. Zadanie wraca po kliknięciu na karcie bez
+    plików tamtego zlecenia, więc tu Kamil je znajdzie."""
+    if not pliki:
+        return []
+    praca = praca.resolve()
+    cel = _wlasny_katalog(praca, praca / katalog)
+    nazwy = []
+    for p in pliki:
+        nowy = cel / f".{secrets.token_hex(6)}"
+        shutil.copy2(p, nowy)
+        nowy.replace(cel / p.name)
+        nazwy.append(f"{katalog}/{p.name}")
+    return nazwy
+
+
 def _nazwy(k: Path) -> set[str]:
     return {p.name for p in k.iterdir()} if k.is_dir() and not _podmieniony(k) else set()
 
@@ -1854,8 +2101,21 @@ def _sprawdz(gotowe: list[Path], praca: Path) -> list[str]:
 
 def _poza_piaskownica() -> str:
     """Odmowa piaskownicy to nie koniec: na Macu właściciela są narzędzia, które robią to poza nią."""
+    from openkamil.ekran import narzedzia_ekranu
     from openkamil.ekran.narzedzia_ekranu import wlaczone as na_macu
 
+    if komputer_windows.WINDOWS:
+        tekst = "Piaskownica tego nie przepuściła (pliki poza folderem zespołu, okna programów i usługi Windowsa)."
+        ekran = getattr(narzedzia_ekranu, "na_komputerze_czlowieka", None)
+        if ekran is not None and ekran():
+            tekst += (
+                " Na komputerze właściciela zrób to inaczej: program otworzysz przez ekran_otworz_program, plik przez "
+                "ekran_otworz, a polecenie PowerShella poza piaskownicą przez windows_polecenie (wykona się od razu)."
+            )
+        return tekst + (
+            " Gdy bez tego się nie da, poproś właściciela o zgodę na ten jeden program: "
+            f"{komputer_windows.NARZEDZIE_BEZ_OCHRONY} (karta pokaże mu całą treść)."
+        )
     tekst = (
         "Piaskownica tego nie przepuściła (programy systemowe jak open, osascript, defaults albo pliki poza folderem "
         "zespołu)."
@@ -1870,6 +2130,17 @@ def _poza_piaskownica() -> str:
     return tekst
 
 
+# Po czym poznać, że to system nie wpuścił programu (na Windowsie po angielsku i po polsku).
+_ODMOWY_SYSTEMU = {
+    False: ("not permitted", "read-only file system"),
+    True: ("access is denied", "access to the path", "permission denied", "winerror 5]", "odmowa dostępu", "eperm"),
+}
+
+_ODMOWA_BEZ_OCHRONY = (
+    "Windows odmówił dostępu, choć program działał z uprawnieniami właściciela: plik jest otwarty w innym programie "
+    "albo potrzebne są prawa administratora. Powiedz właścicielowi, co zamknąć, albo zapisz pod inną nazwą."
+)
+
 W_PORCJACH = (
     "Zrób to samo w porcjach: duży plik czytaj po kawałku (pandas chunksize i usecols, openpyxl read_only=True), "
     "obrazy, strony i filmy po jednym, a wynik dopisuj do pliku na bieżąco."
@@ -1881,6 +2152,16 @@ ZE_STRONY = (
     "tym klikać albo coś zapisywać, zrób z tego projekt: przenieś plik do projekty/<nazwa>/index.html (powloka_uruchom: "
     "mkdir -p i mv), potem projekt_uruchom, przeglądarka i projekt_pokaz. Sam plik zostaw, gdy prosił o plik."
 )
+_SAMODZIELNA = (
+    "Plik HTML człowiek dostanie jako załącznik i otworzy w swojej przeglądarce, więc ma działać sam: style, skrypty i "
+    "obrazy w środku pliku, bez serwera. Gdy coś się w nim zapisuje, trzymaj to w localStorage i daj przyciski zapisania "
+    "danych do pliku i wczytania ich. Gdy kilka osób ma się dopisywać, zrób wspólną listę (lista_zaloz)."
+)
+
+
+def ze_strony(cofnij: str = "") -> str:
+    """Co zrobić z gotowym plikiem HTML. `cofnij`: dopisek, gdy plik zamienia się w projekt."""
+    return ZE_STRONY + cofnij if projekty.dostepne() else _SAMODZIELNA
 
 
 def strona(nazwa: str) -> bool:
@@ -1928,9 +2209,15 @@ def opis_wyniku(w: Wynik, *, pomocnik: bool = False) -> str:
         )
     elif w.kod_wyjscia not in (0, None):
         czesci.append(f"Program zakończył się błędem (kod {w.kod_wyjscia}).")
-        if any(x in w.wyjscie.casefold() for x in ("not permitted", "read-only file system")):
-            czesci.append(_poza_piaskownica())
-    czesci.append(f"Wyjście ({w.czas_s} s):\n{w.wyjscie.strip() or '(puste)'}")
+        wyjscie = w.wyjscie.casefold()
+        odmowa = any(x in wyjscie for x in _ODMOWY_SYSTEMU[komputer_windows.WINDOWS])
+        if odmowa:
+            czesci.append(_ODMOWA_BEZ_OCHRONY if w.bez_ochrony else _poza_piaskownica())
+        nul = "" if w.bez_ochrony else komputer_windows.bez_nul()
+        if nul and (odmowa or re.search(r"/dev/null|(?<![a-z])nul(?![a-z])", wyjscie)):
+            czesci.append(nul)
+    puste = "(jeszcze nic: komputer dopiero uruchamia to polecenie i zaraz samo ruszy)" if w.nie_ruszylo else "(puste)"
+    czesci.append(f"Wyjście ({w.czas_s} s):\n{w.wyjscie.strip() or puste}")
     if w.kod_wyjscia not in (0, None) and any(x in w.wyjscie for x in ("EOFError", "not a tty", "not a terminal")):
         czesci.append("Program chciał o coś zapytać. Uruchom go z terminal: true i odpowiedz przez powloka_napisz.")
     if w.calosc:
@@ -1964,7 +2251,7 @@ def opis_wyniku(w: Wynik, *, pomocnik: bool = False) -> str:
             )
         )
         if any(strona(p.name) for p in w.pliki):
-            czesci.append(ZE_STRONY)
+            czesci.append(ze_strony())
     if w.wycofane:
         czesci.append(
             f"Usunięte z {DO_WATKU}/, więc nie da się ich wysłać: "
@@ -1995,6 +2282,8 @@ def python_cli(argv: list[str]) -> None:
     for p in reversed(os.environ.get("KAMIL_PYTHONPATH", "").split(os.pathsep)):
         if p:
             sys.path.insert(0, p)
+    if poprawki := os.environ.get("KAMIL_POPRAWKI"):  # Windows: spakowany program nie czyta też sitecustomize
+        runpy.run_path(poprawki)
     if start := os.environ.get("KAMIL_START_SERWERA"):  # serwer z projektu: słucha tylko na tym komputerze
         runpy.run_path(start)
     while argv and argv[0] in ("-u", "-B", "-I", "-s", "-E", "-q"):
@@ -2010,5 +2299,6 @@ def python_cli(argv: list[str]) -> None:
         exec(compile(argv[1], "<string>", "exec"), {"__name__": "__main__"})  # noqa: S102 - kod w piaskownicy
     else:
         sys.argv = list(argv)
-        sys.path.insert(0, str(Path(argv[0]).resolve().parent))
+        if not os.environ.get("PYTHONSAFEPATH"):  # zwykły Python też tak robi
+            sys.path.insert(0, str(Path(argv[0]).resolve().parent))
         runpy.run_path(argv[0], run_name="__main__")

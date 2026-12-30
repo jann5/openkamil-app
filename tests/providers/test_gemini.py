@@ -8,6 +8,7 @@ from helpers import fake_adapter, new_store
 
 from openkamil.providers import AgyAdapter, RunRequest
 from openkamil.providers.gemini_agy import _kategoria
+from tests.system import tylko_wlasciciel
 
 ZNAK = "TOKEN-ZADANIA"
 
@@ -45,7 +46,7 @@ def test_agent_bez_wlasnych_narzedzi_tylko_serwer_kamila(konto):
     [serwer] = pola["mcpServers"]
     assert serwer["enabledTools"] == ["gdzie_jest", "wyszukaj"] and serwer["serverUrl"] == req.mcp_url
     assert tresc.startswith("Jesteś Kamil: pracownik.\n---\n")  # treść instrukcji nie zmienia nagłówka
-    assert Path(req.workdir_state["agent"]).stat().st_mode & 0o077 == 0  # w pliku jest token zlecenia
+    tylko_wlasciciel(Path(req.workdir_state["agent"]))  # w pliku jest token zlecenia
 
 
 def test_argumenty_wskazuja_agenta_i_nie_zdradzaja_polecenia(konto):

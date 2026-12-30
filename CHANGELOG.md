@@ -6,6 +6,17 @@ Historia wydań aplikacji OpenKamil, prostym językiem. Najnowsze wydanie jest n
 - **Wersja testowa** trafia najpierw do testów (przycisk „Aktualizuj” w aplikacji testowej). **Wersja publiczna** trafia do wszystkich.
 - Te same nowości aplikacja pokazuje po aktualizacji w oknie „Co nowego” (plik `desktop/nowosci.json`).
 
+## 29 grudnia 2026 · wydanie 1798553760 · Mac, wersja publiczna
+
+**Nowe**
+- Na tym komputerze możesz podłączyć też konto GitHub Copilot, Gemini albo Grok. Zrobisz to w Ustawienia › Konta AI.
+
+**Ulepszone**
+- Pierwsze uruchomienie jest prostsze, a teksty na ekranach krótsze.
+
+**Naprawione**
+- Zmiana samej wielkości liter w nazwie pliku nie usuwa go już z folderu zespołu.
+
 ## 29 grudnia 2026 · wydanie 1798530925 · Mac, wersja publiczna
 
 **Nowe**

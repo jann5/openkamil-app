@@ -142,7 +142,7 @@ class Odczytane:
         if tu:
             linia = (
                 f"UWAGA: część treści jest na obrazach wstawionych do pliku ({_ktore(tu)}). Stoi przy nich tekst odczytany "
-                "z obrazu na tym Macu, dwa razy, „|” rozdziela kolumny."
+                f"z obrazu {tekst_skanu.gdzie()}, dwa razy, „|” rozdziela kolumny."
             )
             if any(not s.po_polsku for s in tu.values()):
                 linia += " Ten system nie zna polskiego, więc polskie litery mogą być złe."

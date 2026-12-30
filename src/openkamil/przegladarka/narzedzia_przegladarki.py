@@ -163,7 +163,7 @@ def wlaczone() -> bool:
         return False
     if na_serwerze():  # serwer jednego klienta; wspólny dla wielu firm nie dostaje przeglądarki z logowaniami
         return u.tryb_dostawcow == "client_runtime" or bool(getattr(u, "kontener_dedykowany", False))
-    return u.tryb_dostawcow == "client_runtime" and (w_aplikacji() or sys.platform == "darwin")
+    return u.tryb_dostawcow == "client_runtime" and (w_aplikacji() or sys.platform in ("darwin", "win32"))
 
 
 def wlaczone_w_aplikacji() -> bool:
@@ -1567,9 +1567,12 @@ def _kliknij(p: Praca, a: dict) -> str:
     nr = a["nr"]
     if z_okienka := _okienko(p):
         return _odpowiedz_okienku(p, z_okienka, nr)
+    znacznik = p.odczyt_strony.znacznik if p.odczyt_strony is not None else ""
     b, karta, el, chwila = _klik(p, nr)
     with contextlib.suppress(OkienkoStrony):  # klik otworzył okienko: pokaże je odczyt
         b.czekaj(karta, 10)
+        if el.get("rola") == "select" and (lista := b.js(karta, "lista", znacznik=znacznik, nr=nr)):
+            return _pozycje_listy(nr, el, lista)
     uwaga_ = po_kliknieciu.uwaga(b, karta, chwila)
     return f"Kliknięto [{nr}] {opis_elementu(el)}.\n{uwaga_}" + _po_kliknieciu(p, b, karta, chwila.karty)
 
@@ -1595,8 +1598,26 @@ def _klik(p: Praca, nr: int) -> tuple[Przegladarka, str, dict, po_kliknieciu.Chw
     _zapamietaj_strone(o.przegladarka, o.karta, el)
     chwila = po_kliknieciu.przed(b, o.karta)
     with contextlib.suppress(OkienkoStrony):  # klik otworzył okienko: pokaże je odczyt
-        b.mysz(o.karta, el["x"], el["y"])
+        # Systemowej listy nie rozwijamy na ekranie: zasłoniłaby stronę. Jej pozycje pokaże odpowiedź (`_kliknij`).
+        lista = el.get("rola") == "select" and b.js(o.karta, "lista", znacznik=o.znacznik, nr=nr, kliknij=True)
+        if not lista:
+            b.mysz(o.karta, el["x"], el["y"])
     return b, o.karta, el, chwila
+
+
+def _pozycje_listy(nr: int, el: dict, lista: dict) -> str:
+    opcje, ile = lista["opcje"], lista["ile"]
+    if not opcje:
+        return (
+            f"[{nr}] {opis_elementu(el)}: ta lista jest teraz pusta. Strona zwykle wypełnia ją po wyborze w polu obok "
+            "albo chwilę po kliknięciu: zrób przegladarka_odczyt i kliknij ją jeszcze raz."
+        )
+    reszta = f"\n(i jeszcze {ile - len(opcje)}; możesz podać też nazwę spoza tego spisu)" if ile > len(opcje) else ""
+    pozycje = "\n".join(f"- {x}" for x in opcje)
+    return (
+        f"[{nr}] {opis_elementu(el)}. Pozycje do wyboru:\n{pozycje}{reszta}\n"
+        f"Wybierz: przegladarka_wpisz z nr {nr} i nazwą pozycji."
+    )
 
 
 def _po_kliknieciu(p: Praca, b: Przegladarka, karta: str, przed: AbstractSet[str]) -> str:
@@ -1860,6 +1881,11 @@ def _nacisnij(p: Praca, b: Przegladarka, karta: str, klawisz: str, nazwa: str) -
         if not _wlasna_strona(adres, aktywny):
             _sprawdz_enter(aktywny, _ktora(b), karta)
         _zanim_zmieni(adres)
+    if aktywny.get("rola") == "select" and nazwa in ("gora", "dol", "lewo", "prawo"):  # rozwinęłyby listę na ekranie
+        raise BladPamieci(
+            f"kursor jest na: {opis_elementu(aktywny)}. Pozycję z listy wybierasz od razu po nazwie: przegladarka_wpisz "
+            "z numerem listy i nazwą pozycji. Pozycje pokaże przegladarka_kliknij z tym numerem."
+        )
     _zatwierdzone.pop((_ktora(b), karta), None)
     _zapamietaj_strone(_ktora(b), karta, aktywny)
     chwila = po_kliknieciu.przed(b, karta)
@@ -3589,7 +3615,7 @@ def narzedzia() -> list[Narzedzie]:
         Narzedzie(
             "przegladarka_kliknij",
             "Kliknij element o numerze z ostatniego odczytu. Wysłanie, płatność, usunięcie, zapis i zgody są "
-            "zablokowane: do nich jest przegladarka_zatwierdz_klik. Zwraca nowy odczyt. Gdy strona pyta w okienku (np. "
+            "zablokowane: do nich jest przegladarka_zatwierdz_klik. Zwraca nowy odczyt, a przy liście jej pozycje. Gdy strona pyta w okienku (np. "
             "„Czy na pewno?”), odczyt pokazuje to okienko z numerami przycisków i odpowiadasz na nie tak samo. "
             + okno_opis,
             {"nr": ("integer", True, "numer elementu z odczytu")},

@@ -1,5 +1,6 @@
 """Części „Pokaż Kamilowi raz”, które nie potrzebują ekranu (działają na każdym systemie)."""
 
+import sys
 import zipfile
 
 import pytest
@@ -149,6 +150,7 @@ def test_blad_programu_na_ekranie_mowi_co_dalej():
     assert "element zniknął" in tekst and "ekran_drzewo" in tekst and "bez zgadywania" in tekst
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="zgoda macOS na nagrywanie ekranu; na Windowsie jej nie ma")
 def test_zrzut_bez_zgody_nagrywania_kieruje_do_drzewa(monkeypatch):
     monkeypatch.setattr(ne.zm, "stan", lambda z: z != "nagrywanie")
     monkeypatch.setattr(ne, "_mac", lambda: pytest.fail("bez zgody nie robimy zrzutu"))
@@ -186,7 +188,10 @@ def test_arkusz_czytaj_otwiera_kazdy_plik_nie_tylko_ods(tmp_path, monkeypatch):
         assert slowo in ne._arkusz(None, {"sciezka": nazwa}), nazwa
 
 
-@pytest.mark.parametrize("gdzie", ["klucz.pem", "Library/Mail/list.txt", "dane-kamila/baza.txt"])
+PROGRAMY = "AppData/Roaming/Poczta/list.txt" if sys.platform == "win32" else "Library/Mail/list.txt"
+
+
+@pytest.mark.parametrize("gdzie", ["klucz.pem", PROGRAMY, "dane-kamila/baza.txt"])
 def test_arkusz_czytaj_nie_otwiera_kluczy_ani_ustawien_programow(tmp_path, monkeypatch, gdzie):
     """Kopia albo cudza treść może podać ścieżkę: zamknięte jest to samo, co w dysk_lista, z drogą dalej."""
     from types import SimpleNamespace
