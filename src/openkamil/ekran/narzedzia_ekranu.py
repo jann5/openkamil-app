@@ -477,7 +477,7 @@ def _kliknij(p: Praca, a: dict) -> str:
             wezly = p.wezly_ekranu
         wlasna_karta.w_programie(wezly, napis, getattr(w, "ramka", None))
         _sprawdz_cel(w.haslo, napis, w.rola)
-        _nie_uruchamia(mac, napis, w.rola, getattr(w.el, "okno", 0))
+        _nie_uruchamia(mac, napis, w.rola, getattr(getattr(w, "el", None), "okno", 0))
         wynik = mac.kliknij_wezel(w)
     elif a.get("x") is not None and a.get("y") is not None:
         el = mac.element_w_punkcie(float(a["x"]), float(a["y"])) or {}
@@ -1093,7 +1093,7 @@ def _krok(p: Praca, a: dict) -> str:
         return f"Naciśnięto {_skrot(a['skrot'])} w programie {a['aplikacja']}."
     _, wezly = mac.drzewo(mac.pid_aplikacji(a["aplikacja"]))
     w = _przycisk_kroku(wezly, a)
-    _nie_uruchamia(mac, "", w.rola, getattr(w.el, "okno", 0))
+    _nie_uruchamia(mac, "", w.rola, getattr(getattr(w, "el", None), "okno", 0))
     wynik = mac.kliknij_wezel(w)
     time.sleep(1.5)
     return f"{wynik[:1].upper()}{wynik[1:]} w programie {a['aplikacja']}."

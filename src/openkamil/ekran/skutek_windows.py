@@ -214,6 +214,10 @@ def _ustawienia(z: sp._Zbior, co: list[str]) -> None:
     )
 
 
+# zmienne, funkcje i skróty jednego okna PowerShella: znikają razem z nim, na dysku nic się nie zmienia
+_TYLKO_SESJA = re.compile(r"(?:env|function|variable|alias):", re.I)
+
+
 def _swoje_tymczasowe(z: sp._Zbior, s: str, od: datetime | None) -> bool:
     """Śmieci z folderu tymczasowego. Stara rzecz mogła tam trafić wcześniejszym poleceniem, a daty tego nie pokażą."""
     if ".." in s or z.przenosi or not _TYMCZASOWE.search(s):
@@ -228,6 +232,8 @@ def _kasuj(z: sp._Zbior, sciezki: list[str], od: datetime | None, czesc: bool = 
     """`czesc`: z folderu znika tylko to, co wybrał potok, więc bez pytania idą tam same pliki tymczasowe."""
     nieznane = [x for x in sciezki if not x.replace("$?/", "").strip("/") or re.fullmatch(r"\$[\w?:.]+", x)]
     stare: list[str] = []
+    if sciezki and not (sciezki := [x for x in sciezki if not _TYLKO_SESJA.match(x)]):
+        return
     zostaja = [x for x in sciezki if x not in nieznane and not _swoje_tymczasowe(z, x, od)]
     if ustawienia := [x for x in zostaja if _REJESTR.search(x)]:
         _ustawienia(z, ustawienia)
@@ -469,7 +475,7 @@ def _z_maca(z: sp._Zbior, inny: sp._Zbior) -> None:
 
 
 # `curl` bez .exe to w PowerShellu 7 zwykły curl, a w starszym inna nazwa Invoke-WebRequest. Poznać go po argumentach.
-_JAK_CURL = re.compile(r"-X\w*|--(?:request|data|form|json|upload-file)\S*|-[dFT]")
+_JAK_CURL = re.compile(r"-[fgiklnsSvL]*X\w*|--(?:request|data|form|json|upload-file)\S*|-[fgiklnsSvL]*[dFT]")
 
 
 def _wspolne(z: sp._Zbior, t: str) -> None:
@@ -545,8 +551,18 @@ NAPISZ_WPROST = (
 )
 
 
+def _slowa_o_plikach(polecenie: str) -> list[str]:
+    """Wszystko, co w poleceniu może być nazwą pliku albo folderu, także w kodzie podanym innemu programowi."""
+    srodek, _ = zlozone_windows.warstwy(polecenie, _prosty)
+    teksty = [_prosty(polecenie), *(_prosty(w.tekst) for w in srodek)]
+    slowa = (x for t in teksty for x in (*re.split(r"[\"'\n]", t), *re.split(r"[\s\"',;()=]+", t)))
+    return list(dict.fromkeys(g for x in slowa if (g := _goly(x)) and "$" not in g))
+
+
 def skutek(polecenie: str, od: datetime | None = None) -> Skutek:
     """Skutek całego polecenia. `od`: początek zadania; plik, który powstał później, zadanie może samo po sobie usunąć."""
+    if od is not None:
+        wlasne_windows.zapamietaj_stare(_slowa_o_plikach(polecenie), od)
     z = przejrzyj(polecenie, od)
     if not z.ryzyko:
         return Skutek(czyje=WLASCICIELA)

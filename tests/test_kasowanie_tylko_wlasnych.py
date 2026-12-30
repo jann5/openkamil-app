@@ -2,6 +2,7 @@
 
 import os
 import re
+import sys
 import time
 from datetime import UTC, datetime
 from types import SimpleNamespace
@@ -11,9 +12,11 @@ import pytest
 from openkamil.ekran import karta_polecenia, skutek_polecenia, wlasne_pliki
 from openkamil.zgody import R_USUWANIE
 
-pytestmark = pytest.mark.skipif(
-    not hasattr(os.stat("/"), "st_birthtime"), reason="ten system nie podaje daty powstania"
-)
+pytestmark = [
+    # Tę ocenę ma tylko polecenie na Macu. Polecenie na Windowsie ma własną: inny folder domowy, inne daty i dyski.
+    pytest.mark.skipif(sys.platform == "win32", reason="Windows: tests/windows/test_kasowanie_wlasnych_windows.py"),
+    pytest.mark.skipif(not hasattr(os.stat("/"), "st_birthtime"), reason="ten system nie podaje daty powstania"),
+]
 
 
 def plik(p, dawno=False):

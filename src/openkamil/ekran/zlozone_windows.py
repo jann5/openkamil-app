@@ -250,6 +250,14 @@ def _dla_powloki(prog: str, args: list[str], doslownie: bool) -> tuple[list[tupl
     return [(CMD, x) for x in _dla_cmd(args, doslownie)], False
 
 
+def dla_okna_uruchamiania(t: str) -> str:
+    """Win+R i pasek adresu nie znają `|`, `&` ani `;`: po nazwie PowerShella wszystko idzie do niego."""
+    m = re.match(r"\s*(\"[^\"]*\"|\S+)\s+(.+)", t, re.S)
+    if not m or not (p := _POWLOKA.fullmatch(m[1].strip('"'))) or p["ps"] is None:
+        return ""
+    return " ".join(_dla_ps(_rozbij(m[2]))[0])
+
+
 def _slowa_cmd(k: str) -> list[_Slowo]:
     """Słowa jednego polecenia cmd tak, jak zobaczy je program: `\\"` to cudzysłów w środku argumentu."""
     slowa = re.findall(r"(?:\"(?:\\\"|[^\"])*\"|[^\s\"]|\")+", k)
@@ -391,13 +399,17 @@ def _wlozone(znak: str, sl: list[_Slowo], przed: list[_Slowo], doslownie: bool) 
     if _URUCHAMIA.fullmatch(sl[0].t) or _ZADANIE.fullmatch(sl[0].t):
         prog, args = _program_i_argumenty(sl)
         args = [y for x in args for y in (_rozbij(x) if len(args) == 1 else [x])] if args else args
-        if (co := _dla_powloki(prog, [x.strip('"') if len(x) > 1 else x for x in args], doslownie)) is not None:
+        bez = [x[1:-1] if len(x) > 1 and x[0] == x[-1] == '"' else x for x in args]
+        if (co := _dla_powloki(prog, bez, doslownie)) is not None:
             return co
         if m := _SAME_ARGUMENTY.match(" ".join(args)):  # nie wiadomo, jaki to program, ale argumenty są dla powłoki
             return [(CMD if m["cmd"] else PS, " ".join(args)[m.end() :])], False
         if _SKRYPT.fullmatch(prog):
             return [(PS, f"& '{prog}'")], False
-        return [], False
+        if not prog or _ZADANIE.fullmatch(sl[0].t):
+            return [], False
+        # zwykły program (msiexec, winget, reg, git…): to samo polecenie, tylko podane w częściach
+        return [(CMD, " ".join(f'"{x}"' if re.search(r"\s", x) and '"' not in x else x for x in (prog, *args)))], False
     if _IEX.fullmatch(sl[0].t) and all(x.napis for x in sl[1:]):
         return [(PS, " ".join(x.t for x in sl[1:]))], False
     if not pisze:

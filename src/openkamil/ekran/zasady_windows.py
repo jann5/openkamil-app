@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import os
 import re
+from datetime import UTC, datetime
 from pathlib import Path, PureWindowsPath
 from typing import Any
 
@@ -91,12 +92,19 @@ def uruchomi(teksty: list[str]) -> str:
     """Czemu nie nacisnąć Entera tam, gdzie wpisany tekst idzie do wykonania: ta sama ocena co w windows_polecenie.
     Pusto, gdy to folder, strona, program albo polecenie, o które i tam nikt nie pyta."""
     from openkamil.ekran import skutek_windows, windows_apki
-    from openkamil.ekran.zlozone_windows import CMD
+    from openkamil.ekran.zlozone_windows import CMD, PS, dla_okna_uruchamiania
 
+    # Kiedy zaczęło się zadanie, stąd nie wiadomo. Bez daty pyta o każdy plik poza folderem tymczasowym, a z datą
+    # „teraz” także o to, co w tymczasowym już leży.
+    daty = (None, datetime.now(UTC))
     for t in dict.fromkeys(x.strip() for x in teksty):
         if not t or _FOLDER_ZE_ZMIENNEJ.fullmatch(t):
             continue
-        if not windows_apki.tajne(t) and not skutek_windows.przejrzyj(t, jezyk=CMD).ryzyko:
+        # tu `|` i `;` nie dzielą wiersza: po nazwie PowerShella całość dostaje on
+        oceny = [(t, CMD), *((x, PS) for x in [dla_okna_uruchamiania(t)] if x)]
+        if not windows_apki.tajne(t) and not any(
+            skutek_windows.przejrzyj(x, od, jezyk=jezyk).ryzyko for x, jezyk in oceny for od in daty
+        ):
             continue
         return (
             "To, co stoi w tym polu, uruchomiłoby się jak polecenie, którego skutku człowiek stąd nie zobaczy. Wyczyść "

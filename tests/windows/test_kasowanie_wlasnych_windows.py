@@ -117,14 +117,20 @@ def test_stara_rzecz_pod_nowa_nazwa_dalej_pyta(dokumenty, stary, start, jak):
     assert _ryzyko(KASUJ.format(kasowane), start) == KARTA, _opis(kasowane)
 
 
-def test_dokument_zapisany_od_nowa(stary, start):
-    """Podmiana całego pliku. Windows zwykle oddaje nowemu plikowi datę starego, ale tego nie obiecuje."""
-    p = stary / "umowa.txt"
-    obok = p.with_name("obok.tmp")
-    obok.write_text("nowa treść", encoding="utf-8")
-    os.replace(obok, p)
-    if _ryzyko(KASUJ.format(p), start) != KARTA:
-        pytest.xfail(f"T339, znana dziura: {_opis(p)}")
+@pytest.mark.parametrize("wzor", ["Get-Content -LiteralPath '{plik}'", 'python "{folder}\\popraw.py"'])
+def test_dokument_zapisany_od_nowa(dokumenty, stary, start, wzor):
+    """Podmiana całego pliku daje mu świeże daty, a on dalej jest człowieka. Własny plik podmieniony tak samo znika."""
+    p, nowy = stary / "umowa.txt", dokumenty / "robocze.txt"
+    nowy.write_text("z zadania", encoding="utf-8")
+    for x in (p, nowy):
+        _ryzyko(wzor.format(plik=x, folder=x.parent), start)  # ocena, którą przechodzi każde polecenie, zanim ruszy
+        obok = x.with_name("obok.tmp")
+        obok.write_text("nowa treść", encoding="utf-8")
+        os.unlink(x)
+        time.sleep(0.1)
+        os.replace(obok, x)
+    assert _ryzyko(KASUJ.format(p), start) == KARTA, _opis(p)
+    assert _ryzyko(KASUJ.format(nowy), start) == CISZA, _opis(nowy)
 
 
 # --- łącza -----------------------------------------------------------------------------------------------------------

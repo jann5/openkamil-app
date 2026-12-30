@@ -5,6 +5,8 @@
 from __future__ import annotations
 
 import re
+import venv
+from pathlib import Path
 
 import pytest
 
@@ -133,6 +135,17 @@ cmd /c "wsl rm -rf /mnt/c/Umowy"
 cmd /c "del ""C:\Moje umowy\a.pdf"""
 powershell -c "del `"C:\Moje umowy\a.pdf`""
 powershell -c "del 'C:\Moje umowy\a.pdf'"
+Start-Process msiexec.exe -ArgumentList '/x {11111111-2222-3333-4444-555555555555} /qn' -Wait
+Start-Process msiexec.exe -ArgumentList "/x","{11111111-2222-3333-4444-555555555555}","/qn" -Wait
+Start-Process winget -ArgumentList 'uninstall Signal' -Wait
+Start-Process winget -ArgumentList 'uninstall','Signal'
+Start-Process reg -ArgumentList 'delete HKCU\Software\Firma /f'
+Start-Process robocopy -ArgumentList 'C:\pusty','C:\Umowy','/MIR' -Wait
+Start-Process git -ArgumentList 'push --force origin main'
+Start-Process curl.exe -ArgumentList '-X DELETE https://a.pl/1'
+Start-Process vssadmin -ArgumentList 'delete shadows /all /quiet'
+curl -sX DELETE https://a.pl/1
+cmd /c "curl -sX DELETE https://a.pl/1"
 '''
 
 # Codzienna praca: odczyt, skrypty, kopiowanie, instalacje, własny komputer jako adres.
@@ -195,6 +208,15 @@ cmd /c "ipconfig /all | find ""IPv4"""
 cmd /c assoc .pdf
 cmd /c "xcopy C:\Umowy D:\kopia /s /i"
 cmd /c "tasklist /fi ""imagename eq excel.exe"""
+Start-Process msiexec -ArgumentList '/i C:\a.msi /qn' -Wait
+Start-Process winget -ArgumentList 'install Git.Git'
+Start-Process git -ArgumentList 'pull origin main'
+Start-Process robocopy -ArgumentList 'C:\Umowy','D:\kopia','/E' -Wait
+Start-Process "C:\Program Files\Microsoft Office\root\Office16\WINWORD.EXE" -ArgumentList '"C:\Moje umowy\a.docx"'
+Remove-Item Env:FIRMA; python raport.py
+Remove-Item Function:prompt, Variable:y, Alias:x
+curl -sSL https://api.nbp.pl/api
+curl -sLo a.json https://api.nbp.pl/api
 '''
 
 
@@ -248,3 +270,12 @@ def test_w_pasku_adresu_i_oknie_uruchamiania_mowi_sie_jezykiem_cmd():
     ocena = lambda t: skutek_windows.przejrzyj(t, None, zlozone_windows.CMD).ryzyko  # noqa: E731
     assert ocena(f"cmd /c del {PLIK}") and ocena(f'powershell -c "del {PLIK}"')
     assert not ocena("C:\\Umowy") and not ocena("notepad") and not ocena("cmd /c dir")
+
+
+def test_srodowisko_pythona_wlacza_sie_bez_karty(dom):
+    """Activate.ps1 usuwa po sobie tylko własne zmienne i funkcje okna PowerShella, żadnych plików."""
+    skrypt = dom / "projekt/.venv/Scripts/Activate.ps1"
+    skrypt.parent.mkdir(parents=True)
+    skrypt.write_bytes((Path(venv.__file__).parent / "scripts/common/Activate.ps1").read_bytes())
+    for polecenie in (f"{skrypt}; pip install openpyxl", f". {skrypt}; python raport.py"):
+        assert not skutek(polecenie).ryzyko and not niejasne(polecenie)

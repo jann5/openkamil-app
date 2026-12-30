@@ -319,6 +319,51 @@ def test_nowy_folder_ze_stara_rzecza_w_srodku_to_karta(tmp_path, daty):
     assert ryzyko(polecenie, od) == {R_USUWANIE}
 
 
+@pytest.mark.parametrize(
+    "polecenie",
+    [
+        "Get-Content '{folder}/umowa.docx'",
+        "python '{folder}/popraw.py'",
+        "powershell -c \"Get-ChildItem '{folder}'\"",
+        "python -c \"import docx; docx.Document('{folder}/umowa.docx')\"",
+    ],
+)
+def test_dokument_zapisany_od_nowa_dalej_jest_czlowieka(tmp_path, daty, polecenie):
+    """Nowy plik podmienia stary, więc daty ma świeże. Własny plik, podmieniony tak samo, znika bez pytania."""
+    od, folder = datetime.now(UTC) + START, tmp_path / "Klienci"
+    folder.mkdir()
+    umowa, robocze = folder / "umowa.docx", folder / "robocze.txt"
+    umowa.write_text("umowa sprzed zadania")
+    robocze.write_text("z zadania")
+    daty(umowa, od - timedelta(days=9))
+    ryzyko(polecenie.format(folder=folder), od)  # tę ocenę przechodzi każde polecenie, zanim ruszy
+    for x in (umowa, robocze):
+        obok = folder / "obok.tmp"
+        obok.write_text("nowa treść")
+        os.replace(obok, x)
+    assert ryzyko(f"Remove-Item '{umowa}'", od) == {R_USUWANIE}
+    assert ryzyko(f'cmd /c del "{umowa}"', od) == {R_USUWANIE}
+    assert ryzyko(f"Remove-Item '{folder}' -Recurse", od) == {R_USUWANIE}
+    assert ryzyko(f"Remove-Item '{robocze}'", od) == set()
+
+
+def test_poprawiona_kopia_z_zadania_nie_pyta(tmp_path, daty):
+    """Kopia powstała w zadaniu, tylko datę zmiany ma po oryginale: po poprawce znika jak każdy własny plik."""
+    od, kopia = datetime.now(UTC) + START, tmp_path / "kopia.docx"
+    kopia.write_text("x")
+    os.utime(kopia, (1, 1))
+    assert ryzyko(f"Remove-Item '{kopia}'", od) == {R_USUWANIE}
+    kopia.write_text("poprawiona")
+    assert ryzyko(f"Remove-Item '{kopia}'", od) == set()
+
+
+def test_pamiec_starych_nazw_ma_granice(tmp_path, monkeypatch):
+    monkeypatch.setattr(wlasne_windows, "_stare", {})
+    for i in range(wlasne_windows.MAX_ZADAN + 5):
+        wlasne_windows.zapamietaj_stare([str(tmp_path)], datetime.fromtimestamp(i + 1, UTC))
+    assert len(wlasne_windows._stare) == wlasne_windows.MAX_ZADAN
+
+
 def test_plik_przeniesiony_z_innego_dysku_to_karta(tmp_path, daty):
     """Na nowym dysku plik powstaje teraz, ale datę zmiany ma dalej starą."""
     od, p = datetime.now(UTC) + START, tmp_path / "umowa.docx"
