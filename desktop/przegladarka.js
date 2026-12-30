@@ -26,6 +26,7 @@ const profilPrzegladarki = require('./profil-przegladarki');
 const usypianie = require('./usypianie');
 const okienkaStron = require('./okienka-strony');
 const { wyslijDoStrony } = require('./miedzy-stronami');
+const raportProblemu = require('./raport-problemu');
 const teksty = require('./teksty-aplikacji');
 const { wersjaDlaStron } = require('./windows');
 
@@ -2630,6 +2631,7 @@ async function obsluz(req, res, klucz, port) {
         // Powiadomienie systemowe do właściciela od Kamila („skończyłem X”); kliknięcie pokazuje okno aplikacji.
         if (!Notification.isSupported()) return odpowiedz(res, 200, { ok: false, powod: 'system nie pokazuje powiadomień' });
         const n = new Notification({ title: String(d.tytul || 'Kamil').slice(0, 120), body: String(d.tekst || '').slice(0, 300) });
+        raportProblemu.pilnujPowiadomienia(n, path.join(app.getPath('userData'), 'kamil.log'));
         n.on('click', () => app.emit('activate'));
         n.show();
         return odpowiedz(res, 200, { ok: true });

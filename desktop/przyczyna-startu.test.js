@@ -96,7 +96,7 @@ test('main.js: po trzeciej nieudanej migracji nie ma kolejnego startu, a po inne
       'fs', 'w', 'starty', 'ratunek', 'Notification', 'T', 'okno', 'przyczynaStartu', 'path', 'KAT',
       `let kamil, konczymy = false, stanKamila, restarty = 0, ponownyStart, nieWstal = false, czasNaPowrot = 0;
        const log = 0, logi = () => '', dane = () => KAT, odswiezMenu = () => {}, pokazOkno = () => {}, console = { error() {} };
-       const raportProblemu = { liniaKonca: () => '' }, uruchomKamila = () => { w.starty++; }, setTimeout = (f) => f();
+       const raportProblemu = { liniaKonca: () => '', pilnujPowiadomienia: (n) => n }, uruchomKamila = () => { w.starty++; }, setTimeout = (f) => f();
        ${poddaj}; return ${obsluga};`,
     )({ closeSync() {}, appendFileSync() {} }, w, p.dziennikStartow(), { oddaj: () => (w.oddane++, czas) }, Notification, () => SLOWNIKI.pl, jestOkno ? {} : null, p, path, kat);
     for (const k of kody) {
