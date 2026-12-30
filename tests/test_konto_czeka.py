@@ -159,7 +159,7 @@ def test_kazda_wiadomosc_w_watku_dostaje_prawde_i_droge(kolejka, konto):  # noqa
         czekaj_az(lambda i=i: len(kanal.teksty("20.1")) == i)
         tekst = kanal.teksty("20.1")[-1]
         assert "Połączenie z kontem Claude wygasło." in tekst and CMD in tekst, tekst
-        assert "wrócę do tego sam" in tekst and "Twoją wiadomość też uwzględnię." in tekst
+        assert "wrócę do tego sam" in tekst
         assert "próbuję" not in tekst and "prywatnie" not in tekst
     time.sleep(0.4)
     assert len(praca.zlecenia) == 1 and len(kanal.teksty("20.1")) == 5  # bez prób, które nie mogą się udać
@@ -180,7 +180,8 @@ def test_po_polaczeniu_slowo_osoby_rusza_od_razu(kolejka, konto, monkeypatch):  
     konto.gotowe = True
     r.przyjmij(w_watku("21.1", "21.2", "U_ANIA", "już"))
     czekaj_az(lambda: list(stany().values()) == ["gotowe"])
-    assert kanal.teksty("21.1")[1:] == [kol.DOPISANE_RUSZAM, "Raport gotowy."]
+    assert kanal.teksty("21.1")[1:] == ["Raport gotowy."]
+    assert kanal.znak("21.2")[0] is True
     assert "już" in praca.zlecenia[-1].tekst
     assert "Prośba czekała na podłączenie od" in praca.zlecenia[-1].nota  # termin mógł minąć, więc najpierw pyta
 
@@ -192,16 +193,14 @@ def test_po_polaczeniu_slowo_osoby_rusza_od_razu(kolejka, konto, monkeypatch):  
             "przypomnij mi o 20:45 o spotkaniu",
             "jak",
             "Dalej nie mogę nad tym pracować. Połączenie z kontem Claude wygasło. Kliknij „Napraw” i zaloguj się w "
-            "oknie, które otworzę na komputerze Kamila, a wrócę do tego sam („stop” anuluje). Twoją wiadomość też "
-            "uwzględnię.",
+            "oknie, które otworzę na komputerze Kamila, a wrócę do tego sam („stop” anuluje).",
             "Napraw",
         ),
         (
             "please remind me about the meeting at 8:45",
             "how do I do that?",
             "I still can’t work on this. The connection to the Claude account has expired. Click “Fix” and sign in in the "
-            "window I’ll open on Kamil’s computer, and I’ll come back to this on my own (“stop” cancels). I’ll include "
-            "your message too.",
+            "window I’ll open on Kamil’s computer, and I’ll come back to this on my own (“stop” cancels).",
             "Fix",
         ),
     ],
@@ -239,8 +238,7 @@ def test_proba_na_slowo_osoby_nie_konczy_sie_cisza(kolejka, konto):  # noqa: F81
     konto.zalogowane = True
     for i in (1, 2):
         r.przyjmij(na_kanale_w_watku("22.1", f"22.{i + 1}", "U_ANIA", "już"))
-        czekaj_az(lambda i=i: len(kanal.teksty("22.1")) == 1 + 2 * i)
-        assert kanal.teksty("22.1")[-2] == kol.DOPISANE_RUSZAM
+        czekaj_az(lambda i=i: len(kanal.teksty("22.1")) == 1 + i)
         assert "wygasło" in kanal.teksty("22.1")[-1] and CMD in kanal.teksty("22.1")[-1]
     assert len(konto.dm) == 1 and len(praca.zlecenia) == 3
     time.sleep(0.4)
@@ -256,8 +254,7 @@ def test_po_angielsku_tez_mowi_co_kliknac(kolejka, konto, monkeypatch):  # noqa:
     czekaj_az(lambda: len(kanal.teksty("23.1")) == 2)
     assert kanal.teksty("23.1")[1] == (
         "I still can’t work on this. The connection to the Claude account has expired. In the OpenKamil app, under "
-        "Settings → AI accounts, click “Reconnect”, and I’ll come back to this on my own (“stop” cancels). I’ll "
-        "include your message too."
+        "Settings → AI accounts, click “Reconnect”, and I’ll come back to this on my own (“stop” cancels)."
     )
 
 

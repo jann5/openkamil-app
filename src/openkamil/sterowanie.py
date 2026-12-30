@@ -184,6 +184,7 @@ class Sterowanie:
         self.zatrzymywalne = zatrzymywalne
         # Kto chce wiedzieć, co Kamil robi w tej chwili (okno, telefon, wiadomość „Kamil pracuje…”).
         self.przy_czynnosci: list[Callable[[Czynnosc], None]] = []
+        self.przenies_postep: Callable[[], None] | None = None  # „Kamil pracuje…” pod nową wiadomość (postep.py)
         self._czynnosci: list[Czynnosc] = []  # bez powtórzeń, w kolejności (`zrobione`)
         self.zatrzymane = threading.Event()
         self.wycofane = False  # osoba usunęła swoją prośbę: zatrzymane bez propozycji „Wznów”
@@ -431,7 +432,7 @@ class Sterowanie:
             return self._zamkniete
 
     def domknij(self) -> None:
-        """Wynik jest gotowy i zaraz wyjdzie: od teraz wiadomość osoby to nowe zlecenie, a nie „uwzględnię to”.
+        """Wynik jest gotowy i zaraz wyjdzie: od teraz wiadomość osoby to nowe zlecenie, a nie dopisek.
         Zmiany przyjęte wcześniej, a nieuwzględnione, nadal odda `zamknij`."""
         with self._lock:
             self._zamkniete = True
@@ -701,13 +702,17 @@ def nota_dopisku(dopiski: list[str]) -> str:
     tresc = _tresc_dopiskow(dopiski)
     return (
         "[OpenKamil: osoba, która zleciła to zadanie, dopisała w trakcie Twojej pracy:\n"
-        f"{tresc}\nTo nowsze niż zlecenie i przy różnicy wygrywa. Uwzględnij to i przed oddaniem sprawdź wynik i pliki. "
-        "Jeśli to osobna prośba, a nie zmiana tej, niczego z pierwszej nie porzucaj: zrób obie i odpowiedz na obie. "
-        "Dopisek, który tylko coś dodaje, nie unieważnia tego, co już masz albo co właśnie się robi, także u pomocników: "
-        "nie zatrzymuj tego i nie zaczynaj od nowa, tylko dozbierz brakujące. "
-        "Gdy to pytanie o to, co robisz albo na jakim jesteś etapie, odpowiedz od razu narzędziem postep z odpowiedz: true "
-        "(co już gotowe, co teraz trwa) i pracuj dalej: samo „uwzględnię” nie jest odpowiedzią. Gdy prosi, żeby "
+        f"{tresc}\nWidzi już, że wiadomość doszła (znak na niej), więc samego odbioru nie potwierdzaj. "
+        "To nowsze niż zlecenie i przy różnicy wygrywa. Gdy jest na co odpowiedzieć (pytanie, także o to, co robisz albo "
+        "ile zostało), odpowiedz od razu, krótko i swoimi słowami, narzędziem postep z odpowiedz: true, i pracuj dalej. "
+        "Poprawka obowiązuje od teraz. Osobną prośbę dopisz do listy: niczego z pierwszej nie porzucaj, zrób obie i "
+        "odpowiedz na obie. Dopisek, który tylko coś dodaje albo mówi, że człowiek zrobił swój krok, nie unieważnia tego, "
+        "co już masz albo co właśnie się robi, także u pomocników: nie zatrzymuj tego i nie zaczynaj od nowa. "
+        "Gdy pisze, że zrobił swój krok, a Ty właśnie na niego czekasz (strona, program), nie czekaj do końca: "
+        "sprawdź, czy się udało, i idź dalej. "
+        "Przerywasz tylko, gdy wprost mówi „stop” albo wyraźnie chce czegoś innego zamiast tego; gdy prosi, żeby "
         "przestać ze wszystkim, co tu robisz, użyj prace_zatrzymaj i napisz, co zatrzymane. "
-        "Tego, co już zrobione lub wysłane, nie powtarzaj. Odpowiedź daj pełną, bo zastępuje poprzednią. "
+        "Tego, co już zrobione lub wysłane, nie powtarzaj. Przed oddaniem sprawdź wynik i pliki. Odpowiedź końcową daj "
+        "pełną, bo zastępuje poprzednią. "
         "Poprzedniej osoba nie widziała, więc nie pisz o poprawionej ani zaktualizowanej wersji.]"
     )

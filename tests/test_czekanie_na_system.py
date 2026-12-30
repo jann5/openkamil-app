@@ -24,6 +24,7 @@ class Okno:
 
     def __init__(self, folder: Path):
         self.folder, self.otwarcia = folder, 0
+        self._foldery = [f.stat() for f in (folder, folder / "Kamil") if f.exists()]
         self._odpowiedz, self._tak = threading.Event(), True
 
     def odpowiedz(self, tak: bool) -> None:
@@ -31,7 +32,10 @@ class Okno:
         self._odpowiedz.set()
 
     def przejdz(self, sciezka) -> None:
-        if not Path(os.fspath(sciezka)).is_relative_to(self.folder):
+        if isinstance(sciezka, int):  # folder już otwarty (deskryptor): liczy się miejsce, na które wskazuje
+            if not any(os.path.samestat(os.fstat(sciezka), f) for f in self._foldery):
+                return
+        elif not Path(os.fspath(sciezka)).is_relative_to(self.folder):
             return
         self.otwarcia += 1
         self._odpowiedz.wait(20)

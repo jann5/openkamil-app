@@ -247,7 +247,7 @@ def pamiec_dodaj(n: NowyFakt):
             n.tekst,
             n.zakres,
             rodzaj=n.rodzaj,
-            zrodlo=pamiec.Zrodlo("aplikacja", opis="dodane na ekranie Pamięć"),
+            zrodlo=pamiec.Zrodlo("aplikacja", opis="dodane na ekranie Pamięć", wlasne=True),
         )
     except BladPamieci as e:
         raise _blad(e) from None
@@ -504,7 +504,7 @@ def firma_stan(szukaj: Annotated[str | None, Query(max_length=200)] = None):
 def firma_zmien(z: ZmianyFirmy):
     """Zmiana danych firmy przez człowieka, także konta i NIP. Działa we wszystkich rozmowach Kamila."""
     try:
-        pamiec_firma.ustaw_wszedzie(z.zmiany, autor=AUTOR)
+        pamiec_firma.ustaw_wszedzie(z.zmiany, autor=AUTOR, wlasne=True)
     except BladPamieci as e:
         raise _blad(e) from None
     return _stan_firmy()

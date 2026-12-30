@@ -53,6 +53,8 @@ from sqlalchemy.exc import SQLAlchemyError
 from openkamil import dlugie, drugi_komputer, klucz_serwera, polecenia, samo_tak, telefon_api, urzadzenia
 from openkamil.config import ustawienia
 from openkamil.czuwanie import Czuwanie, czekaj, przerwa_po
+from openkamil.odebrane_zdarzenia import UMIE as UMIE_POTWIERDZAC
+from openkamil.odebrane_zdarzenia import Odebrane
 from openkamil.przegladarka import goscie, na_zywo, zdalnie
 from openkamil.rozmowa import spoznienie
 from openkamil.telefon_na_zywo import UMIE as UMIE_NA_ZYWO
@@ -69,6 +71,8 @@ MAX_URZADZEN = 10
 MAX_WIDZIANYCH = 500  # identyfikatory ostatnich wiadomości z każdego urządzenia (ochrona przed powtórzeniem)
 WAZNOSC_MS = 3 * 24 * 3600 * 1000  # starszych wiadomości nie wykonujemy (przekaźnik trzyma kolejkę do 2 dni)
 MAX_TEKST = 8000
+# Pytania o stan i ruchy w oknie na żywo: po restarcie nic nie znaczą, więc potwierdzamy je bez zapisu na dysk.
+ULOTNE = ("ping", "slucham", "api_dalej", "modele", "szkice", "szkic", "pobierz", "push_klucz", *zdalnie.TYPY)
 WAZNOSC_DECYZJI_MS = 10 * 60 * 1000  # zatwierdzenie, odrzucenie i poprawka szkicu z telefonu
 # Przekaźnik przyjmuje wiadomość do 256 KB; szyfrogram w base64 jest o 1/3 większy od treści, więc treść do ok. 170 KB.
 MAX_TRESC = 170_000
@@ -325,6 +329,7 @@ class Telefony:
         self.komputery = None  # drugie komputery tej osoby (drugi_komputer/dom.py), gdy funkcja jest włączona
         self.urzadzenia = None  # łączenie urządzeń kodem i cyframi (urzadzenia/komputer.py), gdy funkcja jest włączona
         self._ws = None
+        self._odebrane = Odebrane(self.katalog, "telefon", self._potwierdz)
         self._polaczony = False
         self._watek: threading.Thread | None = None
         self._stop = threading.Event()
@@ -566,6 +571,7 @@ class Telefony:
         przerwa = 1.0
         while not self._stop.is_set():
             adres = f"{self.przekaznik}/{self._dane['pokoj']}?rola=komputer&token={self._dane['token']}"
+            adres += f"&umie={UMIE_POTWIERDZAC}"
             if not spoznienie.na_komputerze():
                 adres += "&serwer=1"
             try:
@@ -574,6 +580,9 @@ class Telefony:
                     log.info("telefon: połączono z przekaźnikiem")
                     # Ping co 15 s; po uśpieniu komputera albo zmianie sieci martwe połączenie zrywa i łączy od nowa.
                     with Czuwanie(ws, "telefon", **self._czuwanie) as czuwanie:
+                        with czuwanie.praca():
+                            for m in self._odebrane.do_wznowienia():
+                                self._przekaz(m)
                         for wiadomosc in ws:
                             with czuwanie.praca():
                                 if isinstance(wiadomosc, str) and wiadomosc != "pong":
@@ -587,6 +596,14 @@ class Telefony:
             przerwa = przerwa_po(przerwa)
             if not self._potrzebne_polaczenie():
                 return
+
+    def _potwierdz(self, wiadomosc: dict) -> None:
+        if (ws := self._ws) is None:
+            return
+        try:
+            ws.send(json.dumps(wiadomosc))
+        except Exception:  # noqa: BLE001  (połączenie padło: wiadomość przyjdzie jeszcze raz)
+            log.debug("telefon: nie wysłano potwierdzenia", exc_info=True)
 
     def _wyslij(self, urz: str, tresc: dict, *, tylko_teraz: bool = False) -> None:
         """`tylko_teraz`: przekaźnik nie odkłada tego dla uśpionego telefonu (miejsce w skrzynce jest dla wyników)."""
@@ -645,7 +662,28 @@ class Telefony:
             return
         if m.get("typ") != "wiadomosc" or not isinstance(m.get("dane"), str):
             return
-        urz = str(m.get("od", ""))
+        if self._odebrane.przyjmij(m, ulotne=self._ulotne(m)):
+            self._przekaz(m)
+
+    def _ulotne(self, m: dict) -> bool:
+        """Bez zapisu na dysk (podgląd pyta kilka razy na sekundę). Gość żyje tylko w pamięci, więc jego ruchy też."""
+        with self._lock:
+            wpis = self._dane["urzadzenia"].get(str(m.get("od", "")))
+        if wpis is None:
+            return self._goscie.daj(str(m.get("od", ""))) is not None
+        try:
+            t = odszyfruj(_z_b64(wpis["klucz"]), self._dane["pokoj"], str(m["od"]), "t2k", m["dane"])
+        except (InvalidTag, ValueError, KeyError):
+            return True  # zły klucz: nikt tego nie wykona
+        return t.get("typ") in ULOTNE or (t.get("typ") == "api" and t.get("metoda") == "GET")
+
+    def _przekaz(self, m: dict) -> None:
+        try:
+            self._od_urzadzenia(str(m.get("od", "")), m)
+        finally:
+            self._odebrane.koniec(m)
+
+    def _od_urzadzenia(self, urz: str, m: dict) -> None:
         with self._lock:
             wpis = self._dane["urzadzenia"].get(urz)
         if wpis is None and (g := self._goscie.daj(urz)) is not None:

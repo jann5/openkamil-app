@@ -169,3 +169,21 @@ def test_lista_dla_aplikacji_dziala_i_nie_niesie_klucza_w_polach_obserwowania(ze
     zaloz(praca(PROSBA))
     [r] = rutyny.lista()
     assert RutynaApi(**r).obserwuje is None and r["adres_sygnalu"]
+
+
+def test_sygnal_jest_potwierdzony_i_powtorka_po_restarcie_nie_uruchamia_drugi_raz(zegar, tmp_path):
+    klucz = klucz_z(zaloz(praca(PROSBA))[0])
+    dane = json.dumps({"klucz": klucz, "tresc": "zamówienie"})
+    wiadomosc = json.dumps({"typ": "wiadomosc", "od": "zaczep", "nr": "s1", "dane": dane})
+    wyslane = []
+
+    class Ws:
+        send = staticmethod(lambda x: wyslane.append(json.loads(x)))
+
+    wyniki = []
+    for _ in range(2):  # drugi obrót: aplikacja uruchomiona od nowa
+        z = zaczep.Zaczep(tmp_path, "wss://openkamil.com/przekaznik")
+        z._ws = Ws()
+        wyniki.append(z.odbierz(wiadomosc))
+    assert wyniki == [True, False] and wyslane == [{"typ": "odebrane", "nr": "s1"}] * 2
+    assert len(list(warunki._sygnaly({"klucz": klucz}).glob("*.txt"))) == 1

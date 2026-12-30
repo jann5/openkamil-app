@@ -38,6 +38,7 @@ PYTA = [
     ("Mój PESEL to 44051401359.", "dane"),
     ("Hasło do panelu: Kot!4821xz", "hasło, PIN lub klucz"),
 ]
+WZMIANKI = PYTA[:2]
 
 
 @pytest.fixture(autouse=True)
@@ -131,7 +132,10 @@ def test_dawna_zgoda_z_pusta_lista_dziala_wszedzie_tak_samo(rodzaj, komu, rutyna
 
     for tresc in ZWYKLE:
         assert o(tresc).sam, tresc
-    for tresc, czego in PYTA:
+    na_kanale_zespolu = rodzaj == zgody.SLACK_WPIS
+    for tresc, _ in WZMIANKI:  # o cenie czy umowie wolno tam pisać, zobowiązać się już nie
+        assert o(tresc).sam == na_kanale_zespolu, tresc
+    for tresc, czego in PYTA[len(WZMIANKI) if na_kanale_zespolu else 0 :]:
         w = o(tresc)
         assert not w.sam and czego in w.powod and "tego nie obejmuje" in w.powod, (tresc, w.powod)
     w = o(TERMIN, zrodla=frozenset({"poczta"}))
@@ -147,16 +151,16 @@ def test_wpis_na_slacku_z_terminem(zespol):  # noqa: F811
     n = narzedzia._po_nazwie("slack_napisz", p=p)
     wynik = narzedzia._uruchom(p, n, {"kanal": C, "tekst": TERMIN})
     assert "czeka na zgodę" not in wynik and "Slack nie jest teraz połączony" in wynik  # poszło bez karty
-    wynik = narzedzia._uruchom(p, n, {"kanal": C, "tekst": PYTA[0][0]})
+    wynik = narzedzia._uruchom(p, n, {"kanal": C, "tekst": PYTA[2][0]})
     assert p.szkice and "tego nie obejmuje: treść zawiera" in wynik, wynik
 
 
-def test_stale_zadanie_z_terminem_idzie_samo_a_oferta_z_poczty_czeka(zespol):  # noqa: F811
+def test_stale_zadanie_z_terminem_idzie_samo_a_obietnica_zaplaty_czeka(zespol):  # noqa: F811
     zadanie(slowa="codziennie o 9 wrzucaj tu, co jest w pliku z mojej skrzynki")
     zespol.gra(czytaj("poczta_szukaj", TERMIN))
     dzien(zespol)
     assert zespol.kanal.w_rozmowie(C) == [TERMIN] and zespol.karty == []
-    zespol.gra(czytaj("poczta_szukaj", PYTA[0][0]))
+    zespol.gra(czytaj("poczta_szukaj", PYTA[2][0]))
     dzien(zespol, 1)
     assert zespol.kanal.w_rozmowie(C) == [TERMIN] and len(zespol.karty) == 1
 

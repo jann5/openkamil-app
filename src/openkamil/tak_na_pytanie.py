@@ -5,6 +5,9 @@ wraca do niego jako dalszy ciąg. Kliknąć mogła tylko ona (`pytania.py`), wi�
 miejsce z pytania albo z samego zadania, i tylko dane osób, ofertę, umowę albo zobowiązanie, o których była mowa: PESEL po pytaniu o premie pokaże kartę.
 Gdy pytanie pokazało samą treść, inna treść też pokaże kartę.
 Usuwanie i płatności zawsze mają kartę.
+
+W każdym innym zleceniu „Tak” zatwierdza dokładnie to, co pytanie pokazało: tę treść, te załączniki i tych odbiorców, raz.
+Druga karta o to samo byłaby drugim pytaniem (`pokazana`).
 """
 
 from __future__ import annotations
@@ -85,9 +88,26 @@ def zgoda(p: Praca, d: zgody.Dzialanie | None) -> str | None:
             | {zgody.INNY_JEZYK}
             | set(dane_osob.klasy_zgody([r for r, tak in mowa.items() if tak]))
         )
-        if False in mowa.values() or zgody.czego_nie_obejmuje(klasy, zgodzone):
+        if False in mowa.values() or zgody.brakuje(d, klasy, zgodzone):
             continue
         return (napisane or odpowiedz)[:300]
+    return None
+
+
+def pokazana(p: Praca, d: zgody.Dzialanie | None) -> tuple[str, str] | None:
+    """(odpowiedź, pytanie), gdy osoba zgodziła się na dokładnie tę rzecz: pytanie pokazało całą treść, załączniki i
+    odbiorców. Porównuje program. Inna treść, odbiorca albo załącznik to już inna rzecz."""
+    if d is None or zgody.tylko_klikniecie(d) or samo_tak._znak(d) in p.tak_zuzyte:
+        return None
+    from openkamil import uwaga
+
+    for tekst in (*(str(z) for z in reversed(p.karty)), p.zadanie or ""):
+        for pytanie, odpowiedz, napisane in pytania.z_karty(uwaga.zadanie_z(tekst)):
+            slowa = napisane or odpowiedz
+            if not _zgodna(pytanie, odpowiedz, napisane) or not samo_tak._ta_rzecz(pytanie, slowa, d):
+                continue
+            if samo_tak.bez_zastrzezen(slowa, pytanie, d, wybrana=not napisane):
+                return slowa[:300], pytanie
     return None
 
 
@@ -96,4 +116,4 @@ def _zlecenie(p: Praca) -> str:
     return pytania.zadanie_z(p.zadanie)
 
 
-__all__ = ["zgoda"]
+__all__ = ["pokazana", "zgoda"]

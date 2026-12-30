@@ -6,6 +6,24 @@ Historia wydań aplikacji OpenKamil, prostym językiem. Najnowsze wydanie jest n
 - **Wersja testowa** trafia najpierw do testów (przycisk „Aktualizuj” w aplikacji testowej). **Wersja publiczna** trafia do wszystkich.
 - Te same nowości aplikacja pokazuje po aktualizacji w oknie „Co nowego” (plik `desktop/nowosci.json`).
 
+## 30 grudnia 2026 · wydanie 1798639777 · Mac, wersja publiczna
+
+**Nowe**
+- Tego samego Kamila otworzysz też na telefonie, w przeglądarce i na innym komputerze: zaloguj się tym samym mailem albo zeskanuj kod QR. Kamil dalej pracuje na jednym komputerze.
+
+**Ulepszone**
+- Gdy w Slacku dopiszesz coś w trakcie pracy, Kamil czyta to od razu i odpowiada własnymi słowami.
+- Na pliki, programy i strony potrzebne do stałego zadania zgadzasz się raz, przy jego zakładaniu.
+
+**Naprawione**
+- Kamil pyta o zgodę, zanim usunie Twój plik, także gdy wcześniej zmienił jego nazwę.
+- Gdy cofniesz programowi zgodę na połączenie ze stroną, od razu traci on do niej dostęp.
+
+## 30 grudnia 2026 · wydanie 1798612297 · Windows, wersja publiczna
+
+**Nowe**
+- OpenKamil działa też na Windowsie: z rozmowami, plikami, przeglądarką i zaplanowanymi zadaniami.
+
 ## 29 grudnia 2026 · wydanie 1798553760 · Mac, wersja publiczna
 
 **Nowe**

@@ -47,7 +47,8 @@ function znak(): string {
 async function zapytaj<T>(metoda: 'GET' | 'POST', sciezka: string, cialo?: unknown): Promise<T> {
   if (wOknie())
     return apiAi.okno.konto<T>(metoda, sciezka, cialo).catch((e: unknown) => {
-      if (e instanceof BladApi && e.krok === 'wylogowano') kontoOkna = null;
+      // Koniec sesji: wylogowanie albo konto, którego już nie ma. Program też już o tym wie.
+      if (e instanceof BladApi && (e.krok === 'wylogowano' || e.krok === 'zaloguj')) kontoOkna = null;
       throw e;
     });
   const sesja = kontoTutaj()?.sesja;

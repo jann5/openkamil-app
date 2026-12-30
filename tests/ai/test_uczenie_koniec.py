@@ -183,6 +183,15 @@ def test_wiadomosc_pokazuje_slad_pracy_i_przycina():
     assert t.startswith("Wcześniej w rozmowie") and len(t) < 7000
 
 
+def test_sedzia_widzi_co_kamil_odpisal_w_trakcie():
+    t = k.wiadomosc(
+        "Zrób raport", "Raport gotowy.", uzyte=(), narzedzia=(), szkice=0, pliki=(), w_trakcie=["8 stycznia to piątek."]
+    )
+    assert "- 8 stycznia to piątek." in t and "załatwione" in t
+    assert t.index("załatwione") < t.index("Odpowiedź Kamila:")
+    assert "załatwione" not in k.wiadomosc("Zrób raport", "Raport.", uzyte=(), narzedzia=(), szkice=0, pliki=())
+
+
 def test_dluga_odpowiedz_pokazuje_poczatek_i_koniec_z_przerwa():
     maile = "\n\n".join(f"{i}. Mail do klienta {i:02d} " + "treść " * 80 for i in range(1, 31))
     t = k.wiadomosc("Napisz 30 maili", maile, uzyte=(), narzedzia=(), szkice=0, pliki=())

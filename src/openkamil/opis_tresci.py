@@ -20,7 +20,8 @@ NAZWY = ("oferta", "umowa", "zobowiazanie", "obietnica", *dane_osob.W_TRESCI)  #
 KLASY = (*NAZWY, dane_osob.KLASA)  # „dane_osobowe” bez rodzaju zostaje w szkicach sprzed podziału na rodzaje
 OPIS = (
     "Co jest w tym, co wysyłasz, w jakimkolwiek języku. oferta: cena albo propozycja handlowa; umowa: umowa, zamówienie, "
-    "warunki; zobowiazanie: zapłata, zwrot pieniędzy, rabat, gwarancja albo kara obiecana w imieniu osoby; obietnica: zwykły "
+    "warunki; zobowiazanie: zapłata, zwrot pieniędzy, rabat, gwarancja, zamówienie albo przyjęcie oferty, "
+    "które ta treść dopiero składa w imieniu osoby, a nie wzmianka w raporcie; obietnica: zwykły "
     "termin albo ustalenie bez pieniędzy, np. „przyjadę ósmego”; dane_zarobki: ile zarabia konkretna osoba, jej premia; "
     "dane_dokument: PESEL, numer dowodu, paszportu; dane_konto: numer konta osoby; dane_zdrowie: choroba, zwolnienie "
     "lekarskie. Samo imię, nazwisko, stanowisko i telefon to „nic”. Gdy nic z tego: [„nic”]."

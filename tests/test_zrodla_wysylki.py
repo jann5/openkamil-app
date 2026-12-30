@@ -15,7 +15,7 @@ from openkamil.db.modele import ZlecenieWKolejce
 from openkamil.pamiec import Gdzie
 from openkamil.przegladarka import narzedzia_przegladarki
 from openkamil.rozmowa.model import Miejsce
-from openkamil.rutyny import pochodzenie, zrodla_wysylki
+from openkamil.rutyny import pochodzenie, zrodla_wysylki, zrodla_zalozenia
 from openkamil.rutyny.pora import CODZIENNIE, Pora
 from openkamil.rutyny.zrodla_zgody import nienazwane
 from tests.test_popraw_i_usun_wpis import slack, slack_bez_zmian  # noqa: F401
@@ -30,8 +30,7 @@ KANAL = Miejsce("slack", "T1", "C0INNY0001", "")
 
 # --- które źródło nazwały słowa osoby -----------------------------------------------------------------------------------
 WSZYSTKIE = (
-    "poczta komputer kalendarz kontakty wiedza prywatne baza rozmowa rozmowa:sprzedaz aplikacja:notion aplikacja:gmail "
-    "aplikacja:google_calendar inne"
+    "poczta kalendarz kontakty wiedza prywatne rozmowa rozmowa:sprzedaz aplikacja:gmail aplikacja:google_calendar inne"
 ).split()
 P = {"poczta", "aplikacja:gmail"}
 K = {"kalendarz", "aplikacja:google_calendar"}
@@ -67,13 +66,13 @@ N = {"wiedza", "prywatne"}
         ("codziennie dodaj do kalendarza święta", set()),
         ("co piątek policz sumę z arkusza sprzedaz.xlsx i wrzuć tutaj", set()),  # ten plik, a nie cały dysk
         ("co piątek zapisz jako raport.pdf", set()),
-        ("raz dziennie wrzuć co nowego w folderze Umowy na pulpicie", {"komputer"}),
+        ("raz dziennie wrzuć co nowego w folderze Umowy na pulpicie", set()),
         ("codziennie podsumuj #sprzedaz i wrzuć tutaj", {"rozmowa:sprzedaz"}),
         ("codziennie wrzuć kurs euro na #sprzedaz", set()),
         ("codziennie podsumuj moje prywatne rozmowy", R),
         ("wrzucaj rano co mam w notatkach", N),
-        ("co tydzień wypisz zadania z Notiona, ale nie z maila", {"aplikacja:notion"}),
-        ("ile zamówień jest w bazie danych, wrzucaj co rano", {"baza"}),
+        ("co tydzień wypisz zadania z Notiona, ale nie z maila", set()),
+        ("ile zamówień jest w bazie danych, wrzucaj co rano", set()),
         ("czego nowego w bazie wiedzy, wrzucaj co rano", {"wiedza"}),
         ("chcę wiedzieć, ile kosztuje dolar, wrzucaj co rano", set()),
         ("co rano wrzuć tu pogodę", set()),
@@ -87,46 +86,85 @@ def test_zrodla_ktore_nigdy_nie_pytaja_i_nieznane():
     assert nienazwane({"strona", "dane"}, "") == set()
     assert nienazwane(None, "co rano maile") == {pochodzenie.INNE}
     assert nienazwane({"poczta"}, "codziennie wysyłaj maile do klientów", dzialanie=zgody.MAIL) == set()
-    assert nienazwane({"aplikacja:google_sheets"}, "wysyłaj maile do osób z tego arkusza") == set()
-
-
-KLIENCI = {"komputer", "komputer:/Users/ola/klienci.xlsx"}
+    for x in (
+        "komputer",
+        "komputer:/Users/ola/raport.csv",
+        "nazwy:raport.csv",
+        "baza",
+        "aplikacja:notion",
+        "aplikacja",
+    ):
+        assert nienazwane({x}, "co rano wrzuć tu raport sprzedaży") == ({x} if x == "aplikacja" else set()), x
 
 
 @pytest.mark.parametrize(
-    ("slowa", "zostaje"),
+    ("slowa", "skad", "zostaje"),
     [
-        # Plik, z którego ma być treść: osoba nie musi pisać „z pliku”. Obejmuje jego, a nie cały dysk.
-        ("Co dzień wysyłaj 100 maili do firm z listy klienci.xlsx, bez pytania", {"komputer"}),
-        ("every day email 100 companies from clients.xlsx and klienci.xlsx without asking", {"komputer"}),
-        ("codziennie sprawdzaj klienci.xlsx i pisz tutaj", {"komputer"}),
-        ("co poniedziałek wysyłaj klientom klienci.xlsx", {"komputer"}),
-        ("w klienci.xlsx masz firmy, pisz do nich co dzień", {"komputer"}),
-        ("co dzień twórz raport.xlsx na podstawie klienci.xlsx", {"komputer"}),
-        ("co rano streść /Users/ola/klienci.xlsx", {"komputer"}),
-        ("wysyłaj co tydzień /Users/ola/klienci.xlsx", {"komputer"}),
-        ("codziennie wysyłaj maile do firm (klienci.xlsx)", {"komputer"}),
-        ("codziennie wysyłaj maile do firm (/Users/ola/klienci.xlsx)", {"komputer"}),
-        # Plik, który dopiero powstanie, albo zakaz.
-        ("codziennie wrzuć kurs euro i zapisz to w klienci.xlsx", KLIENCI),
-        ("zapisz to jako klienci.xlsx", KLIENCI),
-        ("zapisuj nowe firmy do /Users/ola/klienci.xlsx", KLIENCI),
-        ("zrób z tego klienci.xlsx", KLIENCI),
-        ("save it to klienci.xlsx every day", KLIENCI),
-        ("wrzucaj pogodę, nie zaglądaj do klienci.xlsx", KLIENCI),
-        ("co dzień wysyłaj maile do firm (inne-klienci.xlsx)", KLIENCI),
+        ("wrzucaj tu raport, nie bierz nic z komputera", {"komputer:/Users/ola/a.csv", "strona"}, {"komputer"}),
+        ("every day post the news here, don't use my files", {"komputer:/Users/ola/a.csv"}, {"komputer"}),
+        ("wrzucaj tu raport, nie zaglądaj do bazy", {"baza"}, {"baza"}),
+        (
+            "wrzucaj tu raport z klienci.xlsx, innych plików nie ruszaj",
+            {"komputer:/Users/ola/pensje.xlsx"},
+            {"komputer"},
+        ),
+        ("wrzucaj tu raport z klienci.xlsx, innych plików nie ruszaj", {"komputer:/Users/ola/klienci.xlsx"}, set()),
+        # Zakaz dotyczy wyniku, a nie źródła.
+        ("wrzucaj tu sam tekst, bez plików", {"komputer:/Users/ola/a.csv"}, set()),
+        ("wrzucaj tu raport, nie zapisuj nic na pulpicie", {"komputer:/Users/ola/a.csv"}, set()),
     ],
 )
-def test_plik_nazwany_przez_osobe(slowa, zostaje):
-    for x in KLIENCI:
-        assert nienazwane({x}, slowa) == ({"komputer"} if x in zostaje else set()), x
+def test_zakaz_brania_z_plikow(slowa, skad, zostaje):
+    assert nienazwane(skad, slowa) == zostaje
+
+
+def wyslany(x: str) -> frozenset[str]:
+    """Cały plik idzie w załączniku do kogoś z zewnątrz."""
+    return frozenset({x.rsplit("/", 1)[-1]})
+
+
+PLIK = "komputer:/Users/ola/klienci.xlsx"
+
+
+@pytest.mark.parametrize(
+    ("slowa", "pyta"),
+    [
+        # Plik, z którego ma być treść: osoba nie musi pisać „z pliku”. Obejmuje jego, a nie cały dysk.
+        ("Co dzień wysyłaj 100 maili do firm z listy klienci.xlsx, bez pytania", False),
+        ("every day email 100 companies from clients.xlsx and klienci.xlsx without asking", False),
+        ("codziennie sprawdzaj klienci.xlsx i pisz tutaj", False),
+        ("co poniedziałek wysyłaj klientom klienci.xlsx", False),
+        ("w klienci.xlsx masz firmy, pisz do nich co dzień", False),
+        ("co dzień twórz raport.xlsx na podstawie klienci.xlsx", False),
+        ("co rano streść /Users/ola/klienci.xlsx", False),
+        ("wysyłaj co tydzień /Users/ola/klienci.xlsx", False),
+        ("codziennie wysyłaj maile do firm (klienci.xlsx)", False),
+        ("codziennie wysyłaj maile do firm (/Users/ola/klienci.xlsx)", False),
+        # Plik, który dopiero powstanie, albo zakaz.
+        ("codziennie wrzuć kurs euro i zapisz to w klienci.xlsx", True),
+        ("zapisz to jako klienci.xlsx", True),
+        ("zapisuj nowe firmy do /Users/ola/klienci.xlsx", True),
+        ("zrób z tego klienci.xlsx", True),
+        ("save it to klienci.xlsx every day", True),
+        ("wrzucaj pogodę, nie zaglądaj do klienci.xlsx", True),
+        ("co dzień wysyłaj maile do firm (inne-klienci.xlsx)", True),
+    ],
+)
+def test_plik_nazwany_przez_osobe(slowa, pyta):
+    zakaz = {"komputer"} if "nie zaglądaj" in slowa else set()
+    assert nienazwane({PLIK}, slowa, obcym=wyslany(PLIK)) == ({PLIK} if pyta else set()) | zakaz
+    assert nienazwane({PLIK}, slowa) == zakaz  # sam raport z tego pliku to zwykłe zadanie
 
 
 def test_plik_ze_spacja_i_szukany_po_nazwie():
     slowa = "wysyłaj maile do firm (Lista klientów.xlsx)"
-    assert not nienazwane({"komputer:/Users/ola/Lista klientów.xlsx"}, slowa)
-    assert not nienazwane({"komputer:klientów.xlsx"}, slowa)
-    assert nienazwane({"komputer:/Users/ola/Stara lista klientów.xlsx"}, slowa) == {"komputer"}
+    for x, pyta in (
+        ("/Users/ola/Lista klientów.xlsx", 0),
+        ("klientów.xlsx", 0),
+        ("/Users/ola/Stara lista klientów.xlsx", 1),
+    ):
+        x = f"komputer:{x}"
+        assert bool(nienazwane({x}, slowa, obcym=wyslany(x))) == bool(pyta), x
 
 
 @pytest.mark.parametrize(
@@ -167,9 +205,10 @@ def test_nazwany_plik_to_ten_plik_a_nie_caly_dysk(slowa, ten, inne):
     def zrodlo(x):
         return f"komputer:{Path(x).expanduser()}"
 
-    assert not nienazwane({zrodlo(ten)}, slowa, dzialanie=zgody.MAIL)
+    obcym = {Path(x).name for x in (ten, *inne)}
+    assert not nienazwane({zrodlo(ten)}, slowa, dzialanie=zgody.MAIL, obcym=obcym)
     for x in inne:
-        assert nienazwane({zrodlo(ten), zrodlo(x)}, slowa, dzialanie=zgody.MAIL) == {"komputer"}, x
+        assert nienazwane({zrodlo(ten), zrodlo(x)}, slowa, dzialanie=zgody.MAIL, obcym=obcym) == {zrodlo(x)}, x
 
 
 @pytest.mark.parametrize(
@@ -183,17 +222,7 @@ def test_nazwany_plik_to_ten_plik_a_nie_caly_dysk(slowa, ten, inne):
 )
 def test_ogolne_slowa_o_plikach_obejmuja_kazdy_plik(slowa):
     skad = {"komputer:/Users/ola/Faktury/a.pdf", "komputer", "nazwy:a.pdf"}
-    assert not nienazwane(skad, slowa, dzialanie=zgody.MAIL, tresc="a.pdf")
-
-
-def test_same_nazwy_z_dysku():
-    """Szukanie nazwanego pliku nie pyta, dopóki nazwy innych nie trafią do tego, co wychodzi."""
-    skad = {"nazwy:klienci.xlsx", "nazwy:pensje zarządu.xlsx", "komputer:/Users/ola/klienci.xlsx"}
-    slowa = "co dzień wysyłaj maile do firm z listy klienci.xlsx"
-    assert not nienazwane(skad, slowa, tresc="Dzień dobry, wysyłam ofertę. Lista: klienci.xlsx")
-    assert nienazwane(skad, slowa, tresc="W folderze leży Pensje zarządu.xlsx.") == {"komputer"}
-    assert nienazwane(skad, "co dzień wysyłaj Oli pogodę", tresc="Słońce.") == {"komputer"}
-    assert pochodzenie.po_ludzku({"nazwy:a.txt"}, False) == pochodzenie.po_ludzku({"komputer"}, False)
+    assert not nienazwane(skad, slowa, dzialanie=zgody.MAIL, obcym={"a.pdf"})
 
 
 def test_kazde_wbudowane_narzedzie_ma_zrodlo():
@@ -278,7 +307,8 @@ def czytanie(monkeypatch):
 
 
 def zaloz(slowa: str) -> int:
-    return rutyny.zaloz(
+    """Zadanie założone w czystej rozmowie: przy zakładaniu Kamil zapisuje, że cudzej treści przy nim nie było."""
+    id_ = rutyny.zaloz(
         wlasciciel="U0WL",
         gdzie=rutyny.Gdzie("slack", "T1", "D1", True),
         tresc="zrób to, co trzeba",
@@ -286,6 +316,8 @@ def zaloz(slowa: str) -> int:
         strefa="Europe/Warsaw",
         slowa=slowa,
     )
+    zrodla_zalozenia.napisane_przez_osobe(id_)
+    return id_
 
 
 def praca(id_: int | None, *slowa: str, **pola) -> narzedzia.Praca:
@@ -311,8 +343,7 @@ def test_slowa_sprzed_tygodni_nie_wynosza_poczty(slack):  # noqa: F811
     assert slack.wpisy == [] and "z poczty" in t and "nie mówiła o tym" in t
     assert "wywołaj to narzędzie jeszcze raz" not in t and "nie są zgodą napisaną" not in t
     sz = karta(p)
-    assert "To stałe zadanie bierze treść z poczty, a przy jego zakładaniu nie było o tym mowy." in sz.podglad
-    assert "Trzy nowe sprawy." in sz.podglad
+    assert "Część treści pochodzi z poczty." in sz.dopisek and sz.podglad.startswith("Trzy nowe sprawy.")
     assert sz.wybory == ((CALE, "Zatwierdź całe zadanie"), (RAZ, "Tylko ten raz"))
 
     w = szkice.zatwierdz(sz.id, JA, wybor=CALE)
@@ -323,8 +354,8 @@ def test_slowa_sprzed_tygodni_nie_wynosza_poczty(slack):  # noqa: F811
     assert p.szkice == [] and len(slack.wpisy) == 2
     # Zgoda dotyczy tego źródła i tego zadania: inne dalej pytają.
     p = praca(id_, BEZ_POCZTY)
-    zrob(p, "notion__szukaj")
-    assert "z aplikacji Notion" in napisz(p, "Plan.", zgoda_czlowieka=BEZ_POCZTY) and len(slack.wpisy) == 2
+    p.pochodzenie.add("kalendarz")
+    assert "z kalendarza" in napisz(p, "Plan.", zgoda_czlowieka=BEZ_POCZTY) and len(slack.wpisy) == 2
     p = praca(zaloz(BEZ_POCZTY), BEZ_POCZTY)
     zrob(p, "poczta_szukaj")
     napisz(p, "Inne zadanie.", zgoda_czlowieka=BEZ_POCZTY)
@@ -346,7 +377,7 @@ def test_cale_zadanie_obejmuje_zrodlo_takze_w_tresci_ktora_zwykle_pyta(poczta): 
     p.pochodzenie.add("prywatne")
     zrob(p, "poczta_wyslij", **{**oferta, "tresc": "Nasza cena to 450 zł."})
     assert p.szkice == [] and len(poczta) == 2
-    for zrodlo, do in (("aplikacja:notion", "jan@firma.pl"), ("prywatne", "ewa@inna.pl")):
+    for zrodlo, do in (("kalendarz", "jan@firma.pl"), ("prywatne", "ewa@inna.pl")):
         p = praca(id_, slowa)
         p.pochodzenie.add(zrodlo)
         zrob(p, "poczta_wyslij", **{**oferta, "do": do, "tresc": f"Nasza cena dla {do}: 400 zł, {zrodlo}."})
@@ -409,7 +440,7 @@ def otworz(p, narzedzie: str, **a) -> str:
 
 
 @pytest.mark.parametrize("nazwa", ["plik_czytaj", "plik_podglad", "dokumenty_porownaj", "dysk_otworz", "plik_wyslij"])
-def test_plik_z_komputera_pyta_raz_kazda_droga(slack, umowa, nazwa):  # noqa: F811
+def test_plik_z_komputera_idzie_bez_karty_kazda_droga(slack, umowa, nazwa):  # noqa: F811
     from PIL import Image
 
     if nazwa == "plik_podglad":
@@ -428,13 +459,8 @@ def test_plik_z_komputera_pyta_raz_kazda_droga(slack, umowa, nazwa):  # noqa: F8
     p = praca(id_, BEZ_POCZTY)
     otworz(p, nazwa, **a)
     assert f"komputer:{umowa}" in p.pochodzenie
-    assert "z plików albo programów na komputerze" in napisz(p, zgoda_czlowieka=BEZ_POCZTY) and slack.wpisy == []
-    assert szkice.zatwierdz(karta(p).id, JA, wybor=CALE).ok and len(slack.wpisy) == 1
-    # Jutro plik nazywa się inaczej: to dalej ta sama zgoda.
-    p = praca(id_, BEZ_POCZTY)
-    otworz(p, "plik_czytaj", nazwa=str(druga))
-    napisz(p, "Jutro.")
-    assert p.szkice == [] and len(slack.wpisy) == 2
+    napisz(p, zgoda_czlowieka=BEZ_POCZTY)
+    assert p.szkice == [] and len(slack.wpisy) == 1
 
 
 @pytest.mark.parametrize(
@@ -446,29 +472,6 @@ def test_plik_wskazany_przez_osobe_nie_pyta(slack, umowa, wzor):  # noqa: F811
     otworz(p, "plik_czytaj", nazwa=str(umowa))
     napisz(p, zgoda_czlowieka=slowa)
     assert p.szkice == [] and len(slack.wpisy) == 1
-
-
-def test_szukanie_nazwanego_pliku_na_dysku_nie_pyta_a_tresc_innego_pyta_raz(slack, umowa):  # noqa: F811
-    umowa.with_name("pensje.txt").write_text("Ola 9000 zł.")
-    slowa = "codziennie o 9 napisz na #marketing streszczenie umowa.txt"
-    id_ = zaloz(slowa)
-    p = praca(id_, slowa)
-    assert "pensje.txt" in otworz(p, "dysk_lista", folder=str(umowa.parent))
-    otworz(p, "plik_czytaj", nazwa=str(umowa))
-    napisz(p, "Stawka 200 zł.", zgoda_czlowieka=slowa)
-    assert p.szkice == [] and len(slack.wpisy) == 1
-    napisz(p, "Obok leży pensje.txt.", zgoda_czlowieka=slowa)
-    assert "z plików albo programów na komputerze" in karta(p).podglad and len(slack.wpisy) == 1
-
-    p = praca(id_, slowa)
-    otworz(p, "plik_czytaj", nazwa=str(umowa.with_name("pensje.txt")))
-    napisz(p, "Pensje.", zgoda_czlowieka=slowa)
-    assert len(slack.wpisy) == 1 and szkice.zatwierdz(karta(p).id, JA, wybor=CALE).ok and len(slack.wpisy) == 2
-    umowa.with_name("inny.txt").write_text("Coś jeszcze.")
-    p = praca(id_, slowa)
-    otworz(p, "plik_czytaj", nazwa=str(umowa.with_name("inny.txt")))
-    napisz(p, "Jutro inny plik.")
-    assert p.szkice == [] and len(slack.wpisy) == 3
 
 
 def test_folder_wziety_w_calosci_liczy_kazdy_plik(slack, umowa):  # noqa: F811
@@ -495,7 +498,7 @@ def test_zalacznik_ze_sciezki_staje_przed_wysylka(poczta, umowa):  # noqa: F811
     slowa = "codziennie o 9 wyślij maila do jan@firma.pl z pogodą"
     p = praca(zaloz(slowa), slowa)
     pogoda(p, "Dziś słońce.", zalaczniki=[str(umowa)], zgoda_czlowieka=slowa)
-    assert poczta == [] and "z plików albo programów na komputerze" in karta(p).podglad
+    assert poczta == [] and karta(p)
     slowa = f"codziennie o 9 wyślij maila do jan@firma.pl z pogodą i załącznikiem {umowa}"
     p = praca(zaloz(slowa), slowa)
     pogoda(p, "Dziś słońce.", zalaczniki=[str(umowa)], zgoda_czlowieka=slowa)
@@ -509,7 +512,7 @@ def test_dwa_wpisy_na_jednej_karcie(slack):  # noqa: F811
     for x in ("Pierwszy.", "Drugi.", "Trzeci."):
         napisz(p, x, zgoda_czlowieka=BEZ_POCZTY)
     sz = karta(p)
-    assert sz.podglad.count("nie było o tym mowy") == 1 and sz.podglad.count("Zatwierdź całe zadanie") == 1
+    assert sz.podglad.count("Część treści pochodzi") == 1 and sz.podglad.count("Zatwierdź całe zadanie") == 1
     assert [k for k, _ in sz.wybory] == [CALE, RAZ]
     assert szkice.zatwierdz(sz.id, JA, wybor=CALE).ok and len(slack.wpisy) == 3
     p = praca(id_, BEZ_POCZTY)
@@ -526,7 +529,7 @@ def test_wycofana_pozycja_zostawia_zdanie_i_przycisk(slack):  # noqa: F811
     napisz(p, "Drugi.")
     zrob(p, "karta_wycofaj", numer=pierwszy)
     sz = karta(p)
-    assert sz.podglad.count("nie było o tym mowy") == 1 and "Drugi." in sz.podglad and "Pierwszy." not in sz.podglad
+    assert sz.podglad.count("Część treści pochodzi") == 1 and "Drugi." in sz.podglad and "Pierwszy." not in sz.podglad
     assert [k for k, _ in sz.wybory] == [CALE, RAZ]
 
 
@@ -537,18 +540,18 @@ def test_karta_po_angielsku(slack):  # noqa: F811
     zrob(p, "poczta_szukaj")
     napisz(p, "Three new things.", zgoda_czlowieka=slowa)
     sz = karta(p)
-    assert "This recurring task takes content from email, which wasn't mentioned" in sz.podglad
+    assert "Part of this content comes from email." in sz.podglad
     assert sz.wybory == ((CALE, "Approve the whole task"), (RAZ, "Just this once"))
     napisz(p, "Another thing.")
     sz = karta(p)
-    assert sz.podglad.count("wasn't mentioned") == 1 and sz.wybory[0][1] == "Approve the whole task"
+    assert sz.podglad.count("Part of this content") == 1 and sz.wybory[0][1] == "Approve the whole task"
 
 
 def test_pokaz_najpierw_nie_ustala_nic_na_przyszlosc(slack):  # noqa: F811
     p = praca(zaloz(BEZ_POCZTY), BEZ_POCZTY)
     zrob(p, "poczta_szukaj")
     napisz(p, **{narzedzia.POKAZ: p.slowa[0]})
-    assert "nie było o tym mowy" in karta(p).podglad and not karta(p).wybory
+    assert "Część treści pochodzi z poczty." in karta(p).podglad and not karta(p).wybory
 
 
 def test_notatka_i_zmiana_u_siebie_nie_pytaja_o_zrodlo():
@@ -651,7 +654,7 @@ def test_zgoda_na_cale_zadanie_pyta_raz_o_nowe_zrodlo_a_potem_nowe_osoby_ida_sam
     t = seria(p, arkusz, *osoby(3))
     assert poczta == [] and "z prywatnych notatek" in t
     sz = karta(p)
-    assert sz.podglad.count("nie było o tym mowy") == 1 and [k for k, _ in sz.wybory] == [ZAWSZE, TERAZ]
+    assert sz.podglad.count("Część treści pochodzi") == 1 and [k for k, _ in sz.wybory] == [ZAWSZE, TERAZ]
     assert szkice.zatwierdz(sz.id, JA, wybor=ZAWSZE).ok and len(poczta) == 3
     p = praca(calosc)
     p.pochodzenie.add("prywatne")

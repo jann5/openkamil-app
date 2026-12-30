@@ -119,11 +119,12 @@ def _rusz_prace(u: Ustawienia) -> None:
         if (moj_laptop := komputery.laptop()) is not None:
             moj_laptop.start()
         # Slack dodany przyciskiem „Dodaj do Slacka”: wiadomości przychodzą z centrali przez przekaźnik.
-        centrala().start()
-        # Teams dodane przyciskiem „Dodaj do Teams”: na tym samym połączeniu z pokojem co Slack.
+        # Teams dodane przyciskiem „Dodaj do Teams”: na tym samym połączeniu z pokojem, więc dołącza, zanim ono ruszy.
         from openkamil.kanaly.teams_centrala import teams_centrala
 
-        teams_centrala().start()
+        teams = teams_centrala()
+        centrala().start()
+        teams.start()
         # Telegram podłączony w aplikacji (token bota z @BotFather): Kamil sam pyta Telegram o nowe wiadomości.
         from openkamil.kanaly.telegram_lokalny import menedzer as telegram
 

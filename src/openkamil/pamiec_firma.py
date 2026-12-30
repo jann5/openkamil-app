@@ -27,7 +27,7 @@ from pathlib import Path
 from sqlalchemy import delete, false, select, true
 from sqlalchemy.exc import DBAPIError
 
-from openkamil import pamiec_tekst, rodzaje_plikow
+from openkamil import pamiec_tekst, pamiec_wlasne, rodzaje_plikow
 from openkamil import pliki as pl
 from openkamil.db import sesja
 from openkamil.db.modele import ImportCennika, PozycjaCennika, WersjaProfilu, WpisProfilu
@@ -92,8 +92,13 @@ def _moj(g: Gdzie) -> str:
 # --- profil -----------------------------------------------------------------------------------------------------------
 def profil(g: Gdzie) -> dict[str, str]:
     """Dane firmy widoczne w tym zleceniu: zespół nadpisuje instalację ("*"); w aplikacji braki z innych zespołów."""
+    return {w.klucz: w.wartosc for w in wpisy(g)}
+
+
+def wpisy(g: Gdzie) -> list[WpisProfilu]:
+    """To samo co `profil`, z tym, skąd jest każda wartość."""
     if g.zewnetrzna:
-        return {}
+        return []
     with sesja() as s:
         q = select(WpisProfilu)
         if g.zespol is not None:
@@ -103,10 +108,8 @@ def profil(g: Gdzie) -> dict[str, str]:
     def waga(w: WpisProfilu) -> tuple[int, datetime]:
         return (2 if w.zespol == _moj(g) else 1 if w.zespol == WSPOLNE else 0, _utc(w.zmieniono))
 
-    wynik: dict[str, str] = {}
-    for w in sorted(wiersze, key=waga):
-        wynik[w.klucz] = w.wartosc
-    return {k: wynik[k] for k in KLUCZE if k in wynik}
+    wynik = {w.klucz: w for w in sorted(wiersze, key=waga)}
+    return [wynik[k] for k in KLUCZE if k in wynik]
 
 
 def z_tekstu(tekst: str) -> tuple[dict[str, str], list[str]]:
@@ -187,10 +190,17 @@ def _zapisz_wpis(s, zespol: str, klucz: str, wartosc: str | None, autor: str | N
 
 
 def ustaw(
-    g: Gdzie, zmiany: dict[str, str | None], *, autor: str | None = None, zrodlo: str = "", z_czatu: bool = False
+    g: Gdzie,
+    zmiany: dict[str, str | None],
+    *,
+    autor: str | None = None,
+    zrodlo: str = "",
+    z_czatu: bool = False,
+    wlasne: bool = False,
 ) -> list[str]:
     """Zapisz dane firmy w profilu tego zespołu (w aplikacji: całej instalacji). Pusta wartość usuwa daną.
-    `z_czatu`: zmiana z rozmowy z Kamilem; wtedy zapisanego konta i NIP nie zmienia. Zwraca opis zmian i uwagi."""
+    `z_czatu`: zmiana z rozmowy z Kamilem; wtedy zapisanego konta i NIP nie zmienia. `wlasne`: to na pewno słowa tej
+    osoby (pamiec_wlasne.py). Zwraca opis zmian i uwagi."""
     if not zmiany:
         raise BladPamieci("podaj co najmniej jedną daną firmy: " + ", ".join(KLUCZE))
     zle = [k for k in zmiany if k not in ETYKIETY]
@@ -213,6 +223,8 @@ def ustaw(
     with sesja() as s:
         for k, nowa in czyste.items():
             stara_moja = w.wartosc if (w := s.get(WpisProfilu, (moj, k))) else None
+            if wlasne and nowa:
+                pamiec_wlasne.zapisz_firme(s, moj, k, g if z_czatu else None, nowa)
             if nowa == stara_moja:
                 opisy.append(f"{ETYKIETY[k]}: bez zmian")
                 continue
@@ -269,13 +281,13 @@ def _ostatnia_wersja(s, zespol: str, klucz: str) -> WersjaProfilu | None:  # noq
     ).first()
 
 
-def ustaw_wszedzie(zmiany: dict[str, str | None], *, autor: str | None = None) -> list[str]:
+def ustaw_wszedzie(zmiany: dict[str, str | None], *, autor: str | None = None, wlasne: bool = False) -> list[str]:
     """Zmiana z ekranu Firma (człowiek, także konto i NIP): wartość całej instalacji, a inne wartości tej danej
     w zespołach znikają, żeby Kamil wszędzie używał tej samej. Wszystko w wersjach: `cofnij_wszedzie` przywraca."""
     g = Gdzie(zespol=None)
     with sesja() as s:
         przed = {k: (w.id if (w := _ostatnia_wersja(s, WSPOLNE, k)) else 0) for k in zmiany}
-    opisy = ustaw(g, zmiany, autor=autor, zrodlo=_APLIKACJA, z_czatu=False)
+    opisy = ustaw(g, zmiany, autor=autor, zrodlo=_APLIKACJA, z_czatu=False, wlasne=wlasne)
     with sesja() as s:
         for k in zmiany:
             inne = s.scalars(select(WpisProfilu).where(WpisProfilu.klucz == k, WpisProfilu.zespol != WSPOLNE)).all()
@@ -632,6 +644,11 @@ def _jedna_linia(t: str, limit: int) -> str:
     return t if len(t) <= limit else t[: limit - 1].rstrip() + "…"
 
 
+def poczatek(wartosc: str) -> str:
+    """Początek wartości tak, jak stoi w kontekście zlecenia."""
+    return _jedna_linia(wartosc, 400)[:60]
+
+
 def dane_firmy(p: dict[str, str]) -> str:
     """Nagłówek firmy w liniach (np. sprzedawca w ofercie): nazwa, adres, NIP, konto, kontakt."""
     linie = [p[k] for k in ("nazwa", "adres") if p.get(k)]
@@ -789,7 +806,8 @@ def _firma_zmien(p, a: dict) -> str:  # noqa: ANN001
             "podane wprost: przepisz jego słowa albo zapytaj go o nie. Nic nie zmieniłem."
         )
     zrodlo = _skad(p) + (f", plik {plik}" if plik else "")
-    opisy = ustaw(p.gdzie, dane, autor=p.gdzie.autor or p.kto, zrodlo=zrodlo, z_czatu=True)
+    wlasne = pamiec_wlasne.z_pracy(p)
+    opisy = ustaw(p.gdzie, dane, autor=p.gdzie.autor or p.kto, zrodlo=zrodlo, z_czatu=True, wlasne=wlasne)
     wynik = "Profil firmy: " + "; ".join(opisy) + ". Każdą zmianę cofa firma_cofnij."
     if reszta:
         wynik += " Linie bez znanej etykiety (jeśli są trwałe, zapisz je przez pamiec_zapisz): " + " | ".join(

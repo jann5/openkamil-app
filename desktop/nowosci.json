@@ -1,5 +1,33 @@
 [
   {
+    "id": "2026-12-30-mniej-pytan",
+    "data": "2026-12-30",
+    "nowe": [
+      "Tego samego Kamila otworzysz też na telefonie, w przeglądarce i na innym komputerze: zaloguj się tym samym mailem albo zeskanuj kod QR. Kamil dalej pracuje na jednym komputerze."
+    ],
+    "ulepszone": [
+      "Gdy w Slacku dopiszesz coś w trakcie pracy, Kamil czyta to od razu i odpowiada własnymi słowami.",
+      "Na pliki, programy i strony potrzebne do stałego zadania zgadzasz się raz, przy jego zakładaniu."
+    ],
+    "naprawione": [
+      "Kamil pyta o zgodę, zanim usunie Twój plik, także gdy wcześniej zmienił jego nazwę.",
+      "Gdy cofniesz programowi zgodę na połączenie ze stroną, od razu traci on do niej dostęp."
+    ],
+    "en": {
+      "nowe": [
+        "You can open the same Kamil on your phone, in a browser and on another computer: sign in with the same email or scan a QR code. Kamil still works on one computer."
+      ],
+      "ulepszone": [
+        "When you add something in Slack while Kamil is working, he reads it right away and replies in his own words.",
+        "You approve the files, programs and websites a scheduled task needs once, when you set it up."
+      ],
+      "naprawione": [
+        "Kamil asks before deleting your file, even if he renamed it earlier.",
+        "When you withdraw a program’s permission to connect to a website, it loses access right away."
+      ]
+    }
+  },
+  {
     "id": "2026-12-30-windows",
     "data": "2026-12-30",
     "nowe": [

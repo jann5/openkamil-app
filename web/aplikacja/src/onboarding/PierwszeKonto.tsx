@@ -8,7 +8,7 @@ import { apiAi, type DostawcaZLogowaniem, type KontoAi, type KontoZKomputera } f
 import { AI_NAME } from './data';
 import { ModeleLokalne } from './ModeleLokalne';
 import { Logowanie, Spinner } from './PolaczKonto';
-import { KafelekAi, KafleAi, PLAN_AI } from './KafelkiAi';
+import { KafelekAi, KafleAi, PotrzebneKonto } from './KafelkiAi';
 import { przyciskiKont } from '../app/pierwszeKonto';
 import { useDostawcyAi } from './dostawcyAi';
 import { T } from '../i18n';
@@ -74,6 +74,8 @@ export function PierwszeKonto({ onOk }: { onOk: (k: KontoAi) => void }) {
         ))}
         <ModeleLokalne klasa="ok-ai-kafel" ikona={26} kafel onOk={onOk} />
       </KafleAi>
+      {/* Dopiero po sprawdzeniu komputera, żeby zdanie nie mignęło komuś, kto ma już konto. */}
+      {lokalne !== null && !wybrany?.lokalne && !logowanie && <PotrzebneKonto />}
       {wybrany && (
         <div className="ok-ai-panel" key={wybrany.dostawca}>
           {logowanie === wybrany.dostawca ? (
@@ -83,7 +85,7 @@ export function PierwszeKonto({ onOk }: { onOk: (k: KontoAi) => void }) {
             </>
           ) : (
             <>
-              <p>{wybrany.lokalne ? P.bezLogowania(wybrany.lokalne.tozsamosc) : PLAN_AI[wybrany.dostawca]}</p>
+              {wybrany.lokalne && <p>{P.bezLogowania(wybrany.lokalne.tozsamosc)}</p>}
               <button type="button" className="ok-small is-dark" onClick={() => void polacz(wybrany.dostawca)} disabled={laczy !== null}>
                 {laczy ? <Spinner /> : null} {P.polacz(AI_NAME[wybrany.dostawca])}
               </button>

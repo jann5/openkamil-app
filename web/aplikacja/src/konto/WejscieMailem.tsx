@@ -33,6 +33,10 @@ export type WOknie = {
   bez?: string;
   intro?: string;
   tutaj?: string;
+  /** Okno straciło dostęp do Kamila na innym komputerze: to zdanie mówi, co się stało, zamiast błędu logowania. */
+  bezDostepu?: string;
+  /** Okno pokazywało Kamila z innego komputera: każdy ekran ma drogę do rozmów, które zostały tutaj. */
+  zInnego?: boolean;
   /** Pierwszy start: bez innych komputerów na koncie nie ma o co pytać. */
   tylkoGdySa?: boolean;
   onTen: () => void;
@@ -156,10 +160,10 @@ export default function WejscieMailem({ okno }: { okno?: WOknie }) {
     if (nieMaOCoPytac) onTen?.();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [nieMaOCoPytac]);
-  if (!zalogowany) return <LogowanieKonta droga={droga} telefon={telefon} onGotowe={() => setZalogowany(true)} onWstecz={wyjscie} onPozniej={okno && !okno.onWstecz ? okno.onTen : undefined} />;
+  if (!zalogowany) return <LogowanieKonta droga={droga} telefon={telefon} onGotowe={() => setZalogowany(true)} intro={okno?.bezDostepu} onWstecz={wyjscie} onTutaj={okno?.zInnego ? okno.onTen : undefined} onPozniej={okno && !okno.onWstecz ? okno.onTen : undefined} />;
   if (!konto || nieMaOCoPytac || czekaNaOferte)
     return (
-      <Rama ekran="konto/wczytuje" tytul={T.kontoKamila.gdzie.tytul} wstecz={wyjscie} komputer auto>
+      <Rama ekran="konto/wczytuje" tytul={T.kontoKamila.gdzie.tytul} intro={okno?.bezDostepu} wstecz={wyjscie} komputer auto>
         {blad ? (
           <>
             <p role="alert" className="ok-err">
@@ -177,9 +181,16 @@ export default function WejscieMailem({ okno }: { okno?: WOknie }) {
             </div>
           </>
         ) : (
-          <p role="status" className="ok-sr-czekam">
-            <Spinner /> {T.wspolne.laczy}
-          </p>
+          <>
+            <p role="status" className="ok-sr-czekam">
+              <Spinner /> {T.wspolne.laczy}
+            </p>
+            {okno?.zInnego && (
+              <button type="button" className="ok-link" onClick={okno.onTen}>
+                {T.kontoKamila.gdzie.tenKomputer}
+              </button>
+            )}
+          </>
         )}
       </Rama>
     );
@@ -190,7 +201,7 @@ export default function WejscieMailem({ okno }: { okno?: WOknie }) {
       <GdziePracuje
         komputery={komputery}
         telefon={telefon}
-        okno={okno && { intro: komputery.length ? okno.intro : T.kontoKamila.okno.introBrak, tutaj: okno.tutaj }}
+        okno={okno && { intro: komputery.length ? (okno.bezDostepu ?? okno.intro) : T.kontoKamila.okno.introBrak, tutaj: okno.tutaj }}
         oferta={!okno && !bezOferty && oferta && oferta.sprzedaz !== 'wylaczona' ? oferta : null}
         blad={blad}
         konto={okno ? undefined : { mail: konto.mail, czeka: konto.zmiana ? opisZmiany(konto.zmiana).tytul : null, onOtworz: () => setMojeKonto(true) }}

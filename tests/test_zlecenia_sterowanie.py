@@ -4,6 +4,7 @@ import subprocess
 import sys
 import threading
 import time
+from types import SimpleNamespace
 
 import pytest
 from fastapi.testclient import TestClient
@@ -83,7 +84,8 @@ def test_dopisek_w_trakcie_trafia_do_tego_samego_zlecenia(kolejka):
     r.przyjmij(w_watku("1.1", "1.2", "U_ANIA", "i dodaj kwoty brutto"))
     czekaj_az(lambda: list(stany().values()) == ["gotowe"])
     assert widziane == ["i dodaj kwoty brutto"]
-    assert kanal.teksty("1.1") == [kol.DOPISANE, "Gotowe, uwzględniłem: i dodaj kwoty brutto."]
+    assert kanal.teksty("1.1") == ["Gotowe, uwzględniłem: i dodaj kwoty brutto."]  # bez gotowego „przyjąłem”
+    czekaj_az(lambda: kanal.znak("1.2") == [True, False])  # przyjęcie widać po znaku pracy, który schodzi z końcem
     assert len(stany()) == 1  # bez drugiego zlecenia obok
 
 
@@ -95,24 +97,12 @@ def _wyslane(z: Zlecenie, kto: str, wynik: str) -> None:
         s.execute(update(Szkic).where(Szkic.id == sz.id).values(stan=szkice.WYKONANY, wynik=wynik))
 
 
-@pytest.mark.parametrize(
-    ("poprawka", "potwierdzenie"),
-    [
-        (
-            "w pokoju 7, nie 4",
-            "Dobrze, uwzględnię to. Uwaga, to wyszło przed Twoją wiadomością: Wpis jest na kanale #social.",
-        ),
-        (
-            "it is room 7, not 4, please fix the post",
-            "OK, I’ll include that. Note: this went out before your message: The post is in the channel #social.",
-        ),
-    ],
-)
-def test_dopisek_po_wyslaniu_nie_obiecuje_ze_poprawka_objela_calosc(kolejka, poprawka, potwierdzenie):
+def test_dopisek_po_wyslaniu_model_wie_co_juz_wyszlo(kolejka):
+    """O tym, co poszło przed nową wiadomością, mówi Kamil swoimi słowami: dostaje to model, a nie osoba z automatu."""
     k = kolejka()
     poszlo = threading.Event()
     widziane: list[str] = []
-    prosba = "daj na social, że zbiórka jest w pokoju 4" if "pokoju" in poprawka else "post that we meet in room 4"
+    dla_modelu: list[str] = []
 
     def wykonawca(z: Zlecenie) -> str:
         _wyslane(z, "slack:T1:U_ANIA", "Wpis jest na kanale #social.")
@@ -121,6 +111,8 @@ def test_dopisek_po_wyslaniu_nie_obiecuje_ze_poprawka_objela_calosc(kolejka, pop
         while time.monotonic() < koniec and not widziane:
             widziane.extend(z.sterowanie.odbierz())
             time.sleep(0.05)
+        praca = SimpleNamespace(zlecajacy="slack:T1:U_ANIA", zlecenie=z.ciag)
+        dla_modelu.append(narzedzia._juz_wyszlo(praca))  # noqa: SLF001
         _wzial(z)
         # Prawdziwa praca trwa jeszcze długo po dopisku: potwierdzenie ma dojść przed wynikiem.
         while time.monotonic() < koniec and not kanal.teksty("1.1"):
@@ -130,11 +122,12 @@ def test_dopisek_po_wyslaniu_nie_obiecuje_ze_poprawka_objela_calosc(kolejka, pop
     kanal = Kanal()
     r = Rozmowa(kanal, wykonawca)
     k.zarejestruj(r)
-    r.przyjmij(dm("1.1", "U_ANIA", prosba))
+    r.przyjmij(dm("1.1", "U_ANIA", "daj na social, że zbiórka jest w pokoju 4"))
     assert poszlo.wait(5)
-    r.przyjmij(w_watku("1.1", "1.2", "U_ANIA", poprawka))
+    r.przyjmij(w_watku("1.1", "1.2", "U_ANIA", "w pokoju 7, nie 4"))
     czekaj_az(lambda: list(stany().values()) == ["gotowe"])
-    assert kanal.teksty("1.1")[0] == potwierdzenie
+    assert kanal.teksty("1.1") == ["Gotowe."]
+    assert "już wyszło: Wpis jest na kanale #social" in dla_modelu[0]
 
 
 def test_dopisek_do_zlecenia_w_kolejce_dochodzi_do_tresci(kolejka):
@@ -156,9 +149,11 @@ def test_dopisek_do_zlecenia_w_kolejce_dochodzi_do_tresci(kolejka):
     czekaj_az(lambda: "pracuje" in stany().values())
     r.przyjmij(dm("2.2", "U_BARTEK", "drugie", rozmowa="D2"))
     r.przyjmij(w_watku("2.2", "2.3", "U_BARTEK", "tylko z listopada", rozmowa="D2"))
-    assert kol.DOPISANE_CZEKA in kanal.teksty("2.2")
+    assert len(kanal.teksty("2.2")) == 1 and kanal.znak("2.3") == [True]  # tylko miejsce w kolejce; dopisek ma znak
     puszczaj.set()
     czekaj_az(lambda: sorted(stany().values()) == ["gotowe", "gotowe"])
+    czekaj_az(lambda: kanal.znak("2.3")[-1] is False)
+    assert kanal.teksty("2.2")[1:] == ["Gotowe."]
     assert teksty[1] == slowa[1] == "drugie\n\ntylko z listopada"  # dopisek to też słowa tej osoby
 
 
@@ -277,7 +272,7 @@ def test_spozniony_dopisek_to_dalszy_ciag(kolejka):
     r.przyjmij(dm("7.1", "U_ANIA", "raport"))
     czekaj_az(lambda: sorted(stany().values()) == ["gotowe", "gotowe"])
     assert teksty == slowa == ["raport", "jeszcze wykres"]
-    assert kol.RESZTA_DOPISKU in kanal.teksty("7.1")
+    assert kanal.teksty("7.1") == ["Gotowe.", "Gotowe."]  # dalszy ciąg rusza bez zapowiedzi
 
 
 def test_sterowanie_konczy_program_ai_w_kilka_sekund():

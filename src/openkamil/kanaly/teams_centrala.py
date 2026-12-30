@@ -23,7 +23,9 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
+from collections.abc import Callable
 from datetime import datetime
+from functools import partial
 from pathlib import Path
 
 from openkamil import klucz_serwera
@@ -217,23 +219,34 @@ class TeamsPrzezCentrale:
                 czeka[1].append(m)
                 czeka[0].set()
             return
-        if m.get("typ") != "wiadomosc" or not isinstance(m.get("dane"), str):
+        if (praca := self._praca(m)) is None:
+            self.c.zrobione(m)
             return
+
+        def w_tle() -> None:
+            try:
+                praca()
+            finally:
+                self.c.zrobione(m)
+
+        # Odpowiedź do Teams czeka na potwierdzenie przychodzące tym samym połączeniem: obsługa nie może go blokować.
+        threading.Thread(target=w_tle, daemon=True, name="teams-centrala").start()
+
+    def _praca(self, m: dict) -> Callable[[], object] | None:
+        if m.get("typ") != "wiadomosc" or not isinstance(m.get("dane"), str):
+            return None
         try:
             d = json.loads(m["dane"])
         except ValueError:
-            return
+            return None
         if not isinstance(d, dict) or not isinstance(d.get("aktywnosc"), dict):
-            return
+            return None
         id_ = str(m.get("id") or "")[:64] or None
         if d.get("typ") == "instalacja":
-            cel, argumenty = self._przyjmij_instalacje, (d,)
-        elif d.get("typ") == "aktywnosc":
-            cel, argumenty = self._aktywnosc, (d["aktywnosc"], id_, m.get("wylaczony_od"), bool(m.get("z_kolejki")))
-        else:
-            return
-        # Odpowiedź do Teams czeka na potwierdzenie przychodzące tym samym połączeniem: obsługa nie może go blokować.
-        threading.Thread(target=cel, args=argumenty, daemon=True, name="teams-centrala").start()
+            return partial(self._przyjmij_instalacje, d)
+        if d.get("typ") == "aktywnosc":
+            return partial(self._aktywnosc, d["aktywnosc"], id_, m.get("wylaczony_od"), bool(m.get("z_kolejki")))
+        return None
 
     def _odpowiedz(self, id_: str | None, tresc: dict) -> None:
         if id_:

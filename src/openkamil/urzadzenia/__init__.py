@@ -9,7 +9,7 @@ Konto i przekaźnik traktujemy tak, jakby mogły kłamać: zgoda powstaje i jest
 - `konto.py`: rozmowa z kontem OpenKamil. `komputer.py`: całość razem z decyzjami, wstrzymaniem i odłączaniem.
 - `api.py`: okno aplikacji.
 
-Wyłączone, dopóki OPENKAMIL_LACZENIE_URZADZEN nie jest włączone. Wtedy telefony i parowanie działają jak dotąd."""
+Wyłącza je OPENKAMIL_LACZENIE_URZADZEN=0. Wtedy telefony i parowanie działają jak przed kontem."""
 
 from __future__ import annotations
 

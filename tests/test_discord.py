@@ -783,7 +783,7 @@ def test_dlugi_szkic_caly_nad_karta(dc):
     wyslane, karta = dc.atrapa.wyslane(dm(JANEK)), _karta(dc)
     przed = "\n".join(p["content"] for p in wyslane[: wyslane.index(karta)])
     assert "KONIEC SZKICU" in przed and "KONIEC SZKICU" not in karta["content"]
-    assert kt.CALOSC_WYZEJ in karta["content"] and "Bez Twojego kliknięcia" in karta["content"]
+    assert kt.CALOSC_WYZEJ in karta["content"] and "Czeka 7 dni" in karta["content"]
     assert all(kt.dlugosc(p["content"]) <= 2000 for p in wyslane)
 
 

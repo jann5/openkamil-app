@@ -42,7 +42,7 @@ from fastapi.responses import HTMLResponse
 from openkamil import czekanie_na_system, dostepy, wlasna_karta, zgody
 from openkamil.config import ustawienia
 from openkamil.dwa_teksty import BladDzialania
-from openkamil.ekran import cel, dostepy_mac, karta_polecenia, skutek_polecenia, system, tlo
+from openkamil.ekran import cel, dostepy_mac, karta_polecenia, skrypt_z_pliku, skutek_polecenia, system, tlo
 from openkamil.ekran import zasady_windows as zw
 from openkamil.ekran import zgody_mac as zm
 from openkamil.ekran.odczyt_maca import tylko_odczyt
@@ -1166,9 +1166,11 @@ def _podglad_polecenia(p: Praca, a: dict) -> Podglad:
     polecenie = (a.get("polecenie") or "").strip()
     if not polecenie:
         raise BladPamieci("podaj polecenie, np. brew install --cask signal")
-    if skutek_polecenia.przejrzyj(polecenie).admin:
+    z = skutek_polecenia.przejrzyj(polecenie, p.start)
+    if z.admin:
         raise BladPamieci(BEZ_ADMINISTRATORA)
-    return karta_polecenia.podglad(polecenie, a.get("co") or "", p.start)
+    a["_skrypty"] = z.skrypty  # uruchomi się dokładnie to, co zostało tu ocenione
+    return karta_polecenia.z_oceny(z, a.get("co") or "")
 
 
 # Polecenie, które właściciel sam napisał w wiadomości, wykona się bez karty, gdy jest jednym prostym poleceniem.
@@ -1307,6 +1309,7 @@ def _polecenie(p: Praca | None, a: dict) -> str:
     if not polecenie:
         raise BladPamieci("puste polecenie; nic nie uruchomiłem")
     wlasna_karta.w_poleceniu(polecenie)
+    skrypt_z_pliku.pilnuj(a.get("_skrypty"))
     if po_co := str(a.get("administrator") or "").strip():
         return _jako_administrator(polecenie, po_co, limit, p.en if p is not None else False)
     bramka = getattr(p, "bramka", None)

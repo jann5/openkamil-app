@@ -391,7 +391,7 @@ def _tresc_w_zgodzie(g: dict[str, Any], d: Dzialanie) -> bool:
     """„Maile do Ali bez pytania” nie mówi o ofertach ani o treści z prywatnego miejsca: o to Kamil raz pyta."""
     if d.zrodla or ((x := g.get("oprocz")) and _wyjatek(x, d)):
         return False
-    return "klasy" not in g or d.widziane or not zgody.czego_nie_obejmuje(zgody.klasy_dzialania(d), g["klasy"])
+    return "klasy" not in g or d.widziane or not zgody.brakuje(d, zgody.klasy_dzialania(d), g["klasy"])
 
 
 def _wyjatek(slowa: str, d: Dzialanie) -> bool:
@@ -414,7 +414,7 @@ def _dzialajace(w: Wpis, d: Dzialanie) -> frozenset[int]:
             continue
         if z.get("klasy") is not None and not z.get("kazda_tresc") and not d.widziane:
             tresc = zgody.klasy_dzialania(d) if tresc is None else tresc
-            if zgody.czego_nie_obejmuje(tresc, z["klasy"]):
+            if zgody.brakuje(d, tresc, z["klasy"]):
                 continue
         wynik.add(int(nr))
     return frozenset(wynik)
@@ -569,7 +569,7 @@ def czego_brak(k: Krok, wpisy: Iterable[Wpis]) -> str:
         gdzie = _po_ludzku(w)
         if (x := w.granice.get("oprocz")) and _wyjatek(x, d):
             return dwa("{} tego nie obejmuje: to wyjątek z Twoich słów „{}”", gdzie, " ".join(x.split())[:120])
-        if "klasy" in w.granice and (nowe := zgody.czego_nie_obejmuje(zgody.klasy_dzialania(d), w.granice["klasy"])):
+        if "klasy" in w.granice and (nowe := zgody.brakuje(d, zgody.klasy_dzialania(d), w.granice["klasy"])):
             return dwa("{} tego nie obejmuje: treść zawiera {}", gdzie, zgody._lista_klas(nowe))
         return dwa("{} nie obejmuje treści z prywatnego miejsca, o którym nie było mowy", gdzie)
     if jest is None or not any(brak):

@@ -341,7 +341,10 @@ def wyslij_teraz(id_: int) -> bool:
         teraz = _teraz()
         lok = teraz.astimezone(strefa_tz(r.strefa))
         r.pora = Pora(JEDNORAZOWO, lok.hour, lok.minute, data=lok.date().isoformat()).json()
-        r.aktywna, r.nastepna, r.warunek_stan, r.bledy = True, teraz, None, 0
+        r.aktywna, r.nastepna, r.bledy = True, teraz, 0
+        r.warunek_stan = json.dumps(
+            {"kliknieto": datetime.now(UTC).isoformat()}
+        )  # wygrywa z wcześniejszym „nie wysyłaj”
         return True
 
 
@@ -420,6 +423,15 @@ def _wyslij(rozmowa: Rozmowa, id_: int, plan: datetime, teraz: datetime) -> None
         if _stan(id_) is None:  # usunięte albo wstrzymane w ostatniej chwili
             szkice.usun_czekajacy(sz.id)
             return
+        if slowa := _odmowa(id_, sz, stan.get("kliknieto")):
+            tekst = polacz(
+                dwa("Nie wysłałem: {}.", tytul),
+                dwa("Później padło od Ciebie: „{}”.", slowa),
+                dwa("Jeśli ma pójść, kliknij „Zatwierdź”."),
+                sep=" ",
+            )
+            _oddaj(rozmowa, id_, m, wzmianka, w, tekst, teraz, ok=False, karta=sz.id)
+            return
         wynik = szkice.zatwierdz(sz.id, w["kto"], "zatwierdzone wcześniej, wysyłka o ustalonej porze", wroc=False)
         if wynik.chwilowe:  # na pewno nie doszło: za chwilę jeszcze raz
             szkice.zapomnij_nieudany(sz.id)
@@ -429,6 +441,19 @@ def _wyslij(rozmowa: Rozmowa, id_: int, plan: datetime, teraz: datetime) -> None
     if sz is None or sz.stan == szkice.ZATWIERDZONY:
         return  # ktoś jeszcze pracuje: zegar zajrzy tu znowu
     _opowiedz(rozmowa, id_, m, wzmianka, w, sz, teraz, umowione, kiedy, tytul)
+
+
+def _odmowa(id_: int, sz: WidokSzkicu, kliknieto: str | None) -> str | None:
+    """Słowa osoby, która po zatwierdzeniu, a przed porą, napisała, żeby tego nie wysyłać (odmowa_w_rozmowach.py)."""
+    from openkamil import narzedzia, odmowa_w_rozmowach
+
+    try:
+        dzialania = narzedzia.dzialania_szkicu(sz)
+    except Exception:  # noqa: BLE001  (np. odłączona skrzynka: powód poda sama wysyłka)
+        log.warning("co wysyła %s", id_, exc_info=True)
+        return None
+    od = datetime.fromisoformat(kliknieto) if kliknieto else None
+    return next((x for d in dzialania if (x := odmowa_w_rozmowach.wysylki(id_, d, od))), None)
 
 
 def _opowiedz(

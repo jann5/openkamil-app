@@ -6,9 +6,7 @@ from dataclasses import replace
 
 import pytest
 
-from openkamil import kolejka as kol
 from openkamil import poprawka, pytania, sterowanie, uwaga
-from openkamil.jezyk_okna import po_angielsku
 from openkamil.rozmowa import Rozmowa
 from openkamil.rozmowa.model import Miejsce, Zlecenie
 from openkamil.sterowanie import Sterowanie
@@ -84,7 +82,7 @@ def test_poprawka_trafia_do_trwajacej_pracy_i_jest_jeden_wynik(kolejka, monkeypa
     assert "large 80" in pytania[0] and "large is 85" in pytania[0]
     assert praca.przed_koncem == ["sorry large is 85 not 80"] and not praca.wyslane
     assert kanal.teksty("1.1") == ["Cennik gotowy: sorry large is 85 not 80."]
-    assert any("include that" in t or t == kol.DOPISANE for t in kanal.teksty("1.2"))
+    assert kanal.teksty("1.2") == [] and kanal.znak("1.2")[0] is True
     assert len(stany()) == 1
 
 
@@ -241,7 +239,7 @@ def test_przy_pracy_w_toku_ocena_wie_o_czekajacym_pytaniu_a_karty_nie_rusza(kole
         a.id, miejsce=Miejsce("slack", "T1", "D1", "1.0"), zadanie="zrób zestawienie", wznow=list().append, odswiez=None
     )
     r.przyjmij(dm("1.2", "U_ANIA", "large 85"))
-    czekaj_az(lambda: kanal.teksty("1.2"))
+    czekaj_az(lambda: kanal.znak("1.2") if ocena == "1" else kanal.teksty("1.2"))
     [widziane] = pytano
     assert "large 80" in widziane and "Który miesiąc?" in widziane.split("Pytania Kamila w innych sprawach")[1]
     assert a.stan == pytania.CZEKA
@@ -320,29 +318,21 @@ def test_wiadomosc_w_istniejacym_watku_nie_trafia_do_pracy_z_innego(kolejka, mon
     assert praca.wyslane == ["stary plik"] and not praca.przed_koncem
 
 
-@pytest.mark.parametrize(
-    ("zlecenie", "dopisek", "angielski"),
-    [
-        ("zrób cennik PDF, large 80", "sorry, the large one is 85, not 80", True),
-        ("make a price list PDF, large 80", "jednak duży ma być po 85, nie po 80", False),
-        ("zrób cennik PDF, large 80", "85!", False),  # sama liczba nie zdradza języka: zostaje język zlecenia
-        ("make a price list PDF, large 80", "85!", True),
-    ],
-)
-def test_potwierdzenie_dopisku_w_jezyku_nowej_wiadomosci(kolejka, monkeypatch, zlecenie, dopisek, angielski):  # noqa: F811
+def test_poprawka_w_osobnej_wiadomosci_dostaje_znak_bez_gotowego_zdania(kolejka, monkeypatch):  # noqa: F811
     praca = Praca(czeka="large 80")
     ocenia(monkeypatch, "1")
     k = kolejka()
     kanal = Kanal()
     r = Rozmowa(kanal, praca)
     k.zarejestruj(r)
-    r.przyjmij(dm("1.1", "U_ANIA", zlecenie))
+    r.przyjmij(dm("1.1", "U_ANIA", "zrób cennik PDF, large 80"))
     czekaj_az(lambda: praca.zlecenia)
-    r.przyjmij(dm("1.2", "U_ANIA", dopisek))
-    czekaj_az(lambda: kanal.teksty("1.2"))
-    assert kanal.teksty("1.2") == [po_angielsku(kol.DOPISANE) if angielski else kol.DOPISANE]
+    r.przyjmij(dm("1.2", "U_ANIA", "sorry, the large one is 85, not 80"))
+    czekaj_az(lambda: kanal.znak("1.2") == [True])
+    assert kanal.teksty("1.2") == []
     praca.dalej.set()
     czekaj_az(lambda: list(stany().values()) == ["gotowe"])
+    czekaj_az(lambda: kanal.znak("1.2") == [True, False])
 
 
 def po_karcie(zadanie: str, pytanie: str, odpowiedz: str, napisal: str = "") -> str:

@@ -750,7 +750,7 @@ def _szkic(z: biurko.Zgoda) -> list[dict]:
         poczatek = {
             "type": "Container",
             "style": "emphasis",
-            "items": [teams._surowy(podglad[:MAX_PODGLAD].rsplit(None, 1)[0] + "…")],
+            "items": [teams._surowy(*slowa_kart.z_pogrubieniem(sz, podglad[:MAX_PODGLAD].rsplit(None, 1)[0] + "…"))],
         }
         body = [poczatek if x["type"] == "Container" else x for x in body]
         akcje = [_przycisk(j("Przeczytaj całość i zdecyduj"), SZKIC, sz.id, "positive")]

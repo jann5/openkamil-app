@@ -16,7 +16,7 @@ from __future__ import annotations
 import json
 import re
 from collections import Counter
-from collections.abc import Callable, Collection
+from collections.abc import Callable, Collection, Iterable
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime, timedelta
 from functools import lru_cache, partial
@@ -89,7 +89,8 @@ def powod_wyjatku(w: Zamiar) -> str:
 
 
 SLOWA_TRESCI = {"oferta": "ofertę lub cenę", "kwota": "kwoty", "umowa": "umowę lub zamówienie", "obietnica": "obietnicę lub termin",
-                "zobowiazanie": "zobowiązanie pieniężne lub gwarancję", "haslo": "hasło, PIN lub klucz",
+                "zobowiazanie": "zobowiązanie pieniężne lub gwarancję",
+                "nowe_zobowiazanie": "nowe zobowiązanie pieniężne", "haslo": "hasło, PIN lub klucz",
                 "dane_osobowe": "dane osobowe", "inny_jezyk": "tekst w języku, którego sam nie umiem sprawdzić"}  # fmt: skip
 INNY_JEZYK = "inny_jezyk"  # treść spoza list słów (polski, angielski), której nie opisał też model: pytam raz
 
@@ -181,6 +182,7 @@ class Dzialanie:
     odwracalne: bool = False  # usunięcie, które da się cofnąć (np. mail w koszu): zgoda na całe zadanie je obejmuje
     znani: tuple[str, ...] = ()  # odbiorcy, których osoba zna: pisała już do nich albo odpowiada na ich maila
     widziane: bool = False  # treść powstała tylko z tego, co odbiorcy już widzą (rutyny/pochodzenie.py)
+    obcy_czytaja: bool | None = None  # wpis zobaczą osoby spoza zespołu; None: jeszcze nie sprawdzone
     zrodla: frozenset[str] = frozenset()  # prywatne źródła treści, o których osoba nie mówiła (rutyny/zrodla_zgody.py)
     opisane: Collection[str] | None = None  # co jest w treści według modelu (opis_tresci.py): tylko dokłada klasy
     skutek: Skutek | None = None  # co zmieni; None: wysyłka, o której decydują odbiorcy i treść
@@ -303,7 +305,11 @@ def _widok(z: ZgodaStala) -> Zgoda:
 # kwoty nie, bo zwykły raport sprzedaży ma kwoty codziennie; nowa jest dopiero oferta cenowa. Zwykły termin i ustalenie
 # („przyjadę ósmego”) też nie: to codzienna treść wiadomości, na którą osoba się zgodziła.
 ZOBOWIAZANIE = "zobowiazanie"
-RYZYKOWNE = frozenset({"oferta", "umowa", ZOBOWIAZANIE, "dane_osobowe"})
+# Przyjęcie oferty, zamówienie, podpis umowy albo obietnica zapłaty, która powstaje przez samo wysłanie. Przycisk „dalej
+# bez pytania” nigdy jej nie obejmuje, tylko słowa osoby, które mówią o zobowiązaniach.
+NOWE_ZOBOWIAZANIE = "nowe_zobowiazanie"
+W_ZESPOLE = frozenset({"oferta", "umowa", ZOBOWIAZANIE})  # wzmianka o tym na kanale samego zespołu to zwykły wpis
+RYZYKOWNE = W_ZESPOLE | {NOWE_ZOBOWIAZANIE, "dane_osobowe"}
 HASLO = "haslo"  # wartość hasła, PIN-u albo klucza
 PYTANE = RYZYKOWNE | {INNY_JEZYK, HASLO}  # klasy, które zgoda musi mieć zapisane
 ZRODLO = "zrodlo:"  # obok klas zgoda pamięta prywatne źródła, na które osoba się zgodziła („zrodlo:poczta”)
@@ -317,9 +323,20 @@ def klasy_tresci(tekst: str) -> frozenset[str]:
 _O_HASLE = re.compile(r"(?<!\w)(?:has(?:ło|ła|łem|łami|eł|lo|la|lem|el)|passwords?|pin(?:y|u|ów|s)?)(?!\w)", re.I)
 
 
+_O_ZOBOWIAZANIU = re.compile(
+    r"\b(?:zobowi[ąa]z|zam[óo]wie|zamawia|akceptuj|akceptowa|przyjmuj|przyjmowa|podpisuj|podpisywa|(?:za|o)p[łl]a|"
+    r"commitment|orders?\b|ordering|accept|sign(?:ing)?\b|pay)",
+    re.I,
+)
+
+
 def klasy_ze_slow(tekst: str) -> frozenset[str]:
     """Klasy, które osoba sama nazwała w swoich słowach, razem ze zobowiązaniem."""
-    dodatkowe = {ZOBOWIAZANIE: klasy_slowa.zobowiazanie(tekst), HASLO: bool(_O_HASLE.search(tekst))}
+    dodatkowe = {
+        ZOBOWIAZANIE: klasy_slowa.zobowiazanie(tekst),
+        NOWE_ZOBOWIAZANIE: bool(_O_ZOBOWIAZANIU.search(tekst)),
+        HASLO: bool(_O_HASLE.search(tekst)),
+    }
     return klasy_tresci(tekst) | {k for k, jest in dodatkowe.items() if jest}
 
 
@@ -1452,6 +1469,11 @@ def dodaj_wlasny_adres(kto: str, adres: str, zrodlo: str) -> None:
             s.add(WlasnyAdres(kto=kto, adres=a, zrodlo=zrodlo[:40], dodano=_teraz()))
 
 
+def z_zewnatrz(kto: str, odbiorcy: Iterable[str]) -> bool:
+    """Czy wśród odbiorców jest cudzy adres mail."""
+    return any(o.startswith("mail:") and o not in wlasne(kto) for o in odbiorcy)
+
+
 def wlasne(kto: str) -> set[str]:
     with sesja() as s:
         moje = {kto, *s.scalars(select(WlasnyAdres.adres).where(WlasnyAdres.kto == kto))}
@@ -1998,6 +2020,8 @@ def klasy_dzialania(d: Dzialanie) -> frozenset[str]:
     klasy = klasy_tresci(tekst) | (opisane - frozenset(dane_osob.W_TRESCI))
     if klasy_slowa.zobowiazanie(tekst, klasy):
         klasy |= {ZOBOWIAZANIE}
+    if not d.widziane and (ZOBOWIAZANIE in opisane or klasy_slowa.nowe_zobowiazanie(tekst)):
+        klasy |= {NOWE_ZOBOWIAZANIE}
     if klasy_slowa.haslo(tekst):
         klasy |= {HASLO}
     if rodzaje := dane_osob.z_opisu(opisane) | klasy_slowa.dane(tekst):  # „dane_osobowe” zawsze z rodzajem
@@ -2007,6 +2031,8 @@ def klasy_dzialania(d: Dzialanie) -> frozenset[str]:
 
 def czego_nie_obejmuje(klasy: Collection[str], zgodzone: Collection[str]) -> frozenset[str]:
     """Klasy treści, na które nie ma zgody. Dane osób liczą się rodzajami: zgoda na zarobki nie obejmuje PESEL-u."""
+    if NOWE_ZOBOWIAZANIE in klasy:
+        klasy = {*klasy} - {ZOBOWIAZANIE}
     if "obietnica" in zgodzone:  # zgoda sprzed podziału: obietnica obejmowała też zobowiązania
         zgodzone = {*zgodzone, ZOBOWIAZANIE}
     nowe = (frozenset(klasy) & PYTANE) - frozenset(zgodzone) - {dane_osob.KLASA}
@@ -2015,6 +2041,35 @@ def czego_nie_obejmuje(klasy: Collection[str], zgodzone: Collection[str]) -> fro
     rodzaje = dane_osob.zgodzone([k for k in klasy if k != dane_osob.KLASA]) or {dane_osob.INNE}
     dane = rodzaje - dane_osob.zgodzone(zgodzone) - {dane_osob.NAZWISKA}
     return nowe | {dane_osob.KLASA, *dane_osob.do_zapisu(dane)} if dane else nowe
+
+
+def _czytaja_obcy(d: Dzialanie) -> bool:
+    """Czy wysłane przeczyta ktoś spoza zespołu. Gdy nie wiadomo: tak."""
+    if d.rodzaj not in WPISY:
+        return True
+    if d.obcy_czytaja is not None:
+        return d.obcy_czytaja
+    from openkamil.kanaly import zewnetrzne
+    from openkamil.rozmowa.model import Miejsce
+
+    miejsca = [o.split(":") for o in d.odbiorcy]
+    if d.rodzaj != SLACK_WPIS or not miejsca or any(len(m) != 3 for m in miejsca):
+        return True
+    return any(zewnetrzne._sprawdz(Miejsce(*m, ""), "", True) for m in miejsca)
+
+
+def brakuje(d: Dzialanie, klasy: Collection[str], zgodzone: Collection[str]) -> frozenset[str]:
+    """`czego_nie_obejmuje` dla tego działania: cena, oferta albo umowa wspomniana na kanale samego zespołu to zwykły
+    wpis. Nowe zobowiązanie zostaje."""
+    nowe = czego_nie_obejmuje(klasy, zgodzone)
+    return nowe - W_ZESPOLE if nowe & W_ZESPOLE and not _czytaja_obcy(d) else nowe
+
+
+def klasy_zgody(z: Zgoda) -> frozenset[str]:
+    """Klasy z zapisanej zgody. Słowa o zobowiązaniach obejmują też nowe, a przycisk nigdy."""
+    if z.zrodlo == "przycisk":
+        return z.klasy - {NOWE_ZOBOWIAZANIE}
+    return z.klasy | {NOWE_ZOBOWIAZANIE} if ZOBOWIAZANIE in z.klasy else z.klasy
 
 
 def _lista_klas(k: Collection[str]) -> str:
@@ -2036,9 +2091,11 @@ def powod_zrodel(zrodla: Collection[str]) -> str:
 
 
 def tylko_klikniecie(d: Dzialanie) -> bool:
-    """Płatność potwierdza przycisk na karcie, na której stoi kwota. Resztę można potwierdzić też zdaniem."""
+    """Płatność potwierdza przycisk na karcie, na której stoi kwota. Trwałe usunięcie też, chyba że osoba sama nazwała
+    usuwaną rzecz. Resztę można potwierdzić też zdaniem. Kanał bez przycisków: nazwij_rzecz.py."""
     if d.skutek is not None:
-        return R_PLATNOSC in d.skutek.ryzyko
+        trwale = R_USUWANIE in d.skutek.ryzyko and not d.odwracalne and not d.zlecone
+        return trwale or R_PLATNOSC in d.skutek.ryzyko
     return d.rodzaj in ZAWSZE_PYTAJ and not d.odwracalne
 
 
@@ -2110,7 +2167,7 @@ def ocen(d: Dzialanie) -> Decyzja:
     nowa_tresc: Zgoda | None = None
     obejmuja = [z for z in kandydaci if KAZDY in z.odbiorcy or not set(obcy) - set(z.odbiorcy)]
     if zrodla := d.zrodla - {k.removeprefix(ZRODLO) for z in obejmuja for k in z.klasy}:
-        nowe = czego_nie_obejmuje(wszystkie, [k for z in obejmuja for k in z.klasy])
+        nowe = brakuje(d, wszystkie, [k for z in obejmuja for k in klasy_zgody(z)])
         return Decyzja(False, ZAWSZE_PYTA, powod_zrodel(zrodla), klasy=nowe, zrodla=zrodla)
     for z in kandydaci:
         if KAZDY in z.odbiorcy:
@@ -2118,16 +2175,16 @@ def ocen(d: Dzialanie) -> Decyzja:
                 continue  # swoboda dotyczy wysyłania do kogoś; działanie bez odbiorcy nie jest nią objęte
         elif set(obcy) - set(z.odbiorcy):
             continue
-        if z.rodzaj != BEZ_PYTAN and czego_nie_obejmuje(wszystkie, z.klasy) and not d.widziane:
+        if z.rodzaj != BEZ_PYTAN and not d.widziane and brakuje(d, wszystkie, klasy_zgody(z)):
             nowa_tresc = nowa_tresc or z
             continue
         if zasada_pytania.kazano_pytac(d, z) is not None:
             return Decyzja(False, ZAWSZE_PYTA, dwa(zasada_pytania.POWOD))
         return Decyzja(True, BEZ_PYTANIA, dwa("zgoda stała nr {}: {}", z.id, z.opis), z.id)
     if nowa_tresc is None and (poza := decyzje_bramka.poza_zgoda(d)):
-        return Decyzja(False, PYTA, poza, klasy=czego_nie_obejmuje(wszystkie, ()))
+        return Decyzja(False, PYTA, poza, klasy=brakuje(d, wszystkie, ()))
     if nowa_tresc is not None:
-        nowe = czego_nie_obejmuje(wszystkie, nowa_tresc.klasy)
+        nowe = brakuje(d, wszystkie, klasy_zgody(nowa_tresc))
         powod = dwa("treść zawiera {}, a zapisana zgoda tego nie obejmuje", _lista_klas(nowe))
         return Decyzja(False, ZAWSZE_PYTA, powod, nowa_tresc.id, nowe)
     if wyjatek is not None:

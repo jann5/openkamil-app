@@ -125,6 +125,7 @@ def dane(tekst: str) -> frozenset[str]:
 _GWARANCJA = _wzor(
     r"\b(?:gwarant\w*|zobowiązuj\w*|(?:\w+letni\w*|\w+miesięczn\w*|lat[a]?|miesi[ęą]c\w*|nasz\w*|pełn\w*)\s+gwarancj\w*|"
     r"gwarancj\w*\s+(?:na\s+)?(?:\d+|\w+\s+(?:lata?|miesi[ęą]c\w*)))\b",
+    r"\b(?:i|we)(?:'ll|\s+will)?\s+(?:promise|offer|give|provide)\s+(?:[\w-]+\s+){0,4}(?:guarantee|warranty)\b",
     r"\bwe(?:\s+(?:can|will|do|hereby|also|fully))*\s+(?:guarantee|undertake|pledge|warrant|commit\s+to|commit\s+ourselves)\b",
     rf"\bi\s+(?:can\s+|will\s+)?(?:guarantee|commit\s+to)\b{_ZDANIE}{{0,60}}?\b(?:deliver\w*|refunds?|warranty|deadline)",
     *_OBIETNICA_EN[2:5],
@@ -146,6 +147,42 @@ def zobowiazanie(tekst: str, znane: Collection[str] = ()) -> bool:
     if _GWARANCJA.search(t) or _ZAPLATA.search(t):
         return True
     return "obietnica" in {*znane, *klasy(t)} and bool(KLASY["kwota"].search(t))
+
+
+# Zobowiązanie, które powstaje przez samo napisanie: ktoś przyjmuje ofertę, zamawia, podpisuje umowę, obiecuje zapłatę
+# albo gwarancję w imieniu piszących. „Klient zaakceptował ofertę” i „umowa na 500 zł” w raporcie to tylko wzmianki.
+_O_CO = (
+    r"(?:ofert|wycen|cen[ęey]|kosztorys|zam[óo]wieni|um[óo]w|aneks|kontrakt|warunk|propozycj|kwot|"
+    r"\d[\d\s.,]*\s?(?:z[łl]|pln|eur|usd|€|\$))"
+)
+_O_CO_EN = r"(?:offer|quot(?:e|ation)|price|estimate|order|contract|agreement|terms|proposal|[$£€]\s?\d|\d[\d,.]*\s?(?:pln|eur|usd|gbp))"
+_PRZYJMUJE = _wzor(
+    rf"\b(?:akceptuj|przyjmuj)(?:ę|e|emy)\b{_ZDANIE}{{0,60}}?\b{_O_CO}",
+    rf"\b(?:zgadzam(?:y)?\s+si[ęe]\s+na|potwierdzam(?:y)?|zlecam(?:y)?)\b{_ZDANIE}{{0,60}}?\b{_O_CO}",
+    r"\bzamawiam(?:y)?\b|\bsk[łl]adam(?:y)?\s+(?:\w+\s+){0,2}zam[óo]wieni",
+    rf"\b(?:podpisuj(?:ę|e|emy)|zawieram(?:y)?)\b{_ZDANIE}{{0,40}}?\b(?:um[óo]w|aneks|kontrakt)",
+    r"\b(?:zobowi[ąa]zuj|gwarantuj)(?:ę|e|emy)\b|"
+    r"\b(?:daj(?:ę|e|emy)|damy|udziel(?:am|amy|imy)|obiecuj(?:ę|e|emy)|zapewniam(?:y)?)\s+(?:\w+\s+){0,3}gwarancj",
+    rf"\b(?:i|we)(?:'ll|\s+(?:will|hereby|shall))?\s+(?:accept|agree\s+to|confirm|approve)\b{_ZDANIE}{{0,60}}?{_O_CO_EN}",
+    r"\b(?:i|we)(?:'d\s+like\s+to|\s+hereby|\s+would\s+like\s+to|(?:'ll|\s+will))?\s+(?:order|place\s+an\s+order)\b",
+    r"\b(?:i\s+am|i'm|we\s+are|we're)\s+(?:ordering|placing\s+an\s+order)\b",
+    r"\b(?:i|we)(?:\s+hereby|\s+are|\s+am|'re|'m)?\s+(?:sign|signing|enter\s+into|entering\s+into)\s+(?:\w+\s+){0,4}(?:contract|agreement|annex)",
+    r"\b(?:i|we)(?:'ll|\s+will)?\s+(?:promise|offer|give|provide)\s+(?:[\w-]+\s+){0,4}(?:guarantee|warranty)\b",
+    r"\bwe(?:\s+(?:can|will|do|hereby|also|fully))*\s+(?:guarantee|undertake|warrant|commit\s+to|commit\s+ourselves)\b",
+)
+_NIE_PRZED = re.compile(r"(?:\b(?:nie|not|never|don't|czy|jeśli|jesli|gdy|if|whether)\s+(?:\w+\s+)?)$", re.I)
+
+
+def nowe_zobowiazanie(tekst: str) -> bool:
+    """Czy ta treść sama zobowiązuje piszących: przyjęcie oferty, umowa, zamówienie, zapłata albo gwarancja. Pytanie,
+    przeczenie i relacja o cudzej decyzji nie."""
+    t = str(tekst or "").replace("’", "'")
+    for wzor in (_PRZYJMUJE, _ZAPLATA):
+        for m in wzor.finditer(t):
+            koniec = re.search(r"[.!?\n]", t[m.end() :])
+            if not (koniec and koniec[0] == "?") and not _NIE_PRZED.search(t[: m.start()]):
+                return True
+    return False
 
 
 _HASLO = re.compile(

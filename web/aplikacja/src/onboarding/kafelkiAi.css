@@ -75,6 +75,22 @@
   text-align: left;
 }
 
+/* Zdanie o koncie: kolor i rozmiar dziedziczy, jak dawny akapit w panelu. */
+.ok-ai-konto {
+  margin: 16px 0 0;
+  text-align: left;
+}
+
+/* Pod zdaniem panel nie powtarza odstępu od kafelków. */
+.ok-ai-konto + .ok-ai-panel {
+  margin-top: 12px;
+}
+
+/* Tu odstęp daje już gap siatki. */
+.ok-pierwsze > .ok-ai-konto + .ok-ai-panel {
+  margin-top: 0;
+}
+
 .ok-ai-panel > * {
   margin: 0;
   max-width: 100%;

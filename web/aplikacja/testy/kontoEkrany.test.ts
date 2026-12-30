@@ -4,8 +4,9 @@ import { test } from 'node:test';
 
 import { kontoKamila as en } from '../src/i18n/en/kontoKamila.ts';
 import { kontoKamila as pl } from '../src/i18n/pl/kontoKamila.ts';
-import { cyfryProsby, czystyKod, ekranNaStart, gdzieZmiana, minuty, mozePozniej, PROBY_CYFR, stanZmiany, type KodBledu } from '../src/konto/typy.ts';
+import { cyfryProsby, czystyKod, ekranNaStart, gdzieZmiana, minuty, mozePozniej, PROBY_CYFR, stanZmiany, wyjscieZLogowania, type KodBledu } from '../src/konto/typy.ts';
 import { kawalki } from '../src/konto/warunki.ts';
+import { wezZostawione, zostawNaPotem } from '../src/konto/poZmianieJezyka.ts';
 
 test('kod z maila: spacje, myślnik i małe litery nie przeszkadzają, nadmiar odpada', () => {
   assert.equal(czystyKod(' k7m2-xr4t '), 'K7M2XR4T');
@@ -46,6 +47,31 @@ test('konto na starcie jest obowiązkowe: „Dokończ później” zostaje tylko
   assert.equal(mozePozniej(null, 2, 0), true, 'drugi mail też nie doszedł');
   for (const kod of ['zly', 'wygasl', 'proby'] as const) assert.equal(mozePozniej(blad(kod), 2, 0), false, kod);
   for (const kod of ['siec', 'poczta', 'awaria', 'limit'] as const) assert.equal(mozePozniej(blad(kod)), true, kod);
+});
+
+test('okno innego komputera zawsze ma drogę do własnych rozmów, a pierwszy start dalej tylko na awarię', () => {
+  const awaria = { kod: 'awaria' as const, tekst: '' };
+  const zly = { kod: 'zly' as const, tekst: '' };
+  for (const [blad, wyslane, nowyZa] of [[null, 0, 0], [null, 1, 60], [zly, 1, 0], [awaria, 0, 0]] as const)
+    assert.equal(wyjscieZLogowania({ tutaj: true, pozniej: true }, blad, wyslane, nowyZa), 'tutaj');
+  assert.equal(wyjscieZLogowania({ tutaj: false, pozniej: true }), null);
+  assert.equal(wyjscieZLogowania({ tutaj: false, pozniej: true }, zly), null);
+  assert.equal(wyjscieZLogowania({ tutaj: false, pozniej: true }, awaria), 'pozniej');
+  assert.equal(wyjscieZLogowania({ tutaj: false, pozniej: false }, awaria), null, 'nad aplikacją wystarcza strzałka wstecz');
+});
+
+test('zmiana języka: otwarte logowanie i mail wracają raz', () => {
+  const m = new Map<string, string>();
+  const s = { getItem: (k: string) => m.get(k) ?? null, setItem: (k: string, v: string) => void m.set(k, v), removeItem: (k: string) => void m.delete(k) };
+  assert.equal(wezZostawione(s), null);
+  zostawNaPotem({ mail: 'ola@example.com', nad: true }, s);
+  assert.deepEqual(wezZostawione(s), { mail: 'ola@example.com', nad: true });
+  assert.equal(wezZostawione(s), null, 'następne odświeżenie nie otwiera logowania');
+  m.set('ok-logowanie-jezyk', '{');
+  assert.equal(wezZostawione(s), null);
+  const pelna = { ...s, setItem: () => { throw new Error('pełna'); } };
+  assert.doesNotThrow(() => zostawNaPotem({ mail: '', nad: false }, pelna));
+  assert.equal(wezZostawione(), null, 'bez pamięci okna też się otworzy');
 });
 
 test('ekran konta na starcie widzi tylko nowa instalacja', () => {

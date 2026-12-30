@@ -15,10 +15,11 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING
 
-from openkamil import dwa_teksty, jezyk_wybrany, karta_zbiorcza, pytania, tajne_pole, zastapione, zgoda
+from openkamil import dwa_teksty, jezyk_wybrany, karta_zbiorcza, pytania, tajne_pole, zastapione, zgoda, zgody
 from openkamil.db import sesja
 from openkamil.jezyk import pisze_po_angielsku
 from openkamil.jezyk_okna import po_angielsku, tytul_po_angielsku, wersja, wynik_po_angielsku, wzor_po_angielsku
+from openkamil.kanaly import podkreslenia
 from openkamil.rozmowa import dziennik
 from openkamil.rozmowa.model import Miejsce
 from openkamil.szkice import BLAD, ODRZUCONY, WYGASL, WYKONANY, ZASTAPIONY, WidokSzkicu, klikniety
@@ -29,6 +30,8 @@ if TYPE_CHECKING:
 
 KROKI_PO_PRACY = 5  # po skończonej pracy najważniejszy jest wynik, więc z kroków zostają ostatnie
 MAX_PODGLAD = 2800
+# Narzędzia, których treść program formatuje przy wysyłce.
+POGRUBIAJA = zgody.WPISY | {"rutyna_wpis"}
 
 log = logging.getLogger(__name__)
 Slowa = Callable[..., str]
@@ -186,7 +189,8 @@ def opis(sz: WidokSzkicu) -> zgoda.Opis:
 
 
 def podglad(sz: WidokSzkicu) -> str:
-    t = sz.podglad.strip()
+    """Sama treść, na którą człowiek się zgadza; słowo programu (`sz.dopisek`) stoi pod nią, przy przyciskach."""
+    t = sz.samo_dzialanie.strip()
     return (
         t
         if len(t) <= MAX_PODGLAD
@@ -194,8 +198,32 @@ def podglad(sz: WidokSzkicu) -> str:
     )
 
 
+def pogrubia(sz: WidokSzkicu) -> bool:
+    """Czy `**słowo**` z tej treści dojdzie do ludzi jako pogrubienie. Gdzie indziej (kod, plik, pole na stronie) gwiazdki
+    zostają, bo właśnie one tam trafią."""
+    return sz.narzedzie in POGRUBIAJA
+
+
+def z_pogrubieniem(sz: WidokSzkicu, tekst: str) -> list[tuple[str, bool]]:
+    """(kawałek treści, czy gruby)."""
+    if not pogrubia(sz):
+        return [(tekst, False)] if tekst else []
+    czesci: list[tuple[str, bool]] = []
+    zwykle = podkreslenia.pogrub(tekst, lambda s: f"\x01{s}\x02")
+    for kawalek in re.split(r"(\x01[^\x02]*\x02)", zwykle):
+        gruby = kawalek.startswith("\x01")
+        if kawalek := kawalek.strip("\x01\x02"):
+            czesci.append((kawalek, gruby))
+    return czesci
+
+
+def bez_gwiazdek(sz: WidokSzkicu, tekst: str) -> str:
+    """Ta sama treść tam, gdzie karta nie umie pogrubić: mail i blok dosłowny."""
+    return "".join(kawalek for kawalek, _ in z_pogrubieniem(sz, tekst))
+
+
 def podpis(sz: WidokSzkicu) -> str:
-    return w_jezyku(sz)("Bez Twojego kliknięcia nic się nie stanie · czeka 7 dni · szkic nr {}", sz.id)
+    return w_jezyku(sz)("Czeka 7 dni · szkic nr {}", sz.id)
 
 
 @dataclass(frozen=True)

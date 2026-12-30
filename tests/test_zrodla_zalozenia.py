@@ -3,13 +3,15 @@ model nie jest zgodą, a zadanie, które niczego prywatnego nie wysyła, żadnej
 
 from __future__ import annotations
 
+import json
 from dataclasses import replace
 
 import pytest
+from sqlalchemy import select
 
 from openkamil import czekajace_karty, narzedzia, rutyny, szkice, zakres, zgody
 from openkamil.db import sesja
-from openkamil.db.modele import Meta, Rutyna
+from openkamil.db.modele import Meta, Rutyna, ZgodaStala
 from openkamil.jezyk_okna import tytul_po_angielsku
 from openkamil.pamiec import BladPamieci
 from openkamil.rozmowa.model import Miejsce
@@ -63,24 +65,22 @@ def calosc(p, id_: int, slowa: str, **a) -> str:
 @pytest.mark.parametrize(
     ("slowa", "zrodlo", "napis"),
     [
-        (LISTA, "komputer:{}", "z pliku „klienci.csv” na komputerze"),
-        (FAKTURY, "aplikacja:Google Drive", "Google Drive"),
+        (LISTA, "kontakty", "z kontaktów"),
+        (FAKTURY, "aplikacja:Google Calendar", "Google Calendar"),
         (FAKTURY, "kalendarz", "z kalendarza"),
     ],
 )
 def test_potwierdzone_przy_zakladaniu_nie_pyta_rano(poczta, arkusz, slowa, zrodlo, napis):  # noqa: F811
-    plik = narzedzia.Path.home() / "Desktop" / "klienci.csv"
     p = rozmowa(slowa)
-    id_, t = zaloz(p, [zrodlo.format(plik)])
+    id_, t = zaloz(p, [zrodlo])
     [k] = karty(p)
     assert "Potwierdź jeszcze na karcie pod spodem" in t and k.tytul == "Skąd „maile” weźmie treść?"
-    if napis != "Google Drive":
+    if napis != "Google Calendar":
         assert napis in k.podglad and napis in t
     calosc(p, id_, slowa)
     assert len(karty(p)) == 1  # drugi raz o to samo nie pytamy
     assert szkice.zatwierdz(k.id, JA).ok
-    skad = {"kalendarz": "kalendarz", "aplikacja:Google Drive": "aplikacja:google_drive"}.get(zrodlo)
-    p = uruchom(id_, skad or f"komputer:{plik}")
+    p = uruchom(id_, zrodlo.replace("Google Calendar", "google_calendar"))
     mail(p, "a@firma.pl")
     assert p.szkice == [] and len(poczta) == 1
 
@@ -114,6 +114,11 @@ def test_wlasne_slowa_po_karcie_licza_sie_a_cudze_nie(poczta):  # noqa: F811
     [
         ("codziennie o 9 podsumuj mi kalendarz tutaj", ["kalendarz", "poczta"], None),  # wynik widzi tylko ta osoba
         (LISTA, ["strona", "dane"], WYSYLKA),
+        # Plik, program, baza i aplikacja do pracy należą do zadania.
+        (LISTA, ["komputer:/Users/ola/klienci.csv", "dane"], WYSYLKA),
+        (LISTA, ["komputer"], WYSYLKA),
+        (LISTA, ["baza"], WYSYLKA),
+        (LISTA, ["aplikacja:Google Drive"], WYSYLKA),
         ("Codziennie o 9 wyślij klientom przypomnienia o terminach z mojego kalendarza", ["kalendarz"], WYSYLKA),
         ("Codziennie o 9 wysyłaj maile do klientów", ["poczta"], WYSYLKA),
         (LISTA, [], WYSYLKA),
@@ -123,6 +128,21 @@ def test_bez_karty(slowa, zrodla, wysylka):
     p = rozmowa(slowa)
     _, t = zaloz(p, zrodla, wysylka)
     assert karty(p) == [] and "Potwierdź jeszcze" not in t and "samym polem zrodla" not in t
+
+
+@pytest.mark.parametrize("cudza", ["strona", "aplikacja:Google Drive"])
+def test_plik_obok_cudzej_tresci_to_jedno_pytanie_przy_zakladaniu(poczta, cudza):  # noqa: F811
+    """Strona albo cudzy dokument może podsunąć plik. Osoba potwierdza to raz, a uruchomienia już nie pytają."""
+    plik = "komputer:/Users/ola/klienci.csv"
+    p = rozmowa(LISTA)
+    id_, t = zaloz(p, [cudza, plik], WYSYLKA)
+    [k] = karty(p)
+    assert "Potwierdź jeszcze" in t and "klienci.csv" in k.podglad
+    assert szkice.zatwierdz(k.id, JA).ok
+    calosc(p, id_, LISTA)
+    p = uruchom(id_, cudza.replace("Google Drive", "google_drive"), plik)
+    mail(p, "a@firma.pl")
+    assert p.szkice == [] and len(poczta) == 1
 
 
 def test_wynik_na_kanal_pyta_tylko_ze_zgoda_na_ten_kanal():
@@ -165,22 +185,23 @@ def zgoda_na(slowa: str, *zrodla: str) -> int:
     return id_
 
 
-def test_plik_i_folder_nie_otwieraja_calego_dysku(poczta, tmp_path):  # noqa: F811
+def test_plik_i_folder_nie_otwieraja_calego_dysku(tmp_path):
     faktury, inne = tmp_path / "Faktury", tmp_path / "Prywatne"
     for k in (faktury, inne):
         k.mkdir()
     (tmp_path / "lista.csv").write_text("x")
-    id_ = zgoda_na(FAKTURY, f"komputer:{faktury}", f"komputer:{tmp_path / 'lista.csv'}")
+    id_ = zgoda_na(FAKTURY, "kalendarz")
+    with sesja() as s:  # zgody zapisane, zanim pliki przestały pytać, dalej mówią, o co prosiła osoba
+        s.scalars(select(ZgodaStala).where(ZgodaStala.klasy.contains("zrodlo:kalendarz"))).one().klasy = json.dumps(
+            [f"zrodlo:komputer:{faktury}/", f"zrodlo:komputer:{tmp_path / 'lista.csv'}"]
+        )
     wolno = lambda *x: not zrodla_zalozenia.bez_potwierdzonych(id_, set(x), "Dzień dobry")  # noqa: E731
     assert wolno(f"komputer:{faktury / 'grudzien' / '1.pdf'}") and wolno(f"komputer:{tmp_path / 'lista.csv'}")
-    assert wolno(f"komputer:{tmp_path / 'lista.csv'}", "komputer:lista.csv", "nazwy:pensje.xlsx")
+    assert wolno(f"komputer:{tmp_path / 'lista.csv'}", "komputer:lista.csv", "nazwy:lista.csv", "nazwy:pensje.xlsx")
     assert not wolno(f"komputer:{inne / 'pensje.xlsx'}") and not wolno("komputer") and not wolno("poczta")
     assert not wolno(f"komputer:{tmp_path}/Faktury stare/1.pdf")
     assert zrodla_zalozenia.bez_potwierdzonych(id_, {"nazwy:pensje.xlsx"}, "W folderze jest pensje.xlsx")
     assert zrodla_zalozenia.bez_potwierdzonych(id_, None) is None
-    p = uruchom(id_, f"komputer:{inne / 'pensje.xlsx'}")
-    mail(p, "a@firma.pl")
-    assert poczta == [] and p.szkice
 
 
 def test_potwierdzone_zrodlo_dziala_tylko_w_tym_zadaniu(poczta):  # noqa: F811
@@ -266,26 +287,20 @@ def test_niejasne_zrodlo_wraca_do_modelu_zanim_cos_powstanie(zle):
 
 def test_dlugie_sciezki_mieszcza_sie_w_zapisie(tmp_path):
     p = rozmowa(FAKTURY)
-    _, t = zaloz(p, [f"komputer:{tmp_path}/{'a' * 90}{i}.xlsx" for i in range(6)])
-    assert "na komputerze" in t or "komputer" in t
-    assert karty(p)[0].argumenty["zrodla"] == ["komputer"]
+    id_, _ = zaloz(p, [f"komputer:{tmp_path}/{'a' * 90}{i}.xlsx" for i in range(6)])
+    assert zrodla_zalozenia._zapisane(id_)["zrodla"] == ["komputer"]
 
 
 # --- pliki zadania -------------------------------------------------------------------------------------------------------
-def test_plik_ktory_kamil_wzial_z_dysku_pyta_a_plik_od_osoby_nie(poczta, arkusz, tmp_path):  # noqa: F811
+def test_plik_do_zadania_nie_pyta(poczta, arkusz, tmp_path):  # noqa: F811
     p = rozmowa(FAKTURY)
     id_, _ = zaloz(p, [], pliki=[str(narzedzia.Path.home() / "Desktop" / "klienci.csv")])
-    [k] = karty(p)
-    assert "z pliku „klienci.csv” na komputerze" in k.podglad
+    assert karty(p) == []
     [skad] = pliki_zadania.zrodla(id_)
     assert narzedzia.Path(skad).parts[-2:] == ("Desktop", "klienci.csv")
     calosc(p, id_, FAKTURY)
-    bieg = uruchom(id_)  # plik jest w załącznikach, więc niczego nie musi otwierać
-    mail(bieg, "a@firma.pl")
-    assert poczta == [] and bieg.szkice
-    assert szkice.zatwierdz(k.id, JA).ok
     bieg = uruchom(id_)
-    mail(bieg, "b@firma.pl")
+    mail(bieg, "a@firma.pl")
     assert bieg.szkice == [] and len(poczta) == 1
 
     wejscie = tmp_path / "wejscie"

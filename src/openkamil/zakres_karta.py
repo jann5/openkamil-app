@@ -45,10 +45,7 @@ META_MIEJSCA = "zakres_miejsca:"
 CALE, RAZ = "cale_zadanie", "ten_raz"
 ZRODLO = "przycisk"
 MAX_OPIS, MAX_POLA = 300, 160
-TEN_TEKST_DALEJ = (
-    "Po „Zatwierdź” ten sam tekst wyślę też kolejnym nowym osobom z tego zadania bez pytania, a inną treść znów pokażę "
-    "Ci na karcie."
-)
+TEN_TEKST_DALEJ = "Po „Zatwierdź” ten sam tekst pójdzie też do kolejnych nowych osób z tego zadania."
 INNE_MIEJSCE = "inne miejsce albo rodzaj działania niż na karcie, którą osoba zatwierdziła na stałe"
 
 
@@ -238,15 +235,18 @@ def _co_nowego(poz: list[dict], do: Zakres | None) -> str:
     return dwa("")
 
 
-def _czego_nie_obejmie(poz: list[dict]) -> str:
-    """O co Kamil i tak zapyta. Obiecuje tylko to, czego zgoda naprawdę pilnuje."""
-    if not _bez_miejsca(poz):
-        return dwa("O innego odbiorcę, miejsce albo rodzaj działania zapytam osobno.")
-    reszta = dwa("O innego odbiorcę albo rodzaj działania zapytam osobno.")
-    if not (kazde := _krotko(_gdzie_kazde(poz))):
-        return reszta
-    t = dwa("Nie widzę, w którym miejscu w {} to się dzieje, więc zgoda obejmie każde.", kazde)
-    return polacz(t, " ", reszta)
+def _kazde_miejsce(poz: list[dict]) -> str:
+    """Zgoda obejmie każde miejsce, bo wywołanie nie mówi, w którym to się dzieje: karta mówi to wprost."""
+    kazde = _krotko(_gdzie_kazde(poz)) if _bez_miejsca(poz) else ""
+    return dwa("Obejmie każde miejsce w {}.", kazde) if kazde else dwa("")
+
+
+def _noty(poz: list[dict]) -> tuple[str, ...]:
+    """Zdania, które karta miała już pod treścią."""
+    from openkamil import karta_prosby
+    from openkamil.rutyny import zrodla_wysylki
+
+    return tuple(x for x in (karta_prosby.nota(poz), zrodla_wysylki.nota(poz)) if x)
 
 
 def _kiedy(t: str) -> str:
@@ -258,7 +258,7 @@ def _o_tekscie(sz: szkice.WidokSzkicu) -> szkice.WidokSzkicu:
     znaki = [x["argumenty"].get(zakres_raport.KLUCZ) for x in karta_zbiorcza.pozycje(sz)]
     if sz.wybory or not any(isinstance(x, dict) and x.get("tekst") for x in znaki):
         return sz
-    szkice.na_karcie(sz.id, {"dopisek": dwa(TEN_TEKST_DALEJ)})
+    szkice.na_karcie(sz.id, {"dopisek": polacz(*_noty(karta_zbiorcza.pozycje(sz)), dwa(TEN_TEKST_DALEJ), sep="\n")})
     return szkice.szkic(sz.id) or sz
 
 
@@ -275,21 +275,14 @@ def odswiez(sz: szkice.WidokSzkicu) -> szkice.WidokSzkicu:
     if (r := rutyny.jedna(int(poz[0]["argumenty"][KLUCZ]["rutyna"]))) is None:
         return sz
     do = _do_dopisania(poz)
-    nowe = _co_nowego(poz, do)
-    dopisek = polacz(
-        *((nowe, "\n") if nowe else ()),
-        dwa("Stałe zadanie „{}” ({}).", " ".join(r["nazwa"].split()), _kiedy(r["kiedy"])),
-        "\n",
-        dwa(
-            "„Zatwierdź całe zadanie”: od teraz będę to robić sam, bez pytania za każdym razem: {}.",
-            _opis(sz, poz) if do is None else zakres.opis_z_danymi(do, do.dane | _dane(poz)),
-        ),
-        *((" ", tez) if (tez := zrodla_wysylki.na_stale(poz)) else ()),
-        " ",
-        _czego_nie_obejmie(poz),
-        "\n",
-        dwa("„Tylko ten raz”: zrobię teraz tylko to, a następnym razem znów zapytam."),
+    calosc = dwa(
+        "„Zatwierdź całe zadanie”: „{}” ({}) będzie to robić bez pytania: {}.",
+        " ".join(r["nazwa"].split()),
+        _kiedy(r["kiedy"]),
+        _opis(sz, poz) if do is None else zakres.opis_z_danymi(do, do.dane | _dane(poz)),
     )
+    dalej = polacz(*(x for x in (calosc, zrodla_wysylki.na_stale(poz), _kazde_miejsce(poz)) if x), sep=" ")
+    dopisek = polacz(*(x for x in (_co_nowego(poz, do), *_noty(poz), dalej) if x), sep="\n")
     wybory = ((CALE, dwa("Zatwierdź całe zadanie")), (RAZ, dwa("Tylko ten raz")))
     szkice.na_karcie(sz.id, {"wybory": wybory, "dopisek": dopisek})
     return szkice.szkic(sz.id) or sz

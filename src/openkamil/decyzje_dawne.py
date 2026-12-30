@@ -86,7 +86,7 @@ def _ze_zgody(z: Zgoda, ustawienia: dict | None) -> Iterator[Wpis]:
                 skutek=WSZYSTKO, miejsce=f"{CALE}{z.id}", nazwa=z.opis, zadanie=zadanie, wazna_do=z.wazna_do, **wspolne
             )
         return
-    limity: dict[str, Any] = {"klasy": sorted(z.klasy)}
+    limity: dict[str, Any] = {"klasy": sorted(zgody.klasy_zgody(z))}
     if z.wazna_do is not None:
         limity["do"] = z.wazna_do.isoformat()
     granice: dict[str, Any] = {"zgody": {str(z.id): limity}}

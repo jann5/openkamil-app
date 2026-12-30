@@ -2789,6 +2789,7 @@ def narzedzia() -> list[Narzedzie]:
             "Odpowiedz osobie dokładnie zdaniem z wyniku. Nie pytaj o zgodę na kolejne uruchomienia: założenie "
             "stałego zadania jej słowami to zgoda.",
             zapisuje=True,
+            zawsze_podaj=("zrodla",),
         ),
         Narzedzie(
             "rutyna_zaproponuj",

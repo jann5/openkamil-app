@@ -353,6 +353,7 @@ class SzkicApi(BaseModel):
     jezyk: Literal["pl", "en"] = Field(
         "pl", description="język całej karty: okna, a gdy karty w nim nie ma, jej własny"
     )
+    pogrub: bool = Field(False, description="`**tekst**` w podglądzie dojdzie do ludzi jako pogrubienie")
     brak: str | None = Field(None, description="czekająca karta: czego teraz brakuje, żeby to wyszło, i co kliknąć")
     w_komunikatorze: bool = Field(
         False, description="czekająca karta dotarła do podłączonego komunikatora, więc ekran główny o niej nie mówi"
@@ -598,6 +599,7 @@ def _szkic_api(sz) -> SzkicApi:
         wybory=[PrzyciskSzkicu(klucz=k, nazwa=n) for k, n in sz.wybory],
         odmowa=sz.odmowa,
         wycofana=bool(sz.wycofana) and not sz.odmowa_slowem,
+        pogrub=slowa_kart.pogrubia(sz),
         brak=_brak_karty(sz) if stan == szkice.CZEKA else None,
         w_komunikatorze=karty_w_komunikatorze.stoi_w_komunikatorze(sz),
     )

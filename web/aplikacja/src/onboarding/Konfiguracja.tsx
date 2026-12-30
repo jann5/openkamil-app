@@ -30,7 +30,7 @@ import { WLASNY_SERWER, wlasnyZAdresu } from './wlasnyWlaczony';
 import WlasnySerwer, { Polecenie } from './WlasnySerwer';
 import WyborMiejsca, { Route } from './WyborMiejsca';
 import { PierwszeKonto } from './PierwszeKonto';
-import { KafelekAi, KafleAi, PLAN_AI, TytulKont } from './KafelkiAi';
+import { KafelekAi, KafleAi, PotrzebneKonto, TytulKont } from './KafelkiAi';
 import { dostawcyDoWyboru, krokiAplikacji, poKolei } from '../app/pierwszeKonto';
 import { DostepMaca, WstepDostepu } from './DostepMaca';
 import { mostZgod, przerwanyKrok, zapamietajKrok } from './zgodyMaca';
@@ -904,9 +904,10 @@ function KontoAi({ s, set, onDone, dostawcy }: { s: Setup; set: UstawSetup; onDo
           ))}
         </KafleAi>
       )}
+      {!s.aiOk && <PotrzebneKonto />}
       {wybrany && (
         <div className="ok-ai-panel" key={wybrany}>
-          {s.aiOk ? <Done>{T.kreator.chat.polaczonoKrotko}</Done> : <p>{PLAN_AI[wybrany]}</p>}
+          {s.aiOk && <Done>{T.kreator.chat.polaczonoKrotko}</Done>}
           {s.aiOk ? <Wylogowanie ai={wybrany} onDone={() => set({ aiOk: false })} /> : <Logowanie ai={wybrany} onOk={() => (set({ aiOk: true }), dostawcy && onDone())} />}
         </div>
       )}

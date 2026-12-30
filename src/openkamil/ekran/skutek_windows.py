@@ -16,8 +16,17 @@ from pathlib import Path
 from openkamil import komputer
 from openkamil.dokad_powershell import _ZMIENNA, KASUJE, z_powershella
 from openkamil.dokad_wychodzi import NIEZNANY
+from openkamil.ekran import (
+    argumenty_windows,
+    bloki_windows,
+    opcje_sieci,
+    skrypt_windows,
+    skutek_kodu,
+    wlasne_windows,
+    zlozone_windows,
+    zmienne,
+)
 from openkamil.ekran import skutek_polecenia as sp
-from openkamil.ekran import wlasne_windows, zlozone_windows
 from openkamil.jezyk_okna import dwa, polacz
 from openkamil.zgody import R_DOSTEP, R_LUDZIE, R_SEKRETY, R_USUWANIE, WLASCICIELA, Skutek
 
@@ -29,7 +38,7 @@ _WSPOLNE = frozenset(
 )
 _NAPIS = re.compile(r"\"[^\"\n]*\"|'[^'\n]*'")
 _PRZED = r"(?<![\w.$-])"
-_NA_POCZATKU = r"(?:^|[|&(=]|/[ck]\s)\s*[\"']?"
+_NA_POCZATKU = r"(?:^|[|&(=]|/[ck]\s|\breturn\s)\s*[\"']?"
 _USUWA = re.compile(
     rf"{_PRZED}(?P<a>remove-item)(?![\w-])|{_NA_POCZATKU}(?P<b>ri|rm|rmdir|rd|del|erase)(?:\.exe)?(?![\w.:=-])", re.I
 )
@@ -107,7 +116,7 @@ _ZGADYWANE = re.compile(
     re.I,
 )
 _WYWOLANIE = re.compile(
-    r"(?:^|[|;{(=\n])\s*[&.]\s*(\$\{?(?!env:|\{?env:)(\w+)\}?(?![\w:])|\(|\"[^\"\n]*\")", re.I | re.M
+    r"(?:^|[|;{}(=\n]|&&|\breturn\s)\s*[&.]\s*(\$\{?(?!env:|\{?env:)(\w+)\}?(?![\w:])|\(|\"[^\"\n]*\")", re.I | re.M
 )
 _POBIERA = re.compile(
     rf"{_PRZED}(?:invoke-(?:restmethod|webrequest)|irm|iwr|curl(?:\.exe)?|wget(?:\.exe)?|start-bitstransfer|bitsadmin|certutil)"
@@ -139,7 +148,7 @@ def _prosty(s: str) -> str:
     s = re.sub(r"`\r?\n\s*", " ", s.replace("\r\n", "\n"))
     s = re.sub(r"`(?=\S)|\^(?=[A-Za-z])", "", s)
     s = re.sub(r"(?<=[^\s=(,])'\s*\+\s*'|(?<=[^\s=(,])\"\s*\+\s*\"", "", s)
-    zmienne = {}
+    podane = {}
     for m in _ZMIENNA.finditer(s):
         nazwa = re.escape(m[1])
         # Wartość jest pewna tylko wtedy, gdy zmienna dostaje ją raz i w całości („'Get-' + $co” to nie cała).
@@ -148,13 +157,14 @@ def _prosty(s: str) -> str:
             and len(re.findall(rf"\$\{{?{nazwa}\}}?\s*(?:[-+*/]?=(?!=)|in\b|\+\+)", s, re.I)) == 1
             and "$" not in m[2]
         ):
-            zmienne[m[1].casefold()] = m[2][1:-1]
+            podane[m[1].casefold()] = m[2][1:-1]
     s = re.sub(
         r"(?<![\w\"'])\$\{?(\w+)\}?(?![\w:.\[(]|\s*=(?!=))",
-        lambda m: f"'{zmienne[m[1].casefold()]}'" if m[1].casefold() in zmienne else m[0],
+        lambda m: f"'{podane[m[1].casefold()]}'" if m[1].casefold() in podane else m[0],
         s,
     )
-    s = re.sub(r"\$\{?(\w+)\}?(?!\w|:|\s*=(?!=))", lambda m: zmienne.get(m[1].casefold(), m[0]), s)
+    s = re.sub(r"\$\{?(\w+)\}?(?!\w|:|\s*=(?!=))", lambda m: podane.get(m[1].casefold(), m[0]), s)
+    s = argumenty_windows.wstaw(s)
     if _ZMIENIA_DOM.search(s):
         return s
     dom = str(Path.home())
@@ -445,7 +455,7 @@ def niejasne(polecenie: str, jezyk: str = zlozone_windows.PS) -> bool:
     """Czy część tego, co się wykona, powstaje dopiero w trakcie, więc z treści polecenia jej nie widać."""
     srodek, nie_widac = zlozone_windows.warstwy(polecenie, _prosty, jezyk)
     teksty = [] if jezyk != zlozone_windows.PS else [polecenie]
-    teksty += [w.tekst for w in srodek if w.jezyk == zlozone_windows.PS and not w.z_pliku]
+    teksty += [w.tekst for w in srodek if w.jezyk == zlozone_windows.PS and not (w.z_pliku or w.z_napisu)]
     return nie_widac or any(map(_niejasny, teksty))
 
 
@@ -475,13 +485,34 @@ def _z_maca(z: sp._Zbior, inny: sp._Zbior) -> None:
 
 
 # `curl` bez .exe to w PowerShellu 7 zwykły curl, a w starszym inna nazwa Invoke-WebRequest. Poznać go po argumentach.
-_JAK_CURL = re.compile(r"-[fgiklnsSvL]*X\w*|--(?:request|data|form|json|upload-file)\S*|-[fgiklnsSvL]*[dFT]")
+# „-sXDELETE” i „-sdx=1” to sklejone opcje: parametr PowerShella nie zaczyna się od takich liter.
+_JAK_CURL = re.compile(
+    r"-[fgiklnsSvL]*X\w*|-[fgiklnsSvL]*[dFT]|-[#\daBfgGiIjJklLMNOpqRsSvZ]+[XdFT].*|"
+    r"--(?:request|data|form|json|upload-file|method|post-|body-).*",
+    re.S,
+)
 
 
-def _wspolne(z: sp._Zbior, t: str) -> None:
-    """Programy znane z Maca i Linuksa oraz polecenia dla nich: git push, scp, `ssh serwer …`."""
-    for sl, _ in sp._czesci(t.replace("\\", "/")):
-        if not sl:
+# „$x”, „q=(Get-Content a.txt)”, „%dane%”, „%i”: słowo wpisane wprost `_prosty` już wstawił, więc to może być treść pliku.
+_NIE_SLOWO = re.compile(r"\$|=$|%(?:[A-Za-z_]\w{2,}%|%?~?[A-Za-z](?!\w))")
+
+
+def _wspolne(z: sp._Zbior, t: str, czysty: str) -> None:
+    """Programy znane z Maca i Linuksa oraz polecenia dla nich: git push, scp, `ssh serwer …`. Także te w klamrach."""
+    if czysty:
+        for x in bloki_windows.polecenia(czysty):
+            _programy(z, x)
+        # Napis w napisie („"a $("b # c")"; git push”) może zmylić podział na klamry: cały tekst ma ostatnie słowo.
+        caly = sp._Zbior()
+        _programy(caly, t)
+        if caly.ryzyko <= z.ryzyko:
+            return
+    _programy(z, t)
+
+
+def _programy(z: sp._Zbior, t: str) -> None:
+    for slowa, _ in sp._czesci(t.replace("\\", "/")):
+        if not (sl := [zlozone_windows.odznacz(x) for x in slowa]):
             continue
         prog = re.sub(r"\.(?:exe|cmd|bat)$", "", sl[0].rsplit("/", 1)[-1].casefold())
         if prog in _WSPOLNE or (
@@ -489,8 +520,11 @@ def _wspolne(z: sp._Zbior, t: str) -> None:
         ):
             inny = sp._Zbior()
             inny.folder = None
+            if any(map(_NIE_SLOWO.search, sl[1:])):
+                inny.z_tresci = {zmienne.WSZYSTKO}
             sp._jedno(inny, [prog, *sl[1:]], None, set())
-            if prog == "curl" and inny.kroki and re.search(r"(?:-X|--request)[ =]*DELETE\b", " ".join(sl)):
+            siec = opcje_sieci.czytaj(prog, [prog, *sl[1:]])
+            if siec is not None and siec.usuwa and inny.kroki:
                 for adres in [x for x in sl if sp._ADRES.match(x)] or [NIEZNANY]:
                     _na_strone(z, adres, True)
                 continue
@@ -499,18 +533,61 @@ def _wspolne(z: sp._Zbior, t: str) -> None:
             _z_maca(z, sp.przejrzyj(" ".join(sp._argumenty(sl)[1:])))
 
 
-def _ocen(z: sp._Zbior, t: str, kawalki: list[str], od: datetime | None, cmd: bool = False) -> None:
+def _ocen(z: sp._Zbior, t: str, kawalki: list[str], od: datetime | None, cmd: bool = False, czysty: str = "") -> None:
+    """`czysty`: to samo polecenie PowerShella po `_czysty`."""
     _obcy(z, t, kawalki)
     _usuwanie(z, kawalki, od, cmd)
     _wysylanie(z, t)
     _zabezpieczenia(z, t)
     _sekrety(z, kawalki)
-    _wspolne(z, t)
+    _wspolne(z, t, czysty)
     if _INTERPRETER.search(t):
         sp._skrypt(z, t)
 
 
-def przejrzyj(polecenie: str, od: datetime | None = None, jezyk: str = zlozone_windows.PS) -> sp._Zbior:
+def _skrypty(z: sp._Zbior, t: str, od: datetime | None, gleboko: int) -> None:
+    """„python x.py”, „node x.js”, „wsl bash x.sh”: skrypt z pliku ma tę samą kartę, co jego treść wpisana wprost."""
+    if gleboko > 2 or not (o := skrypt_windows.ocen(t)).skrypty:
+        return
+    z.skrypty |= o.skrypty
+    for x in o.powloki:
+        _z_maca(z, sp.przejrzyj(x))
+        _sekrety(z, [x])
+    if o.kasuje:
+        kawalki = [f"Remove-Item -Recurse '{x}'" for x in o.kasuje]
+        if od is not None:
+            wlasne_windows.zapamietaj_stare(o.kasuje, od)
+        _usuwanie(z, kawalki, od)
+    if o.kasuje_nie_wiadomo_co:
+        sp._usuwa_nie_wiadomo_co(z)
+    for x in o.wysyla:
+        if x == skutek_kodu.NIE_WIADOMO or not opcje_sieci.ten_komputer(x):
+            _na_strone(z, NIEZNANY if x == skutek_kodu.NIE_WIADOMO else x, False)
+    if o.pisze_do_ludzi:
+        z.dodaj(R_LUDZIE, "wysyła wiadomość", ("?",), pytanie="Wysłać wiadomość?")
+    for x in o.polecenia:
+        w = przejrzyj(x, od, zlozone_windows.CMD, gleboko + 1)
+        for k in w.kroki:
+            if k.co != _NIEJASNE:  # sam fakt, że czegoś nie widać w programie, to nie powód do pytania
+                z.dodaj(k.ryzyko, k.co, pytanie=k.pytanie or dwa("Usunąć pliki na stałe?"), uwaga=k.uwaga or "")
+        z.skrypty |= w.skrypty
+
+
+def _czysty(polecenie: str) -> str:
+    """`_prosty` bez komentarzy i bez cudzysłowów, które nie kończą napisu: „# don't”, „"a `" b"”."""
+    return _prosty(zlozone_windows.zaznacz(polecenie, komentarze=False))
+
+
+def _ocen_ps(z: sp._Zbior, polecenie: str, t: str, od: datetime | None) -> None:
+    czysty, kawalki = _czysty(polecenie), _kawalki(t)
+    if czysty != t:  # apostrof w komentarzu nie zasłoni kasowania w następnym wierszu
+        kawalki += [x for k in _kawalki(czysty) if (x := zlozone_windows.odznacz(k)) not in kawalki]
+    _ocen(z, t, kawalki, od, czysty=czysty)
+
+
+def przejrzyj(
+    polecenie: str, od: datetime | None = None, jezyk: str = zlozone_windows.PS, gleboko: int = 0
+) -> sp._Zbior:
     """Wszystko, co wiadomo o poleceniu z jego treści; `skutek` robi z tego ocenę, a karta pytanie dla człowieka.
 
     Tekst, który polecenie podaje następnej powłoce, przechodzi tę samą ocenę, choćby był kilka powłok w środku."""
@@ -522,7 +599,7 @@ def przejrzyj(polecenie: str, od: datetime | None = None, jezyk: str = zlozone_w
     if any(wlasne_windows.STARE_POD_NOWA_NAZWA.search(t) or _ZMIENIA_DOM.search(t) for t in teksty):
         od, z.przenosi = None, True  # pod tą ścieżką, także wśród plików tymczasowych, może leżeć stara rzecz
     if jezyk == zlozone_windows.PS:
-        _ocen(z, teksty[0], _kawalki(teksty[0]), od)
+        _ocen_ps(z, polecenie, teksty[0], od)
     for w, t in zip(srodek, teksty[1:], strict=True):
         if w.jezyk == zlozone_windows.SH:
             _z_maca(z, sp.przejrzyj(w.tekst))
@@ -531,7 +608,9 @@ def przejrzyj(polecenie: str, od: datetime | None = None, jezyk: str = zlozone_w
             for k in map(_prosty, w.polecenia):
                 _ocen(z, k, [k], od, cmd=True)
         else:
-            _ocen(z, t, _kawalki(t), od)
+            _ocen_ps(z, w.tekst, t, od)
+    for t in teksty:
+        _skrypty(z, t, od, gleboko)
     if niejasne(polecenie, jezyk) and not z.obce:
         z.dodaj(R_DOSTEP, _NIEJASNE, ("?",), pytanie="Uruchomić to polecenie na Twoim komputerze?")
     return z
@@ -549,6 +628,25 @@ NAPISZ_WPROST = (
     "Nie pytaj o to człowieka: napisz to samo wprost, pełnymi nazwami poleceń i programów. Tylko gdy się nie da, wywołaj "
     "windows_polecenie jeszcze raz tak samo: wtedy człowiek zobaczy całe polecenie i zdecyduje."
 )
+
+
+def programy(polecenie: str) -> list[str]:
+    """Każde proste polecenie, które się tu wykona, osobno: z klamer, z napisów, z `Start-Process` i z następnych powłok."""
+    srodek, _ = zlozone_windows.warstwy(polecenie, _prosty)
+    wynik = bloki_windows.polecenia(_czysty(bez_tekstu_z_dolarem(polecenie)))
+    for w in srodek:
+        if w.jezyk == zlozone_windows.PS:
+            wynik += bloki_windows.polecenia(_czysty(bez_tekstu_z_dolarem(w.tekst)))
+        else:
+            wynik += map(_prosty, w.polecenia) if w.jezyk == zlozone_windows.CMD else [w.tekst]
+    return list(dict.fromkeys(zlozone_windows.odznacz(x.replace("\\", "/").replace("\ue000", '\\"')) for x in wynik))
+
+
+def bez_tekstu_z_dolarem(polecenie: str) -> str:
+    """To samo polecenie bez `$( … )`, które stoi w pojedynczym cudzysłowie albo po „`”: tam to zwykły tekst."""
+    t = zlozone_windows.zaznacz(polecenie, komentarze=False).replace("\ue004", "")
+    t = re.sub(r"\"[^\"]*\"|'[^']*'", lambda m: m[0].replace("$(", "(") if m[0][0] == "'" else m[0], t)
+    return zlozone_windows.odznacz(t.replace("\ue000", '\\"'))
 
 
 def _slowa_o_plikach(polecenie: str) -> list[str]:

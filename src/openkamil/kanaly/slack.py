@@ -49,6 +49,7 @@ from openkamil.kanaly import (
     slowa_kart,
 )
 from openkamil.kanaly.slack_format import na_slacka
+from openkamil.odebrane_zdarzenia import ZAPISANA
 from openkamil.pamiec import BladPamieci
 from openkamil.przegladarka import goscie
 from openkamil.rozmowa import spoznienie
@@ -979,11 +980,10 @@ def _akapit(*elementy: dict) -> dict:
     return {"type": "rich_text", "elements": [{"type": "rich_text_section", "elements": list(elementy)}]}
 
 
-def _cytat(tekst: str) -> dict:
-    return {
-        "type": "rich_text",
-        "elements": [{"type": "rich_text_quote", "elements": [{"type": "text", "text": tekst}]}],
-    }
+def _cytat(czesci: str | list[tuple[str, bool]]) -> dict:
+    czesci = [(czesci, False)] if isinstance(czesci, str) else czesci
+    elementy = [_pogrubione(t) if gruby else {"type": "text", "text": t} for t, gruby in czesci]
+    return {"type": "rich_text", "elements": [{"type": "rich_text_quote", "elements": elementy}]}
 
 
 def co_komu_gdzie(sz: WidokSzkicu) -> list[dict]:
@@ -1011,7 +1011,8 @@ def bloki_karty(sz: WidokSzkicu) -> list[dict]:
     naglowek = [{"type": "emoji", "name": "raised_hand"}, _pogrubione(f" {j('Czeka na Twoją zgodę')}\n")]
     return [
         _akapit(*naglowek, *co_komu_gdzie(sz)),
-        *([_cytat(podglad)] if podglad else []),
+        *([_cytat(slowa_kart.z_pogrubieniem(sz, podglad))] if podglad else []),
+        *([_akapit(*_elementy(_mrkdwn(sz.dopisek)))] if sz.dopisek else []),
         {
             "type": "actions",
             "block_id": f"kamil_szkic_{sz.id}",
@@ -1464,6 +1465,8 @@ def zarejestruj(app: App, rozmowa: Rozmowa) -> None:
             if od := context.get(spoznienie.KONTEKST):  # czekała w przekaźniku: komputer był wyłączony
                 z = replace(z, spoznione_od=od)
             rozmowa.przyjmij(z)
+        if (zapisana := context.get(ZAPISANA)) is not None:  # przyszła z przekaźnika: jej kopia może zniknąć
+            zapisana()
 
     @app.event(re.compile(r"^(channel|group)_left$"))
     def kamil_wyszedl(body, event, context):  # noqa: ANN001

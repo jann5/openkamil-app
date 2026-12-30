@@ -53,7 +53,7 @@ from openkamil.db import sesja
 from openkamil.db.modele import Rutyna, Szkic, ZlecenieWKolejce
 from openkamil.jezyk import pisze_po_angielsku
 from openkamil.jezyk_okna import po_angielsku
-from openkamil.przerwanie import BRAK_KONTA, KONTO, LIMIT, MAX_DZIALAN, PLATNOSC, Przerwanie, godzina
+from openkamil.przerwanie import BRAK_KONTA, KONTO, LIMIT, PLATNOSC, Przerwanie, godzina
 from openkamil.rozmowa import przytoczone
 from openkamil.rozmowa.model import AKCJA_DOKONCZ, Miejsce, Nagranie, Odpowiedz, Przycisk, Wpis, Zlecenie
 from openkamil.rozmowa.spoznienie import po_przerwie
@@ -177,12 +177,9 @@ NIE_TUTAJ = (
     "To zlecenie prowadzi inne uruchomienie aplikacji Kamila, więc stąd nie mogę go zatrzymać. "
     "Spróbuj za chwilę jeszcze raz."
 )
-DOPISANE = "Dobrze, uwzględnię to."
-DOPISANE_CZEKA = "Dobrze, uwzględnię to, gdy zacznę."
-DOPISANE_RUSZAM = "Dobrze, uwzględnię to i próbuję teraz dokończyć."
-DOPISANE_POTEM = "Twoją wiadomość też uwzględnię."
-WYSZLO_PRZED = "Uwaga, to wyszło przed Twoją wiadomością: {wyslane}."
-RESZTA_DOPISKU = "Skończyłem, zanim zdążyłem uwzględnić Twoją ostatnią wiadomość, więc robię to teraz."
+# Klucz w `dane` zlecenia: wiadomości dopisane w trakcie, które mają ten sam znak pracy (⏳) co zlecenie. Przyjęcia
+# dopisku nie potwierdzamy słowami: znak mówi, że doszedł, a resztę Kamil pisze sam, gdy jest o czym.
+ZNAKI = "znaki"
 
 
 def przycisk_dokoncz(id_: int) -> Przycisk:
@@ -239,23 +236,12 @@ def zleca_po_angielsku(zl: Zlecenie, teraz: str = "") -> bool:
     return pisze_po_angielsku([nowsze, zl.slowa or przytoczone.bez(zl.tekst) or zl.tekst, *wczesniejsze])
 
 
-def _potwierdzenie_dopisku(tekst: str, zl: Zlecenie, dopisek: str) -> str:
-    """Gdy w tym zleceniu coś już wyszło, potwierdzenie mówi co, zamiast obiecywać, że poprawka obejmie całość."""
-    if wyszlo := _wyszlo_przed(zl, dopisek):
-        tekst = f"{tekst.split('. ')[0].rstrip('.')}. {wyszlo}"
-    return po_ludzku(tekst, zl, teraz=dopisek)
-
-
-def _wyszlo_przed(zl: Zlecenie, dopisek: str) -> str:
-    m = zl.miejsce
-    wyszlo = powtorki.zrobione(f"{m.kanal}:{m.zespol}:{zl.zlecajacy}", zl.ciag)
-    if not wyszlo:
-        return ""
-    # Każdy wynik tłumaczony osobno: jako środek zdania zostałby po polsku.
-    co = [f"{x}." for x in wyszlo[-MAX_DZIALAN:]]
-    if zleca_po_angielsku(zl, dopisek):
-        co = [po_angielsku(x, karta=True) for x in co]
-    return WYSZLO_PRZED.format(wyslane="; ".join(x.removesuffix(".") for x in co))
+def _znak(rozmowa: Rozmowa, miejsce: Miejsce, nr: str, wlacz: bool) -> None:
+    """Znak pracy jest pomocniczy: jego usterka niczego nie zatrzymuje."""
+    try:
+        rozmowa.kanal.znak_pracy(miejsce, nr, wlacz)
+    except Exception as e:  # noqa: BLE001
+        log.warning("znak pracy: %s", e)
 
 
 class ZPrzyciskiem(str):
@@ -274,8 +260,7 @@ def _dalej_bez_konta(d: dict, zl: Zlecenie, dopisek: str, guzik: Przycisk | None
     """Odpowiedź na każdą wiadomość w wątku zlecenia, które czeka na konto AI, gdy konta dalej nie ma."""
     nazwa = (d.get("na_konto") or {}).get("konto") or ""
     p = Przerwanie(d["powod_przerwania"] if nazwa else BRAK_KONTA, nazwa)
-    reszta = _wyszlo_przed(zl, dopisek) or DOPISANE_POTEM
-    slowami, krotko = (po_ludzku(f"{p.nadal_czeka(x)} {reszta}", zl, teraz=dopisek) for x in (False, True))
+    slowami, krotko = (po_ludzku(p.nadal_czeka(x), zl, teraz=dopisek) for x in (False, True))
     return slowami if guzik is None else ZPrzyciskiem(slowami, krotko, guzik)
 
 
@@ -1143,7 +1128,9 @@ class KolejkaZlecen:
             w.dane, w.proby = json.dumps(d, ensure_ascii=False), min(w.proby, 1)
 
     def dopisz(self, id_: int, tekst: str) -> str | None:
-        """Słowa osoby do zlecenia w toku albo w kolejce. Zwraca tekst odpowiedzi w wątku, None: nie da się."""
+        """Słowa osoby do zlecenia w toku albo w kolejce. None: nie da się. Zwykle "": przyjęte i nie ma nic do
+        powiedzenia (wystarczy `oznacz`). Tekst tylko wtedy, gdy bez niego osoba by utknęła: praca czeka na limit albo
+        na konto AI."""
         if not isinstance(tekst, Zmiana):
             tekst = (tekst or "").strip()
         if not tekst:
@@ -1151,7 +1138,7 @@ class KolejkaZlecen:
         with self._lock:
             st = self._sterowania.get(id_)
         if st is not None and st.dopisz(tekst):
-            return self._dopisane(id_, tekst)
+            return ""
         bez_konta = self._bez_konta(id_)
         with sesja() as s:
             w = s.get(ZlecenieWKolejce, id_)
@@ -1184,14 +1171,49 @@ class KolejkaZlecen:
                     return _dalej_bez_konta(d, zl, tekst, self._przycisk_naprawy(zl, tekst))
                 if stoi and not teraz:
                     ruszy = godzina(_do_minuty(_naiwna_utc(w.nie_przed)), _teraz())
-                    return _potwierdzenie_dopisku(f"{DOPISANE} Wrócę do tego sam {ruszy} („stop” anuluje).", zl, tekst)
-                return _potwierdzenie_dopisku(DOPISANE_RUSZAM if teraz else DOPISANE_CZEKA, zl, tekst)
+                    return po_ludzku(f"Wrócę do tego sam {ruszy} („stop” anuluje).", zl, teraz=tekst)
+                return ""
         # W tej chwili ruszyło: dopisek idzie już do pracy w toku.
         with self._lock:
             st = self._sterowania.get(id_)
         if st is not None and st.dopisz(tekst):
-            return self._dopisane(id_, tekst)
+            return ""
         return None
+
+    def oznacz(self, id_: int, rozmowa: Rozmowa, miejsce: Miejsce, nr: str, *, przenies: bool = True) -> None:
+        """Przyjęta w trakcie pracy wiadomość `nr` dostaje ten sam znak pracy co zlecenie i zdejmie go jego koniec.
+        `przenies`: wiadomość stoi w wątku pracy, więc „Kamil pracuje…” schodzi pod nią."""
+        if not nr:
+            return
+        with sesja() as s:
+            w = s.get(ZlecenieWKolejce, id_)
+            if w is None:
+                return
+            zl, wiadomosc = odczytaj(w)
+        nowy = nr != wiadomosc and nr not in (json.loads(w.dane).get(ZNAKI) or ())  # zlecająca ma już swój znak
+        if nowy:  # sieć poza blokadą
+            _znak(rozmowa, zl.miejsce, nr, True)
+        with self._lock:
+            st = self._sterowania.get(id_)
+            with sesja() as s:
+                w = s.get(ZlecenieWKolejce, id_)
+                trwa = w is not None and (st is not None or w.stan == CZEKA)
+                if trwa and nowy:
+                    d = json.loads(w.dane)
+                    d[ZNAKI] = list(dict.fromkeys([*(d.get(ZNAKI) or ()), nr]))
+                    w.dane = json.dumps(d, ensure_ascii=False)
+        if not trwa:  # praca skończyła się w międzyczasie
+            if nowy:
+                _znak(rozmowa, zl.miejsce, nr, False)
+        elif przenies and st is not None and st.przenies_postep is not None:
+            if (miejsce.rozmowa, miejsce.watek) == (zl.miejsce.rozmowa, zl.miejsce.watek):
+                st.przenies_postep()
+
+    @staticmethod
+    def _znaki(id_: int) -> list[str]:
+        with sesja() as s:
+            w = s.get(ZlecenieWKolejce, id_)
+            return [] if w is None else list(json.loads(w.dane).get(ZNAKI) or ())
 
     @staticmethod
     def _bez_konta(id_: int) -> bool:
@@ -1202,13 +1224,6 @@ class KolejkaZlecen:
                 return False
             kanal = w.kanal
         return not konto_czeka.mozna_sprobowac(kanal)
-
-    @staticmethod
-    def _dopisane(id_: int, dopisek: str) -> str:
-        """Potwierdzenie dopisku do pracy w toku."""
-        with sesja() as s:
-            w = s.get(ZlecenieWKolejce, id_)
-            return DOPISANE if w is None else _potwierdzenie_dopisku(DOPISANE, odczytaj(w)[0], dopisek)
 
     @staticmethod
     def jak_zlecajacy(id_: int, tekst: str, teraz: str = "") -> str:
@@ -1258,6 +1273,11 @@ class KolejkaZlecen:
                     stan = PRACUJE  # właśnie ruszyło
                 else:
                     _rutyna_bez_wyniku(s, w.rutyna_id, ZATRZYMANE)
+        if stan == CZEKA and (znaki := self._znaki(id_)):  # praca w toku zdejmie je sama
+            with self._lock:
+                rozmowa_znakow = self._kanaly.get(kanal)
+            for nr in znaki if rozmowa_znakow is not None else ():
+                _znak(rozmowa_znakow, zl.miejsce, nr, False)
         po_tle.zatrzymaj(programy)
         if stan != PRACUJE:  # praca w toku zgasi swoje karty, gdy stanie (`_prowadz`)
             pytania.koniec_pracy(id_, zatrzymana=True)
@@ -1900,6 +1920,7 @@ class KolejkaZlecen:
     def _prowadz(self, id_: int, rozmowa: Rozmowa, st: Sterowanie | None = None) -> None:
         stan, blad = GOTOWE, None
         rutyna_id, odcisk, okno, zl = None, None, None, None
+        oddane_znaki: list[str] = []  # wiadomości ze znakiem pracy, które przejęło dalsze zlecenie
         czemu_stanelo = None  # słowa dla rozmowy w aplikacji, gdy sami już nie wrócimy
         self._bez_przyciskow(id_)
         if st is None:
@@ -1932,6 +1953,8 @@ class KolejkaZlecen:
             st.juz_oddane = lambda: _oddane_w_ciagu(id_)
             st.zatrzymaj_w_watku = lambda: self.zatrzymaj_w_watku(zl.miejsce, zl.zlecajacy, bez=id_)
             st.wczytaj(d.get("zmiany") or [])
+            for nr in d.get(ZNAKI) or ():  # po restarcie i po czekaniu na limit
+                _znak(rozmowa, zl.miejsce, nr, True)
             if po_restarcie and not st.czy_zatrzymane and not okno:  # okno pokazuje to w krokach pracy
                 self._napisz_bez_bledu(rozmowa, zl, PO_RESTARCIE)  # brak łącza nie zatrzymuje samej pracy
             elif d.get("dokoncz") and not st.czy_zatrzymane:
@@ -1958,7 +1981,6 @@ class KolejkaZlecen:
                 # Zwykle wykonawca bierze spóźniony dopisek dalszym ciągiem tej samej sesji. Tu zostaje tylko to, czego
                 # nie mógł (brak sesji, wyczerpane tury dopisków): wtedy osobne zadanie w tym samym wątku.
                 slowa = slowa_z_reszty(reszta)  # wiadomości samej osoby, więc jej „wyślij” działa bez karty
-                nota = None if st.nieoddane else po_ludzku(RESZTA_DOPISKU, zl)  # bez łącza nota i tak nie wyjdzie
                 # odpowiedzi z karty albo formularza same nie mówią, o co chodziło
                 if any(str(z).startswith(pytania._NAGLOWKI) for z in reszta):
                     if any(getattr(z, "ankieta", "") for z in reszta):  # poprzednią wiadomość człowiek już ma
@@ -1967,15 +1989,22 @@ class KolejkaZlecen:
                 # słowa z karty stoją razem ze zleceniem, jak po wznowieniu: samo „tak” nie jest nową wiadomością
                 if any(getattr(z, "ankieta", "") and getattr(z, "slowa", "") for z in reszta):
                     slowa = "\n\n".join(x for x in (slowa, zl.wlasne) if x)
+
+                def przy_dodaniu(nr: int) -> None:
+                    karty_po_restarcie.przenies(zl, id_, nr)
+                    if znaki := self._znaki(id_):  # praca trwa dalej w nowym zleceniu: znaki zostają i idą z nią
+                        self.zmien_dane(nr, lambda d: d.update({ZNAKI: znaki}))
+                        oddane_znaki.extend(znaki)
+
                 rozmowa.wznow(
                     zl.miejsce,
                     zl.zlecajacy,
-                    nota,
+                    None,
                     dalsze,
                     zl.prywatna,
                     slowa=slowa,
                     od_innej=zl.od_innej,
-                    przy_dodaniu=lambda nr: karty_po_restarcie.przenies(zl, id_, nr),
+                    przy_dodaniu=przy_dodaniu,
                 )
             if st.nieoddane is not None and stan != CZEKA:
                 skad = None if st.pochodzenie is None else sorted(st.pochodzenie)
@@ -2019,14 +2048,21 @@ class KolejkaZlecen:
                 self._po_rutynie(rutyna_id, ok, blad or st.blad, odcisk, rozmowa, st)
             if rutyna_id is not None:
                 czekajace_karty.zdejmij_przebiegu(id_)  # osoba usunęła to zadanie, gdy Kamil przygotowywał kartę
+            znaki: list[str] = []
             with self._lock:
                 self._w_toku.pop(id_, None)
                 self._na_przerwie.pop(id_, None)
                 self._przepuscil.discard(id_)
                 self._sterowania.pop(id_, None)
+                try:  # pod tą blokadą: `oznacz` albo zdążyło przed nami, albo widzi, że pracy już nie ma
+                    znaki = [nr for nr in self._znaki(id_) if nr not in oddane_znaki]
+                except Exception:
+                    log.exception("znaki pracy zlecenia %s", id_)
                 if stan != CZEKA:  # odłożone wróci: druga wiadomość o tym samym czekaniu jest zbędna
                     self._zapowiedziane.discard(id_)
                 self._lock.notify_all()
+            for nr in znaki:  # odłożone zlecenie zachowuje ich listę i założy je znowu, gdy ruszy
+                _znak(rozmowa, zl.miejsce, nr, False)
             st.zwroc_zawiadomienia()  # koniec programu w tle, o którym model już nie usłyszał
 
     @staticmethod

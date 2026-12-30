@@ -1048,9 +1048,14 @@ def na_kopii[T](s: str, co: Callable[[Path], T]) -> T:
 def zaznacz(p: Praca, f: Path) -> None:
     """Praca wzięła plik z komputera. Stałe zadanie pyta o to źródło, gdy osoba go nie nazwała, a wie o nim jeszcze przed
     wysyłką: załącznik do podglądu karty bierze ta sama droga."""
-    from openkamil.rutyny.pochodzenie import KOMPUTER
+    from openkamil.rutyny import obca_tresc
+    from openkamil.rutyny.pochodzenie import KOMPUTER, OBCA
 
-    p.pochodzenie.add(f"{KOMPUTER}:{dysk_windows.krotka(f)}")
+    zrodlo = f"{KOMPUTER}:{dysk_windows.krotka(f)}"
+    p.pochodzenie |= obca_tresc.po_pliku(p, [zrodlo])
+    p.pochodzenie.add(zrodlo)
+    if obca_tresc.z_sieci(f):
+        p.pochodzenie.add(OBCA)  # plik pobrany albo przysłany: jego treść może wskazać następny
     przeczytane.plik(p, f)
 
 

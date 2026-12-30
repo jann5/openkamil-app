@@ -1,13 +1,16 @@
 """Próba własnego serwera na prawdziwym Ubuntu 24.04, na maszynie, którą po próbie się wyrzuca.
 
-    sudo env PATH="$PATH" MASZYNA_NA_PROBE=1 .venv/bin/python deploy/wlasny/proba/proba_ubuntu.py OBRAZ.tar
+    sudo env PATH="$PATH" MASZYNA_NA_PROBE=1 .venv/bin/python deploy/wlasny/proba/proba_ubuntu.py OBRAZ.tar [STARY.tar]
 
-OBRAZ.tar to obraz z `docker buildx bake` w układzie OCI, dokładnie ten, który poszedłby do ludzi. Scenariusz jest z
-proba.py, ale tu nic nie jest udawane w systemie: polecenie człowieka idzie na zwykłym koncie, `serwer.sh` sam doinstaluje
-Dockera, a system przyjmuje profil AppArmor. Udawane zostają openkamil.com, rejestr obrazów i okno aplikacji.
+OBRAZ.tar to obraz z `docker buildx bake` w układzie OCI, dokładnie ten, który poszedłby do ludzi. STARY.tar to obraz
+wydany wcześniej: z nim próba kończy się aktualizacją z prawdziwego starego wydania na nowe. Scenariusz jest z proba.py,
+ale tu nic nie jest udawane w systemie: polecenie człowieka idzie na zwykłym koncie, `serwer.sh` sam doinstaluje Dockera,
+a system przyjmuje profil AppArmor. Udawane zostają openkamil.com, rejestr obrazów, okno aplikacji i model AI
+(udawane_ai.py). Klucze podpisu powstają w tej próbie i giną razem z maszyną.
 
 Zmienia tę maszynę (Docker, pliki w /etc i /var), więc bez MASZYNA_NA_PROBE=1 nie rusza. Prawdziwego restartu komputera
-nie pokaże: maszyna GitHuba by go nie przeżyła. Zamiast niego gasi Dockera, wyrzuca profil i wstaje w kolejności startu."""
+nie pokaże: maszyna GitHuba by go nie przeżyła. Zamiast niego gasi Dockera, wyrzuca profil i wstaje w kolejności startu.
+Prawdziwy restart, w maszynie wirtualnej, robi proba_restart.py."""
 
 from __future__ import annotations
 
@@ -25,12 +28,17 @@ from collections.abc import Callable
 from pathlib import Path
 
 import proba
-from proba import BEZ_OKNA, CZYTAJ, HASLO, PORT, Proba, Telefon, dobrze, docker, pisz, w_kamilu
+from proba import BEZ_OKNA, PORT, ZAPISZ, Proba, dobrze, docker, pisz, w_kamilu
+from udawane_ai import UdawaneAI, Zadanie
 
 CZLOWIEK = os.environ.get("SUDO_USER") or "root"
 # Czyste środowisko jak po zalogowaniu: bez Pythona, Node i ustawień samej próby.
 SRODOWISKO = ("env", "-i", "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin", "LANG=C.UTF-8")
 PROFIL = "openkamil-kontener"
+PORT_AI = 5057
+# Numery, które zobaczy człowiek przy aktualizacji ze starego wydania. Stare ma swój prawdziwy, nowe umowny.
+STARE, NOWE = "2026.12.1", "2026.12.2"
+NARZEDZIA = ["plik_czytaj", "przegladarka_otworz", "kod_uruchom", "plik_wyslij"]
 SLADY = ("/var/lib/openkamil", "/usr/local/bin/openkamil", f"/etc/apparmor.d/{PROFIL}")
 
 # To, po co są seccomp.json i profil AppArmor: prawdziwy program, dokument, strona i plik pobrany ze strony, każde w swojej
@@ -173,9 +181,11 @@ class ProbaUbuntu(Proba):
     w_maszynie = w_terminalu = (*SRODOWISKO, "HOME=/root", "TERM=xterm")
     slucha, na_sekunde = "0.0.0.0", 40_000_000  # noqa: S104 - maszyna na jedną próbę, bez otwartych portów na świat
 
-    def __init__(self, katalog: Path, obraz: Path):
+    def __init__(self, katalog: Path, obraz: Path, stary: Path | None = None):
         super().__init__(katalog)
-        self.plik, self.przekaznik = obraz, f"ws://{_adres_maszyny()}:{PORT}/przekaznik"
+        self.plik, self.stary, self.adres = obraz, stary, _adres_maszyny()
+        self.przekaznik = f"ws://{self.adres}:{PORT}/przekaznik"
+        self.zrobione: tuple[str, str] | None = None  # plik z pierwszego zadania: skąd go pobrać i co w nim ma być
 
     def _powloka(self, skrypt: str) -> list[str]:
         """Polecenie z okna wkleja zwykły człowiek z sudo. Reszta idzie od razu jako root."""
@@ -208,11 +218,15 @@ class ProbaUbuntu(Proba):
         self.kod = self._warstwa({"opt/proba": b"proba\n"})
         self.skroty["proba1"] = skrot
         pisz(f"obraz {skrot}, {sum(w['size'] for w in self.manifest['layers']) >> 20} MB do pobrania")
+        if self.stary:
+            self.skroty |= {STARE: wczytaj_oci(self.stary, self.rejestr), NOWE: skrot}
+            dobrze(f"stary obraz {self.skroty[STARE]} jest inny niż nowy", self.skroty[STARE] != skrot)
 
     def przygotuj(self) -> None:
         self.sprawdz_ze_pusto()
         self.inne = ""
         self.uslugi()
+        self.ai = UdawaneAI(self.adres, PORT_AI, mow=pisz)
         for n in ("wydania", "obcy"):
             self.klucz(n)
         self.baza()
@@ -277,12 +291,38 @@ class ProbaUbuntu(Proba):
         )
 
     def drugi_telefon(self) -> None:
-        t = self.na_maszynie("openkamil polacz")
-        link = re.search(r"https://openkamil\.com/start/#para=\S+", t)
-        dobrze("openkamil polacz pokazuje kod QR i link", link and re.search(r"[█▀▄]", t))
-        Telefon(link[0]).ping()
+        self.nowy_telefon().ping()
         self.telefon.ping()
         dobrze("nowy telefon rozmawia, poprzedni też")
+
+    # --- praca ----------------------------------------------------------------------------------------------------------
+    def zadanie(self, kiedy: str, polacz: bool = False) -> None:
+        """Zwykłe zadanie z telefonu: załącznik i strona, a z powrotem plik z policzonym wynikiem. Kamil pracuje naprawdę,
+        udawany jest tylko model. Bez `polacz` model ma być połączony od poprzedniego razu."""
+        if polacz:
+            self.telefon.polacz_model(self.ai.adres)
+            self.zrobione = None
+        z = Zadanie(self.ai.strona)
+        self.telefon.wyslij_plik(z.id, z.zalacznik, z.tresc.encode())
+        self.ai.kroki.clear()
+        t = self.telefon.zlec(z.id, z.tekst, 300)
+        klucz = next((p["klucz"] for p in t.get("pliki", []) if p["nazwa"] == z.plik), None)
+        tresc = (
+            self.telefon.pobierz_plik(klucz).decode() if klucz else f"nie ma pliku: {t.get('tekst')} {t.get('blad')}"
+        )
+        dobrze(f"{kiedy}: zadanie z plikiem i stroną, w pliku „{tresc}”, ma być „{z.wynik}”", tresc == z.wynik)
+        dobrze(f"{kiedy}: Kamil użył narzędzi {self.ai.kroki}", self.ai.kroki[:4] == NARZEDZIA)
+        self.zrobione = self.zrobione or (klucz, z.wynik)
+
+    def dane(self) -> bool:
+        """Hasło, a po zadaniu także plik, który Kamil oddał za pierwszym razem."""
+        if not super().dane():
+            pisz("nie ma hasła zapisanego u Kamila")
+            return False
+        if self.zrobione and (tresc := self.telefon.pobierz_plik(self.zrobione[0]).decode()) != self.zrobione[1]:
+            pisz(f"plik z pierwszego zadania ma teraz w środku „{tresc}”")
+            return False
+        return True
 
     def _wczytane_profile(self) -> str:
         return Path("/sys/kernel/security/apparmor/profiles").read_text()
@@ -310,7 +350,7 @@ class ProbaUbuntu(Proba):
         dobrze("Docker jest włączony przy starcie systemu", wlaczone == "enabled")
         subprocess.run(["systemctl", "start", "docker"], check=True)
         self.telefon.ping()
-        dobrze("kolejność startu komputera: Kamil wstał sam, hasła są", w_kamilu(CZYTAJ) == HASLO)
+        dobrze("kolejność startu komputera: Kamil wstał sam, hasła i pliki są", self.dane())
         dobrze(
             "to ten sam kontener po nowym starcie",
             self.stan()["od"] != przed["od"] and self.stan()["id"] == przed["id"],
@@ -341,11 +381,14 @@ class ProbaUbuntu(Proba):
                 ("zamknięcie kontenera", self.zamkniecie),
                 ("piaskownice po instalacji", lambda: self.piaskownice("po instalacji")),
                 ("drugi telefon", self.drugi_telefon),
+                ("zadanie", lambda: self.zadanie("po instalacji", polacz=True)),
                 ("codzienne", self.codzienne),
                 ("restart", self.restart_uslug),
+                ("zadanie po starcie", lambda: self.zadanie("po starcie")),
                 ("piaskownice po starcie", lambda: self.piaskownice("po starcie")),
                 ("aktualizacje", self.aktualizacje),
                 ("piaskownice po aktualizacji", lambda: self.piaskownice("po aktualizacji")),
+                ("zadanie po aktualizacji", lambda: self.zadanie("po aktualizacji")),
                 ("ataki", self.ataki),
             ]
             while kroki:
@@ -354,10 +397,18 @@ class ProbaUbuntu(Proba):
                     break
             if kroki:
                 pisz(f"nie sprawdzone, bo Kamil nie wstał: {', '.join(n for n, _ in kroki)}")
-            self.krok("druga instalacja i kopia", self.druga_instalacja)
+            if self.krok("druga instalacja i kopia", self.druga_instalacja):
+                # Logowań do AI też nie ma w kopii, więc człowiek łączy je jeszcze raz.
+                self.krok("zadanie po powrocie danych", lambda: self.zadanie("po powrocie danych", polacz=True))
             if self.krok("odinstalowanie", self.usun_wszystko, self.nic_nie_zostalo):
                 # Człowiek bez okna aplikacji, na maszynie, na której Docker już jest.
-                self.krok("od zera bez okna", lambda: self.na_maszynie(BEZ_OKNA), self.drugi_telefon_bez_okna)
+                self.zrobione = None
+                if self.stary:
+                    self.wydaj(STARE)
+                jest = self.krok("od zera bez okna", lambda: self.na_maszynie(BEZ_OKNA), self.drugi_telefon_bez_okna)
+                if self.stary and jest:
+                    self.krok("ze starego wydania na nowe", self.ze_starego_na_nowe)
+                    self.krok("odinstalowanie po aktualizacji", self.usun_wszystko, self.nic_nie_zostalo)
         if self.awarie:
             pisz(f"awarie: {len(self.awarie)}")
             for a in self.awarie:
@@ -395,11 +446,32 @@ class ProbaUbuntu(Proba):
         self.gotowy()
 
     def drugi_telefon_bez_okna(self) -> None:
-        link = re.search(r"https://openkamil\.com/start/#para=\S+", self.na_maszynie("openkamil polacz"))
-        dobrze("instalacja od zera bez okna i z gotowym Dockerem też łączy telefon", link and Telefon(link[0]).ping())
+        self.telefon = self.nowy_telefon()
+        dobrze("instalacja od zera bez okna i z gotowym Dockerem też łączy telefon", self.telefon.ping())
+
+    def ze_starego_na_nowe(self) -> None:
+        """Człowiek pracował na wydaniu, które ma dziś, i aktualizuje je jednym poleceniem do nowego."""
+        dobrze(f"działa stary obraz {STARE}", self.stan()["obraz"] == self.skroty[STARE])
+        w_kamilu(ZAPISZ)
+        self.zadanie(f"na {STARE}", polacz=True)
+        self.na_maszynie("openkamil restart")
+        self.telefon.ping()
+        dobrze(f"openkamil restart na {STARE}: hasła i pliki są", self.dane())
+        self.wydaj(NOWE)
+        dobrze("status mówi o nowszej wersji", NOWE in self.na_maszynie("openkamil status"))
+        self.na_maszynie("openkamil aktualizuj")
+        self.telefon.ping()
+        dobrze(
+            f"aktualizacja z {STARE} na {NOWE}: nowy obraz, te same hasła, pliki i telefon",
+            self.stan()["obraz"] == self.skroty[NOWE] and self.dane(),
+        )
+        self.zadanie(f"po aktualizacji na {NOWE}")
+        self.piaskownice(f"po aktualizacji na {NOWE}")
 
     def dziennik(self) -> None:
-        """Po błędzie: co mówi Kamil i system. Na tej maszynie nie ma niczyich danych, są tylko sztuczne."""
+        """Po błędzie: co mówi Kamil i system. Na maszynie człowieka nie ma niczyich danych, są tylko sztuczne."""
+        pisz("openkamil status po awarii:")
+        self.na_maszynie("openkamil status", None)
         for a in (
             ["docker", "ps", "-a"],
             ["docker", "logs", "--tail", "80", "openkamil"],
@@ -408,20 +480,26 @@ class ProbaUbuntu(Proba):
         ):
             print("$", *a, flush=True)
             try:
-                r = subprocess.run(a, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors="replace")
+                r = subprocess.run(
+                    [*self.w_maszynie, *a],
+                    stdout=subprocess.PIPE,
+                    stderr=subprocess.STDOUT,
+                    text=True,
+                    errors="replace",
+                )
             except OSError as e:  # np. Docker jeszcze się nie zainstalował
                 print(e, flush=True)
                 continue
             print(re.sub(r"#para=\S+", "#para=…", r.stdout), flush=True)
 
 
-def main() -> int:
-    if len(sys.argv) != 2:
-        raise SystemExit(__doc__)
+def main(klasa: type[ProbaUbuntu] = ProbaUbuntu, opis: str = __doc__, ile: tuple[int, ...] = (1, 2)) -> int:
+    if len(sys.argv) - 1 not in ile:
+        raise SystemExit(opis)
     if os.environ.get("MASZYNA_NA_PROBE") != "1" or sys.platform != "linux" or os.geteuid():
         raise SystemExit("Ta próba zmienia system. Tylko Linux na wyrzucenie, jako root i z MASZYNA_NA_PROBE=1.")
     b, dobra = Path(tempfile.mkdtemp(prefix="ok-wlasny-proba-")), False
-    p = ProbaUbuntu(b, Path(sys.argv[1]))
+    p = klasa(b, *map(Path, sys.argv[1:]))
     p.rejestr.mkdir()
     try:
         p.scenariusz()
