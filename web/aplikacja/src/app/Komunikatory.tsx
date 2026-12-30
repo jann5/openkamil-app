@@ -160,7 +160,7 @@ function SlackNaZywo({ ustaw, toast }: PropsKom) {
 
   if (!st.polaczony) {
     return (
-      <UstStrona tytul={t.slack.tytulDodaj} opis={t.zespolPisze(k.w)}>
+      <UstStrona tytul={t.slack.tytulDodaj}>
         <div className="kk-hero">
           <span className="kk-logo">
             <BrandColor id="slack" size={40} />
@@ -168,7 +168,6 @@ function SlackNaZywo({ ustaw, toast }: PropsKom) {
           <ol className="kk-steps">
             <li>
               <b>{t.slack.krok1}</b>
-              <span>{t.slack.krok1Opis}</span>
             </li>
             <li>
               <b>{t.slack.krok2}</b>
@@ -176,7 +175,6 @@ function SlackNaZywo({ ustaw, toast }: PropsKom) {
             </li>
             <li>
               <b>{t.slack.krok3}</b>
-              <span>{t.slack.krok3Opis}</span>
             </li>
           </ol>
           {!czekam && prosbaWyslana() && <p>{T.kreator.slack.poZgodzie}</p>}
@@ -205,7 +203,6 @@ function SlackNaZywo({ ustaw, toast }: PropsKom) {
         <Odpowiedzi id="slack" />
         <UstGrupa tytul={t.coWidzi}>
           <UstWiersz ikona={<Wiadomosc size={18} />} nazwa={t.tylkoRozmowy} opis={t.tylkoRozmowyOpis} />
-          <UstWiersz ikona={<Lock size={18} />} nazwa={t.kazdyNaSwoim} opis={t.kazdyNaSwoimOpis} />
         </UstGrupa>
         {recznie ? (
           <SlackRecznie
@@ -364,7 +361,7 @@ function TeamsNaZywo({ ustaw, toast }: PropsKom) {
 
   if (!st.polaczony) {
     return (
-      <UstStrona tytul={t.teams.tytulDodaj} opis={t.zespolPisze(k.w)}>
+      <UstStrona tytul={t.teams.tytulDodaj}>
         <div className="kk-hero">
           <span className="kk-logo">
             <BrandColor id="teams" size={40} />
@@ -372,7 +369,6 @@ function TeamsNaZywo({ ustaw, toast }: PropsKom) {
           <ol className="kk-steps">
             <li>
               <b>{t.teams.krok1}</b>
-              <span>{t.teams.krok1Opis}</span>
             </li>
             <li>
               <b>{t.teams.krok2}</b>
@@ -411,7 +407,6 @@ function TeamsNaZywo({ ustaw, toast }: PropsKom) {
         <Odpowiedzi id="teams" />
         <UstGrupa tytul={t.coWidzi}>
           <UstWiersz ikona={<Wiadomosc size={18} />} nazwa={t.teams.rozmowy} opis={t.teams.rozmowyOpis} />
-          <UstWiersz ikona={<Lock size={18} />} nazwa={t.kazdyNaSwoim} opis={t.kazdyNaSwoimOpis} />
         </UstGrupa>
       </UstStrona>
     );
@@ -531,7 +526,7 @@ function TelegramNaZywo({ ustaw, toast }: PropsKom) {
 
   if (pierwszyRaz) {
     return (
-      <UstStrona tytul={tg.tytulDodaj} opis={tg.opis}>
+      <UstStrona tytul={tg.tytulDodaj}>
         {opisStanu}
         <div className="kk-hero">
           <span className="kk-logo">
@@ -548,7 +543,6 @@ function TelegramNaZywo({ ustaw, toast }: PropsKom) {
             </li>
             <li>
               <b>{tg.krok3}</b>
-              <span>{tg.krok3Opis}</span>
             </li>
           </ol>
           <a className="ka-pill is-ghost" href={st.link_botfather || 'https://t.me/BotFather'} target="_blank" rel="noopener noreferrer">
@@ -629,7 +623,6 @@ function TelegramNaZywo({ ustaw, toast }: PropsKom) {
       </UstGrupa>
 
       <UstGrupa tytul={t.jakRozmawiac}>
-        <UstWiersz ikona={<Wiadomosc size={18} />} nazwa={tg.prywatna} opis={tg.prywatnaOpis} />
         <UstWiersz ikona={<Malpa size={18} />} nazwa={tg.wGrupie} opis={tg.wGrupieOpis(bot)} />
         <UstWiersz ikona={<Tarcza size={18} />} nazwa={tg.obcy} opis={tg.obcyOpis} />
       </UstGrupa>
@@ -739,7 +732,7 @@ function DiscordNaZywo({ ustaw, toast }: PropsKom) {
 
   if (pierwszyRaz) {
     return (
-      <UstStrona tytul={dc.tytulDodaj} opis={dc.opis}>
+      <UstStrona tytul={dc.tytulDodaj}>
         {opisStanu}
         <div className="kk-hero">
           <span className="kk-logo">
@@ -756,7 +749,6 @@ function DiscordNaZywo({ ustaw, toast }: PropsKom) {
             </li>
             <li>
               <b>{dc.krok3}</b>
-              <span>{dc.krok3Opis}</span>
             </li>
           </ol>
           <a className="ka-pill is-ghost" href={st.link_portalu || 'https://discord.com/developers/applications'} target="_blank" rel="noopener noreferrer">
@@ -842,7 +834,6 @@ function DiscordNaZywo({ ustaw, toast }: PropsKom) {
       </UstGrupa>
 
       <UstGrupa tytul={t.jakRozmawiac}>
-        <UstWiersz ikona={<Wiadomosc size={18} />} nazwa={dc.prywatna} opis={dc.prywatnaOpis} />
         <UstWiersz ikona={<Malpa size={18} />} nazwa={dc.naKanale} opis={dc.naKanaleOpis(bot)} />
         <UstWiersz ikona={<Tarcza size={18} />} nazwa={dc.obcy} opis={dc.obcyOpis} />
       </UstGrupa>
@@ -861,7 +852,7 @@ function TeamsWkrotce() {
           <BrandColor id="teams" size={40} />
         </span>
         <p>
-          <b>{t.teams.wkrotceTytul}</b> {t.teams.wkrotceOpis}
+          <b>{t.teams.wkrotceTytul}</b>
         </p>
       </div>
     </UstStrona>
@@ -875,7 +866,7 @@ function NaKomputerze({ id, dziala = false }: { id: KomId; dziala?: boolean }) {
   if (paraSerwera() && (id === 'slack' || id === 'teams')) {
     const N = T.serwer.polacz;
     return (
-      <UstStrona tytul={k.nazwa} opis={t.zespolPisze(k.w)}>
+      <UstStrona tytul={k.nazwa}>
         <div className="kk-hero">
           <span className="kk-logo">
             <BrandColor id={id} size={40} />
@@ -916,7 +907,7 @@ function KomunikatorMakieta({ id, stan, ustaw, firma, toast }: PropsKom) {
 
   if (!stan.polaczony) {
     return (
-      <UstStrona tytul={m.tytulDodaj(k.krotko)} opis={t.zespolPisze(k.w)}>
+      <UstStrona tytul={m.tytulDodaj(k.krotko)}>
         <div className="kk-hero">
           <span className="kk-logo">
             <BrandColor id={id} size={40} />
@@ -924,7 +915,6 @@ function KomunikatorMakieta({ id, stan, ustaw, firma, toast }: PropsKom) {
           <ol className="kk-steps">
             <li>
               <b>{m.krok1(k.przycisk)}</b>
-              <span>{m.krok1Opis(k.dopelniacz)}</span>
             </li>
             <li>
               <b>{m.krok2(wPrzestrzeni)}</b>
@@ -942,7 +932,6 @@ function KomunikatorMakieta({ id, stan, ustaw, firma, toast }: PropsKom) {
         </div>
         <UstGrupa tytul={t.coWidzi}>
           <UstWiersz ikona={<Wiadomosc size={18} />} nazwa={t.tylkoRozmowy} opis={t.tylkoRozmowyOpis} />
-          <UstWiersz ikona={<Lock size={18} />} nazwa={t.kazdyNaSwoim} opis={t.kazdyNaSwoimPrzyklad} />
         </UstGrupa>
         {zgoda && (
           <Consent
@@ -995,14 +984,14 @@ function KomunikatorMakieta({ id, stan, ustaw, firma, toast }: PropsKom) {
       </UstGrupa>
 
       <UstGrupa tytul={m.zachowanie(k.w)}>
-        <UstWiersz nazwa={m.watek} opis={m.watekOpis}>
+        <UstWiersz nazwa={m.watek}>
           <Przelacznik wl={stan.watek} onZmien={(v) => ustaw({ watek: v })} etykieta={m.watek} />
         </UstWiersz>
         <UstWiersz nazwa={m.wzmianka} opis={m.wzmiankaOpis}>
           <Przelacznik wl={stan.wzmianka} onZmien={(v) => ustaw({ wzmianka: v })} etykieta={m.wzmiankaEtykieta} />
         </UstWiersz>
         {id === 'slack' && (
-          <UstWiersz nazwa={m.reakcja} opis={m.reakcjaOpis}>
+          <UstWiersz nazwa={m.reakcja}>
             <Przelacznik wl={stan.reakcja} onZmien={(v) => ustaw({ reakcja: v })} etykieta={m.reakcjaEtykieta} />
           </UstWiersz>
         )}

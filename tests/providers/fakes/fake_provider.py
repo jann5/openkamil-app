@@ -286,8 +286,8 @@ elif kind == "codex":  # „-”: polecenie ze stdin, do końca wejścia
         _f.write(prompt)
 elif kind == "grok":
     prompt = args[args.index("-p") + 1]
-else:
-    prompt = args[args.index("-p") + 1]
+else:  # agy: polecenie jako jedna wiadomość stream-json na stdin
+    prompt = json.loads(sys.stdin.readline())["message"]["content"]
 
 sid = "sess-" + kind
 
@@ -405,6 +405,21 @@ STAJE = {
 }
 
 
+# Prawdziwe komunikaty agy 1.6.4 (podstawiony serwer Google odpowiadał błędem).
+AGY_BLAD = {
+    "GEMINI_LIMIT": "You have exhausted your quota on this model.",
+    "GEMINI_PLAN": "Eligibility check failed: Your current account is not eligible for Antigravity.",
+    "GEMINI_ODMOWA": "PERMISSION_DENIED (code 403): The caller does not have permission",
+    "GEMINI_MODEL": 'invalid model selection "x"',
+    "GEMINI_WYLOGOWANY": "UNAUTHENTICATED (code 401): Request had invalid authentication credentials.",
+    "GEMINI_POTWIERDZ": "Verification Required",
+}
+
+
+def agy_blad():
+    return next((v for k, v in AGY_BLAD.items() if kind == "agy" and k in prompt.split()), None)
+
+
 def powod_stania():
     slowo = next((x for x in prompt.split() if x.startswith("STAJE_")), "")
     powod, _, kto = slowo.removeprefix("STAJE_").partition("@")
@@ -475,6 +490,9 @@ elif "STAJE_" in prompt and "stanęła w połowie" in prompt:  # Kamil wrócił 
     emit(f"Umowa z tarasem to nr 7. Skończył {kind}.")
 elif powod_stania():
     stan_w_polowie(powod_stania())
+elif agy_blad():
+    out({"type": "init"})
+    out({"type": "result", "status": "ERROR", "error": agy_blad(), "conversation_id": sid, "usage": {}})
 elif kind == "claude" and "--resume" in args and (prompt.startswith(KAMIL_WZNAWIA) or os.path.exists("dlugie_zawsze")):
     wznowienie()
     if os.path.exists("dlugie_zawsze"):

@@ -2,7 +2,7 @@
 
 1. Kamil odpowiada pod 127.0.0.1:47615.
 2. Strona konfiguracji z zaufanego adresu może rozmawiać z Kamilem (CORS i sieć lokalna).
-3. Dla Claude, ChatGPT i Gemini: aplikacja sama pobiera program dostawcy, a logowanie lokalne (bez kodu) daje adres
+3. Dla każdego włączonego dostawcy AI: aplikacja sama pobiera program dostawcy, a logowanie lokalne (bez kodu) daje adres
    strony logowania dostawcy. Logowania nie kończymy (to robi człowiek w przeglądarce) i od razu je anulujemy.
 
 Użycie: python sprawdz_aplikacje.py [--tylko-zdrowie]
@@ -23,7 +23,9 @@ STRONA = "https://openkamil.com"
 LOGOWANIE = {
     "claude": ("claude.ai", "claude.com", "anthropic.com"),
     "chatgpt": ("auth.openai.com",),
+    "copilot": ("github.com",),
     "gemini": ("accounts.google.com",),
+    "cursor": ("cursor.com",),
 }
 
 
@@ -94,6 +96,8 @@ if __name__ == "__main__":
     if zapytanie("GET", "/ai/slack")[0] != 200:
         sys.exit("BŁĄD  /ai/slack nie działa (brak pliku w paczce?)")
     print("OK  Slack w aplikacji gotowy do podłączenia")
+    wlaczeni = {k["dostawca"] for k in json.loads(zapytanie("GET", "/ai")[2])}
     for d in LOGOWANIE:
-        sprawdz_logowanie(d)
+        if d in wlaczeni or d in ("claude", "chatgpt"):
+            sprawdz_logowanie(d)
     print("Wszystko działa.")

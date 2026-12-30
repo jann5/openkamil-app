@@ -1,4 +1,4 @@
-/** Skrypt Cloudflare Turnstile: wczytujemy go tylko wtedy, gdy centrala go wymaga (Czlowiek.tsx, SerwerWkrotce.tsx). */
+/** Skrypt Cloudflare Turnstile: wczytujemy go tylko wtedy, gdy centrala go wymaga (Czlowiek.tsx). */
 export type Turnstile = {
   render: (gdzie: HTMLElement, o: Record<string, unknown>) => string | null | undefined;
   execute: (id: string) => void;

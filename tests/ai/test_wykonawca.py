@@ -414,14 +414,6 @@ def test_kiedy_przeglad(tekst, uzyte, oczekiwane):
     assert potrzebny_przeglad(tekst, uzyte) is oczekiwane
 
 
-def test_gemini_na_razie_bez_zapisu():
-    """agy nie przeszedł jeszcze sprawdzenia wyłączenia własnych narzędzi: Gemini nie dostaje narzędzi zapisujących."""
-    from openkamil import wykonawca as w
-
-    assert "gemini" in w.BEZ_ZAPISU
-    assert "chatgpt" not in w.BEZ_ZAPISU and "claude" not in w.BEZ_ZAPISU
-
-
 def test_zalaczniki_w_kontekscie_a_gotowe_pliki_w_wyniku(srodowisko, monkeypatch):
     """E2: nazwy załączników idą do modelu, a plik zrobiony narzędziem wraca w Wynik.pliki (potem do wątku)."""
     from openkamil import narzedzia

@@ -1,8 +1,7 @@
 /* „Inne aplikacje” w Ustawieniach: podłączanie jednym kliknięciem, stan i naprawa (app/PodlaczoneAplikacje.tsx). */
 export const aplikacjePodlaczone = {
   tytul: 'Inne aplikacje',
-  opis: 'Kamil sam czyta z podłączonych aplikacji. Zanim coś w nich zmieni albo wyśle, pokaże Ci to i poczeka na zgodę.',
-  pusto: 'Podłącz Notion, Jira, Canva albo inną aplikację z Twojej pracy. Zwykle wystarczy kliknąć i się zalogować.',
+  pusto: 'Podłącz Notion, Jira, Canva albo inną aplikację z Twojej pracy.',
   podlaczAplikacje: 'Podłącz aplikację',
 
   /** Jedno zdanie przy aplikacji: co się dzieje i co zrobić. */
@@ -56,7 +55,6 @@ export const aplikacjePodlaczone = {
   otwartaWiedza: 'Otwarta wiedza, bez logowania',
   nieMaNaLiscie: (q: string) => `Nie ma tu „${q}”? Kamil spróbuje ją podłączyć.`,
   innaAplikacja: 'Nie widzisz swojej aplikacji?',
-  innaAplikacjaOpis: 'Kamil sprawdzi, jak ją podłączyć, i zrobi z Tobą każdy krok.',
   /** Gotowe zdanie w polu nowego zlecenia: człowiek je dokańcza i sam wysyła. */
   prosbaPodlacz: (nazwa: string) => `Podłącz mi aplikację ${nazwa}. Sprawdź, jak to zrobić, i prowadź mnie krok po kroku.`,
   prosbaNaprawa: (nazwa: string) => `Aplikacja ${nazwa} nie działa. Sprawdź dlaczego i napraw to. Jeśli się nie da, wejdź na jej stronę w swojej przeglądarce.`,
@@ -88,7 +86,7 @@ export const aplikacjePodlaczone = {
   adres: 'Adres',
   adresPrzyklad: 'https://mcp.firma.pl/mcp',
   adresApiPrzyklad: 'https://api.firma.pl/v1',
-  adresApiOpis: 'Początek adresu z dokumentacji API. Klucz trafia tylko tam.',
+  adresApiOpis: 'Początek adresu z dokumentacji API.',
   nazwa: 'Nazwa',
   nazwaPrzyklad: 'np. CRM firmy',
   opisApi: 'Co tam jest',
@@ -99,7 +97,6 @@ export const aplikacjePodlaczone = {
   naglowekOpis: 'Zostaw puste, jeśli w dokumentacji nie ma innego. Gdy klucz ma być w adresie, wpisz „?nazwa”, np. „?appid”.',
   sprawdz: 'Ścieżka do sprawdzenia klucza',
   sprawdzPrzyklad: '/me',
-  sprawdzOpis: 'Kamil odczyta ją raz, żeby upewnić się, że klucz działa.',
 
   /** Podłączanie się nie udało: co zrobić. */
   blad: {

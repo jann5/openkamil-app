@@ -38,8 +38,8 @@ from dataclasses import asdict, dataclass, field
 from datetime import datetime
 from pathlib import Path
 
+from openkamil import nazwy_plikow, szkice, uwaga, zgoda
 from openkamil import pliki_rozmowy as pr
-from openkamil import szkice, uwaga, zgoda
 from openkamil.db import sesja
 from openkamil.jezyk import angielski
 from openkamil.kanaly import email_wiadomosc as ew
@@ -254,12 +254,12 @@ def _h(tekst: str) -> str:
 
 
 def _bezpieczna_nazwa(nazwa: str, zajete: set[str]) -> str:
-    n = _ZLY_ZNAK.sub("_", Path(nazwa or "plik").name).strip(" .") or "plik"
+    n = _ZLY_ZNAK.sub("_", nazwy_plikow.nfc(Path(nazwa or "plik").name)).strip(" .") or "plik"
     rdzen, roz = Path(n).stem[:90] or "plik", Path(n).suffix.lower()
     kandydat, i = f"{rdzen}{roz}", 2
-    while kandydat.lower() in zajete:
+    while nazwy_plikow.klucz(kandydat) in zajete:
         kandydat, i = f"{rdzen} ({i}){roz}", i + 1
-    zajete.add(kandydat.lower())
+    zajete.add(nazwy_plikow.klucz(kandydat))
     return kandydat
 
 

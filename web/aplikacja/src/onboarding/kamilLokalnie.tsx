@@ -7,8 +7,7 @@ import { useEffect, useRef, useState } from 'react';
 import { AppleLogo, DownloadSimple, Play, WindowsLogo } from '@phosphor-icons/react';
 import { apiAi, PORT_APLIKACJI } from './apiAi';
 import { Spinner } from './PolaczKonto';
-import { useOferta } from './serweryApi';
-import { GITHUB } from './PasekStrony';
+import { useSprzedaz } from './serweryApi';
 import { GITHUB } from './PasekStrony';
 import { T } from '../i18n';
 
@@ -25,7 +24,9 @@ const naWindows = () => WINDOWS_GOTOWY && /Windows/i.test(navigator.userAgent);
 /** Telefon albo tablet: tam aplikacji OpenKamil nie ma, więc Kamil działa tylko na serwerze. iPad udaje Maca, ale ma dotyk. */
 export const naTelefonie = () =>
   /iPhone|iPod|iPad|Android|Mobi/i.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
-/** Serwer w UE jeszcze nie działa: strona z zapisem na listę oczekujących. */
+/** Komputer Mac, czyli jedyne miejsce, na które aplikacja jest dziś gotowa. */
+export const naMacu = () => /Macintosh/.test(navigator.userAgent) && !naTelefonie();
+/** Zakup serwera. Prowadzimy tu tylko przy włączonej sprzedaży. */
 const ADRES_SERWERA = () => `${location.pathname}?sciezka=serwer`;
 /** Uruchamia aplikację w tle (bez okna): człowiek zostaje na stronie, a strona sama zauważa, że Kamil wstał. */
 export const URUCHOM_APLIKACJE = 'openkamil://uruchom';
@@ -38,11 +39,10 @@ export function UruchomKamila({ onZnaleziony, onSerwer }: { onZnaleziony?: () =>
   return <UruchomNaKomputerze onZnaleziony={onZnaleziony} />;
 }
 
-/** Telefon: aplikacji tu nie ma. Najpierw pilot do Kamila na komputerze w domu (kod QR), a serwer w UE jako druga droga. */
+/** Telefon: aplikacji tu nie ma. Najpierw pilot do Kamila na komputerze w domu (kod QR), a serwer jako druga droga, gdy da się go kupić. */
 function NaTelefonie({ onSerwer }: { onSerwer?: () => void }) {
   const L = T.kreator.lokalnie;
-  const oferta = useOferta();
-  const W = oferta && oferta.sprzedaz !== 'wylaczona' ? T.serwer.wejscia : null;
+  const W = useSprzedaz() ? T.serwer.wejscia : null;
   return (
     <div className="ok-uruchom ok-telefon">
       <h2 className="ok-telefon-tytul">{L.telefonTytul}</h2>
@@ -51,21 +51,22 @@ function NaTelefonie({ onSerwer }: { onSerwer?: () => void }) {
         <li>{L.telefonKrok2}</li>
         <li>{L.telefonKrok3}</li>
       </ol>
-      <p>
-        <small>{L.telefonOpis}</small>
-      </p>
-      <p className="ok-telefon-albo">{W ? W.bezKomputera : L.bezKomputera}</p>
-      <div className="ok-uruchom-przyciski">
-        {onSerwer ? (
-          <button type="button" className="ok-small ok-pobierz" onClick={onSerwer}>
-            {W ? W.naSerwerze : L.serwerZapisz}
-          </button>
-        ) : (
-          <a className="ok-small ok-pobierz" href={ADRES_SERWERA()}>
-            {W ? W.naSerwerze : L.serwerZapisz}
-          </a>
-        )}
-      </div>
+      {W && (
+        <>
+          <p className="ok-telefon-albo">{W.bezKomputera}</p>
+          <div className="ok-uruchom-przyciski">
+            {onSerwer ? (
+              <button type="button" className="ok-small ok-pobierz" onClick={onSerwer}>
+                {W.naSerwerze}
+              </button>
+            ) : (
+              <a className="ok-small ok-pobierz" href={ADRES_SERWERA()}>
+                {W.naSerwerze}
+              </a>
+            )}
+          </div>
+        </>
+      )}
     </div>
   );
 }
@@ -135,7 +136,6 @@ function UruchomNaKomputerze({ onZnaleziony }: { onZnaleziony?: () => void }) {
           <span className="ok-inst-nr" aria-hidden="true">3</span>
           <div className="ok-inst-tresc">
             <h2>{L.uruchomTytul}</h2>
-            <p>{windows ? L.czekaWindows : L.czekaMac}</p>
             <div className="ok-inst-akcje">
               <a className="ok-small ok-pobierz ok-inst-uruchom" href={URUCHOM_APLIKACJE} onClick={() => setKlik((k) => k + 1)}>
                 <Play size={14} weight="fill" aria-hidden="true" /> {L.uruchomPrzycisk}

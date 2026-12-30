@@ -41,7 +41,47 @@ GROK_SUMY = {
     ("linux", "x64"): ("linux-x86_64", "96b7d436d7405eb8b4da5ad5fd9f97c900b8d63175682aa41db119a5ec1c29c0"),
     ("windows", "x64"): ("windows-x86_64.exe", "e99f48bc783ee5e0e1f07bb8be2b2501b95f51a877d8b62f21669f4a05940310"),
 }
-AGY_BAZA = "https://antigravity-cli-auto-updater-974169037036.us-central1.run.app"
+# Cursor: od 30.11.2026 ten sam program w wersji 2.x, logowanie kontem Cursora (providers/cursor.py). Sumy policzone przez
+# nas z plików pobranych z x.ai (28.12.2026). Nowa wersja = nowe sumy i ponowna próba zamknięcia narzędzi.
+CURSOR_WERSJA = "2.0.30"
+CURSOR_SUMY = {
+    ("darwin", "arm64"): ("macos-aarch64", "c540a71ae0539bf6034e53a092297fef7ad11afe283ae9f360566bc37a5ccb5c"),
+    ("darwin", "x64"): ("macos-x86_64", "17164b6a7ad22da66d9d4e34545471136b4da0955f654f4413454e1c88e2353c"),
+    ("linux", "arm64"): ("linux-aarch64", "4206a2e45693e1f7514729f451a1142b3881e929be551e41a5bcc9e9c9d23fea"),
+    ("linux", "x64"): ("linux-x86_64", "7e4411b49dbf6d89a1dac104220e8fb6fd37c19b6d65397fbf16756db287db95"),
+    ("windows", "x64"): ("windows-x86_64.exe", "7fa7e9116eca2b256e82bb7f980af69d4621f0f5fd1cfb12aa53db9e1b4195ec"),
+}
+# Antigravity CLI (Gemini). Wersja stała, sumy z manifestów Google (28.12.2026): narzędzia zamykamy ustawieniami tego
+# programu, więc nowa wersja = nowe sumy i ponowna próba zamknięcia.
+AGY_WERSJA = "1.6.4"
+AGY_BAZA = "https://storage.googleapis.com/antigravity-public/antigravity-cli/1.6.4-4620199824064512"
+AGY_SUMY = {
+    ("darwin", "arm64"): (
+        "darwin-arm/cli_mac_arm64.tar.gz",
+        "e250fdfbb7203499e66f1516668378a42695ce4500808cfc2bed571579c0f567"
+        "d66fd7918c60782021685642cf4ac1ccb371f8785e5b3c69b6ea97b6b43c31e9",
+    ),
+    ("darwin", "x64"): (
+        "darwin-x64/cli_mac_x64.tar.gz",
+        "722eef2cb110c311eda0ea161cc87234d87591f52c3af3c87f4f1c64071fd4cb"
+        "cf273ac4f4670f06d2f17dfc2dfaa493c0eccf3b672d58e97453da4eddc68d3e",
+    ),
+    ("linux", "arm64"): (
+        "linux-arm/cli_linux_arm64.tar.gz",
+        "4ccca64dd7eb8aafcc0513350f4d7f3b46c71c2a71751eca329a0c492b4c59fe"
+        "627d9e741786dcba0fb02c70143747392eb1380573ce0629690868afee409265",
+    ),
+    ("linux", "x64"): (
+        "linux-x64/cli_linux_x64.tar.gz",
+        "ec5844c3130cd78b9ccdb10ec9bf6f6ec960933b4cc3efe7c23c6a80b4635591"
+        "d2a4b3cc9d8e25c5afe0b60adddca3452cbea67112bade42f09240ad5e1d3272",
+    ),
+    ("windows", "x64"): (
+        "windows-x64/cli_windows_x64.exe",
+        "23a63ac81eac53b55b62f41638b684a38c80a961a875999e71a14279e6e33858"
+        "2264a270c1fa09871006522839c3af8dd1e22a980f14e6e6728c90fced14bb2c",
+    ),
+}
 LIMIT_S = 120
 MAX_ROZMIAR = 800 * 1024 * 1024
 
@@ -120,6 +160,13 @@ def copilot() -> bytes:
 def grok() -> bytes:
     plik, suma = GROK_SUMY[_system()]
     dane = _pobierz(f"{GROK_BAZA}/grok-{GROK_WERSJA}-{plik}")
+    _sprawdz(dane, "sha256", suma)
+    return dane
+
+
+def cursor() -> bytes:
+    plik, suma = CURSOR_SUMY[_system()]
+    dane = _pobierz(f"{GROK_BAZA}/unified/agent-host-{CURSOR_WERSJA}-{plik}")
     _sprawdz(dane, "sha256", suma)
     return dane
 
@@ -248,20 +295,15 @@ def zainstaluj_pakiet_codex(katalog_cli: Path, wydanie: dict | None = None) -> P
 
 
 def agy() -> bytes:
-    s, arch = _system()
-    plat = f"{s}_{'amd64' if arch == 'x64' else arch}"
-    manifest = json.loads(_pobierz(f"{AGY_BAZA}/manifests/{plat}.json", limit=1_000_000))
-    url, suma = manifest.get("url", ""), manifest.get("sha512", "")
-    if not url.startswith("https://storage.googleapis.com/antigravity-public/"):
-        raise BladInstalacji("Nieoczekiwany adres programu Antigravity.")
-    dane = _pobierz(url)
+    plik, suma = AGY_SUMY[_system()]
+    dane = _pobierz(f"{AGY_BAZA}/{plik}")
     _sprawdz(dane, "sha512", suma)
-    return _z_tar(dane, "antigravity") if ".tar.gz" in url else dane
+    return _z_tar(dane, "antigravity") if plik.endswith(".tar.gz") else dane
 
 
 # Pojedyncze programy; Codex to pełna paczka (wyżej).
-POBIERZ = {"claude": claude, "gemini": agy, "copilot": copilot, "grok": grok}
-Z_WERSJA_W_NAZWIE = ("copilot", "grok")
+POBIERZ = {"claude": claude, "gemini": agy, "copilot": copilot, "grok": grok, "cursor": cursor}
+Z_WERSJA_W_NAZWIE = ("copilot", "grok", "cursor", "gemini")
 
 
 def _zapisz(bin_: Path, program: str, dane: bytes) -> Path:
@@ -281,14 +323,14 @@ def _zapisz(bin_: Path, program: str, dane: bytes) -> Path:
 
 
 def zainstaluj(dostawca: str, program: str, katalog_cli: Path) -> Path:
-    """Pobiera program dostawcy (`dostawca`: claude, codex, gemini) i zwraca ścieżkę do uruchamiania: Claude i Gemini
+    """Pobiera program dostawcy (`dostawca`: claude, codex, gemini…) i zwraca ścieżkę do uruchamiania: Claude i Gemini
     jako `katalog_cli/bin/<program>`, Codex jako pełna paczka w `katalog_cli/pakiety`."""
     if dostawca == "codex":
         return zainstaluj_pakiet_codex(katalog_cli)
     dane = POBIERZ[dostawca]()
     cel = _zapisz(Path(katalog_cli) / "bin", program, dane)
-    if dostawca in Z_WERSJA_W_NAZWIE:  # po zmianie wersji zostałby stary program (~190 MB)
-        for stary in cel.parent.glob(f"{dostawca}-[0-9]*"):
+    if dostawca in Z_WERSJA_W_NAZWIE:  # po zmianie wersji zostałby stary program (190–360 MB)
+        for stary in cel.parent.glob(f"{program.partition('-')[0]}-[0-9]*"):
             if stary != cel:
                 try:
                     stary.unlink()

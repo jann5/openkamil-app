@@ -81,6 +81,16 @@ def bez_oceny_poprawek(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def program_wczytal_narzedzia(monkeypatch):
+    """Podstawiony program AI nie łączy się z serwerem narzędzi (zwykle nic tam nie słucha), a Kamil bez tego odrzuca
+    odpowiedź modelu. Tu przyjmujemy, że się połączył. Prawdziwe wykrywanie przywraca i sprawdza
+    tests/ai/test_narzedzia_wczytane.py."""
+    prawdziwe = narzedzia.wczytane
+    monkeypatch.setattr(narzedzia, "wczytane", lambda *_: True)
+    return prawdziwe
+
+
+@pytest.fixture(autouse=True)
 def nikt_nie_uzywal_kart():
     """Każdy test zaczyna z przeglądarką, w której nikt jeszcze nie pracował i nikt nie zatwierdził żadnego kroku."""
     zajete_karty.zapomnij()

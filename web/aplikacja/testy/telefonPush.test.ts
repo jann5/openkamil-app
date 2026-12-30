@@ -40,10 +40,9 @@ test('Android: można, włączone, zablokowane, nieobsługiwane', () => {
   assert.equal(stanPowiadomien(s({ zgoda: 'denied', subskrybowany: true })), 'zablokowane');
 });
 
-test('opis mówi, jakie dwa krótkie komunikaty przyjdą, a nie o czym jest zlecenie', () => {
-  const opis = opisPowiadomien(s({}));
-  assert.match(opis, /Kamil skończył/);
-  assert.match(opis, /Kamil czeka na Twoją zgodę/);
+test('gdy powiadomienia można po prostu włączyć, mówi to sam przycisk, a na iPhonie zostaje uwaga', () => {
+  assert.equal(opisPowiadomien(s({})), '');
+  assert.notEqual(opisPowiadomien(s({ ios: true, zEkranu: true })), '');
 });
 
 test('klucz serwera: base64url na bajty i porównanie z kluczem istniejącej subskrypcji', () => {

@@ -49,6 +49,27 @@ def copilot_pracowal(s) -> bool:
     return dziennik.exists() and '"session.create"' in dziennik.read_text()
 
 
+def bez_konta_i_po_przerwanym_logowaniu(s, dostawca, nazwa):
+    """Wspólne dla dodatkowych AI: brak konta i porzucone logowanie to jedno zdanie z drogą dalej, a Claude pracuje."""
+
+    def praca(kto):
+        return w.wykonaj_tekst("cześć", usluga=s.u, katalog_pracy=s.d, dostawca=kto, konto_ai="lokalny")
+
+    zaloguj(s.c, s.u, "claude")
+    droga = f"Konto {nazwa} nie jest połączone. Połącz je w Ustawieniach › Konta AI"
+    r = praca(dostawca)
+    assert not r.ok and droga in r.tekst
+    assert s.c.post(f"/ai/{dostawca}/logowanie", headers=H).status_code == 200
+    assert s.c.delete(f"/ai/{dostawca}/logowanie", headers=H).status_code == 204  # człowiek zamyka okno w połowie
+    st = s.c.get(f"/ai/{dostawca}/status").json()
+    assert not st["zalogowany"] and not st["logowanie_w_toku"]
+    r = praca(dostawca)
+    assert not r.ok and droga in r.tekst
+    assert praca("claude").ok
+    zaloguj(s.c, s.u, dostawca)  # i można zacząć od nowa
+    assert praca(dostawca).ok
+
+
 # --- wyłącznik ---------------------------------------------------------------------------------------
 def test_domyslnie_wylaczony_i_niewidoczny(srodowisko):  # noqa: F811
     c, _, _ = srodowisko
@@ -116,6 +137,12 @@ def test_kontekst_nie_obiecuje_wyszukiwarki_ktorej_to_konto_nie_ma():
             ("GitHub Copilot nie przyjął treści tej prośby.", "Napisz tę prośbę inaczej."),
             "GitHub Copilot",
         ),
+        (
+            "BEZ_LICENCJI",
+            przerwanie.PLATNOSC,
+            ("GitHub Copilot odrzucił pracę z powodu planu", "ustawieniach planu GitHub Copilot"),
+            "GitHub Copilot",
+        ),
         ("LIMIT", przerwanie.LIMIT, ("skończył się limit planu GitHub Copilot",), "GitHub Copilot"),
         ("BEZ_MODELU", przerwanie.MODEL, ("GitHub Copilot nie przyjął",), "GitHub Copilot"),
         ("WYLOGOWANY", przerwanie.LOGOWANIE, ("GitHub Copilot",), "GitHub Copilot"),
@@ -129,6 +156,10 @@ def test_przerwana_praca_mowi_co_dalej(copilot, tekst, powod, slowa, en):
         assert s.lower() in r.tekst.lower()
     ang = po_angielsku(r.tekst)
     assert ang != r.tekst and en in ang
+
+
+def test_bez_konta_i_po_przerwanym_logowaniu_jest_droga_dalej(copilot):
+    bez_konta_i_po_przerwanym_logowaniu(copilot, "copilot", "GitHub Copilot")
 
 
 # --- prośba kolegi -----------------------------------------------------------------------------------

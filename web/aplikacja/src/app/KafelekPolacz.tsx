@@ -63,10 +63,10 @@ export function KafelekPolacz({ prosba: p, onZmiana }: { prosba: ProsbaApi; onZm
           <small>{czeka ? T.przejmij.stany.czeka : opis}</small>
         </span>
       </div>
-      {czeka && (
+      {czeka && (p.opis || otwarte) && (
         <div className="ka-ask-body">
           {p.opis && <p style={{ whiteSpace: 'pre-wrap' }}>{p.opis}</p>}
-          <p role="status">{otwarte ? P.otwarte : P.jak}</p>
+          {otwarte && <p role="status">{P.otwarte}</p>}
         </div>
       )}
       {czeka && (

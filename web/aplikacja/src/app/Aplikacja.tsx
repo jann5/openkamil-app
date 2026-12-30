@@ -162,6 +162,7 @@ import { miejsceNaprawy, zacznijNaprawe } from './naprawy';
 import { klopotKonta, kolejkaWyboru, kontoOkna, idWybranego } from './wyborKonta';
 import { kontaNaStart, napisModelu, pytajONazwe, trzebaPolaczyc } from './pierwszeKonto';
 import { PierwszeKonto } from '../onboarding/PierwszeKonto';
+import { TytulKont } from '../onboarding/KafelkiAi';
 import { idKonta, kiedyOdnowi, nazwaProgramu, nazwaWysilku, okno, opisLimitu, ustalWybor, wczytajKonta, wczytajLimity, zapamietajKonto, zapamietajWybory, zapamietaneKonto, zapamietaneWybory, type WyborModelu } from './kontaAi';
 import { NOWA_KARTA } from './nowaKarta';
 import { apiAi, BladApi, MODEL_PLANU, wAplikacji, wOknie, type ApiAi, type WyborPracy, type ModelAi, type PlikNaDysku, type PodlaczonaAplikacja, type UsunietyPlik, type SzkicApi, type ProsbaApi, type PrzebiegZlecenia, type WynikZlecenia, type ZapamietaneApi } from '../onboarding/apiAi';
@@ -211,7 +212,7 @@ import { ZapiszOdpowiedz } from './ZapiszOdpowiedz';
 import { ProgramyWTle } from './ProgramyWTle';
 import { PrzerwaneZlecenia } from './PrzerwaneZlecenia';
 import { Szukaj } from './Szukaj';
-import { EkranSerwera, nazwaWejscia, PodpowiedzSerwera, SerwerPodReka, useNakladkaSerwera, WejscieSerwera } from './SerwerPodReka';
+import { EkranSerwera, nazwaWejscia, PodpowiedzSerwera, SerwerPodReka, useNakladkaSerwera, useWejscieSerwera, WejscieSerwera } from './SerwerPodReka';
 import { otworzZnajdz, Znajdz } from './Znajdz';
 import { mozeDokonczyc, msgZPilota, odtworz, ROZMOWY_USUNIETE, szkiceWWatkach } from './historiaRozmow';
 import type { PamiecSynchronizacji, SynchronizacjaRozmow } from './synchronizacjaRozmow';
@@ -346,7 +347,7 @@ const TF = T.pliki.foldery;
 
 const STATUS_TXT: Record<StanZlecenia, string> = { ...ta.status, zatrzymane: ta.watek.zatrzymane };
 
-const DOSTEP: Record<Dostep, { nazwa: string; opis: string }> = ta.dostep;
+const DOSTEP: Record<Dostep, { nazwa: string; opis?: string }> = ta.dostep;
 
 const osoba = (id: string, s: Setup) => (id === 'ty' ? s.imie || ta.ty : ZESPOL.find((o) => o.id === id)?.krotko ?? id);
 const pelne = (id: string, s: Setup) => (id === 'ty' ? s.imie || ta.ty : ZESPOL.find((o) => o.id === id)?.imie ?? id);
@@ -945,6 +946,7 @@ export default function Aplikacja({ s, set, start }: { s: Setup; set: UstawSetup
     return () => m.removeEventListener('change', f);
   }, []);
   const serwer = useNakladkaSerwera();
+  const wejscieSerwera = useWejscieSerwera();
   const ekranLaczenia = useEkranLaczenia(stanPilota);
   const noweLaczenie = useLaczenie().dane !== null;
   const jakSystem = prefs.motyw === 'system';
@@ -2431,7 +2433,7 @@ export default function Aplikacja({ s, set, start }: { s: Setup; set: UstawSetup
               </ZMenu>
             }
           >
-            {!boczny && (
+            {!boczny && wejscieSerwera && (
               <ZMenu nazwa={nazwaWejscia()} menu={() => [pozOtworz(serwer.otworz), ...pozPrzywroc(pasek)]}>
                 <IkonaPaska nazwa={nazwaWejscia()} onClick={serwer.otworz}>
                   <HardDrives size={20} />
@@ -3083,7 +3085,7 @@ function PozycjaZlecenia({
               : !on && { id: 'czytane', ikona: <Nieprzeczytane size={16} />, nazwa: ta.menuZlecenia.nieprzeczytane, onClick: () => oznaczNowy(z.id) },
             z.wyciszone
               ? { id: 'wycisz', ikona: <Dzwonek size={16} />, nazwa: ta.menuZlecenia.wlaczDzwiek, onClick: () => zmien(z.id, () => ({ wyciszone: undefined })) }
-              : { id: 'wycisz', ikona: <DzwonekCisza size={16} />, nazwa: ta.menuZlecenia.wycisz, opis: ta.menuZlecenia.wyciszOpis, onClick: () => zmien(z.id, () => ({ wyciszone: true })) },
+              : { id: 'wycisz', ikona: <DzwonekCisza size={16} />, nazwa: ta.menuZlecenia.wycisz, onClick: () => zmien(z.id, () => ({ wyciszone: true })) },
             { id: 'nazwa', ikona: <PencilSimple size={16} />, nazwa: ta.menuZlecenia.zmienNazwe, onClick: () => setEdycja(true) },
             {
               id: 'przenies',
@@ -4020,7 +4022,6 @@ function Composer({
       <MenuPoz
         ikona={<Plus size={18} />}
         nazwa={ta.pole.dodajKonto}
-        opis={ta.pole.dodajKontoOpis}
         onClick={() => {
           setMod(false);
           c.dodajKonto();
@@ -4104,7 +4105,6 @@ function Composer({
                 <MenuPoz
                   ikona={<KawalekEkranu size={18} />}
                   nazwa={ta.pole.zEkranu}
-                  opis={ta.pole.zEkranuOpis}
                   onClick={() => {
                     setPlus(null);
                     kawalekEkranu()?.();
@@ -4112,13 +4112,13 @@ function Composer({
                 />
               )}
               <MenuSep />
-              <MenuPoz ikona={<Globus size={18} />} nazwa={ta.pole.siec} opis={ta.pole.siecOpis} onClick={() => dodajN(chipSiec())} />
+              <MenuPoz ikona={<Globus size={18} />} nazwa={ta.pole.siec} onClick={() => dodajN(chipSiec())} />
               <MenuPoz ikona={<Teleskop size={18} />} nazwa={ta.pole.badanie} opis={ta.pole.badanieOpis} onClick={() => dodajN(chipBadanie())} />
               {prawdziwyKamil() && (
-              <MenuPoz ikona={<Rozdzka size={18} />} nazwa={ta.pole.umiejetnosci} opis={ta.pole.umiejetnosciOpis} prawa={<CaretRight size={14} />} onClick={() => setPlus('umiejetnosci')} />
+              <MenuPoz ikona={<Rozdzka size={18} />} nazwa={ta.pole.umiejetnosci} prawa={<CaretRight size={14} />} onClick={() => setPlus('umiejetnosci')} />
               )}
               {prawdziwyKamil() && (
-              <MenuPoz ikona={<Osoba size={18} />} nazwa={T.specjalistaPola.pozycja} opis={T.specjalistaPola.pozycjaOpis} prawa={<CaretRight size={14} />} onClick={() => setPlus('specjalista')} />
+              <MenuPoz ikona={<Osoba size={18} />} nazwa={T.specjalistaPola.pozycja} prawa={<CaretRight size={14} />} onClick={() => setPlus('specjalista')} />
               )}
               {c.pokazKamilowi && (
                 <MenuPoz
@@ -4233,7 +4233,7 @@ function Composer({
               ))}
               {powtarzaj && !POWTORZ.includes(powtarzaj) && <MenuPoz rola="menuitemradio" nazwa={powtarzaj} wybrane onClick={() => setMenu(false)} />}
               {wlasna === null ? (
-                <MenuPoz nazwa={ta.pole.wlasnaPora} opis={ta.pole.wlasnaPoraOpis} onClick={() => setWlasna(powtarzaj && !POWTORZ.includes(powtarzaj) ? powtarzaj : '')} />
+                <MenuPoz nazwa={ta.pole.wlasnaPora} onClick={() => setWlasna(powtarzaj && !POWTORZ.includes(powtarzaj) ? powtarzaj : '')} />
               ) : (
                 <div className="km-wlasna">
                   <input
@@ -4316,7 +4316,7 @@ function Composer({
               {!znikloKonto && <MenuNaglowek>{realny && c.konta.length > 1 ? `${ta.pole.model} · ${DOSTAWCA[konto.dostawca].nazwa} ${konto.nazwa}` : ta.pole.model}</MenuNaglowek>}
               {znikloKonto ? null : realny ? (
                 katalog === null ? (
-                  <MenuPoz nazwa={ta.pole.wczytujeModele} opis={ta.pole.wczytujeModeleOpis} />
+                  <MenuPoz nazwa={ta.pole.wczytujeModele} />
                 ) : !katalog.length ? (
                   <MenuPoz rola="menuitemradio" wybrane nazwa={ta.pole.zPlanu} opis={ta.pole.bezListy} />
                 ) : (
@@ -4523,8 +4523,9 @@ function Pulpit({
       <div className="ka-home">
         {bezKonta && polaczono ? (
           <section className="ka-pierwsze" aria-labelledby="ka-pierwsze-t">
-            <h1 id="ka-pierwsze-t">{ta.pulpit.polaczTytul}</h1>
-            <p className="ka-pierwsze-intro">{ta.pulpit.polaczOpis}</p>
+            <h1 id="ka-pierwsze-t">
+              <TytulKont />
+            </h1>
             <PierwszeKonto onOk={(k) => polaczono(k.dostawca, k.konto)} />
           </section>
         ) : (
@@ -5029,7 +5030,7 @@ function Watek({
           </section>
         )}
         <Composer onSend={onSend} wartosc={propozycja} zajety={z.status === 'w-toku'} onZatrzymaj={onZatrzymaj} wWatku klucz={z.id} szkic={z.wpis} onSzkic={(t) => (t !== (z.wpis ?? '') ? zmien(z.id, () => ({ wpis: t })) : undefined)} />
-        <p className="ka-disc" title={ta.stopkaWiecej}>
+        <p className="ka-disc">
           {STOPKA}
         </p>
       </div>
@@ -5796,7 +5797,6 @@ function OknoDostepu({
   const twojeImie = useTwojeImie(s);
   const nazwaOsoby = (o: string) => (o !== 'ty' ? pelne(o, s) : twojeImie ? `${twojeImie}${ta.okno.ty}` : ta.ty);
   const pozaZleceniem = ZESPOL.filter((o) => !z.osoby.includes(o.id));
-  const czat = KOM[s.chat === 'teams' ? 'teams' : 'slack'].w;
 
   const ustaw = (d: Dostep) => {
     setDodaje(false);
@@ -5839,7 +5839,7 @@ function OknoDostepu({
               <span className="ka-opt-icon">{DOSTEP_IKONA[d]}</span>
               <span className="ka-opt-text">
                 <b>{DOSTEP[d].nazwa}</b>
-                <small>{DOSTEP[d].opis}</small>
+                {DOSTEP[d].opis && <small>{DOSTEP[d].opis}</small>}
               </span>
               <i className="ka-radio" aria-hidden="true" />
             </button>
@@ -5960,7 +5960,6 @@ function OknoDostepu({
         )}
 
         <footer className="ka-dlg-foot">
-          <p>{z.dostep === 'ja' ? ta.okno.kazdy : ta.okno.rozmowy(czat)}</p>
           <button type="button" className="ka-pill" onClick={onClose}>
             {ta.okno.gotowe}
           </button>
@@ -5998,7 +5997,7 @@ function ZleceniaZespolu({ s, zlecenia, onDolacz, onOtworz }: { s: Setup; zlecen
     </li>
   );
   return (
-    <Strona tytul={ta.zespolu.tytul} opis={ta.zespolu.opis}>
+    <Strona tytul={ta.zespolu.tytul}>
       <ul className="ka-team">
         {(prawdziwyKamil() ? [] : ZESPOLOWE).map((p) => {
           // Po dołączeniu pokazujemy prawdziwy stan zlecenia (tytuł, osoby, status), a nie dane z przykładu.
@@ -6031,7 +6030,6 @@ function ZleceniaZespolu({ s, zlecenia, onDolacz, onOtworz }: { s: Setup; zlecen
           ),
         )}
       </ul>
-      <p className="ka-none">{ta.zespolu.nieWidac}</p>
     </Strona>
   );
 }
@@ -6185,7 +6183,6 @@ function Uzycie({ s, zlecenia, onOpen }: { s: Setup; zlecenia: Zlecenie[]; onOpe
             </li>
           ))}
         </ul>
-        <p className="ka-none">{ta.uzycie.bezZuzycia}</p>
       </section>
       )}
 

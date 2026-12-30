@@ -215,7 +215,6 @@ export function PodlaczoneAplikacje({ toast, poprosKamila }: Props) {
   return (
     <UstGrupa
       tytul={A.tytul}
-      opis={A.opis}
       akcja={
         !forma && !katalog ? (
           <button type="button" className="ka-pill is-sm" onClick={() => setKatalog(true)}>
@@ -421,7 +420,7 @@ function Katalog({
       {grupa(A.potrzebneDane, grupy.dane)}
       {grupa(A.otwartaWiedza, grupy.wiedza)}
       <div className="ks-rows">
-        <UstWiersz nazwa={szukane ? A.nieMaNaLiscie(szukane) : A.innaAplikacja} opis={A.innaAplikacjaOpis}>
+        <UstWiersz nazwa={szukane ? A.nieMaNaLiscie(szukane) : A.innaAplikacja}>
           <button type="button" className="ka-pill is-sm" onClick={() => poprosKamila(A.prosbaPodlacz(szukane || A.mojaAplikacja))}>
             {A.poprosKamila}
           </button>
@@ -572,7 +571,6 @@ function Forma({
                 <label className="kd-pole is-szeroki">
                   <span>{A.sprawdz}</span>
                   <input className="ks-input is-wide" maxLength={300} value={p.sprawdz} onChange={(e) => ustaw({ sprawdz: e.target.value })} placeholder={A.sprawdzPrzyklad} autoComplete="off" spellCheck={false} />
-                  <small>{A.sprawdzOpis}</small>
                 </label>
               )}
             </div>

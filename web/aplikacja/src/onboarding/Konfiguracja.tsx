@@ -2,17 +2,18 @@
  * Konfiguracja OpenKamil:
  * gdzie działa → Slack → konto AI → gotowe. Wszystko na prawdziwym Kamilu (aplikacja na komputerze albo strona
  * połączona z nią). Serwer: gdy centrala sprzedaje, zakup i „Twój serwer” (Serwer.tsx), a po sparowaniu konto AI i Slack
- * na Kamilu na serwerze. Gdy sprzedaż jest wyłączona, lista oczekujących (SerwerWkrotce.tsx).
+ * na Kamilu na serwerze. Gdy sprzedaż jest wyłączona, o serwerze nie ma mowy.
  */
 import { useEffect, useState, type ReactNode } from 'react';
-import { ArrowRight, Check, Desktop, HardDrives } from '@phosphor-icons/react';
-import { BrandColor, type BrandId } from '../ui/Brand';
+import { ArrowRight, Check, Desktop } from '@phosphor-icons/react';
+import { BrandColor } from '../ui/Brand';
 import { Tile } from '../ui/Logo';
-import { AI_NAME, EMPTY, TEAMS_GOTOWY, type Chat, type Path, type Setup, type UstawSetup } from './data';
+import { EMPTY, TEAMS_GOTOWY, type Chat, type Path, type Setup, type UstawSetup } from './data';
 import { apiAi, kamilNaKomputerze, ustawGdzieKamil, wAplikacji, wOknie, type ApiAi, type DostawcaZLogowaniem, type StanSlacka, type StanTeams } from './apiAi';
 import { useDostawcyAi } from './dostawcyAi';
 import { adresAplikacji, czytajDolaczenie, naZaproszenie, odbierzZaproszenie, zapomnijDolaczenie, type Dolaczenie } from './dolaczenie';
-import { naTelefonie, SYSTEMY_APLIKACJI, UruchomKamila } from './kamilLokalnie';
+import { naMacu, naTelefonie, SYSTEMY_APLIKACJI, UruchomKamila } from './kamilLokalnie';
+import { POBIERZ_OD_RAZU } from './prostyStart';
 import { para, pilot, pilotAktywny, przyjmijParowanie, type StanPilota } from './telefon';
 import { PrzejmijZdalnie } from '../app/PrzejmijZdalnie';
 import { biletZHasza } from '../app/przejecieZdalnie';
@@ -23,13 +24,14 @@ import Rama from './Rama';
 import { klientSerwera, Serwer } from './Serwer';
 import { adresNapisz } from './TwojSerwer';
 import { moje, paraPlatnego, paraSerwera, paraWlasnego, teraz, useOferta, zapiszPareSerwera, zapiszPareWlasnego } from './serweryApi';
-import { czytajPolaczenie, czytajWejscie, mozeOdpowiedziec, nieOdpowiada } from './serwery';
-import { SerwerWkrotce } from './SerwerWkrotce';
+import { czytajPolaczenie, czytajWejscie, mozeOdpowiedziec, nieOdpowiada, type Oferta } from './serwery';
+import { LinkWlasny } from './LinkWlasny';
 import { WLASNY_SERWER, wlasnyZAdresu } from './wlasnyWlaczony';
 import WlasnySerwer, { Polecenie } from './WlasnySerwer';
 import WyborMiejsca, { Route } from './WyborMiejsca';
 import { PierwszeKonto } from './PierwszeKonto';
-import { dostawcyDoWyboru, krokiAplikacji } from '../app/pierwszeKonto';
+import { KafelekAi, KafleAi, PLAN_AI, TytulKont } from './KafelkiAi';
+import { dostawcyDoWyboru, krokiAplikacji, poKolei } from '../app/pierwszeKonto';
 import { DostepMaca, WstepDostepu } from './DostepMaca';
 import { mostZgod, przerwanyKrok, zapamietajKrok } from './zgodyMaca';
 import { useKontoNaStart } from '../konto/KontoNaStart';
@@ -74,10 +76,10 @@ function zapiszKonfiguracje(s: Setup) {
 
 /** Kroki z numerem „1 z 3”: bez wyboru miejsca, zakupu i „Gotowe”. */
 const liczone = (path: Path | null): StepId[] => stepsFor(path).filter((k) => k === 'chat' || k === 'ai' || k === 'dostep');
-/** Tyle czekamy na ofertę, zanim pokażemy zwykły ekran zapisu na listę. */
+/** Tyle czekamy na ofertę z pustym tłem, zanim powiemy, że sprawdzamy. */
 const CZEKAJ_NA_OFERTE_MS = 1200;
 
-/* Wejście z adresu: ?sciezka=serwer (zakup, powrót z płatności, link z maila, lista oczekujących),
+/* Wejście z adresu: ?sciezka=serwer (zakup, powrót z płatności, link z maila),
    ?sciezka=wlasny (serwer na sprzęcie człowieka), ?sciezka=komputer. */
 function fromUrl(): { s: Setup; step: StepId; /** Tylko ten jeden krok, potem z powrotem do Kamila. */ jeden?: boolean } {
   const q = new URLSearchParams(location.search);
@@ -213,8 +215,7 @@ export default function Konfiguracja() {
   const back = () => setStep(list[Math.max(i - 1, 0)]);
 
   const choosePath = (path: Path) => {
-    // „Serwer w UE” jeszcze nie działa: zamiast udawanego stawiania serwera prosta strona z zapisem na listę oczekujących.
-    // W aplikacji nie zmieniamy ścieżki (Kamil dalej pracuje na tym komputerze), tylko pokazujemy tę stronę.
+    // W aplikacji nie zmieniamy ścieżki (Kamil dalej pracuje na tym komputerze), tylko pokazujemy ekrany serwera.
     if (path === 'serwer') {
       if (!wAplikacji()) set({ path });
       return go('serwer');
@@ -233,15 +234,29 @@ export default function Konfiguracja() {
     go('chat');
   };
 
-  // Oferta dłużej w drodze: zwykły zapis na listę, i tak już zostaje, żeby ekran nie zmienił się pod palcami.
-  const [bezOferty, setBezOferty] = useState(false);
-  const czekaNaOferte = step === 'serwer' && !klient && oferta === null;
+  const sprzedajemy = oferta !== null && oferta.sprzedaz !== 'wylaczona';
+  // Połączona przeglądarka przyszła tu z „Twój serwer” albo ze Stripe: wraca do Kamila, nie na początek konfiguracji.
+  const zSerwera = () => {
+    if (pilotAktywny()) return otworzKamilaNaSerwerze();
+    setOdWejscia(false);
+    go(wAplikacji() ? 'ai' : 'gdzie');
+  };
+  const serwerDlaNowego = step === 'serwer' && !klient && paraPlatnego() === null;
+  const czekaNaOferte = serwerDlaNowego && oferta === null;
+  const [dlugo, setDlugo] = useState(false);
   useEffect(() => {
-    if (step !== 'serwer') return setBezOferty(false);
-    if (!czekaNaOferte) return;
-    const t = window.setTimeout(() => setBezOferty(true), CZEKAJ_NA_OFERTE_MS);
+    if (!czekaNaOferte) return setDlugo(false);
+    const t = window.setTimeout(() => setDlugo(true), CZEKAJ_NA_OFERTE_MS);
     return () => window.clearTimeout(t);
-  }, [step, czekaNaOferte]);
+  }, [czekaNaOferte]);
+  // Stary link do serwera, a sprzedaż wyłączona: pierwszy ekran, a nie zapowiedź ani zapis na listę.
+  const bezSprzedazy = serwerDlaNowego && oferta !== null && !sprzedajemy;
+  useEffect(() => {
+    if (!bezSprzedazy) return;
+    if (!wAplikacji()) set({ path: null });
+    zSerwera();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [bezSprzedazy]);
 
   if (kontoNaStart) return kontoNaStart;
   if (step === 'aplikacja')
@@ -256,16 +271,11 @@ export default function Konfiguracja() {
       </>
     );
 
-  const sprzedajemy = oferta !== null && oferta.sprzedaz !== 'wylaczona';
   const naSerwerze = !wAplikacji() && s.path === 'serwer' && paraSerwera() !== null;
-  // Połączona przeglądarka przyszła tu z „Twój serwer” albo ze Stripe: wraca do Kamila, nie na początek konfiguracji.
-  const zSerwera = () => {
-    if (pilotAktywny()) return otworzKamilaNaSerwerze();
-    setOdWejscia(false);
-    go(wAplikacji() ? 'ai' : 'gdzie');
-  };
+  /** Dwie karty zamiast zwykłego kroku „gdzie”: tylko gdy serwer da się kupić. */
+  const wybor = step === 'gdzie' && !naSerwerze && sprzedajemy ? oferta : null;
   if (step === 'wlasny') return <WlasnySerwer onWroc={zSerwera} onPlatny={() => choosePath('serwer')} />;
-  if (step === 'serwer' && (klient || paraPlatnego() !== null || (sprzedajemy && !bezOferty)))
+  if (step === 'serwer' && (!serwerDlaNowego || sprzedajemy))
     return (
       <Serwer
         oferta={oferta}
@@ -280,29 +290,29 @@ export default function Konfiguracja() {
         onOtworz={otworzKamilaNaSerwerze}
       />
     );
-  if (czekaNaOferte && !bezOferty) return <Rama ekran="serwer/czekam" tytul="" pusta />;
+  if (step === 'serwer') return <Rama ekran={dlugo ? 'serwer/sprawdzam' : 'serwer/czekam'} tytul={dlugo ? T.serwer.wejscia.sprawdzam : ''} pusta={!dlugo} />;
 
   const screen = naSerwerze ? krokNaSerwerze(step, s, set, next, start.jeden) : null;
   const { title, intro, body } =
     screen ??
-    (step === 'gdzie' && sprzedajemy
-      ? wyborZeSprzedaza(choosePath, () => {
+    (wybor
+      ? wyborZeSprzedaza(wybor, choosePath, () => {
           setOdWejscia(true);
           choosePath('serwer');
         })
-      : renderStep(step, s, set, next, go, choosePath, zSerwera));
+      : renderStep(step, s, set, next, go, choosePath, sprzedajemy));
   const numery = liczone(s.path);
   const numer = numery.indexOf(step);
 
   return (
     <Rama
-      ekran={`${step}/${zaproszen}`}
+      ekran={wybor ? 'konto/wybor' : `${step}/${zaproszen}`}
       tytul={title}
       intro={intro}
       wstecz={start.jeden ? otworzKamilaNaSerwerze : numer >= 0 && i > 0 ? back : null}
       licznik={numer >= 0 && !start.jeden ? T.kreator.krok(numer + 1, numery.length) : null}
-      komputer={s.path === 'komputer'}
-      auto={naSerwerze || (sprzedajemy && step === 'gdzie')}
+      komputer={wybor !== null || s.path === 'komputer'}
+      auto={naSerwerze || wybor !== null}
     >
       {body}
     </Rama>
@@ -312,69 +322,62 @@ export default function Konfiguracja() {
 /** Pełne wczytanie strony: aplikacja startuje jako okno Kamila na serwerze. */
 const otworzKamilaNaSerwerze = () => location.assign(location.pathname + location.hash);
 
-type Screen = { title: ReactNode; intro: ReactNode; body: ReactNode };
+type Screen = { title: ReactNode; intro?: ReactNode; body: ReactNode };
 
-const wyborZeSprzedaza = (wybierz: (p: Path) => void, onMam: () => void): Screen => ({
-  title: T.kreator.gdzie.tytul,
-  intro: T.serwer.wybor.intro,
-  body: <WyborMiejsca onKomputer={() => wybierz('komputer')} onSerwer={() => wybierz('serwer')} onMam={onMam} />,
+/** Na stronie karta komputera od razu pobiera aplikację. Podgląd na localhost idzie dalej krokami kreatora. */
+const pobieramOdRazu = () => naMacu() && !['localhost', '127.0.0.1'].includes(location.hostname);
+const wyborZeSprzedaza = (oferta: Oferta, wybierz: (p: Path) => void, onMam: () => void): Screen => ({
+  title: T.kontoKamila.gdzie.tytul,
+  body: <WyborMiejsca oferta={oferta} onKomputer={() => (pobieramOdRazu() ? location.assign(location.pathname + POBIERZ_OD_RAZU) : wybierz('komputer'))} onSerwer={() => wybierz('serwer')} onMam={onMam} />,
 });
 
 /** Konto AI, Slack i „Gotowe” na Kamilu na serwerze. null = ten krok wygląda tak samo jak na komputerze. */
 function krokNaSerwerze(step: StepId, s: Setup, set: UstawSetup, next: () => void, jeden?: boolean): Screen | null {
   const K = T.kreator;
-  if (step === 'ai') return { title: T.serwer.ai.tytul, intro: T.serwer.ai.intro, body: <KontoAiNaSerwerze s={s} set={set} onDone={next} /> };
-  if (step === 'chat' && jeden) return { title: K.chat.tytul, intro: K.chat.intro, body: <Komunikator s={s} set={set} onDone={next} jeden /> };
+  if (step === 'ai') return { title: T.serwer.ai.tytul, body: <KontoAiNaSerwerze s={s} set={set} onDone={next} /> };
+  if (step === 'chat' && jeden) return { title: K.chat.tytul, body: <Komunikator s={s} set={set} onDone={next} jeden /> };
   if (step !== 'gotowe') return null;
   return {
     title: K.gotowe.tytul,
-    intro: `${s.chatOk ? K.gotowe.wChacie(K.wChat[s.chat ?? 'brak']) : T.serwer.gotowe.wAplikacji} ${K.gotowe.pierwszeZadanie}`,
+    intro: K.gotowe.pierwszeZadanie,
     body: <Gotowe s={s} onOpen={otworzKamilaNaSerwerze} />,
   };
 }
 
 function renderStep(
-  step: StepId,
+  step: Exclude<StepId, 'serwer' | 'wlasny'>, // te dwa mają własne ekrany
   s: Setup,
   set: UstawSetup,
   next: () => void,
   go: (id: StepId) => void,
   choosePath: (p: Path) => void,
-  zSerwera: () => void,
+  sprzedajemy: boolean,
 ): Screen {
   const K = T.kreator;
-  const chatIn = K.wChat[s.chat ?? 'brak'];
   switch (step) {
     case 'gdzie':
       return {
         title: K.gdzie.tytul,
-        intro: K.gdzie.intro,
         body: (
-          <ul className="ok-routes" aria-label={K.gdzie.miejsce}>
-            <li>
-              <Route
-                icon={<Desktop size={23} />}
-                title={naTelefonie() ? K.gdzie.mojKomputer : K.gdzie.komputer}
-                detail={
-                  wAplikacji()
-                    ? K.gdzie.komputerWAplikacji
-                    : naTelefonie()
-                      ? K.gdzie.komputerZTelefonu(SYSTEMY_APLIKACJI)
-                      : K.gdzie.komputerOpis(SYSTEMY_APLIKACJI)
-                }
-                onClick={() => choosePath('komputer')}
-              />
-            </li>
-            <li>
-              <Route
-                icon={<HardDrives size={23} />}
-                title={K.gdzie.serwer}
-                detail={K.gdzie.serwerOpis}
-
-                onClick={() => choosePath('serwer')}
-              />
-            </li>
-          </ul>
+          <>
+            <ul className="ok-routes" aria-label={K.gdzie.miejsce}>
+              <li>
+                <Route
+                  icon={<Desktop size={23} />}
+                  title={naTelefonie() ? K.gdzie.mojKomputer : K.gdzie.komputer}
+                  detail={
+                    wAplikacji()
+                      ? K.gdzie.komputerWAplikacji
+                      : naTelefonie()
+                        ? K.gdzie.komputerZTelefonu(SYSTEMY_APLIKACJI)
+                        : K.gdzie.komputerOpis(SYSTEMY_APLIKACJI)
+                  }
+                  onClick={() => choosePath('komputer')}
+                />
+              </li>
+            </ul>
+            <LinkWlasny onWlasny={() => go('wlasny')} />
+          </>
         ),
       };
 
@@ -386,45 +389,31 @@ function renderStep(
           : naTelefonie()
             ? K.pobierz.tytulTelefon
             : K.pobierz.tytul,
-        intro: naTelefonie() ? K.pobierz.introTelefon : K.pobierz.intro,
-        body: <Pobierz onBack={() => go('gdzie')} onZnaleziony={() => go('chat')} onSerwer={() => choosePath('serwer')} />,
+        body: <Pobierz onBack={() => go('gdzie')} onZnaleziony={() => go('chat')} onSerwer={() => choosePath('serwer')} sprzedajemy={sprzedajemy} />,
       };
     }
 
     case 'chat':
       return {
         title: K.chat.tytul,
-        intro: K.chat.intro,
         body: <Komunikator s={s} set={set} onDone={next} />,
       };
 
     case 'ai':
       if (wAplikacji() && !s.aiOk)
         return {
-          title: K.ai.tytulAplikacja,
-          intro: K.ai.introAplikacja,
+          title: <TytulKont />,
           body: (
-            <>
-              <PierwszeKonto
-                onOk={(k) => {
-                  set({ ...aiZKonta(k.dostawca), aiOk: true });
-                  next();
-                }}
-              />
-              <p className="ok-pierwsze-serwer">
-                <small>
-                  {K.ai.calaDoba}{' '}
-                  <button type="button" className="ok-link" onClick={() => choosePath('serwer')}>
-                    {K.ai.serwerLink}
-                  </button>
-                </small>
-              </p>
-            </>
+            <PierwszeKonto
+              onOk={(k) => {
+                set({ ...aiZKonta(k.dostawca), aiOk: true });
+                next();
+              }}
+            />
           ),
         };
       return {
         title: K.ai.tytul,
-        intro: K.ai.intro,
         body: <KontoAi s={s} set={set} onDone={next} />,
       };
 
@@ -435,24 +424,11 @@ function renderStep(
         body: <DostepMaca onDone={next} />,
       };
 
-    case 'wlasny': // ma własną ramę (WlasnySerwer.tsx)
-    case 'serwer':
-      return {
-        title: K.serwerKrok.tytul,
-        intro: K.serwerKrok.intro,
-        body: <SerwerWkrotce onBack={zSerwera} onWlasny={() => go('wlasny')} />,
-      };
-
     case 'aplikacja':
     case 'gotowe': {
       return {
         title: s.imie ? K.gotowe.tytulImie(s.imie) : K.gotowe.tytul,
-        intro: (
-          <>
-            {s.chatOk ? K.gotowe.wChacie(chatIn) : wAplikacji() ? K.gotowe.wAplikacji : K.gotowe.naKomputerze}{' '}
-            {kamilNaKomputerze() ? K.gotowe.pierwszeZlecenie : K.gotowe.pierwszeZadanie}
-          </>
-        ),
+        intro: kamilNaKomputerze() ? undefined : K.gotowe.pierwszeZadanie,
         body: (
           <Gotowe s={s} onOpen={() => go('aplikacja')} />
         ),
@@ -463,7 +439,7 @@ function renderStep(
 
 /* ---------- klocki ---------- */
 
-function Pobierz({ onBack, onZnaleziony, onSerwer }: { onBack: () => void; onZnaleziony: () => void; onSerwer: () => void }) {
+function Pobierz({ onBack, onZnaleziony, onSerwer, sprzedajemy }: { onBack: () => void; onZnaleziony: () => void; onSerwer: () => void; sprzedajemy: boolean }) {
   const [wAplikacjiDalej, setWAplikacjiDalej] = useState(false);
   if (naTelefonie()) return <UruchomKamila onSerwer={onSerwer} />;
   // Strona tylko widzi, że Kamil działa. Konto AI i komunikatory łączy się w oknie aplikacji, nie na stronie.
@@ -488,12 +464,13 @@ function Pobierz({ onBack, onZnaleziony, onSerwer }: { onBack: () => void; onZna
   return (
     <>
       <UruchomKamila onZnaleziony={znaleziony} />
-      <p className="ok-inst-alt">
-        {T.kreator.pobierz.calaDoba}{' '}
-        <button type="button" className="ok-link" onClick={onBack}>
-          {T.kreator.pobierz.wybierzSerwer}
-        </button>
-      </p>
+      {sprzedajemy && (
+        <p className="ok-inst-alt">
+          <button type="button" className="ok-link" onClick={onBack}>
+            {T.kreator.pobierz.wybierzSerwer}
+          </button>
+        </p>
+      )}
     </>
   );
 }
@@ -519,19 +496,11 @@ function Done({ children }: { children: ReactNode }) {
   );
 }
 
-function CheckMark() {
-  return (
-    <span className="ok-check" aria-hidden="true">
-      <Check size={12} weight="bold" />
-    </span>
-  );
-}
-
 /* ---------- 1. komunikator ---------- */
 
-const CHATS: { id: Chat; name: string; detail: string }[] = [
-  { id: 'slack', name: 'Slack', detail: T.kreator.chat.slackOpis },
-  { id: 'teams', name: 'Microsoft Teams', detail: T.kreator.chat.teamsOpis },
+const CHATS: { id: Chat; name: string }[] = [
+  { id: 'slack', name: 'Slack' },
+  { id: 'teams', name: 'Microsoft Teams' },
 ];
 
 /* Główna ścieżka produktu: Kamil pracuje w Slacku albo Teams. Aplikacja jest dodatkiem, więc tylko o niej wspominamy. */
@@ -666,7 +635,7 @@ function SlackPrzycisk({
           {!powod && <Spinner />}
           <span>
             <b>{powod ? S.nieDodano[powod].tytul : S.otworzyl}</b>
-            <small>{powod ? S.nieDodano[powod].opis : S.samSiePodlaczy}</small>
+            {powod && <small>{S.nieDodano[powod].opis}</small>}
           </span>
         </p>
       )}
@@ -785,7 +754,7 @@ function KomunikatorWybor({ s, onDone, onSlack, onTeams, dolacz, jeden }: { s: S
             </span>
             <span className="ok-row-id">
               <b>{done.name}</b>
-              <small>{`${s.firma ? K.polaczonoZ(s.firma) : K.polaczono} ${K.napisze(T.kreator.wChat[done.id])}`}</small>
+              <small>{s.firma ? K.polaczonoZ(s.firma) : K.polaczono}</small>
             </span>
             <Done>{K.polaczonoKrotko}</Done>
           </div>
@@ -798,18 +767,12 @@ function KomunikatorWybor({ s, onDone, onSlack, onTeams, dolacz, jeden }: { s: S
                 icon={<BrandColor id={c.id} size={26} />}
                 znak
                 title={dolacz && c.id === 'slack' ? K.dolacz(dolacz.nazwa || K.zespolu) : K.dodajDo(T.kreator.doChat[c.id])}
-                detail={c.id !== 'slack' ? c.detail : prosbaWyslana() ? T.kreator.slack.poZgodzie : dolacz ? K.dolaczOpis : c.detail}
+                detail={c.id === 'slack' && prosbaWyslana() ? T.kreator.slack.poZgodzie : undefined}
                 onClick={c.id === 'slack' ? onSlack : onTeams}
               />
             </li>
           ))}
         </ul>
-      )}
-      {!jeden && (
-        <p className="ok-aside">
-          <Tile size={18} />
-          <span>{K.obokAplikacja}</span>
-        </p>
       )}
       <Actions>
         {done ? (
@@ -828,14 +791,6 @@ function KomunikatorWybor({ s, onDone, onSlack, onTeams, dolacz, jeden }: { s: S
 
 /** Model na komputerze nie jest żadnym z kont do wyboru w kreatorze, więc nie zmienia zaznaczenia. */
 const aiZKonta = (d: ApiAi) => (d === 'lokalny' ? {} : { ai: d });
-
-const SUB: Record<DostawcaZLogowaniem, string> = {
-  claude: T.kreator.ai.subClaude,
-  chatgpt: T.kreator.ai.subChatgpt,
-  gemini: T.kreator.ai.subGemini,
-  copilot: T.kreator.ai.subCopilot,
-  grok: T.kreator.ai.subGrok,
-};
 
 const STAN_SERWERA = '?sciezka=serwer&widok=moj';
 /** Po tylu minutach bez odpowiedzi mówimy, co można zrobić, zamiast kazać czekać dalej. */
@@ -920,15 +875,16 @@ function KontoAiNaSerwerze({ s, set, onDone }: { s: Setup; set: UstawSetup; onDo
 }
 
 function KontoAi({ s, set, onDone, dostawcy }: { s: Setup; set: UstawSetup; onDone: () => void; dostawcy?: DostawcaZLogowaniem[] }) {
-  // Dostawcy z serwera Kamila (wyłączonych w tym wydaniu, np. Gemini, nie ma na liście).
+  // Dostawcy z serwera Kamila (wyłączonych w tym wydaniu nie ma na liście).
   const zListy = useDostawcyAi(!dostawcy);
-  const AIS = (dostawcy ?? zListy).map((id) => ({ id, sub: SUB[id] }));
+  const AIS = poKolei(dostawcy ?? zListy);
+  const wybrany = AIS.find((id) => id === s.ai) ?? null;
   // Jeśli człowiek jest już zalogowany u któregoś dostawcy, ten dostawca jest od razu wybrany i połączony.
   // Pierwszeństwo ma aktualnie wybrany, potem kolejność z listy.
   useEffect(() => {
     if (s.aiOk) return;
     let zywy = true;
-    const kolejnosc = [s.ai, ...AIS.map((a) => a.id).filter((id) => id !== s.ai)].filter((id) => AIS.some((a) => a.id === id)) as DostawcaZLogowaniem[];
+    const kolejnosc = [s.ai, ...AIS.filter((id) => id !== s.ai)].filter((id) => AIS.some((a) => a === id)) as DostawcaZLogowaniem[];
     void Promise.all(kolejnosc.map((id) => apiAi.status(id).then((k) => (k.zalogowany ? id : null)).catch(() => null))).then((wyniki) => {
       const id = wyniki.find((w) => w !== null);
       // Tylko jeśli człowiek w międzyczasie nie wybrał sam innego dostawcy ani się nie połączył.
@@ -941,26 +897,19 @@ function KontoAi({ s, set, onDone, dostawcy }: { s: Setup; set: UstawSetup; onDo
   }, []);
   return (
     <>
-      <div className="ok-list" role="radiogroup" aria-label={T.kreator.ai.kontoAi}>
-        {AIS.map((a) => {
-          const sel = s.ai === a.id;
-          return (
-            <div key={a.id} className={`ok-option${sel ? ' is-selected' : ''}`}>
-              <label className="ok-row is-pick">
-                <input type="radio" name="ai" checked={sel} onChange={() => set({ ai: a.id, aiOk: false })} />
-                <span className="ok-tile"><BrandColor id={a.id as BrandId} size={22} /></span>
-                <span className="ok-row-id">
-                  <b>{AI_NAME[a.id]}</b>
-                  <small>{sel && s.aiOk ? T.kreator.ai.polaczono : a.sub}</small>
-                </span>
-                {sel && s.aiOk ? <Done>{T.kreator.chat.polaczonoKrotko}</Done> : <CheckMark />}
-              </label>
-              {sel && !s.aiOk && <Logowanie key={a.id} ai={a.id} onOk={() => (set({ aiOk: true }), dostawcy && onDone())} />}
-              {sel && s.aiOk && <Wylogowanie ai={a.id} onDone={() => set({ aiOk: false })} />}
-            </div>
-          );
-        })}
-      </div>
+      {AIS.length > 1 && (
+        <KafleAi>
+          {AIS.map((id) => (
+            <KafelekAi key={id} ai={id} wybrany={id === wybrany} onClick={() => id !== wybrany && set({ ai: id, aiOk: false })} />
+          ))}
+        </KafleAi>
+      )}
+      {wybrany && (
+        <div className="ok-ai-panel" key={wybrany}>
+          {s.aiOk ? <Done>{T.kreator.chat.polaczonoKrotko}</Done> : <p>{PLAN_AI[wybrany]}</p>}
+          {s.aiOk ? <Wylogowanie ai={wybrany} onDone={() => set({ aiOk: false })} /> : <Logowanie ai={wybrany} onOk={() => (set({ aiOk: true }), dostawcy && onDone())} />}
+        </div>
+      )}
       {dostawcy && (
         <ModelWSieci
           onOk={() => (set({ ai: null, aiOk: true }), onDone())}
@@ -1015,7 +964,6 @@ function Gotowe({ s, onOpen }: { s: Setup; onOpen: () => void }) {
               icon={<BrandColor id={chat} size={26} />}
               znak
               title={T.kreator.gotowe.otworzChat(T.kreator.doChat[chat])}
-              detail={T.kreator.gotowe.odpisz}
               onClick={() =>
                 prawdziwyKamil() && chat === 'slack'
                   ? void apiAi
@@ -1032,7 +980,6 @@ function Gotowe({ s, onOpen }: { s: Setup; onOpen: () => void }) {
           <Route
             icon={<Tile size={46} />}
             title={T.kreator.gotowe.otworzAplikacje}
-            detail={chat ? T.kreator.gotowe.wJednymMiejscu : T.kreator.gotowe.tuZlecenia}
             // Strona połączona z Kamilem na komputerze: zlecenia dajesz w prawdziwej aplikacji, nie w makiecie na stronie.
             onClick={kamilNaKomputerze() ? () => (location.href = adresAplikacji()) : onOpen}
             main={!chat && !zadania.length}

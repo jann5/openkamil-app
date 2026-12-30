@@ -2,8 +2,7 @@ import type { Slownik } from '../pl/index.ts';
 
 export const aplikacjePodlaczone: Slownik['aplikacjePodlaczone'] = {
   tytul: 'Other apps',
-  opis: 'Kamil reads from connected apps on his own. Before he changes or sends anything there, he shows you and waits for your approval.',
-  pusto: 'Connect Notion, Jira, Canva or another app you use at work. Usually you just click and sign in.',
+  pusto: 'Connect Notion, Jira, Canva or another app you use at work.',
   podlaczAplikacje: 'Connect an app',
 
   stan: {
@@ -54,7 +53,6 @@ export const aplikacjePodlaczone: Slownik['aplikacjePodlaczone'] = {
   otwartaWiedza: 'Open knowledge, no sign-in',
   nieMaNaLiscie: (q: string) => `Can’t see “${q}”? Kamil will try to connect it.`,
   innaAplikacja: 'Don’t see your app?',
-  innaAplikacjaOpis: 'Kamil will find out how to connect it and take you through each step.',
   prosbaPodlacz: (nazwa: string) => `Connect the ${nazwa} app for me. Find out how to do it and guide me step by step.`,
   prosbaNaprawa: (nazwa: string) => `The ${nazwa} app isn’t working. Find out why and fix it. If you can’t, open its website in your own browser.`,
   mojaAplikacja: '(type the name)',
@@ -83,7 +81,7 @@ export const aplikacjePodlaczone: Slownik['aplikacjePodlaczone'] = {
   adres: 'Address',
   adresPrzyklad: 'https://mcp.company.com/mcp',
   adresApiPrzyklad: 'https://api.company.com/v1',
-  adresApiOpis: 'The start of the address from the API documentation. The key goes only there.',
+  adresApiOpis: 'The start of the address from the API documentation.',
   nazwa: 'Name',
   nazwaPrzyklad: 'e.g. Company CRM',
   opisApi: 'What’s in it',
@@ -94,7 +92,6 @@ export const aplikacjePodlaczone: Slownik['aplikacjePodlaczone'] = {
   naglowekOpis: 'Leave empty unless the documentation gives a different one. If the key goes in the address, type “?name”, e.g. “?appid”.',
   sprawdz: 'Path to check the key',
   sprawdzPrzyklad: '/me',
-  sprawdzOpis: 'Kamil reads it once to make sure the key works.',
 
   blad: {
     zaloguj: 'The app didn’t accept the sign-in. Sign in again.',

@@ -16,15 +16,16 @@ import tloGory from '../assets/tlo-gory.webp';
 import { Mark } from '../ui/Logo';
 import { wOknie } from './apiAi';
 import { adresAplikacji } from './dolaczenie';
-import { naTelefonie } from './kamilLokalnie';
+import { naMacu, naTelefonie } from './kamilLokalnie';
 import { pilotAktywny } from './telefon';
+import { LinkWlasny } from './LinkWlasny';
 import PasekStrony from './PasekStrony';
 import Rama from './Rama';
 import { useOferta } from './serweryApi';
 import WyborMiejsca from './WyborMiejsca';
 import { jezyk, T } from '../i18n';
 import { ADRES_WEJSCIA_MAILEM, WEJSCIE_MAILEM } from '../konto/drogaMaila';
-import { pokazacProstyStart } from './prostyStart';
+import { pobieraOdRazu, POBIERZ_OD_RAZU, pokazacProstyStart } from './prostyStart';
 import { biletZHasza } from '../app/przejecieZdalnie';
 
 /** Instalator na Maca: ten sam adres, którego używa strona (Worker serwuje go spod /pobierz/). */
@@ -43,6 +44,18 @@ export const prostyStart = () =>
 /** Tyle najwyżej czekamy na ofertę z pustym tłem. Później zostaje pobieranie, bez podmiany ekranu pod palcami. */
 const CZEKAJ_NA_OFERTE_MS = 600;
 const przejdz = (szukaj: string) => location.assign(`${location.pathname}?${szukaj}`);
+/** Raz na wybór: znacznik znika z adresu, więc odświeżenie strony nie pobiera drugi raz. */
+function pobierzRaz() {
+  if (!pobieraOdRazu(location.search)) return;
+  const u = new URL(location.href);
+  u.searchParams.delete('pobierz');
+  history.replaceState(history.state, '', u);
+  if (!naMacu()) return;
+  const a = document.createElement('a');
+  a.href = POBIERZ_MAC_ZE_STRONY;
+  a.download = '';
+  a.click();
+}
 
 export default function StartStrony() {
   // „Przejmij przeglądarkę” otwarte tam, gdzie Kamil nie jest połączony: o aplikacji na Maca nie ma co mówić.
@@ -77,6 +90,8 @@ function PobierzAplikacje() {
   const t = T.start;
   const oferta = useOferta();
   const [bezWyboru, setBezWyboru] = useState(() => new URLSearchParams(location.search).get('sciezka') === 'komputer');
+  const [samo] = useState(() => pobieraOdRazu(location.search) && naMacu());
+  useEffect(pobierzRaz, []);
   const czeka = !bezWyboru && oferta === null;
   useEffect(() => {
     if (!czeka) return;
@@ -91,8 +106,8 @@ function PobierzAplikacje() {
   if (czeka) return <Rama ekran="start/czekam" tytul="" pusta />;
   if (sprzedajemy && !bezWyboru)
     return (
-      <Rama ekran="start/wybor" tytul={T.kreator.gdzie.tytul} intro={T.serwer.wybor.intro} auto>
-        <WyborMiejsca onKomputer={() => przejdz('sciezka=komputer')} onSerwer={() => przejdz('sciezka=serwer')} onMam={() => przejdz('sciezka=serwer&widok=moj')} />
+      <Rama ekran="konto/wybor" tytul={T.kontoKamila.gdzie.tytul} komputer auto>
+        <WyborMiejsca oferta={oferta} onKomputer={() => przejdz(naMacu() ? POBIERZ_OD_RAZU.slice(1) : 'sciezka=komputer')} onSerwer={() => przejdz('sciezka=serwer')} onMam={() => przejdz('sciezka=serwer&widok=moj')} />
       </Rama>
     );
   return (
@@ -105,7 +120,6 @@ function PobierzAplikacje() {
             <Mark size={30} />
           </div>
           <h1 id="ok-title">{t.tytul}</h1>
-          <p className="ok-intro">{t.wstep}</p>
         </header>
         <div className="ok-inst">
           {naTelefonie() && <p className="ok-inst-stan">{t.telefon}</p>}
@@ -129,6 +143,7 @@ function PobierzAplikacje() {
                     <DownloadSimple size={16} aria-hidden="true" />
                   </a>
                 </div>
+                {samo && <p className="ok-start-samo" role="status">{t.samo}</p>}
                 <h3 className="ok-start-h">{t.pierwszeOtwarcie}</h3>
                 <p>{t.bezPodpisu}</p>
                 <ol className="ok-kroki-pobierania ok-start-kroki">
@@ -142,22 +157,26 @@ function PobierzAplikacje() {
               <span className="ok-inst-nr" aria-hidden="true">2</span>
               <div className="ok-inst-tresc">
                 <h2>{t.otworz}</h2>
-                <p>{t.masz}</p>
                 <div className="ok-inst-akcje">
                   <a className="ok-small ok-pobierz ok-inst-uruchom" href={adresAplikacji()}>
                     <Play size={14} weight="fill" aria-hidden="true" /> {t.przyciskOtworz}
                   </a>
                 </div>
-                <p className="ok-inst-uwaga">{t.pytanie}</p>
               </div>
             </li>
           </ol>
           <p className="ok-inst-drobne">
-            {t.windows} {t.serwer}{' '}
-            <a className="ok-inst-inny" href="?sciezka=serwer">
-              {sprzedajemy ? T.serwer.wejscia.zobacz : t.serwerLink}
-            </a>
+            {t.windows}
+            {sprzedajemy && (
+              <>
+                {' '}
+                <a className="ok-inst-inny" href="?sciezka=serwer">
+                  {T.serwer.wejscia.zobacz}
+                </a>
+              </>
+            )}
           </p>
+          {!sprzedajemy && <LinkWlasny onWlasny={() => przejdz('sciezka=wlasny')} />}
         </div>
       </section>
     </main>

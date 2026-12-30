@@ -91,7 +91,6 @@ export function EkranMaila({ poczatkowy = '', wysyla, blad, telefon, onWyslij, o
           </p>
         </aside>
       )}
-      <p className="ok-sr-drobne">{M.prywatnosc}</p>
     </Rama>
   );
 }

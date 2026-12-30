@@ -341,7 +341,7 @@ function Poczta({ toast }: Props) {
 
   return (
     <div>
-      <UstGrupa tytul={P.podlaczone} opis={P.podlaczoneOpis}>
+      <UstGrupa tytul={P.podlaczone}>
         {bladListy && <BladWczytania blad={bladListy} onPonow={odswiez} />}
         {skrzynki === null ? !bladListy && (
           <p className="kw-pusto">

@@ -109,7 +109,7 @@ Kamil, więc działa też w Compose i przy innych powodach (np. `user.max_user_n
 
 ## Próba
 
-Obie próby mają ten sam scenariusz: instalacja jednym poleceniem, połączenie telefonu, kopia i przywrócenie, aktualizacja,
+Dwie pierwsze próby mają ten sam scenariusz: instalacja jednym poleceniem, połączenie telefonu, kopia i przywrócenie, aktualizacja,
 powrót po zepsutej aktualizacji, obce i podmienione wydania, druga instalacja i odinstalowanie. Udają openkamil.com
 (`proba/openkamil_com.mjs`) i rejestr obrazów (`proba/rejestr.mjs`), nic nie wychodzi na zewnątrz poza paczkami systemu.
 
@@ -126,7 +126,19 @@ o nazwie `openkamil`, nie rusza.
     sudo env PATH="$PATH" MASZYNA_NA_PROBE=1 python deploy/wlasny/proba/proba_ubuntu.py obraz.tar
 
 Dochodzi w niej to, czego nie widać w kontenerze: instalacja Dockera przez nasze polecenie, profil AppArmor, prawa kontenera,
-programy, dokumenty i strony w piaskownicach oraz start Kamila razem z systemem.
+programy, dokumenty i strony w piaskownicach oraz start Kamila razem z systemem. Człowiek zleca też pracę z telefonu: z tabeli
+i kursu na stronie Kamil robi plik i go odsyła. Udawany jest tylko model (`proba/udawane_ai.py`), narzędzia są prawdziwe. To samo
+zadanie wraca po restarcie usług, po aktualizacji i po powrocie danych z kopii.
 
-Czego żadna z nich nie pokazuje: prawdziwego restartu komputera (druga gasi Dockera, wyrzuca profil i wstaje w kolejności
-startu), prawdziwego homelabu (Unraid, Synology, Proxmox), pobierania obrazu z internetu i rozmowy z prawdziwym modelem.
+Drugi argument, `stary.tar`, to obraz poprzedniego wydania. Wtedy próba instaluje je od zera, pracuje na nim i aktualizuje do
+nowego. Narzędzie `openkamil` jest przy tym w obu wydaniach to samo, bieżące.
+
+**Restart całego komputera**, w maszynie wirtualnej (qemu z KVM, tylko amd64):
+
+    sudo env PATH="$PATH" MASZYNA_NA_PROBE=1 python deploy/wlasny/proba/proba_restart.py obraz.tar ubuntu.img
+
+Obie próby na Ubuntu puszcza `.github/workflows/serwer-proba.yml`, bez sekretów i kont. Klucz podpisu powstaje w przebiegu
+i ginie razem z nim.
+
+Czego żadna z nich nie pokazuje: restartu fizycznego komputera i restartu na arm64, prawdziwego homelabu (Unraid, Synology,
+Proxmox), pobierania obrazu z internetu na maszynie człowieka i rozmowy z prawdziwym modelem.

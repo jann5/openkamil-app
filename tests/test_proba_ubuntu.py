@@ -5,6 +5,7 @@ import sys
 import threading
 import urllib.error
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -14,26 +15,28 @@ import proba as wspolna  # noqa: E402
 import proba_ubuntu  # noqa: E402
 
 KROKI = (
-    "przygotuj przerwana_i_dokonczona zamkniecie piaskownice drugi_telefon codzienne restart_uslug aktualizacje ataki"
+    "przygotuj przerwana_i_dokonczona zamkniecie piaskownice drugi_telefon zadanie codzienne restart_uslug aktualizacje "
+    "ataki"
 )
 KONIEC = "druga_instalacja usun_wszystko nic_nie_zostalo na_maszynie drugi_telefon_bez_okna"
+STARE = "wydaj ze_starego_na_nowe"
 
 
 @pytest.fixture
 def proba(tmp_path, monkeypatch):
     """Cały scenariusz bez systemu: każdy krok tylko zapisuje, że był, a `psuje` mówi, który ma paść."""
     p = object.__new__(proba_ubuntu.ProbaUbuntu)
-    p.byly, p.psuje = [], {}
+    p.byly, p.psuje, p.stary, p.zrobione = [], {}, None, None
 
     def krok(nazwa):
-        def f(*a):
+        def f(*a, **k):
             p.byly.append(nazwa)
             if nazwa in p.psuje:
                 raise p.psuje[nazwa]
 
         return f
 
-    for n in f"{KROKI} {KONIEC} postaw dziennik".split():
+    for n in f"{KROKI} {KONIEC} {STARE} postaw dziennik".split():
         monkeypatch.setattr(p, n, krok(n), raising=False)
     return p
 
@@ -42,7 +45,14 @@ def test_dobra_proba_przechodzi_wszystkie_kroki_po_kolei(proba):
     proba.scenariusz()
     assert not proba.awarie and not {"postaw", "dziennik"} & set(proba.byly)
     assert list(dict.fromkeys(proba.byly)) == f"{KROKI} {KONIEC}".split()
-    assert proba.byly.count("piaskownice") == 3
+    assert proba.byly.count("piaskownice") == 3 and proba.byly.count("zadanie") == 4
+
+
+def test_ze_starym_wydaniem_konczy_sie_aktualizacja_do_nowego(proba):
+    proba.stary = Path("stary.tar")
+    proba.scenariusz()
+    koniec = "wydaj na_maszynie drugi_telefon_bez_okna ze_starego_na_nowe usun_wszystko nic_nie_zostalo"
+    assert not proba.awarie and proba.byly[-6:] == koniec.split()
 
 
 def test_po_awarii_ida_nastepne_kroki_a_na_koncu_jest_cala_lista(proba, capsys):
@@ -70,7 +80,8 @@ def test_gdy_kamil_nie_wstaje_mowi_czego_nie_sprawdzil(proba, capsys):
         proba.scenariusz()
     assert "restart_uslug" not in proba.byly and "usun_wszystko" in proba.byly
     assert (
-        "nie sprawdzone, bo Kamil nie wstał: restart, piaskownice po starcie, aktualizacje" in capsys.readouterr().out
+        "nie sprawdzone, bo Kamil nie wstał: restart, zadanie po starcie, piaskownice po starcie, aktualizacje"
+        in capsys.readouterr().out
     )
 
 
@@ -165,3 +176,52 @@ def test_blad_instalatora_konczy_czekanie_od_razu(monkeypatch):
     with pytest.raises(SystemExit, match="brak_dockera"):
         okno.czekaj("instaluje", "pobieram", 900)
     assert zegar.t == 0 and okno.czekaj("blad")["powod"] == "brak_dockera"
+
+
+class Telefon:
+    """Kamil, który odda plik z taką treścią i użyje takich narzędzi."""
+
+    def __init__(self, p, dopisek="", narzedzia=proba_ubuntu.NARZEDZIA):
+        self.p, self.dopisek, self.narzedzia, self.pliki = p, dopisek, narzedzia, {}
+
+    def polacz_model(self, adres):
+        self.model = adres
+
+    def wyslij_plik(self, zlecenie, nazwa, tresc):
+        suma = sum(int(w.split(",")[1]) for w in tresc.decode().splitlines()[1:])
+        self.suma, self.nazwa = suma, nazwa.replace("zamowienie", "wynik").replace(".csv", ".txt")
+
+    def zlec(self, zlecenie, tekst, czas):
+        kurs = int(tekst.split("/kurs/")[1][:3])
+        self.pliki[zlecenie] = f"Razem: {self.suma * kurs / 100:.2f}{self.dopisek}".encode()
+        self.p.ai.kroki += self.narzedzia
+        return {"pliki": [{"nazwa": self.nazwa, "klucz": zlecenie}]}
+
+    def pobierz_plik(self, klucz):
+        return self.pliki[klucz]
+
+
+@pytest.fixture
+def praca(monkeypatch):
+    p = object.__new__(proba_ubuntu.ProbaUbuntu)
+    p.ai, p.zrobione = SimpleNamespace(adres="10.0.0.1:1", strona="http://10.0.0.1:1", kroki=[]), None
+    monkeypatch.setattr(wspolna, "w_kamilu", lambda kod: wspolna.HASLO)
+    return p
+
+
+def test_zadanie_sprawdza_tresc_pliku_i_pamieta_pierwszy(praca):
+    praca.telefon = t = Telefon(praca)
+    praca.zadanie("a", polacz=True)
+    pierwszy = praca.zrobione
+    praca.zadanie("b")
+    assert t.model == "10.0.0.1:1" and praca.zrobione == pierwszy and praca.dane()
+    t.pliki[pierwszy[0]] = b"Razem: 0.00"
+    assert not praca.dane()
+
+
+@pytest.mark.parametrize("zle", [{"dopisek": "1"}, {"narzedzia": ["plik_wyslij"]}])
+def test_zadanie_z_innym_wynikiem_albo_bez_narzedzi_jest_awaria(praca, zle):
+    praca.telefon = Telefon(praca, **zle)
+    with pytest.raises(SystemExit):
+        praca.zadanie("a")
+    assert not praca.zrobione

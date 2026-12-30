@@ -64,7 +64,14 @@ PYTAJ = "pytaj"  # nie zgoda, tylko prośba „zawsze pytaj mnie przed usuwaniem
 BEZ_PYTANIA, PYTA, ZAWSZE_PYTA = "bez_pytania", "pyta", "zawsze_pyta"
 ZASTRZEZONE = dwa("przy zgodzie na działanie bez pytania jest wyjątek: to mam najpierw pokazać")
 
-NAZWY_DOSTAWCOW = {"chatgpt": "ChatGPT", "claude": "Claude", "copilot": "GitHub Copilot", "grok": "Grok"}
+NAZWY_DOSTAWCOW = {
+    "chatgpt": "ChatGPT",
+    "claude": "Claude",
+    "copilot": "GitHub Copilot",
+    "gemini": "Gemini",
+    "cursor": "Cursor",
+    "grok": "Grok",
+}
 
 Kto = str | frozenset[str] | None  # jedna osoba, klucze jednej osoby z kilku miejsc albo wszyscy
 KAZDY = "*"  # odbiorca „każdy”: swoboda dana przez właściciela w aplikacji (`ustaw_swobode`), nie ze słów w wątku
@@ -379,7 +386,7 @@ _RODZAJE_SLOW = {
     MAIL: ("mail", "maile", "maila", "maili", "mailem", "mailach", "email", "e", "poczt", "wiadomości e"),
     SLACK_DM: ("dm", "prywatn", "priv"),
     SLACK_WPIS: ("kanał", "kanal", "kanale", "kanału", "wpis", "slack", "grup", "telegram", "discord"),
-    DOSTAWCA_AI: ("chatgpt", "claude", "openai", "anthropic", "copilot", "grok", "xai"),
+    DOSTAWCA_AI: ("chatgpt", "claude", "openai", "anthropic", "copilot", "gemini", "cursor", "grok", "xai"),
 }
 
 

@@ -78,7 +78,7 @@ export function DrugiKomputer({ toast }: { toast: (t: string) => void }) {
   };
 
   return (
-    <UstStrona tytul={D.tytul} opis={D.opis}>
+    <UstStrona tytul={D.tytul}>
       {!stan && blad && <BladWczytania blad={blad} onPonow={() => zrob(odswiez)} />}
       {stan && blad && (
         <p role="alert" className="kw-blad">
@@ -168,7 +168,7 @@ function Tutaj({ p, nazwa, trwa, zrob }: { p: Przyjmuje; nazwa: string; trwa: bo
         </div>
       )}
       {okno && stan !== 'cyfry' && !kod && (
-        <UstWiersz ikona={<Laptop size={18} />} nazwa={t.dodaj} opis={t.dodajOpis}>
+        <UstWiersz ikona={<Laptop size={18} />} nazwa={t.dodaj}>
           <Maly glowny disabled={trwa} onClick={() => void zrob(() => api.nowyKod().then((k) => setKod(k.kod)))}>
             {t.pokaz}
           </Maly>
@@ -252,7 +252,7 @@ function Stad({ z, trwa, zrob }: { z: Zleca; trwa: boolean; zrob: Zrob }) {
   const anuluj = () => zrob(api.przerwijLaczenie);
   if (!okno && !z.komputery.length) return null;
   return (
-    <UstGrupa tytul={t.tytul} opis={t.opis}>
+    <UstGrupa tytul={t.tytul}>
       {okno && (stan === 'brak' || stan === 'blad') && (
         <form
           className="dk-ramka"

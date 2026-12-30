@@ -91,6 +91,7 @@ from openkamil import (
     narzedzia_filmu,
     narzedzia_prezentacji,
     nastepny_krok,
+    nazwy_plikow,
     nieobecnosc,
     niewypelnione,
     nowa_osoba,
@@ -154,6 +155,7 @@ from openkamil import (
     wplaty,
     wybor_plikow,
     wyciag,
+    wynik_w_czesciach,
     wysylka_pozniej,
     wzory_kolumn,
     zakres,
@@ -253,6 +255,8 @@ class Praca:
     uzyte: list[str] = field(default_factory=list)
     wywolania: set[int] = field(default_factory=set, repr=False)  # odciski różnych wywołań (postęp długiej pracy)
     w_narzedziu: list[str] = field(default_factory=list, repr=False)  # narzędzia działające w tej chwili
+    # Ile razy program AI połączył się z tym serwerem, poprosił o listę narzędzi, dostał ją i zawołał narzędzie.
+    slad_programu: list[int] = field(default_factory=lambda: [0, 0, 0, 0], init=False, repr=False)
     narzedzie_skonczone: float = field(default=0.0, repr=False)  # monotonic: kiedy skończyło się ostatnie
     szkice: list[int] = field(default_factory=list)  # szkice zapisane w tym zleceniu (karta do zgody pod odpowiedzią)
     powstaly: dict[int, datetime] = field(default_factory=dict, repr=False)  # kiedy powstała pozycja karty (jej numer)
@@ -304,6 +308,9 @@ class Praca:
     oddane_kiedy: dict[str, float] = field(default_factory=dict, init=False, repr=False)
     w_locie: set[str] = field(default_factory=set, init=False, repr=False)
     anulowane: set[str] = field(default_factory=set, init=False, repr=False)
+    # Długie wyniki podane w częściach programowi, który sam by je uciął (wynik_w_czesciach.py).
+    dlugie_wyniki: dict[str, list[str]] = field(default_factory=dict, init=False, repr=False)
+    numer_wyniku: int = field(default=0, init=False, repr=False)
     # Polecenia na Macu, na które przestaliśmy czekać, bo osoba coś napisała (id „mac-N”).
     polecenia_maca: dict[str, Any] = field(default_factory=dict, init=False, repr=False)
     plan: dict = field(default_factory=dict)  # plan długiego zadania (plan_zadania.py)
@@ -510,7 +517,8 @@ class Praca:
         zajete: set[str] = set()
         while True:
             n = _bezpieczna_nazwa(nazwa, zajete)
-            obecny = next((x for d in self.katalogi() for x in d.iterdir() if x.name.casefold() == n.casefold()), None)
+            kn = nazwy_plikow.klucz(n)
+            obecny = next((x for d in self.katalogi() for x in d.iterdir() if nazwy_plikow.klucz(x.name) == kn), None)
             if obecny is None:
                 (k / n).write_bytes(tresc)
                 return n
@@ -3404,7 +3412,7 @@ def _zdjecia_zmien(p: Praca, a: dict) -> str | tuple[str, bytes, str]:
         z,
         nazwy=nazwy,
         nr_od=int(_liczba_z(a, "nr_od", "pierwszy numer, np. 1") or 1),
-        obce={n.casefold() for n in pl.lista([k for k in p.katalogi() if k != folder])},
+        obce={nazwy_plikow.klucz(n) for n in pl.lista([k for k in p.katalogi() if k != folder])},
         paczka=str(a.get("nazwa_paczki") or ""),
         luzem=min(seria.MAX_LUZEM, max(MAX_PLIKOW_ODPOWIEDZI - len(p.wybor.pliki), 0)),
     )
@@ -3519,7 +3527,7 @@ def _dokumenty_porownaj(p: Praca, a: dict) -> str | tuple[str, bytes, str]:
         return tekst
     koncowka = ".pdf" if nazwa.lower().endswith(".pdf") else ".docx"
     cel = p.katalog_wynikow() / pl.nazwa_pliku(nazwa, koncowka)
-    if cel.name.casefold() in (stary.name.casefold(), nowy.name.casefold()):
+    if nazwy_plikow.klucz(cel.name) in (nazwy_plikow.klucz(stary.name), nazwy_plikow.klucz(nowy.name)):
         cel = cel.with_name(f"{cel.stem} - porównanie{koncowka}")
     tytul, tresc = porownanie_dokumentow.raport(w, "en" if p.en else "pl")
     uwaga = (dokument.pdf if koncowka == ".pdf" else dokument.docx)(cel, tytul, tresc)
@@ -3547,7 +3555,7 @@ def _listy_porownaj(p: Praca, a: dict) -> str | tuple[str, bytes, str]:
         )
     w = porownanie.porownaj(listy["stara"], listy["nowa"], klucz, pary, wpisywane)
     cel = p.katalog_wynikow() / pl.nazwa_pliku(a["nazwa"], ".xlsx")
-    if cel.name.casefold() == pliki["stara"].name.casefold():
+    if nazwy_plikow.klucz(cel.name) == nazwy_plikow.klucz(pliki["stara"].name):
         cel = cel.with_name(f"{cel.stem} - zmiany.xlsx")
     liczbowe = porownanie.zapisz(cel, w, listy["stara"], listy["nowa"])
     _oddaj(p, cel)
@@ -3691,7 +3699,7 @@ def _waluty_przelicz(p: Praca, a: dict) -> str | tuple[str, bytes, str]:
     roz = rodzaje_plikow.rodzaj(plik) if plik else ""
     w_pliku = roz in (".xlsx", ".xlsm")
     cel = p.katalog_wynikow() / pl.nazwa_pliku(a.get("nazwa") or f"{plik.stem} - {na}", roz if w_pliku else ".xlsx")
-    if plik and cel.name.casefold() == plik.name.casefold():
+    if plik and nazwy_plikow.klucz(cel.name) == nazwy_plikow.klucz(plik.name):
         cel = cel.with_name(f"{cel.stem} - {na}{cel.suffix}")
     if w_pliku:
         uwagi += kursy.wpisz(plik, cel, lista, pozycje, kwoty, opisy)
@@ -3778,7 +3786,7 @@ def _wplaty_rozlicz(p: Praca, a: dict) -> str | tuple[str, bytes, str]:
     w_pliku = roz in (".xlsx", ".xlsm")
     rdzen = a.get("nazwa") or (f"{plik.stem} - wpłaty" if plik else "Wpłaty")
     cel = p.katalog_wynikow() / pl.nazwa_pliku(rdzen, roz if w_pliku else ".xlsx")
-    if plik and cel.name.casefold() == plik.name.casefold():
+    if plik and nazwy_plikow.klucz(cel.name) == nazwy_plikow.klucz(plik.name):
         cel = cel.with_name(f"{cel.stem} - wpłaty{cel.suffix}")
     opis_wplat = "każdy przelew: z czym rozliczony, co sprawdzić i co zostało bez pary"
     if w_pliku:
@@ -3892,7 +3900,7 @@ def _trasa_uloz(p: Praca, a: dict) -> str | tuple[str, bytes, str]:
     if not (plik or a.get("nazwa") or len(miejsca) > 25):
         return tekst
     cel = p.katalog_wynikow() / pl.nazwa_pliku(a.get("nazwa") or (f"{plik.stem} - trasa" if plik else "Trasa"), ".xlsx")
-    if plik and cel.name.casefold() == plik.name.casefold():
+    if plik and nazwy_plikow.klucz(cel.name) == nazwy_plikow.klucz(plik.name):
         cel = cel.with_name(f"{cel.stem} - trasa.xlsx")
     trasa.zapisz(cel, t, start, koniec, lista, jak)
     _oddaj(p, cel)
@@ -8525,8 +8533,32 @@ def dolacz(
     `tylko`: same narzędzia z tej listy (np. dla pomocnika)."""
     r.mcp_url, r.mcp_token = adres, token
     r.mcp_tools = tuple(n for n in bezposrednie(zapis=zapis) if tylko is None or n in tylko)
+    if adres and (limit := getattr(ad, "limit_wyniku", None)):
+        r.mcp_url = wynik_w_czesciach.adres(adres, limit)
+        r.mcp_tools += (wynik_w_czesciach.NAZWA,)
     if r.system and getattr(ad, "narzedzia_odroczone", False):
         r.system = "\n\n".join(x for x in (r.system, spis(token, r.mcp_tools, ad.naglowek_spisu)) if x)
+
+
+_POLACZENIA, _PROSBY, _LISTY, _WYWOLANIA = range(4)
+
+
+def slad_programu(token: str | None) -> tuple[int, ...] | None:
+    """Co program AI zrobił dotąd na tym serwerze w tym zleceniu; do porównania po przebiegu (`wczytane`)."""
+    p = _praca(token) if token else None
+    return tuple(p.slad_programu) if p is not None else None
+
+
+def wczytane(token: str | None, przed: tuple[int, ...] | None) -> bool:
+    """Czy w przebiegu, który ruszył przy śladzie `przed`, model miał narzędzia Kamila. Bez nich też potrafi napisać
+    „zrobione”, więc takiej odpowiedzi nie wolno oddać. Wystarczy jedno: program dostał listę, zawołał narzędzie albo
+    połączył się i o listę nie prosił, bo ma ją z wcześniejszego przebiegu tego zlecenia. Zlecenie bez narzędzi: nie ma
+    czego sprawdzać."""
+    teraz = slad_programu(token)
+    if przed is None or teraz is None:
+        return True
+    polaczyl, prosil, dostal, zawolal = (t > p for t, p in zip(teraz, przed, strict=True))
+    return dostal or zawolal or (polaczyl and not prosil and przed[_LISTY] > 0)
 
 
 # Po zerwanym połączeniu program dostawcy woła ten sam krok jeszcze raz, a pierwszy dalej pracuje. Wcześniej niż po tylu
@@ -8663,6 +8695,7 @@ async def _obsluz(m: Any, p: Praca, request: Request | None = None) -> dict | No
             p.anulowane.add(str(par.get("requestId")))  # program AI przestał czekać na ten wynik
         return None
     if metoda == "initialize":
+        p.slad_programu[_POLACZENIA] += 1
         chce = par.get("protocolVersion")
         return {
             "jsonrpc": "2.0",
@@ -8677,6 +8710,7 @@ async def _obsluz(m: Any, p: Praca, request: Request | None = None) -> dict | No
     if metoda == "ping":
         return {"jsonrpc": "2.0", "id": id_, "result": {}}
     if metoda == "tools/list":
+        p.slad_programu[_PROSBY] += 1
         lista = [
             {
                 "name": n.nazwa,
@@ -8686,14 +8720,20 @@ async def _obsluz(m: Any, p: Praca, request: Request | None = None) -> dict | No
             for n in _teraz(NARZEDZIA)
             if not n.w_katalogu and n.dostepne(p)
         ]
+        if wynik_w_czesciach.limit(request):
+            lista.append(wynik_w_czesciach.OPIS)
+        p.slad_programu[_LISTY] += 1  # dopiero gotowa lista: po błędzie wyżej program nic nie dostał
         return {"jsonrpc": "2.0", "id": id_, "result": {"tools": lista}}
     if metoda == "tools/call":
+        p.slad_programu[_WYWOLANIA] += 1
         nazwa, argumenty = str(par.get("name") or ""), par.get("arguments")
         klucz = json.dumps([nazwa, argumenty], sort_keys=True, default=str)
         od, zalegly = time.monotonic(), p.niedostarczone.pop(klucz, None)
         z_wczesniejszego = zalegly is not None and od - zalegly[0] <= NIEDOSTARCZONY_S
         if z_wczesniejszego:
             _, wynik, blad = zalegly
+        elif nazwa == wynik_w_czesciach.NAZWA:
+            wynik, blad = wynik_w_czesciach.oddaj(p, argumenty)
         else:
             zadanie = str(id_)
             p.w_locie.add(zadanie)
@@ -8729,6 +8769,8 @@ async def _obsluz(m: Any, p: Praca, request: Request | None = None) -> dict | No
             tresc.append({"type": "text", "text": dopisek})
         if przypomnienie := plan_zadania.przypomnienie(p):
             tresc.append({"type": "text", "text": przypomnienie})
+        if limit := wynik_w_czesciach.limit(request):
+            tresc = wynik_w_czesciach.podziel(p, tresc, limit, glowny=int(z_wczesniejszego))
         return {"jsonrpc": "2.0", "id": id_, "result": {"content": tresc, "isError": blad}}
     if metoda in ("resources/list", "prompts/list"):
         return {"jsonrpc": "2.0", "id": id_, "result": {metoda.split("/")[0]: []}}

@@ -1,7 +1,7 @@
 /** Dostęp Kamila do Maca (zgody macOS): krok w pierwszym uruchomieniu i Ustawienia › Dostęp do Maca. */
 export const dostepMaca = {
   tytul: 'Daj Kamilowi dostęp do Maca',
-  intro: 'Włączysz OpenKamil na dwóch listach w Ustawieniach Maca. Otworzymy je i pokażemy, co zrobić.',
+  intro: 'Włączysz OpenKamil na dwóch listach w Ustawieniach Maca.',
   wiersze: {
     sterowanie: { nazwa: 'Sterowanie Makiem', opis: 'Klika i pisze w Twoich programach' },
     ekran: { nazwa: 'Widok ekranu', opis: 'Widzi okno, w którym pracuje' },
@@ -21,9 +21,8 @@ export const dostepMaca = {
   nieDziala: 'Nie działa?',
   wszystkie: 'Włącz wszystkie',
   nieznane: 'Nie udało się sprawdzić',
-  pyta: 'O pliki, kalendarz, kontakty i mikrofon Mac zapyta dopiero, gdy będą potrzebne. Przed wysłaniem, usunięciem albo zapłatą Kamil i tak zapyta.',
   przenies: 'Przeciągnij OpenKamil do folderu Aplikacje, zakończ go (⌘Q) i otwórz stamtąd. Inaczej Mac zapomni o zgodach.',
   blad: 'Nie udało się. Spróbuj jeszcze raz.',
   strona: 'Dostęp do Maca',
-  stronaOpis: 'Na co macOS pozwala Kamilowi. Bez sterowania i widoku ekranu Kamil nie obsłuży programów.',
+  stronaOpis: 'Bez sterowania i widoku ekranu Kamil nie obsłuży programów.',
 };

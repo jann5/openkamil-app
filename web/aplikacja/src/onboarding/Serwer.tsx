@@ -1,7 +1,7 @@
 /*
  * Kamil na serwerze, od wyboru planu do „Twój serwer działa”: plan i „Kup” (płatność na stronie Stripe), prawdziwy stan
  * przygotowania, wejście linkiem z maila i połączenie tej przeglądarki z serwerem. Dalej (AI, Slack) prowadzi Konfiguracja.
- * Pokazuje się tylko, gdy centrala sprzedaje, albo komuś, kto już kupił. Inaczej zostaje SerwerWkrotce.
+ * Pokazuje się tylko, gdy centrala sprzedaje, albo komuś, kto już kupił.
  */
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { T } from '../i18n';
@@ -21,7 +21,6 @@ import {
   moje,
   paraPlatnego,
   poprosOLink,
-  powodBledu,
   przyjmijKlik,
   sparujZSerwerem,
   stanZamowienia,
@@ -44,9 +43,9 @@ type Widok =
   | { co: 'zAplikacji' }
   | { co: 'zamowienie'; /** Bank albo centrala mają już płatność: nie prosimy o nią drugi raz. */ potwierdzane?: boolean }
   | { co: 'wchodze'; kod: string }
-  | { co: 'wejscie'; powod: 'zwykle' | 'swiezo' | 'dane' | 'czynnosc' | 'wygasl' }
+  | { co: 'wejscie'; powod: 'zwykle' | 'swiezo' | 'dane' | 'czynnosc' | 'wygasl'; linkIdzie?: boolean }
   | { co: 'moj'; rezygnacja?: boolean; /** Serwer, z którego ktoś właśnie pobiera dane. */ dane?: string }
-  | { co: 'parowanie'; id: string };
+  | { co: 'parowanie'; id: string; /** Link do wejścia jest już w mailu „serwer gotowy”. */ linkIdzie?: boolean };
 
 /** W aplikacji i na localhost nie kupujemy ani nie wchodzimy na konto: ciasteczko i powrót ze Stripe są na stronie. */
 const naStronie = () => mozeKupowac(wOknie(), location.origin);
@@ -129,9 +128,9 @@ export function Serwer({
           potwierdzane={widok.potwierdzane}
           onPlan={() => setWidok({ co: 'plan' })}
           onWejscie={() => setWidok({ co: 'wejscie', powod: 'swiezo' })}
-          onGotowy={(lista) => {
+          onGotowy={(lista, naOczach) => {
             const dzialajace = lista.filter((s) => s.stan === 'dziala');
-            if (dzialajace.length === 1) polacz(dzialajace[0].id);
+            if (dzialajace.length === 1) setWidok({ co: 'parowanie', id: dzialajace[0].id, linkIdzie: naOczach });
             else setWidok({ co: 'moj' });
           }}
           onMoj={() => setWidok({ co: 'moj' })}
@@ -141,7 +140,7 @@ export function Serwer({
     case 'wchodze':
       return <Wchodze kod={widok.kod} onOk={poWejsciu} onZly={() => setWidok({ co: 'wejscie', powod: 'wygasl' })} />;
     case 'wejscie':
-      return <Wejscie powod={widok.powod} onWroc={widok.powod !== 'zwykle' && widok.powod !== 'wygasl' ? () => setWidok({ co: 'moj' }) : onWroc} onPlan={doKupna} />;
+      return <Wejscie powod={widok.powod} linkIdzie={widok.linkIdzie} onWroc={widok.powod !== 'zwykle' && widok.powod !== 'wygasl' ? () => setWidok({ co: 'moj' }) : onWroc} onPlan={doKupna} />;
     case 'parowanie':
       return (
         <Parowanie
@@ -149,7 +148,7 @@ export function Serwer({
           onWroc={() => setWidok({ co: 'moj' })}
           onSwiezo={() => {
             zapamietajCel({ id: widok.id });
-            setWidok({ co: 'wejscie', powod: 'swiezo' });
+            setWidok({ co: 'wejscie', powod: 'swiezo', linkIdzie: widok.linkIdzie });
           }}
         />
       );
@@ -200,7 +199,7 @@ export function MaszSerwer({ onMam }: { onMam: () => void }) {
 /** Po tylu milisekundach bez potwierdzenia mówimy, że nie trzeba tu czekać. */
 const DLUGO_MS = 30_000;
 
-function StanZamowienia({ potwierdzane, onPlan, onWejscie, onGotowy, onMoj, onRezygnacja }: { potwierdzane?: boolean; onPlan: () => void; onMoj: () => void; onWejscie: () => void; onGotowy: (l: DaneSerwera[]) => void; onRezygnacja: () => void }) {
+function StanZamowienia({ potwierdzane, onPlan, onWejscie, onGotowy, onMoj, onRezygnacja }: { potwierdzane?: boolean; onPlan: () => void; onMoj: () => void; onWejscie: () => void; onGotowy: (l: DaneSerwera[], naOczach: boolean) => void; onRezygnacja: () => void }) {
   const Z = T.serwer.zamowienie;
   const [z] = useState(zamowienie);
   const [powrot] = useState(() => (potwierdzane ? 'zaplacono' : czytajWejscie(location.search, '').powrot));
@@ -211,6 +210,8 @@ function StanZamowienia({ potwierdzane, onPlan, onWejscie, onGotowy, onMoj, onRe
   const [dlugo, setDlugo] = useState(false);
   const [wchodze, setWchodze] = useState(false);
   const [blad, setBlad] = useState<string | null>(null);
+  /** Serwer ruszył przy otwartej stronie, więc mail z linkiem właśnie wyszedł. */
+  const naOczach = useRef(false);
   useEffect(() => {
     if (!z) return;
     let zywy = true;
@@ -266,6 +267,33 @@ function StanZamowienia({ potwierdzane, onPlan, onWejscie, onGotowy, onMoj, onRe
       window.clearTimeout(t);
     };
   }, [z, koniec]);
+  // Zapłacone: wchodzimy do panelu bez maila, jeśli centrala na to pozwala.
+  const dalej = async (gdzie: (l: DaneSerwera[]) => void) => {
+    if (!z) return;
+    setWchodze(true);
+    setBlad(null);
+    try {
+      await wejdzZZamowienia(z);
+      const lista = await moje();
+      zapomnijZamowienie();
+      gdzie(lista);
+    } catch (e) {
+      const kod = kodBledu(e);
+      if (kod === 401 || kod === 403 || kod === 404) return onWejscie();
+      setBlad(tekstBledu(e));
+      setWchodze(false);
+    }
+  };
+  // Gotowy serwer otwiera się sam. Przycisk zostaje tylko na wypadek błędu.
+  const gotowy = () => dalej((l) => onGotowy(l, naOczach.current));
+  const sam = useRef(false);
+  useEffect(() => {
+    if (stan === 'oplacone' || stan === 'uruchamianie') naOczach.current = true;
+    if (stan !== 'dziala' || sam.current) return;
+    sam.current = true;
+    void gotowy();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [stan]);
   if (!z) return null;
 
   const odNowa = () => {
@@ -291,7 +319,7 @@ function StanZamowienia({ potwierdzane, onPlan, onWejscie, onGotowy, onMoj, onRe
   // Powrót ze Stripe niczego nie potwierdza: „zapłacono” znaczy tylko, że czekamy na potwierdzenie.
   if (stan === null || (stan === 'czeka_na_platnosc' && powrot === 'zaplacono'))
     return (
-      <Rama ekran="serwer/sprawdzam" tytul={Z.sprawdzam.tytul} intro={Z.sprawdzam.intro} auto>
+      <Rama ekran="serwer/sprawdzam" tytul={Z.sprawdzam.tytul} auto>
         <p role="status" className="ok-sr-czekam">
           <Spinner /> {dlugo && stan !== null ? Z.dlugo : null}
         </p>
@@ -308,7 +336,7 @@ function StanZamowienia({ potwierdzane, onPlan, onWejscie, onGotowy, onMoj, onRe
   if (stan === 'czeka_na_platnosc') {
     const t = powrot === 'anulowano' ? Z.przerwana : Z.czeka;
     return (
-      <Rama ekran="serwer/platnosc" tytul={t.tytul} intro={t.intro} auto>
+      <Rama ekran="serwer/platnosc" tytul={t.tytul} auto>
         {nieSprawdzono}
         <div className="ok-actions">
           <button type="button" className="ok-later" onClick={odNowa}>
@@ -321,22 +349,6 @@ function StanZamowienia({ potwierdzane, onPlan, onWejscie, onGotowy, onMoj, onRe
       </Rama>
     );
   }
-  // Zapłacone: wchodzimy do panelu bez maila, jeśli centrala na to pozwala.
-  const dalej = async (gdzie: (l: DaneSerwera[]) => void) => {
-    setWchodze(true);
-    setBlad(null);
-    try {
-      await wejdzZZamowienia(z);
-      const lista = await moje();
-      zapomnijZamowienie();
-      gdzie(lista);
-    } catch (e) {
-      const kod = kodBledu(e);
-      if (kod === 401 || kod === 403 || kod === 404) return onWejscie();
-      setBlad(tekstBledu(e));
-      setWchodze(false);
-    }
-  };
   if (stan === 'blad' || (dluzej && (stan === 'oplacone' || stan === 'uruchamianie'))) {
     const t = stan === 'blad' ? Z.blad : Z.dluzej;
     return (
@@ -373,12 +385,20 @@ function StanZamowienia({ potwierdzane, onPlan, onWejscie, onGotowy, onMoj, onRe
         {nieSprawdzono}
       </Rama>
     );
+  if (stan === 'dziala' && !blad)
+    return (
+      <Rama ekran="serwer/gotowy" tytul={Z.gotowy.tytul} auto>
+        <p role="status" className="ok-sr-czekam">
+          <Spinner />
+        </p>
+      </Rama>
+    );
   // Zapłacone i gotowe (albo serwer zdążył już przejść dalej).
   return (
-    <Rama ekran="serwer/gotowy" tytul={stan === 'dziala' ? Z.gotowy.tytul : T.serwer.panel.tytul} intro={stan === 'dziala' ? Z.gotowy.intro : T.serwer.panel.stan[stan === 'zalegla_platnosc' ? 'zalega' : stan].opis} auto>
+    <Rama ekran="serwer/gotowy" tytul={stan === 'dziala' ? Z.gotowy.tytul : T.serwer.panel.tytul} intro={stan === 'dziala' ? undefined : T.serwer.panel.stan[stan === 'zalegla_platnosc' ? 'zalega' : stan].opis ?? undefined} auto>
       {blad && <Blad>{blad}</Blad>}
       <div className="ok-actions">
-        <button type="button" className="ok-save" disabled={wchodze} onClick={() => void dalej(onGotowy)}>
+        <button type="button" className="ok-save" disabled={wchodze} onClick={() => void gotowy()}>
           {stan === 'dziala' ? Z.gotowy.przycisk : T.wspolne.dalej}
         </button>
       </div>
@@ -414,7 +434,7 @@ function Wchodze({ kod, onOk, onZly }: { kod: string; onOk: (l: DaneSerwera[]) =
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [kod, proba]);
   return (
-    <Rama ekran="serwer/wchodze" tytul={W.tytul} intro={W.intro} auto>
+    <Rama ekran="serwer/wchodze" tytul={W.tytul} auto>
       {blad ? (
         <>
           <Blad>{blad}</Blad>
@@ -442,31 +462,44 @@ function wejscieRaz(kod: string, proba: number) {
 
 const PRZERWA_S = 60;
 
-function Wejscie({ powod, onWroc, onPlan }: { powod: 'zwykle' | 'swiezo' | 'dane' | 'czynnosc' | 'wygasl'; onWroc: () => void; onPlan: (() => void) | null }) {
+function Wejscie({ powod, linkIdzie, onWroc, onPlan }: { powod: 'zwykle' | 'swiezo' | 'dane' | 'czynnosc' | 'wygasl'; linkIdzie?: boolean; onWroc: () => void; onPlan: (() => void) | null }) {
   const W = T.serwer.wejscie;
   const [email, setEmail] = useState('');
   const [wyslano, setWyslano] = useState(false);
   const [wysylam, setWysylam] = useState(false);
   const [blad, setBlad] = useState<string | null>(null);
   const [zostalo, setZostalo] = useState(0);
-  // Zaraz po zakupie znamy adres z płatności: jest już wpisany, a literówkę można od razu poprawić.
+  // Zaraz po zakupie znamy adres z płatności, więc link idzie bez pytania o niego. Literówkę można poprawić pod „Zmień adres”.
   const [zakup, setZakup] = useState<{ id: string; adres: string } | null>(null);
+  const [szukam, setSzukam] = useState(powod === 'swiezo');
+  const [zGotowym, setZGotowym] = useState(false);
   useEffect(() => {
     if (powod === 'zwykle' || powod === 'wygasl') return;
     let zywy = true;
     moje().then(
       (l) => {
         const s = l.length === 1 ? l[0] : null;
-        if (!zywy || !s?.adresDoPoprawy) return;
-        setZakup({ id: s.id, adres: s.adresDoPoprawy });
-        setEmail((e) => e || s.adresDoPoprawy!);
+        if (!zywy) return;
+        if (!s?.adresDoPoprawy) return setSzukam(false);
+        const adres = s.adresDoPoprawy;
+        setZakup({ id: s.id, adres });
+        setEmail((e) => e || adres);
+        if (powod !== 'swiezo') return;
+        setZGotowym(!!linkIdzie);
+        (linkIdzie ? Promise.resolve() : poprosOLink(adres))
+          .then(() => {
+            setWyslano(true);
+            setZostalo(PRZERWA_S);
+          })
+          .catch((e: unknown) => setBlad(tekstBledu(e)))
+          .finally(() => setSzukam(false));
       },
-      () => {},
+      () => zywy && setSzukam(false),
     );
     return () => {
       zywy = false;
     };
-  }, [powod]);
+  }, [powod, linkIdzie]);
   useEffect(() => {
     if (zostalo <= 0) return;
     const t = window.setTimeout(() => setZostalo((n) => n - 1), 1000);
@@ -482,15 +515,24 @@ function Wejscie({ powod, onWroc, onPlan }: { powod: 'zwykle' | 'swiezo' | 'dane
     (zakup && zakup.adres.toLowerCase() !== adres.toLowerCase() ? zmienAdres(zakup.id, adres) : poprosOLink(adres))
       .then(() => {
         setZakup((z) => z && { ...z, adres });
+        setZGotowym(false);
         setWyslano(true);
         setZostalo(PRZERWA_S);
       })
       .catch((err: unknown) => setBlad(tekstBledu(err)))
       .finally(() => setWysylam(false));
   };
+  if (szukam)
+    return (
+      <Rama ekran="serwer/wysylamy" tytul={W.swiezo.tytul} intro={W.wysylamy} auto>
+        <p role="status" className="ok-sr-czekam">
+          <Spinner />
+        </p>
+      </Rama>
+    );
   if (wyslano)
     return (
-      <Rama ekran="serwer/wyslano" tytul={W.wyslano.tytul} intro={(zakup ? W.wyslano.introZnany : W.wyslano.intro)(email.trim())} auto>
+      <Rama ekran="serwer/wyslano" tytul={zGotowym ? W.wyslano.gotowy.tytul : W.wyslano.tytul} intro={(zGotowym ? W.wyslano.gotowy.intro : zakup ? W.wyslano.introZnany : W.wyslano.intro)(email.trim())} auto>
         <p className="ok-sr-uwaga">
           {W.wyslano.gdzie} <a href={adresNapisz()}>{T.serwer.napisz}</a>.
         </p>
@@ -499,7 +541,7 @@ function Wejscie({ powod, onWroc, onPlan }: { powod: 'zwykle' | 'swiezo' | 'dane
           <button type="button" className="ok-later" onClick={() => setWyslano(false)}>
             {W.wyslano.innyAdres}
           </button>
-          <button type="button" className="ok-small" disabled={zostalo > 0 || wysylam} onClick={() => wyslij()}>
+          <button type="button" className="ok-later" disabled={zostalo > 0 || wysylam} onClick={() => wyslij()}>
             {zostalo > 0 ? W.wyslano.zaChwile(zostalo) : W.wyslano.jeszczeRaz}
           </button>
         </div>
@@ -511,12 +553,7 @@ function Wejscie({ powod, onWroc, onPlan }: { powod: 'zwykle' | 'swiezo' | 'dane
       <form className="ok-sr-kup" onSubmit={wyslij} noValidate>
         <div className="ok-field">
           <label htmlFor="ok-sr-email">{W.email}</label>
-          <input id="ok-sr-email" type="email" autoComplete="email" inputMode="email" maxLength={254} value={email} aria-describedby={zakup ? 'ok-sr-literowka' : undefined} onChange={(e) => setEmail(e.target.value)} />
-          {zakup && (
-            <small id="ok-sr-literowka" className="ok-sr-drobne">
-              {W.literowka}
-            </small>
-          )}
+          <input id="ok-sr-email" type="email" autoComplete="email" inputMode="email" maxLength={254} value={email} onChange={(e) => setEmail(e.target.value)} />
         </div>
         {blad && <Blad>{blad}</Blad>}
         <div className="ok-actions">
@@ -597,7 +634,7 @@ function Parowanie({ id, onWroc, onSwiezo }: { id: string; onWroc: () => void; o
       </div>
     </Rama>
   ) : (
-    <Rama ekran="serwer/parowanie" tytul={P.tytul} intro={P.intro} auto>
+    <Rama ekran="serwer/parowanie" tytul={P.tytul} auto>
       <p role="status" className="ok-sr-czekam">
         <Spinner />
       </p>

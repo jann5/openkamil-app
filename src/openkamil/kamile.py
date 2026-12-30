@@ -37,7 +37,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Protocol
 
-from openkamil import zgody
+from openkamil import nazwy_plikow, zgody
 from openkamil.config import ustawienia
 from openkamil.wspolne import BEZ_PYTANIA, Element, Pula, normalizuj, tylko_czesc
 from openkamil.zdania_serwera import tu
@@ -607,9 +607,9 @@ def _bezpieczna_nazwa(nazwa: str, zajete: set[str]) -> str:
         n = "_" + n
     rdzen, roz = Path(n).stem or "plik", Path(n).suffix
     kandydat, i = n, 2
-    while kandydat.casefold() in zajete:
+    while nazwy_plikow.klucz(kandydat) in zajete:
         kandydat, i = f"{rdzen} ({i}){roz}", i + 1
-    zajete.add(kandydat.casefold())
+    zajete.add(nazwy_plikow.klucz(kandydat))
     return kandydat
 
 
@@ -691,7 +691,7 @@ def wlaczone() -> bool:
 def kopiuj_do(wynik: WynikProsby, cel: Path) -> list[Path]:
     """Pliki od innego Kamila do katalogu zlecenia (żeby czytały je plik_czytaj, kod_uruchom i dołączanie)."""
     cel.mkdir(parents=True, exist_ok=True)
-    zajete = {p.name.casefold() for p in cel.iterdir()}
+    zajete = {nazwy_plikow.klucz(p.name) for p in cel.iterdir()}
     wynik_ = []
     for f in wynik.pliki:
         nazwa = _bezpieczna_nazwa(f.name, zajete)

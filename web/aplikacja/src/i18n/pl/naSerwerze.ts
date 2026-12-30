@@ -65,7 +65,6 @@ export const naSerwerze: Nakladka = {
   wiedzaIDane: {
     tylkoWAplikacji: 'Notion, Confluence i bazy danych podłącza tu właściciel serwera. Jeśli to Twój serwer, połącz tę przeglądarkę w „Twój serwer”.',
     bazy: {
-      haslo: 'Hasło zostaje na Twoim serwerze, zaszyfrowane.',
       dodajOpis: 'PostgreSQL, Supabase, MySQL albo MariaDB.',
     },
     formularz: { serwerPrzyklad: 'np. baza.firma.pl (musi być widoczna z internetu)' },
@@ -77,12 +76,8 @@ export const naSerwerze: Nakladka = {
       dziala: 'działa w Twojej sieci',
       wylaczony: 'nie odpowiada, sprawdź, czy jest włączony',
       odlaczyc: (nazwa) => `Odłączyć „${nazwa}”? Sam model zostaje na miejscu, Kamil przestaje na nim pracować.`,
-      uzycie: (program) => `${program} działa w Twojej sieci i nie ma limitu. Tempo pracy zależy od sprzętu, na którym stoi.`,
+      uzycie: (program) => `${program} działa w Twojej sieci i nie ma limitu.`,
     },
-  },
-  zaplanowane: {
-    wAplikacjiOpisBezSlacka: 'Wpis w zleceniach. Działa bez Slacka.',
-    wAplikacjiOpis: 'Wpis w zleceniach.',
   },
   komunikatory: {
     problem: {
@@ -100,13 +95,12 @@ export const naSerwerze: Nakladka = {
       slack: { inny_komputer: { tytul: 'Twoje wiadomości do Kamila trafiają teraz gdzie indziej', opis: 'Slack wysyła je tam, gdzie ostatnio dodano Kamila. Kliknij i zezwól w Slacku, a zaczną przychodzić na Twój serwer.' } },
     },
     telegram: {
-      tokenPomoc: 'Kod zostaje na Twoim serwerze, zaszyfrowany. Nie pokazuj go nikomu: kto go ma, steruje botem.',
+      tokenPomoc: 'Nie pokazuj go nikomu: kto go ma, steruje botem.',
       odlaczOpis: 'Kamil z Twojego serwera przestanie odpisywać w Telegramie. Zlecenia i pamięć zostają. Samego bota usuniesz w @BotFather.',
     },
     discord: {
       krok3: 'Dodaj Kamila do zespołu na Discordzie',
-      krok3Opis: 'Przycisk otworzy Discorda, a Ty wybierzesz tam serwer zespołu. Tak Kamil wie, że to Ty go podłączasz.',
-      tokenPomoc: 'Kod zostaje na Twoim serwerze OpenKamil, zaszyfrowany. Nie pokazuj go nikomu: kto go ma, steruje botem.',
+      tokenPomoc: 'Nie pokazuj go nikomu: kto go ma, steruje botem.',
       serwerTytul: 'Ostatni krok: dodaj Kamila na serwer Discorda',
       dodajNaSerwer: 'Dodaj na serwer Discorda',
       czekamNaSerwer: 'Czekam, aż Kamil pojawi się na serwerze Discorda…',
@@ -115,8 +109,8 @@ export const naSerwerze: Nakladka = {
     teams: { odlaczono: 'Odłączono Teams. Kamil przestał odpisywać w Teams.' },
   },
   ustawienia: {
-    aplikacje: { prawieKazdaOpis: 'Panel sklepu, CRM, system faktur: Kamil otwiera je w swojej przeglądarce, a Ty logujesz się w niej raz.' },
-    kontaAi: { brakOpis: 'Kliknij „Połącz konto AI”. Bez niego Kamil nie zrobi żadnego zlecenia.', wygaslo: 'Połączenie wygasło. Kliknij „Połącz konto AI”, żeby Kamil mógł na nim pracować.' },
+    aplikacje: { },
+    kontaAi: { brakOpis: 'Bez niego Kamil nie zrobi żadnego zlecenia.', wygaslo: 'Połączenie wygasło. Kliknij „Połącz konto AI”, żeby Kamil mógł na nim pracować.' },
     zespol: { wAplikacji: 'Zespołu nie da się jeszcze zaprosić z serwera. Osoba, która napisze do Kamila w Slacku, pojawi się tu sama.' },
   },
 };

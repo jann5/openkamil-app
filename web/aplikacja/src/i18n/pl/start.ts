@@ -2,13 +2,13 @@
 export const start = {
   tytulStrony: 'OpenKamil: pobierz albo otwórz aplikację',
   tytul: 'Kamil w aplikacji na Twoim Macu',
-  wstep: 'Pobierz aplikację OpenKamil albo otwórz ją, jeśli już ją masz.',
   telefon: 'Aplikacja działa na Macu. Otwórz tę stronę na komputerze, żeby ją pobrać.',
   pobierz: 'Pobierz aplikację',
   wymagania: 'Mac z Apple Silicon (M1 i nowsze), macOS 13 lub nowszy.',
   przyciskPobierz: 'Pobierz na Maca',
+  samo: 'Nie pobiera się? Kliknij ten przycisk.',
   pierwszeOtwarcie: 'Pierwsze otwarcie',
-  bezPodpisu: 'Wersja testowa nie ma jeszcze podpisu Apple, więc za pierwszym razem trzeba ją odblokować:',
+  bezPodpisu: 'To wersja testowa bez podpisu Apple, więc Mac ją najpierw zablokuje.',
   kroki: [
     'Otwórz pobrany plik i przeciągnij OpenKamil do folderu Programy.',
     'Otwórz OpenKamil z folderu Programy. Mac pokaże ostrzeżenie, że nie może sprawdzić aplikacji. Zamknij je, nie przenoś aplikacji do Kosza.',
@@ -16,12 +16,8 @@ export const start = {
     'Mac zapyta o hasło administratora tego komputera. Jeśli go nie znasz, poproś o pomoc osobę od IT w firmie.',
   ],
   otworz: 'Otwórz aplikację',
-  masz: 'Masz już aplikację? Otwórz OpenKamil z Launchpada lub folderu Programy albo tym przyciskiem.',
   przyciskOtworz: 'Otwórz OpenKamil',
-  pytanie: 'Jeśli przeglądarka zapyta, czy otworzyć OpenKamil, kliknij „Otwórz”.',
   windows: 'Wersja na Windows będzie później.',
-  serwer: 'Wolisz Kamila na serwerze w UE?',
-  serwerLink: 'Serwer w UE wkrótce: zapisz się',
   /** Karta po zalogowaniu do aplikacji podłączanej na serwerze (onboarding/PoLogowaniu.tsx). */
   poLogowaniu: {
     trwa: { tytul: 'Łączę…', wstep: 'Oddaję zgodę Kamilowi na Twoim serwerze. Nie zamykaj jeszcze tej karty.' },

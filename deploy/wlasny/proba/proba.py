@@ -32,6 +32,7 @@ from pathlib import Path
 
 from cryptography.hazmat.primitives import hashes
 from cryptography.hazmat.primitives.kdf.hkdf import HKDF
+from websockets.exceptions import WebSocketException
 from websockets.sync.client import connect
 
 TU = Path(__file__).resolve().parent
@@ -154,25 +155,51 @@ class Telefon:
         do = time.monotonic() + czas
         while True:
             try:
-                return self._ping()
-            except (OSError, TimeoutError):
+                return self.pytaj("ping", 5)
+            except (OSError, WebSocketException):  # zaraz po starcie Kamila przekaźnik potrafi zamknąć pokój
                 if time.monotonic() > do:
                     raise SystemExit("Kamil nie odpowiada telefonowi") from None
                 time.sleep(2)
 
-    def _ping(self) -> dict:
+    def pytaj(self, typ: str, czas: float = 30, **pola: object) -> dict:
+        """Wysyła i czeka na odpowiedź końcową, z pominięciem wiadomości o postępie."""
         adres = f"ws://127.0.0.1:{PORT}/przekaznik/{self.pokoj}?rola=telefon&urzadzenie={self.urz}"
         with connect(adres, open_timeout=5, ping_interval=None) as ws:
-            tresc = {"id": secrets.token_hex(8), "typ": "ping", "czas": int(time.time() * 1000)}
+            tresc = {"id": secrets.token_hex(8), "typ": typ, "czas": int(time.time() * 1000), **pola}
             dane = szyfruj(self.klucz, self.pokoj, self.urz, "t2k", tresc)
             ws.send(json.dumps({"typ": "wiadomosc", "dane": dane}))
-            for _ in range(10):
-                m = json.loads(ws.recv(timeout=5))
+            do = time.monotonic() + czas
+            while (zostalo := do - time.monotonic()) > 0:
+                m = json.loads(ws.recv(timeout=zostalo))
                 if m.get("dane"):
                     t = odszyfruj(self.klucz, self.pokoj, self.urz, "k2t", m["dane"])
-                    if t.get("id") == tresc["id"]:
+                    if t.get("id") == tresc["id"] and t.get("typ") in ("pong", "odpowiedz", "wynik"):
                         return t
-        raise TimeoutError
+        raise TimeoutError(f"Kamil nie odpowiedział na „{typ}” w {czas:.0f} s")
+
+    def polacz_model(self, adres: str) -> None:
+        """To samo, co człowiek robi w ustawieniach: podaje adres modelu na innym komputerze w swojej sieci. Za pierwszym
+        razem Kamil pobiera wtedy z internetu swój program do rozmowy z AI, dlatego czekamy długo."""
+        pola = {"metoda": "POST", "sciezka": "/lokalne/adres", "cialo": {"adres": adres}, "jezyk": "pl"}
+        t = self.pytaj("api", 300, **pola)
+        dobrze(f"model spod własnego adresu połączony {t.get('blad') or ''}", t.get("status") == 200)
+
+    def wyslij_plik(self, zlecenie: str, nazwa: str, tresc: bytes) -> None:
+        pola = {"wysylka": secrets.token_hex(8), "nazwa": nazwa, "rozmiar": len(tresc), "od": 0}
+        kawalek = base64.urlsafe_b64encode(tresc).rstrip(b"=").decode()
+        t = self.pytaj("plik", zlecenie=zlecenie, kawalek=kawalek, **pola)
+        dobrze(f"załącznik {nazwa} u Kamila {t.get('blad') or ''}", t.get("plik"))
+
+    def zlec(self, zlecenie: str, tekst: str, czas: float) -> dict:
+        wybor = {"dostawca": "lokalny", "konto": "ollama"}
+        return self.pytaj("zlecenie", czas, tekst=tekst, zlecenie=zlecenie, historia=[], wybor=wybor, jezyk="pl")
+
+    def pobierz_plik(self, klucz: str) -> bytes:
+        t = self.pytaj("pobierz", klucz=klucz, od=0)
+        if "kawalek" not in t:
+            raise RuntimeError(f"nie da się pobrać pliku: {t.get('blad')}")
+        k = t["kawalek"]
+        return base64.urlsafe_b64decode(k + "=" * (-len(k) % 4))
 
 
 class Proba:
@@ -339,6 +366,10 @@ class Proba:
             "id": d["Id"],
         }
 
+    def dane(self) -> bool:
+        """Czy to, co człowiek zostawił u Kamila, dalej jest."""
+        return w_kamilu(CZYTAJ) == HASLO
+
     def gotowy(self, czas: float = 90) -> None:
         """Czeka, aż Docker uzna Kamila za zdrowego. Telefon rozmawia z nim wcześniej, bo Docker pyta co kilkanaście sekund."""
         od = time.monotonic()
@@ -425,6 +456,13 @@ class Proba:
         self.na_maszynie("openkamil start")
         self.telefon.ping()
         dobrze("stop i start: telefon dalej połączony")
+        przed = self.stan()
+        self.na_maszynie("openkamil restart")
+        self.telefon.ping()
+        dobrze(
+            "openkamil restart: Kamil wstał od nowa, telefon i hasła są",
+            self.stan()["od"] != przed["od"] and self.dane(),
+        )
         self.na_maszynie("cd /root && openkamil kopia kopia.tar.gz && ls -l kopia.tar.gz")
 
     def aktualizacje(self) -> None:
@@ -435,7 +473,7 @@ class Proba:
         self.telefon.ping()
         dobrze(
             "aktualizacja: nowy obraz, te same hasła i telefon",
-            self.stan()["obraz"] == self.skroty["proba2"] and w_kamilu(CZYTAJ) == HASLO,
+            self.stan()["obraz"] == self.skroty["proba2"] and self.dane(),
         )
 
         self.wydaj("proba3")
@@ -443,7 +481,7 @@ class Proba:
         self.telefon.ping()
         dobrze(
             "zepsuta wersja: wróciła poprzednia z danymi",
-            "wróciła poprzednia" in t and self.stan()["obraz"] == self.skroty["proba2"] and w_kamilu(CZYTAJ) == HASLO,
+            "wróciła poprzednia" in t and self.stan()["obraz"] == self.skroty["proba2"] and self.dane(),
         )
 
     def ataki(self) -> None:
@@ -471,7 +509,7 @@ class Proba:
         self.telefon.ping()
         dobrze(
             "to samo polecenie drugi raz: aktualizacja, dane zostały",
-            self.stan()["obraz"] == self.skroty["proba4"] and w_kamilu(CZYTAJ) == HASLO,
+            self.stan()["obraz"] == self.skroty["proba4"] and self.dane(),
         )
         self.na_maszynie("openkamil odinstaluj")
         zostalo = docker("volume", "ls", "-q").split()
@@ -482,10 +520,11 @@ class Proba:
         dobrze("polecenia openkamil już nie ma", "brak" in self.na_maszynie("command -v openkamil || echo brak"))
         self.na_maszynie(BEZ_OKNA)
         self.telefon.ping()
-        dobrze("ponowna instalacja znalazła dane, hasła i telefon", w_kamilu(CZYTAJ) == HASLO)
+        dobrze("ponowna instalacja znalazła dane, hasła i telefon", self.dane())
         w_kamilu("from openkamil.poczta import konta; konta.usun(konta.lista()[0].id)")
         self.na_maszynie("openkamil przywroc /root/kopia.tar.gz")
-        dobrze("kopia przywrócona razem z hasłem", w_kamilu(CZYTAJ) == HASLO)
+        self.telefon.ping()
+        dobrze("kopia przywrócona razem z hasłem", self.dane())
 
     def usun_wszystko(self) -> None:
         self.na_maszynie(" ".join(SKASUJ), 1)

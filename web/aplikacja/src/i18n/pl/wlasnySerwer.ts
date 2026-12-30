@@ -6,8 +6,8 @@ export const wlasnySerwer = {
   wejscia: {
     nazwa: 'Własny serwer',
     link: 'Wolisz na własnym sprzęcie?',
-    ustawienia: 'Kamil całą dobę na Twoim sprzęcie: Linux, homelab albo drugi Mac.',
-    twojOpis: 'Kamil pracuje na Twoim sprzęcie. Tu znajdziesz polecenia do serwera.',
+    ustawienia: 'Linux, homelab albo drugi Mac',
+    twojOpis: 'Polecenia do serwera',
     otworz: 'Otwórz',
     slowa: 'własny serwer homelab linux docker',
   },
@@ -17,34 +17,33 @@ export const wlasnySerwer = {
     nieSkopiowano: 'Nie udało się skopiować. Zaznacz tekst i skopiuj go ręcznie.',
     platny: 'Wolisz, żebyśmy to my pilnowali serwera?',
     platnyLink: 'Zobacz nasz serwer',
-    odpowiedzialnosc: 'Po Twojej stronie są sprzęt, prąd, internet i kopie zapasowe. My tego serwera nie pilnujemy i nie robimy jego kopii.',
+    odpowiedzialnosc: 'Sprzęt i kopie zapasowe są po Twojej stronie.',
   },
   wybor: {
     tytul: 'Własny serwer',
-    intro: 'Kamil może pracować całą dobę na Twoim sprzęcie. Nic nam za to nie płacisz, potrzebujesz tylko konta AI albo własnego modelu.',
+    intro: 'Za darmo. Potrzebne własne konto AI.',
     nazwa: 'Na czym ma pracować Kamil?',
     linux: 'Linux albo homelab',
-    linuxOpis: 'Mini PC, stary komputer albo wynajęta maszyna. Wklejasz tam jedno polecenie.',
+    linuxOpis: 'Mini PC, stary komputer albo wynajęta maszyna.',
     mac: 'Mac',
-    macOpis: 'Zwykła aplikacja OpenKamil na Macu, który zostaje włączony.',
+    macOpis: 'Mac, który zostaje włączony.',
   },
   linux: {
     /** Polecenie gotowe, czekamy na serwer. */
     czekam: {
       tytul: 'Wklej to polecenie na serwerze',
-      intro: 'Otwórz terminal na komputerze, na którym ma pracować Kamil, wklej polecenie i naciśnij Enter.',
+      intro: 'Otwórz na nim terminal, wklej i naciśnij Enter.',
       polecenie: 'Polecenie do wklejenia',
       kopiuj: 'Kopiuj polecenie',
       agent: 'Kopiuj dla agenta AI',
-      agentOpis: 'Agent AI, który ma dostęp do Twojego serwera, zrobi to za Ciebie.',
       wygasa: 'Działa raz. Wygasa za',
       nowe: 'Nowe polecenie',
-      stan: 'Czekam, aż uruchomisz polecenie. To okno samo pokaże, co się dzieje.',
+      stan: 'Czekam, aż uruchomisz polecenie.',
       bezLacznosci: 'To okno nie ma teraz połączenia z openkamil.com. Próbuję dalej, polecenie pozostaje ważne.',
       coZrobi: {
         tytul: 'Co zrobi to polecenie',
         lista: [
-          'Zainstaluje Dockera, jeśli go tam nie ma. To program, który trzyma Kamila osobno od reszty serwera.',
+          'Zainstaluje Dockera, jeśli go tam nie ma.',
           'Pobierze Kamila i sprawdzi, że plik jest od nas.',
           'Uruchomi go tak, żeby wstawał sam po restarcie serwera.',
           'Połączy go z tym oknem.',
@@ -67,7 +66,7 @@ export const wlasnySerwer = {
       docker: 'Wolisz Docker Compose?',
       dockerLink: 'Pokaż polecenia',
     },
-    tworze: { tytul: 'Przygotowuję polecenie', intro: 'To potrwa chwilę.' },
+    tworze: { tytul: 'Przygotowuję polecenie' },
     nieUtworzono: {
       tytul: 'Nie mogę teraz przygotować polecenia',
       siec: 'Nie ma połączenia z internetem. Sprawdź je i spróbuj jeszcze raz.',
@@ -78,8 +77,7 @@ export const wlasnySerwer = {
     /** Czas na uruchomienie minął, gdy okno spało: pytamy, czy ktoś zdążył. */
     sprawdzam: {
       tytul: 'Sprawdzam, co z instalacją',
-      intro: 'To potrwa chwilę.',
-      bezLacznosci: 'To okno nie ma teraz połączenia z openkamil.com. Próbuję dalej. Jeśli instalacja już ruszyła, trwa bez niego.',
+      bezLacznosci: 'To okno nie ma teraz połączenia z openkamil.com. Próbuję dalej, a rozpoczęta instalacja trwa bez niego.',
     },
     wygaslo: {
       tytul: 'To polecenie wygasło',
@@ -88,13 +86,12 @@ export const wlasnySerwer = {
     trwa: {
       tytul: 'Kamil instaluje się na Twoim serwerze',
       tytulUruchamia: 'Kamil się uruchamia',
-      intro: 'Możesz zamknąć to okno. Instalacja pójdzie dalej, a po powrocie zobaczysz prawdziwy stan.',
+      intro: 'Możesz zamknąć to okno, instalacja pójdzie dalej.',
       kroki: { sprawdzam: 'Sprawdzam serwer', docker: 'Przygotowuję Dockera', pobieram: 'Pobieram Kamila', wgrywam: 'Wgrywam Kamila', uruchamia: 'Uruchamiam i sprawdzam, czy odpowiada' },
       zrobione: 'zrobione',
       teraz: 'teraz',
       potem: 'jeszcze nie',
       otworz: 'Otwórz Kamila',
-      otworzPotem: 'Przycisk zadziała, gdy serwer odpowie.',
       cisza: (minuty: number): string => `Serwer nie odzywa się od ${minuty} ${odmiana(minuty, 'minuty', 'minut', 'minut')}. Zajrzyj do terminala, tam widać, na czym stanął.`,
       porzuc: 'Zacznij od nowa',
     },
@@ -107,11 +104,10 @@ export const wlasnySerwer = {
     },
     polaczony: {
       tytul: 'Twój serwer działa',
-      intro: (nazwa: string): string => (nazwa ? `Kamil pracuje na „${nazwa}” i odpowiada.` : 'Kamil pracuje na Twoim serwerze i odpowiada.'),
+      intro: (nazwa: string): string => (nazwa ? `Kamil pracuje na „${nazwa}”.` : ''),
       otworz: 'Otwórz Kamila',
-      otworzWPrzegladarce: 'Otworzy się w przeglądarce. Link działa raz, przez 10 minut.',
+      otworzWPrzegladarce: 'Link działa raz, przez 10 minut.',
       otwieram: 'Otwieram…',
-      dalej: 'Na początku wybierzesz, na czym Kamil ma pracować: Claude, ChatGPT albo własny model.',
       poCzasie: 'Link do otwarcia już wygasł. Wpisz na serwerze to polecenie, a dostaniesz nowy link i kod QR.',
       telefon: 'Kolejną przeglądarkę albo telefon połączysz na serwerze tym poleceniem:',
       nieOtwarto: 'Nie udało się połączyć tej przeglądarki. Weź nowy link poleceniem poniżej.',
@@ -168,18 +164,18 @@ export const wlasnySerwer = {
   naSerwerze: { polacz: 'sudo openkamil polacz', status: 'sudo openkamil status', aktualizuj: 'sudo openkamil aktualizuj', kopia: 'sudo openkamil kopia' },
   docker: {
     tytul: 'Własny serwer w Docker Compose',
-    intro: 'Dla osób, które same prowadzą swoje kontenery. Potrzebny jest Docker z dodatkiem Compose 2.20 lub nowszym.',
+    intro: 'Potrzebny jest Docker z Compose 2.20 lub nowszym.',
     ubuntu: 'Na Ubuntu 24.04 i nowszym wybierz jedno polecenie. Bez niego Ubuntu nie pozwoli Kamilowi uruchamiać programów.',
     start: 'Pobierz pliki i uruchom Kamila',
     polacz: 'Gdy wstanie, połącz przeglądarkę albo telefon',
-    polaczOpis: 'Terminal pokaże link i kod QR. Otwórz link w przeglądarce albo zeskanuj kod telefonem. To okno nie śledzi tej drogi, stan widać w terminalu.',
+    polaczOpis: 'Terminal pokaże link i kod QR. Otwórz link albo zeskanuj kod telefonem.',
     wroc: 'Wolę jedno polecenie',
   },
   mac: {
     tytul: 'Mac jako serwer',
-    intro: 'Osobny serwer nie jest potrzebny. Wystarczy zwykła aplikacja OpenKamil na Macu, który zostaje włączony.',
+    intro: 'Wystarczy aplikacja OpenKamil na Macu, który zostaje włączony.',
     kroki: {
-      zainstaluj: { co: 'Zainstaluj OpenKamil na tamtym Macu', opis: 'Podłącz w nim swoje konto AI, tak jak na każdym komputerze.' },
+      zainstaluj: { co: 'Zainstaluj OpenKamil na tamtym Macu', opis: 'Podłącz w nim swoje konto AI.' },
       wlacz: { co: 'Włącz „Ten Mac pracuje całą dobę”', opis: 'W aplikacji na tamtym Macu: Ustawienia, Dane i prywatność.' },
       wlaczTu: 'To ten Mac ma zostać włączony. Niech pracuje całą dobę.',
       polacz: { co: 'Połącz telefon albo przeglądarkę', opis: 'W aplikacji na tamtym Macu wybierz „Połącz telefon”. Zeskanuj kod albo skopiuj link i otwórz go w przeglądarce na innym komputerze.' },
@@ -191,7 +187,7 @@ export const wlasnySerwer = {
   /** Ta przeglądarka jest już połączona z własnym serwerem. */
   moj: {
     tytul: 'Twój własny serwer',
-    intro: 'Kamil pracuje na Twoim sprzęcie. Te polecenia wpisujesz w terminalu na serwerze.',
+    intro: 'Te polecenia wpisujesz w terminalu na serwerze.',
     docker: 'Kamil stoi w Docker Compose? Telefon albo przeglądarkę połączysz w jego folderze poleceniem:',
     polecenia: {
       status: 'Sprawdź, czy wszystko działa',

@@ -8,7 +8,7 @@ import { T } from '../i18n';
 import { useOkno } from '../onboarding/parts';
 import { Spinner } from '../onboarding/PolaczKonto';
 import Rama from '../onboarding/Rama';
-import { Desktop, Globus, HardDrives, Laptop, Tarcza, Telefon } from '../ui/ikony';
+import { Desktop, Globus, Laptop, Tarcza, Telefon } from '../ui/ikony';
 import PoleKodu from './PoleKodu';
 import { CYFRY_PROSBY, cyfryProsby, minuty, PROBY_CYFR, type KomputerKonta, type StanOknaProsby, type UrzadzenieKonta } from './typy';
 import './konto.css';
@@ -49,7 +49,7 @@ export function EkranCyfr({ komputer, urzadzenia, cyfry, zostalo, koniec, bezUrz
   );
   if (bezUrzadzen)
     return (
-      <Rama ekran="konto/cyfry-komputer" tytul={P.przyKomputerze} intro={P.przyKomputerzeIntro} wstecz={onWstecz} komputer auto>
+      <Rama ekran="konto/cyfry-komputer" tytul={P.przyKomputerze} wstecz={onWstecz} komputer auto>
         <ol className="kn-kroki">
           {P.przyKomputerzeKroki(komputer.nazwa).map((k) => (
             <li key={k}>{k}</li>
@@ -95,11 +95,11 @@ export function EkranCyfr({ komputer, urzadzenia, cyfry, zostalo, koniec, bezUrz
 
 /* ---------- Tam, gdzie Kamil już jest ---------- */
 
-function Okno({ tytul, opis, kto, children, onClose }: { tytul: string; opis: string; kto?: string; children: ReactNode; onClose: () => void }) {
+function Okno({ tytul, opis, kto, children, onClose }: { tytul: string; opis?: string; kto?: string; children: ReactNode; onClose: () => void }) {
   const okno = useOkno(onClose);
   return (
     <div className="ka-modal">
-      <div ref={okno} tabIndex={-1} className="ka-dlg ks-dlg" role="alertdialog" aria-modal="true" aria-labelledby="kn-n" aria-describedby="kn-no">
+      <div ref={okno} tabIndex={-1} className="ka-dlg ks-dlg" role="alertdialog" aria-modal="true" aria-labelledby="kn-n" aria-describedby={opis ? 'kn-no' : undefined}>
         <header className="ka-dlg-head">
           <h2 id="kn-n">{tytul}</h2>
         </header>
@@ -109,9 +109,11 @@ function Okno({ tytul, opis, kto, children, onClose }: { tytul: string; opis: st
               <Tarcza size={18} /> <b>{kto}</b>
             </p>
           )}
-          <p id="kn-no" className="kn-skutek">
-            {opis}
-          </p>
+          {opis && (
+            <p id="kn-no" className="kn-skutek">
+              {opis}
+            </p>
+          )}
           {children}
         </div>
       </div>
@@ -198,7 +200,7 @@ export function OknoProsby({ kto, stan, zostaloProb = PROBY_CYFR, blad, wylogowa
     );
   if (stan !== 'pytanie' && stan !== 'sprawdza')
     return (
-      <Okno tytul={stan === 'wpuszczone' ? N.wpuszczone(kto) : N.koniec[stan].tytul} opis={stan === 'wpuszczone' ? N.wpuszczoneOpis : N.koniec[stan].opis} onClose={onClose}>
+      <Okno tytul={stan === 'wpuszczone' ? N.wpuszczone(kto) : N.koniec[stan].tytul} opis={stan === 'wpuszczone' ? undefined : N.koniec[stan].opis} onClose={onClose}>
         <Zamknij onClose={onClose} />
       </Okno>
     );

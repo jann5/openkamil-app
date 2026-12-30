@@ -45,6 +45,8 @@ FIRMY = {
     "chatgpt": "ChatGPT (OpenAI)",
     "claude": "Claude (Anthropic)",
     "copilot": "GitHub Copilot",
+    "gemini": "Gemini (Google)",
+    "cursor": "Cursor",
     "grok": "Grok (xAI)",
 }
 # Strony, na których można z tą firmą rozmawiać: wklejona tam treść to ta sama wysyłka co przez konto.
@@ -52,6 +54,8 @@ STRONY = {
     "chatgpt": ("chatgpt.com", "chat.openai.com"),
     "claude": ("claude.ai",),
     "copilot": ("github.com/copilot",),
+    "gemini": ("gemini.google.com",),
+    "cursor": ("cursor.com",),
     "grok": ("grok.com",),
 }
 _TYTUL = {

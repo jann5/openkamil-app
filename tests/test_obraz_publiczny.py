@@ -198,7 +198,12 @@ def test_obraz_wysyla_tylko_czlowiek_po_udanej_probie():
         assert "self" + "-hosted" not in t
         assert all(re.search(r"@[0-9a-f]{40} # v", w) for w in t.splitlines() if "uses:" in w)
     assert ": write" not in proba
-    assert "ghcr" not in proba
+    # Z rejestru tylko pobiera jedno wydane już wydanie, po skrócie, żeby sprawdzić aktualizację. Nie loguje się ani nie
+    # wysyła, a jego klucz podpisu powstaje w samym przebiegu.
+    adres = re.escape("  STARY_OBRAZ: ghcr.io/jann5/openkamil-serwer@sha256:") + "[0-9a-f]{64}"
+    assert [w for w in proba.splitlines() if "ghcr" in w and not re.fullmatch(adres, w)] == []
+    assert proba.count("STARY_OBRAZ") == 2 and '"docker://$STARY_OBRAZ" oci-archive:stary.tar' in proba
+    assert proba.count("docker://") == 1 and not re.search(r"login|push\b(?!:)|--password|--creds|GH_TOKEN", proba)
     wyzwalacze = obraz[obraz.index("\non:\n") : obraz.index("\npermissions:")]
     assert re.findall(r"^  (\w+):", wyzwalacze, re.M) == ["workflow_dispatch"]
     assert re.findall(r"(\S+): write", obraz) == ["packages"]

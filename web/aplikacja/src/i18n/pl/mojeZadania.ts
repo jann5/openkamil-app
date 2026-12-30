@@ -1,7 +1,6 @@
 /** „Zapisz jako gotowe zadanie” w menu własnej wiadomości i własne zadania na ekranie głównym (app/ZapisaneZadania.tsx). */
 export const mojeZadania = {
   tytul: 'Zapisz jako gotowe zadanie',
-  opis: 'Następnym razem wystarczy jedno kliknięcie na ekranie głównym.',
   nazwa: 'Nazwa',
   tresc: 'Co Kamil ma zrobić',
   trescOpis: 'Usuń to, co było tylko na dziś, na przykład datę albo nazwisko. Dopiszesz je przy wysyłaniu.',

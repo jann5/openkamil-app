@@ -2,7 +2,6 @@ import type { Slownik } from '../pl/index.ts';
 
 export const mojeZadania: Slownik['mojeZadania'] = {
   tytul: 'Save as a ready-made task',
-  opis: 'Next time it takes one click on the home screen.',
   nazwa: 'Name',
   tresc: 'What Kamil should do',
   trescOpis: 'Remove anything that was only for today, like a date or a name. You can add it when you send the task.',

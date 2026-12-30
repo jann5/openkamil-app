@@ -17,7 +17,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from openkamil import na_pdf, obrazy, podglad_plikow, rodzaje_plikow
+from openkamil import na_pdf, nazwy_plikow, obrazy, podglad_plikow, rodzaje_plikow
 from openkamil import pliki as pl
 from openkamil.pamiec import BladPamieci
 from openkamil.zmiany_pdf import _Nakladka
@@ -594,9 +594,9 @@ def _podzial(podziel: Any, ile: int, nazwa: str) -> list[tuple[str, list[int]]]:
 
 def _wolna_nazwa(nazwa: str, zajete: set[str]) -> str:
     podstawa, n, k = pl.nazwa_pliku(nazwa, ".pdf")[:-4], pl.nazwa_pliku(nazwa, ".pdf"), 2
-    while n.casefold() in zajete:
+    while nazwy_plikow.klucz(n) in zajete:
         n, k = f"{podstawa} ({k}).pdf", k + 1
-    zajete.add(n.casefold())
+    zajete.add(nazwy_plikow.klucz(n))
     return n
 
 

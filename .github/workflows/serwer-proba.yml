@@ -1,7 +1,8 @@
 name: Własny serwer, próba
 
 # Buduje obraz Kamila na własny serwer i przechodzi całą drogę człowieka na czystym Ubuntu 24.04, na obu procesorach.
-# Tylko darmowe maszyny GitHuba, bez sekretów i bez wysyłania czegokolwiek: obraz zostaje jako plik tego przebiegu.
+# Potem na jednym z nich prawdziwy restart, w maszynie wirtualnej. Tylko darmowe maszyny GitHuba, bez sekretów i bez
+# wysyłania czegokolwiek: obraz zostaje jako plik tego przebiegu, model AI jest podstawiony, a klucz podpisu testowy.
 on:
   workflow_dispatch:
   push:
@@ -20,6 +21,8 @@ concurrency:
 
 env:
   UV_PYTHON_PREFERENCE: only-managed
+  # Wydanie 2026.12.1, które ludzie mogą już mieć. Od niego próba zaczyna aktualizację.
+  STARY_OBRAZ: ghcr.io/jann5/openkamil-serwer@sha256:1ae2bac9569b6ce4f2c4103329086c45a80350c3d1cf054ac341d78171a51a4a
 
 jobs:
   proba:
@@ -49,7 +52,8 @@ jobs:
       - name: Testy tej części
         run: |
           uv run pytest -q tests/test_obraz_publiczny.py tests/test_wlasny_serwer.py tests/test_serwer_wlasny.py \
-            tests/test_telefon_serwer.py tests/test_zdania_serwera.py
+            tests/test_telefon_serwer.py tests/test_zdania_serwera.py tests/test_proba_ubuntu.py \
+            tests/test_proba_restart.py tests/test_udawane_ai.py
           node --test deploy/wlasny/*.test.mjs deploy/przekaznik/*.test.mjs
 
       - name: Miejsce na dysku
@@ -73,6 +77,15 @@ jobs:
       - name: Co jest w obrazie
         run: .venv/bin/python deploy/wlasny/proba/zawartosc.py "obraz-${{ matrix.procesor }}.tar"
 
+      - name: Poprzednie wydanie
+        env:
+          PROCESOR: ${{ matrix.procesor }}
+        run: |
+          command -v skopeo || { sudo apt-get update -qq; sudo apt-get install -y -qq skopeo; }
+          skopeo copy --quiet --preserve-digests --override-os linux --override-arch "$PROCESOR" \
+            "docker://$STARY_OBRAZ" oci-archive:stary.tar
+          [[ "$(skopeo inspect --config oci-archive:stary.tar | jq -r .architecture)" == "$PROCESOR" ]]
+
       - name: Czyste Ubuntu, bez Dockera
         run: |
           docker buildx rm proba
@@ -85,7 +98,7 @@ jobs:
       - name: Droga człowieka
         run: |
           sudo env PATH="$PATH" PYTHONUNBUFFERED=1 MASZYNA_NA_PROBE=1 \
-            .venv/bin/python deploy/wlasny/proba/proba_ubuntu.py "obraz-${{ matrix.procesor }}.tar"
+            .venv/bin/python deploy/wlasny/proba/proba_ubuntu.py "obraz-${{ matrix.procesor }}.tar" stary.tar
 
       # Dopiero po udanej próbie: publikacja (serwer-obraz.yml) bierze dokładnie ten plik.
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -96,3 +109,59 @@ jobs:
           retention-days: 14
           if-no-files-found: error
           overwrite: true
+
+  restart:
+    name: Restart całej maszyny (amd64)
+    needs: proba
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      # Bez wirtualizacji nie ma czego restartować. Mówimy to wprost i nie udajemy, że sprawdzone.
+      - name: Czy jest wirtualizacja
+        id: kvm
+        run: |
+          if [[ -c /dev/kvm ]]; then
+            echo jest=tak >> "$GITHUB_OUTPUT"
+          else
+            echo "::warning::NIESPRAWDZONE: restart całej maszyny, tu nie ma /dev/kvm"
+            echo "**NIESPRAWDZONE:** restart całej maszyny, tu nie ma \`/dev/kvm\`." >> "$GITHUB_STEP_SUMMARY"
+          fi
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: steps.kvm.outputs.jest
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        if: steps.kvm.outputs.jest
+        with:
+          enable-cache: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        if: steps.kvm.outputs.jest
+        with:
+          node-version: 24
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        if: steps.kvm.outputs.jest
+        with:
+          name: obraz-amd64
+
+      - name: Maszyna wirtualna i Ubuntu z podpisem Ubuntu
+        if: steps.kvm.outputs.jest
+        run: |
+          sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends qemu-system-x86 qemu-utils cloud-image-utils \
+            ubuntu-cloudimage-keyring gpgv
+          mkdir ubuntu && cd ubuntu
+          for p in SHA256SUMS SHA256SUMS.gpg ubuntu-24.04-server-cloudimg-amd64.img; do
+            curl -fsSL --retry 3 -O "https://cloud-images.ubuntu.com/releases/noble/release/$p"
+          done
+          gpgv --keyring /usr/share/keyrings/ubuntu-cloudimage-keyring.gpg SHA256SUMS.gpg SHA256SUMS
+          grep ' \*ubuntu-24.04-server-cloudimg-amd64.img$' SHA256SUMS | sha256sum --check --strict
+          df -h /
+
+      - name: Instalacja, praca, restart i dalsza praca
+        if: steps.kvm.outputs.jest
+        run: |
+          uv sync --locked
+          sudo env PATH="$PATH" PYTHONUNBUFFERED=1 MASZYNA_NA_PROBE=1 \
+            .venv/bin/python deploy/wlasny/proba/proba_restart.py obraz-amd64.tar \
+            ubuntu/ubuntu-24.04-server-cloudimg-amd64.img

@@ -43,6 +43,7 @@ from openkamil.config import ustawienia
 from openkamil.db import sesja
 from openkamil.db.modele import Encja, Fakt, FaktEncja, ImportCennika, Powiazanie, Procedura, WpisProfilu
 from openkamil.ludzki_tekst import ludzki, z_powrotem
+from openkamil.nazwy_plikow import klucz as klucz_nazwy
 from openkamil.pamiec import AKTUALNY, WLASCICIEL, BladPamieci, Gdzie
 from openkamil.zdania_serwera import tu
 
@@ -230,10 +231,10 @@ def _daty(fakty: Iterable[Fakt], *inne: datetime | None) -> dict:
 def _unikalna(sciezka: str, zajete: set[str]) -> str:
     p = PurePosixPath(sciezka)
     kandydat, n = sciezka, 2
-    while kandydat.casefold() in zajete:
+    while klucz_nazwy(kandydat) in zajete:
         kandydat = str(p.with_name(f"{p.stem} ({n}){p.suffix}"))
         n += 1
-    zajete.add(kandydat.casefold())
+    zajete.add(klucz_nazwy(kandydat))
     return kandydat
 
 
@@ -973,13 +974,14 @@ def odswiez_kopie(gs: list[Gdzie] | None = None, *, wymus: bool = False) -> bool
             return False
         pliki = {s: t.encode("utf-8") for s, t in eksport(gs or wlasciciel()).items()}
         st = _stan()
+        # Najpierw stare nazwy, potem nowe: „ACME.md” po zmianie na „Acme.md” to na dysku Maca i Windowsa ten sam plik.
+        for s in st.get("pliki", {}):
+            if s not in pliki and (folder / s).is_file():
+                (folder / s).unlink()  # tylko pliki, które zapisał Kamil (np. zapomniany klient)
         for s, dane in pliki.items():
             p = folder / s
             if not p.is_file() or p.read_bytes() != dane:
                 _zapisz_atomowo(p, dane)
-        for s in st.get("pliki", {}):
-            if s not in pliki and (folder / s).is_file():
-                (folder / s).unlink()  # tylko pliki, które zapisał Kamil (np. zapomniany klient)
         obce = {}
         for p in folder.rglob("*.md"):
             s = _sciezka_ok(p.relative_to(folder).as_posix())

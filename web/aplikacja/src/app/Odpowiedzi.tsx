@@ -14,7 +14,7 @@ const O = T.odpowiedzi;
 const klucz = (k: KontoAi | WyborPracy) => k.dostawca + '/' + k.konto;
 const konto = (k: KontoAi): WyborPracy => ({ dostawca: k.dostawca, konto: k.konto, model: null, wysilek: null });
 
-const FIRMY: Record<string, string> = { 'ai:chatgpt': 'ChatGPT', 'ai:claude': 'Claude', 'ai:copilot': 'GitHub Copilot', 'ai:grok': 'Grok' };
+const FIRMY: Record<string, string> = { 'ai:chatgpt': 'ChatGPT', 'ai:claude': 'Claude', 'ai:copilot': 'GitHub Copilot', 'ai:gemini': 'Gemini', 'ai:cursor': 'Cursor', 'ai:grok': 'Grok' };
 
 /** Zapisane „Tak, zawsze” dla drugiego dostawcy AI (src/openkamil/zgoda_dostawcy.py). Cofnięcie działa od razu. */
 function ZgodyNaDrugaFirme() {
@@ -113,7 +113,7 @@ export function Odpowiedzi({ id }: { id: KomId }) {
   const model = modele?.find(m => m.slug === w?.model);
   const poziomy = model?.wysilki ?? [];
   const limity = [
-    { id: 'pytaj', nazwa: O.zapytaj, opis: O.zapytajOpis },
+    { id: 'pytaj', nazwa: O.zapytaj },
     { id: 'stop', nazwa: O.zatrzymaj, opis: O.zatrzymajOpis },
     ...(inne.length ? [{ id: 'zapasowe', nazwa: O.zapasowe }] : []),
   ];

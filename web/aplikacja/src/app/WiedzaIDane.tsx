@@ -140,7 +140,7 @@ function Obsidian({ toast }: Props) {
 
   const folder = stan?.folder ?? null;
   return (
-    <UstGrupa tytul="Obsidian" opis={t.obsidian.opis}>
+    <UstGrupa tytul="Obsidian">
       {blad_ && !stan && <BladWczytania blad={blad_} onPonow={odswiez} />}
       {blad_ && stan && (
         <p role="alert" className="kw-blad">
@@ -284,7 +284,7 @@ function Uslugi({ toast }: Props) {
   };
 
   return (
-    <UstGrupa tytul={t.uslugi.tytul} opis={t.uslugi.opis}>
+    <UstGrupa tytul={t.uslugi.tytul}>
       {blad_ && !lista && <BladWczytania blad={blad_} onPonow={odswiez} />}
       {blad_ && lista && (
         <p role="alert" className="kw-blad">
@@ -392,20 +392,6 @@ function Bazy({ toast }: Props) {
 
   return (
     <div className="kw">
-      <div className="kw-jak">
-        <p>
-          <b>{t.bazy.jakCzyta}</b>
-          {t.bazy.jakCzytaOpis}
-        </p>
-        <p>
-          <b>{t.bazy.zmiany}</b>
-          {t.bazy.zmianyOpis}
-        </p>
-        <p>
-          <b>{t.bazy.haslo}</b>
-          {t.bazy.hasloOpis}
-        </p>
-      </div>
       {bladListy && (
         <p role="alert" className="kw-blad">
           {bladListy}
@@ -694,7 +680,7 @@ function FormularzBazy({ stara, onKoniec }: { stara?: BazaDanych; onKoniec: (zap
       </div>
 
       <div className="ks-rows">
-        <UstWiersz nazwa={tf.tylkoOdczyt} opis={tf.tylkoOdczytOpis}>
+        <UstWiersz nazwa={tf.tylkoOdczyt}>
           <Przelacznik etykieta={tf.tylkoOdczyt} wl={p.tylko_odczyt} onZmien={(v) => ustaw({ tylko_odczyt: v, ...(v ? { usuwanie_tabel: false } : {}) })} />
         </UstWiersz>
         <UstWiersz nazwa={t.widziZespol} opis={tf.zespolOpis}>

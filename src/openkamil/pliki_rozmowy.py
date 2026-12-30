@@ -23,6 +23,8 @@ from dataclasses import dataclass, field, replace
 from datetime import datetime
 from pathlib import Path
 
+from openkamil import nazwy_plikow
+
 NA_LISCIE = 30
 KAMIL = "Kamil"  # autor plików, które zrobił on sam
 _NUMER = re.compile(r" \(\d+\)$")
@@ -129,8 +131,8 @@ def od_zlecajacego(plik: Path) -> bool:
 
 
 def zajete(katalog: Path) -> set[str]:
-    """Nazwy, których nowy plik nie może dostać (małymi literami)."""
-    return {p.name.lower() for p in Path(katalog).iterdir()} if Path(katalog).is_dir() else set()
+    """Nazwy, których nowy plik nie może dostać (`nazwy_plikow.klucz`)."""
+    return {nazwy_plikow.klucz(p.name) for p in Path(katalog).iterdir()} if Path(katalog).is_dir() else set()
 
 
 def dopisz(plik: Path, skad: Pochodzenie) -> None:

@@ -161,7 +161,7 @@ Konta = Callable[[], list[dict]]
 Modele = Callable[[str, str | None], list[dict]]  # (dostawca, konto) -> katalog modeli konta
 
 _WZORY_WYBORU = {
-    "dostawca": re.compile(r"^(claude|chatgpt|gemini|lokalny|copilot|grok)$"),
+    "dostawca": re.compile(r"^(claude|chatgpt|gemini|lokalny|copilot|cursor|grok)$"),
     "konto": re.compile(r"^[a-z0-9_-]{1,40}$"),
     "model": re.compile(r"^[A-Za-z0-9._:/@-]{1,120}$"),
     "wysilek": re.compile(r"^[a-z]{1,20}$"),

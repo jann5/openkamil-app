@@ -14,9 +14,8 @@ export const umiejetnosci = {
   /** Trafia do pola wpisu; człowiek dopisuje resztę i wysyła. */
   pokazTekst: 'Naucz się nowej umiejętności i zapisz ją. Zadanie: ',
   puste: 'Nie masz jeszcze własnych umiejętności.',
-  pusteOpis: 'Opisz Kamilowi, jak robicie powtarzalną rzecz, na przykład raport albo ofertę. Zapisze kroki i następnym razem zrobi to tak samo.',
+  pusteOpis: 'Opisz Kamilowi, jak robicie powtarzalną rzecz, na przykład raport albo ofertę.',
   gotowe: 'Gotowe dla biura',
-  gotoweOpis: 'Kamil zna je od razu. Wyłącz te, których nie chcesz, albo zmień po swojemu.',
   wlasnaWersja: 'Używasz własnej wersji. Znajdziesz ją wyżej.',
   wlacz: (nazwa: string) => `Kamil używa: ${nazwa}`,
   uzyj: 'Użyj',
@@ -44,7 +43,7 @@ export const umiejetnosci = {
   usunieta: 'Umiejętność usunięta.',
   specjalisci: {
     tytul: 'Specjaliści',
-    opis: 'Każdy zna jedną dziedzinę. Włączony pracuje dla całego zespołu, tutaj oraz w Slacku i Teams.',
+    opis: 'Włączony pracuje dla całego zespołu, tutaj oraz w Slacku i Teams.',
     wlacz: 'Włącz',
     wlaczCo: (nazwa: string) => `Włącz specjalistę ${nazwa}`,
     wlaczony: (nazwa: string) => `${nazwa} już działa.`,
@@ -76,7 +75,6 @@ export const umiejetnosci = {
     tylkoJa: 'Tylko ja',
     zespol: 'Zespół',
     dodajPliki: 'Dodaj pliki',
-    plikiOpis: 'Wzór dokumentu, arkusz albo skrypt, z którego Kamil ma korzystać.',
     usunPlik: (nazwa: string) => `Usuń plik ${nazwa}`,
     zaDuze: 'Pliki mają razem ponad 10 MB. Zostaw tylko te potrzebne.',
     zapisana: 'Umiejętność zapisana.',

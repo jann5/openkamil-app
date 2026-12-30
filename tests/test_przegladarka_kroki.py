@@ -2,6 +2,7 @@
 
 Prawdziwe strony lokalne w Chrome, w oknie aplikacji i w Chromium na serwerze."""
 
+import re
 import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -217,7 +218,8 @@ def test_blad_na_ostatnim_kroku_i_po_okienku(formularz):
     assert "błędem 500" in tekst and "Zrobione wszystkie" not in tekst, tekst
     # Późniejsze wpisywanie nie ciągnie za sobą dawnego błędu.
     tekst = rob(p, {"nazwa": "Uwagi", "wpisz": "a"}, {"nazwa": "Kawa na miejscu", "zaznacz": True})
-    assert "Zrobione wszystkie" in tekst and "500" not in tekst, tekst
+    bez_adresu = re.sub(r"\S*127\.0\.0\.1\S*", "", tekst)  # numer portu bywa z „500” w środku
+    assert "Zrobione wszystkie" in tekst and "500" not in bez_adresu, tekst
     tekst = rob(p, {"nazwa": "Odśwież cennik", "kliknij": True})
     assert "Strona pyta w okienku" in tekst, tekst
     tekst, blad = wywolaj(p, "przegladarka_kliknij", nr=1)

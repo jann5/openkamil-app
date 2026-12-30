@@ -193,9 +193,8 @@ class Wynik:
 
 
 # Programy dostawców, których wbudowanych narzędzi (powłoka, zapis plików) nie umiemy wyłączyć: bez narzędzi
-# zapisujących Kamila, dopóki sprawdzenie przed E1 tego nie potwierdzi (PELNA_PRACA_PLAN.md).
-# gemini (agy): ma wbudowaną przeglądarkę i sterowanie pulpitem, a wyłączenia nie sprawdziliśmy na żywo.
-BEZ_ZAPISU: frozenset[str] = frozenset({"gemini"})
+# zapisujących Kamila. Dziś nie ma takiego: Gemini dostaje własnego agenta bez wbudowanych narzędzi (gemini_agy.py).
+BEZ_ZAPISU: frozenset[str] = frozenset()
 
 # Dopiski do wiadomości, gdy Kamil ma mniej narzędzi niż zwykle: mówią, czego brakuje i jak to odblokować,
 # żeby odpowiedź nie kończyła się na „nie mogę”. Nie zastępują narzędzi, tylko dają drogę dalej.
@@ -399,6 +398,8 @@ def _przebieg(
     teksty: list[str] = []
     przed: list[list[str]] = []  # teksty sprzed kolejnych narzędzi, dopisków i komunikatów
     zgloszona: str | None = None
+    token = getattr(req, "mcp_token", None) if getattr(req, "mcp_url", None) else None
+    slad, ma_narzedzia = narzedzia.slad_programu(token), False
     for ev in ad.run(acct, req):
         sesja = ev.session_id or (ev.data.get("session_id") if ev.kind == "session" else None) or sesja
         if sesja and sesja != zgloszona and (przy := getattr(req, "przy_sesji", None)) is not None:
@@ -406,6 +407,7 @@ def _przebieg(
             przy(sesja)  # od razu, nie po przebiegu: po zamknięciu aplikacji zlecenie wraca do tej samej sesji
         if ev.kind == "session":
             model = ev.data.get("model") or model
+            ma_narzedzia = ma_narzedzia or bool(ev.data.get("narzedzia_kamila"))
         if ev.kind == "text" and ev.text:
             if getattr(ad, "cale_wiadomosci", False) and teksty:
                 # Program (np. codex) przysyła każdą wiadomość w całości, a ostatnia jest odpowiedzią. Wcześniejsze to
@@ -454,6 +456,11 @@ def _przebieg(
         return Przebieg(
             [], blad, uzyl, sesja, po_czasie, ostatni, szczegol, krok, model=model, ustapil=ustapil and po_czasie
         )
+    if not ma_narzedzia and not narzedzia.wczytane(token, slad):
+        # Model pracował bez narzędzi Kamila, więc nic nie zrobił, choć mógł napisać „zrobione”. Jego słowa nie idą
+        # dalej, także jako etap: człowiek czyta, że narzędzia się nie wczytały i co kliknąć (przerwanie.NARZEDZIA).
+        log.warning("zlecenie na %s: program nie wczytał narzędzi Kamila, odpowiedź odrzucona", dostawca)
+        return Przebieg([], "narzedzia", sesja=sesja, model=model)
     return Przebieg(teksty or _bez_koncowego_tekstu(przed, dostawca), blad, uzyl, sesja, model=model)
 
 
@@ -480,7 +487,17 @@ def po_polsku(tekst: str) -> str:
 
 
 # Przebieg stanął przez konto albo treść: nowa sesja na tym samym koncie skończyłaby się tak samo.
-_OD_NOWA_NIE_POMOZE = ("auth", "rate_limit", "billing", "overloaded", "model", "policy", "content", "lokalny")
+_OD_NOWA_NIE_POMOZE = (
+    "auth",
+    "rate_limit",
+    "billing",
+    "overloaded",
+    "model",
+    "policy",
+    "content",
+    "lokalny",
+    "narzedzia",
+)
 
 
 def _polacz(teksty: list[str], dostawca: str) -> str:

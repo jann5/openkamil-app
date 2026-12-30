@@ -1,0 +1,114 @@
+/* Kafelki wyboru AI: 2 i 4 pozycje po dwie w rzędzie, 3, 5 i 6 po trzy. Na telefonie zawsze po dwie. */
+.ok-ai-kafle {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+  margin-top: 8px;
+  text-align: center;
+}
+
+.ok-ai-kafle:has(> .ok-ai-kafel:nth-of-type(2):nth-last-of-type(1)),
+.ok-ai-kafle:has(> .ok-ai-kafel:nth-of-type(4):nth-last-of-type(1)) {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.ok-ai-kafle > [role='alert'] {
+  grid-column: 1 / -1;
+}
+
+.ok-ai-kafel {
+  min-height: 112px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  box-sizing: border-box;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  padding: 14px 10px;
+  background: #fff;
+  color: var(--ink);
+  font: inherit;
+  cursor: pointer;
+  transition: border-color 160ms ease;
+}
+
+.ok-ai-kafel b {
+  font-size: var(--text-md);
+  font-weight: 600;
+  line-height: 20px;
+}
+
+.ok-ai-kafel .ok-row-id {
+  flex: none;
+}
+
+.ok-ai-kafel small {
+  color: var(--ink-3);
+  font-size: var(--text-sm);
+  line-height: 18px;
+}
+
+.ok-ai-kafel:hover:not(:disabled) {
+  border-color: var(--ink-3);
+}
+
+.ok-ai-kafel[aria-pressed='true'] {
+  border-color: var(--ink);
+  box-shadow: inset 0 0 0 1px var(--ink);
+}
+
+.ok-ai-kafel:disabled {
+  cursor: default;
+}
+
+.ok-ai-kafel:disabled:not([aria-pressed='true']) {
+  opacity: 0.6;
+}
+
+.ok-ai-panel {
+  display: grid;
+  justify-items: start;
+  gap: 12px;
+  margin-top: 16px;
+  text-align: left;
+}
+
+.ok-ai-panel > * {
+  margin: 0;
+  max-width: 100%;
+}
+
+.ok-ai-panel > .ok-more,
+.ok-ai-panel > .ok-kroki {
+  width: 100%;
+}
+
+.ok-ai-panel > .ok-more {
+  padding: 0;
+}
+
+@media (max-width: 560px) {
+  .ok-ai-kafle {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .ok-ai-kafel {
+    min-height: 96px;
+  }
+}
+
+/* Ciemny motyw aplikacji. Podkład znaku zostaje biały, bo znak ChatGPT jest rysowany kolorem tekstu. */
+.ka[data-motyw='ciemny'] .ok-ai-kafel {
+  border-color: var(--border-strong);
+  background: var(--surface);
+}
+
+.ka[data-motyw='ciemny'] .ok-ai-kafel[aria-pressed='true'] {
+  border-color: var(--ink);
+}
+
+.ka[data-motyw='ciemny'] .ok-ai-kafel .ok-tile {
+  color: #0c1030;
+}

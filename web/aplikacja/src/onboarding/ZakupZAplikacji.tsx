@@ -112,7 +112,7 @@ export default function ZakupZAplikacji({ onPlan, onWroc }: { onPlan: () => void
     );
   }
   return (
-    <Rama ekran="serwer/przegladarka" tytul={W.czekam.tytul} intro={W.czekam.intro} wstecz={onWroc} auto>
+    <Rama ekran="serwer/przegladarka" tytul={W.czekam.tytul} wstecz={onWroc} auto>
       <p role="status" className="ok-sr-czekam">
         <Spinner /> {W.czekam.stan}
       </p>
