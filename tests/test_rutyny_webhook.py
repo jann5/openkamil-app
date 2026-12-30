@@ -13,6 +13,7 @@ import pytest
 
 from openkamil import rutyny
 from openkamil.rutyny import harmonogram, warunki, zaczep
+from tests.system import tylko_wlasciciel
 from tests.test_rutyny import swiat  # noqa: F401
 from tests.test_rutyny_slowami import praca, wywolaj, zegar  # noqa: F401
 
@@ -158,7 +159,7 @@ def test_sygnal_z_przekaznika_trafia_do_zadania(zegar, tmp_path, monkeypatch):
     while z._watek is not None and time.monotonic() < koniec:
         time.sleep(0.01)
     assert z._watek is None and "rola=komputer&token=" in adresy[0]
-    assert (tmp_path / "zaczep.json").stat().st_mode & 0o777 == 0o600
+    tylko_wlasciciel(tmp_path / "zaczep.json")
     assert [f.read_text() for f in warunki._sygnaly({"klucz": klucz}).glob("*.txt")] == ["hej"]
 
 

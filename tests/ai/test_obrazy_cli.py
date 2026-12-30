@@ -4,6 +4,7 @@
 import base64
 import io
 import json
+from pathlib import Path
 
 from helpers import fake_adapter, new_store
 from PIL import Image
@@ -61,6 +62,6 @@ def test_wykonawca_daje_obraz_claude_i_codex(srodowisko):  # noqa: F811
     stan = u.store.account("codex", "lokalny", "lokalny").state_dir
     a = json.loads((stan / "ostatnie_argumenty.json").read_text())
     obraz = [x for x in a if x.startswith("--image=")]
-    assert len(obraz) == 1 and obraz[0].endswith("/obrazy/IMG_1.jpg")
+    assert len(obraz) == 1 and Path(obraz[0]).parts[-2:] == ("obrazy", "IMG_1.jpg")
     assert a[-2:] == [obraz[0], "-"]
     assert "widzisz je: IMG_1.webp" in (stan / "ostatnie_wejscie.txt").read_text("utf-8")

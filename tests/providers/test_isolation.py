@@ -3,7 +3,6 @@
 import json
 import os
 import re
-import stat
 import subprocess
 import sys
 import tempfile
@@ -15,6 +14,7 @@ from pathlib import Path
 from helpers import PROVIDERS_SRC, fake_adapter, new_store
 
 from openkamil.providers import AccountError, Busy, PolicyError, RunRequest
+from tests.system import tylko_wlasciciel
 
 SECRETS = {
     "ANTHROPIC_API_KEY": "sk-ant-TAJNE",
@@ -133,7 +133,7 @@ class Accounts(unittest.TestCase):
         store = new_store()
         a = store.account("claude", "ania", owner="U_ANIA")
         for d in (a.root, a.home, a.state_dir, store.base):
-            self.assertEqual(stat.S_IMODE(d.stat().st_mode), 0o700)
+            tylko_wlasciciel(d)
         for bad in ("../x", "a/b", "", "A", ".hidden", "x" * 80, "ania; rm -rf /"):
             with self.assertRaises(AccountError, msg=bad):
                 store.account("claude", bad, owner="U_ANIA")

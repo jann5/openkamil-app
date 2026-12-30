@@ -3,7 +3,6 @@ wątkach, karty zgody z przyciskami, „Popraw” w okienku, pliki w obie strony
 atrapie Discorda; nic nie idzie do internetu."""
 
 import json
-import os
 import threading
 import time
 
@@ -21,6 +20,7 @@ from openkamil.kanaly.discord_format import na_discorda
 from openkamil.pamiec import WLASCICIEL, BladPamieci, Gdzie, NieWiadomo
 from openkamil.rozmowa import Miejsce, Odpowiedz, Zlecenie
 from openkamil.rozmowa.postep import Stan, Widok
+from tests.system import tylko_wlasciciel
 
 from .atrapa_discorda import (
     ANIA,
@@ -129,7 +129,7 @@ def test_token_zaszyfrowany_i_plik_tylko_dla_wlasciciela(dc):
     p = config.ustawienia().katalog_danych / "discord.json"
     surowe = p.read_text(encoding="utf-8")
     assert TOKEN not in surowe and TOKEN.split(".")[2] not in surowe
-    assert oct(os.stat(p).st_mode & 0o777) == "0o600"
+    tylko_wlasciciel(p)
     s = dc.m.stan()
     assert s["polaczony"] and s["bot"] == "kamil_test" and s["wlasciciel"] == "Janek"
     assert s["link_dodania"].startswith(f"https://discord.com/oauth2/authorize?client_id={BOT['id']}&scope=bot")

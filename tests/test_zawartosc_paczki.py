@@ -48,7 +48,7 @@ def test_skrypt_w_folderze_danych_to_plik_a_nie_modul(tmp_path):
     spis = paczka.spis(kod)
     assert spis["pliki"] == ["wzory/raport/OPIS.md", "wzory/raport/licz.py"]
     assert {"colorsys", "os.path", "wave"} <= set(spis["moduly"])
-    assert "winpty" not in spis["moduly"]
+    assert ("winpty" in spis["moduly"]) == (sys.platform == "win32")
 
 
 def test_biblioteka_spoza_zaleznosci_zatrzymuje_budowanie(tmp_path):

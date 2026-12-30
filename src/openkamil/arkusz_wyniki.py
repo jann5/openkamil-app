@@ -1513,8 +1513,8 @@ def _przelicz(plik: Path, od_nowa: bool = False) -> str:
         return ""
     if duzy or formul > MAX_FORMUL:
         return (
-            f"{plik.name}: plik jest za duży, żeby dopisać do niego wyniki formuł. W podglądzie (Mac, Slack, telefon) "
-            "sumy mogą pokazać 0. Najważniejsze sumy zapisz w programie jako gotowe liczby."
+            f"{plik.name}: plik jest za duży, żeby dopisać do niego wyniki formuł. W podglądzie "
+            "(na komputerze, w Slacku, na telefonie) sumy mogą pokazać 0. Najważniejsze sumy zapisz w programie jako gotowe liczby."
         )
     makra = plik.suffix.lower() == ".xlsm"
     wb = load_workbook(plik, keep_vba=makra)
@@ -1552,7 +1552,8 @@ def _przelicz(plik: Path, od_nowa: bool = False) -> str:
     if bez_wyniku or nie_zdazylismy:
         ktore = _wypisz(bez_wyniku) if bez_wyniku else f"{nie_zdazylismy} formuł (plik liczy się za długo)"
         uwagi.append(
-            f"Excel policzy je po otwarciu, ale w podglądzie (Mac, Slack, telefon) będzie tam pusto albo 0: {ktore}. "
+            "Excel policzy je po otwarciu, ale w podglądzie (na komputerze, w Slacku, na telefonie) "
+            f"będzie tam pusto albo 0: {ktore}. "
             "Policz te wartości w programie i zapisz je jako liczby albo użyj prostszej formuły."
         )
     if od_nowa and licz.z_pliku:

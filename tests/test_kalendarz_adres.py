@@ -18,6 +18,7 @@ from openkamil.pamiec import WLASCICIEL, BladPamieci, Gdzie
 from openkamil.przegladarka import narzedzia_przegladarki as np
 from openkamil.przegladarka import strona, wybor
 from openkamil.rutyny import przed_spotkaniem
+from tests.system import tylko_wlasciciel
 from tests.test_serwer_poczta import SZEF, api, serwer  # noqa: F401
 
 PL = ZoneInfo("Europe/Warsaw")
@@ -185,7 +186,8 @@ def test_adres_zaszyfrowany_i_nigdzie_nie_wraca(siec, api, caplog):
     assert api.post("/ai/kalendarz", json={"adres": ADRES}).json() == r.json()  # drugi raz to ten sam
     assert api.get("/ai/kalendarz").json()["kalendarze"] == [r.json()]
     p = config.ustawienia().katalog_danych / kalendarz_adres.PLIK
-    assert p.name in klucz_serwera.PLIKI and p.stat().st_mode & 0o77 == 0
+    assert p.name in klucz_serwera.PLIKI
+    tylko_wlasciciel(p)
     assert TAJNE.encode() not in p.read_bytes() and b"szef" not in p.read_bytes()
     t, blad = wywolaj(zlecenie(), "kalendarz")
     assert not blad and "Demo oferta" in t and TAJNE not in t
@@ -337,7 +339,8 @@ def test_wolna_pora_liczy_w_strefie_osoby(siec, monkeypatch):
     monkeypatch.setenv("TZ", "UTC")
     import time
 
-    time.tzset()
+    ustaw_zegar = getattr(time, "tzset", lambda: None)  # Windows go nie ma: tam liczy się samo TZ
+    ustaw_zegar()
     try:
         dzien = (datetime.now(PL) + timedelta(days=3)).date()
         g = lambda h: datetime(dzien.year, dzien.month, dzien.day, h)  # noqa: E731, DTZ001
@@ -360,7 +363,7 @@ def test_wolna_pora_liczy_w_strefie_osoby(siec, monkeypatch):
         assert "13:00–14:00" in t and "11:00–" not in t
     finally:
         monkeypatch.undo()
-        time.tzset()
+        ustaw_zegar()
 
 
 def test_zadanie_przed_spotkaniem_patrzy_w_kalendarz_tej_osoby(siec):

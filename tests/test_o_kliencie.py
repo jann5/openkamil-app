@@ -6,7 +6,7 @@ from datetime import UTC, datetime
 
 import pytest
 
-from openkamil import config, narzedzia, o_kliencie, pamiec, pamiec_encje, rozmowy_aplikacji, zgody
+from openkamil import config, dysk_windows, narzedzia, o_kliencie, pamiec, pamiec_encje, rozmowy_aplikacji, zgody
 from openkamil.__main__ import migruj
 from openkamil.kanaly import slack_wpis, teams_historia
 from openkamil.pamiec import WLASCICIEL, Gdzie
@@ -298,3 +298,13 @@ def test_po_czym_poznaje_klienta():
     assert [o_kliencie.bez_formy(x) for x in ("Kłos S.A.", "Kłos sp.j.", "Kłos GmbH", "Lisa")] == ["Kłos"] * 3 + [
         "Lisa"
     ]
+
+
+def test_dysk_nie_wchodzi_przez_zlacze(firma, tmp_path, monkeypatch):
+    """Złącze (junction) w Windowsie prowadzi poza udostępniony folder, a nie jest dowiązaniem symbolicznym."""
+    poza = tmp_path / "Firma" / NAZWA / "zlacze"
+    poza.mkdir()
+    (poza / "cennik_TAJNE_zlacze.pdf").write_text("x")
+    monkeypatch.setattr(dysk_windows, "dowiazanie", lambda p: p.name == "zlacze")
+    t = pytaj(praca())
+    assert "umowa_TAJNE_dysk.pdf" in t and "TAJNE_zlacze" not in t, t

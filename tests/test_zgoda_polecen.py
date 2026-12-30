@@ -11,6 +11,7 @@ from openkamil.decyzje import PYTAJ
 from openkamil.ekran import narzedzia_ekranu as ne
 from openkamil.pamiec import Gdzie
 from openkamil.rozmowa.model import Miejsce
+from tests.system import POLECENIE
 
 OSOBA = "slack:T1:U_WL"
 GDZIE = Gdzie(pamiec.WLASCICIEL, "slack:T1")
@@ -38,7 +39,8 @@ def poszlo(monkeypatch):
     lista: list[str] = []
     dawne = {}
     for nazwa in decyzje.NARZEDZIA_POLECEN:
-        n = narzedzia._po_nazwie(nazwa)
+        if (n := narzedzia._po_nazwie(nazwa)) is None:
+            continue  # polecenie drugiego systemu
         dawne[nazwa] = (n, n.wykonaj)
         object.__setattr__(n, "wykonaj", lambda _p, _a, nazwa=nazwa: lista.append(nazwa) or "Gotowe.")
     yield lista
@@ -56,7 +58,7 @@ def zrob(p, nazwa, **a) -> str:
     n = narzedzia._po_nazwie(nazwa, p=p)
     pola = {"kod_uruchom": {"kod": "print(1)"}, "powloka_uruchom": {"polecenie": "ls"}}
     pola = {**pola, "powloka_napisz": {"id": "a1", "tekst": "ls"}}.get(nazwa, {})
-    if nazwa == "mac_polecenie":
+    if nazwa == POLECENIE:
         pola = {"polecenie": "ls ~/Documents", "co": "sprawdzę, jakie masz faktury"}
     return narzedzia._uruchom(p, n, {**pola, **a})
 
@@ -77,17 +79,19 @@ def popros(zdanie: str) -> str:
 
 @pytest.mark.parametrize("nazwa", sorted(decyzje.NARZEDZIA_POLECEN))
 def test_bez_prosby_zadne_polecenie_nie_ma_karty(poszlo, nazwa):
+    if narzedzia._po_nazwie(nazwa) is None:
+        pytest.skip("polecenie drugiego systemu")
     p = praca("Policz wydatki z marca")
     zrob(p, nazwa)
     assert poszlo == [nazwa] and not p.szkice
 
 
 @pytest.mark.parametrize("zdanie", ZDANIA)
-def test_na_macu_kazde_polecenie_ma_karte_takze_sam_odczyt(poszlo, zdanie):
+def test_na_komputerze_kazde_polecenie_ma_karte_takze_sam_odczyt(poszlo, zdanie):
     popros(zdanie)
     for watek in ("1.1", "2.1"):
         p = praca("Policz wydatki z marca", watek=watek)
-        zrob(p, "mac_polecenie")
+        zrob(p, POLECENIE)
         assert len(p.szkice) == 1 and not poszlo
 
 
@@ -134,11 +138,12 @@ def test_przycisk_na_karcie_konczy_prosbe(poszlo):
     sz = szkice.szkic(p.szkice[-1])
     koniec = next(k for k, _ in sz.wybory if k == "koniec_prosby")
     szkice.zatwierdz(sz.id, OSOBA, wroc=False, wybor=koniec)
-    for nazwa in sorted(decyzje.NARZEDZIA_POLECEN):
+    tutaj = sorted(n for n in decyzje.NARZEDZIA_POLECEN if narzedzia._po_nazwie(n))
+    for nazwa in tutaj:
         p = praca("Zrób to samo", watek="3.3")
         zrob(p, nazwa)
         assert not p.szkice
-    assert len(poszlo) == len(decyzje.NARZEDZIA_POLECEN)
+    assert len(poszlo) == len(tutaj)
 
 
 @pytest.mark.parametrize("zdanie", ["Już nie musisz pytać o polecenia", "Stop asking me about commands, ever"])
@@ -150,7 +155,7 @@ def test_osoba_cofa_prosbe_slowami(poszlo, zdanie):
     wynik, blad = narzedzia.wywolaj(p, "zgoda_zapisz", {"decyzje": [x]})
     assert not blad, wynik
     p = praca("Policz wydatki", watek="4.4")
-    zrob(p, "mac_polecenie")
+    zrob(p, POLECENIE)
     zrob(p, "kod_uruchom")
     assert not p.szkice and len(poszlo) == 2
 

@@ -1,6 +1,7 @@
 """Kodowanie CSV: nowy plik zawsze w UTF-8 ze znacznikiem, plik człowieka zostaje w swoim (kodowanie_csv.py)."""
 
 import json
+import os
 
 import pytest
 
@@ -8,6 +9,7 @@ from openkamil import config, dysk, kodowanie_csv, komputer, narzedzia, szkice
 from openkamil.__main__ import migruj
 from openkamil.pamiec import Gdzie
 from openkamil.rozmowa.model import Miejsce
+from tests.system import NA_WINDOWS
 
 mac = pytest.mark.skipif(not komputer.dostepny(), reason="na tym komputerze nie ma piaskownicy")
 BOM = b"\xef\xbb\xbf"
@@ -34,7 +36,8 @@ def test_zmienia_sie_samo_kodowanie(tmp_path):
     p = _plik(tmp_path, "nowy.csv", tekst.encode())
     p.chmod(0o640)
     assert kodowanie_csv.ujednolic(p)
-    assert p.read_bytes() == BOM + tekst.encode() and p.stat().st_mode & 0o777 == 0o640
+    assert p.read_bytes() == BOM + tekst.encode()
+    assert NA_WINDOWS or p.stat().st_mode & 0o777 == 0o640  # Windows nie ma takich praw, plik dziedziczy je z folderu
     assert [x.name for x in tmp_path.iterdir()] == ["nowy.csv"]
 
 
@@ -49,6 +52,29 @@ def test_dopisane_wiersze_w_kodowaniu_pliku(tmp_path, baza, dopisek):
     p = _plik(tmp_path, "nowa.csv", TABELA.encode(baza) + DOPISANE.encode(dopisek))
     kodowanie_csv.ujednolic(p, wzor)
     assert p.read_bytes() == (TABELA + DOPISANE).encode(baza)
+
+
+@pytest.mark.parametrize("windows", [True, False])
+@pytest.mark.parametrize("baza", ["utf-8", "cp1250", "utf-16"])
+def test_konce_linii_czlowieka_wracaja_po_programie_z_windowsa(tmp_path, monkeypatch, baza, windows):
+    monkeypatch.setattr(kodowanie_csv, "WINDOWS", windows)
+    wzor = _plik(tmp_path, "klienci.csv", TABELA.encode(baza))
+    calosc = TABELA + DOPISANE
+    # Program przepisał cały plik albo dopisał do niego jeden wiersz.
+    for nowa in (calosc.replace("\n", "\r\n"), TABELA + DOPISANE.replace("\n", "\r\n")):
+        p = _plik(tmp_path, "nowa.csv", nowa.encode())
+        kodowanie_csv.ujednolic(p, wzor)
+        assert p.read_bytes() == (calosc if windows else nowa).encode(baza)
+
+
+def test_crlf_w_pliku_czlowieka_i_w_nowym_zostaje(tmp_path, monkeypatch):
+    monkeypatch.setattr(kodowanie_csv, "WINDOWS", True)
+    crlf = (TABELA + DOPISANE).replace("\n", "\r\n").encode()
+    p = _plik(tmp_path, "nowa.csv", crlf)
+    kodowanie_csv.ujednolic(p, _plik(tmp_path, "klienci.csv", TABELA.replace("\n", "\r\n").encode()))
+    assert p.read_bytes() == crlf
+    kodowanie_csv.ujednolic(p)
+    assert p.read_bytes() == BOM + crlf
 
 
 def test_znak_spoza_starego_kodowania_nie_ginie(tmp_path):
@@ -104,11 +130,12 @@ def _kod(p, kod):
 def test_program_kamila_i_nowy_plik(praca, kod):
     w = _kod(praca, f"open('do_watku/nowy.csv', 'w', encoding='{kod}').write({TABELA!r})")
     [p] = praca.pliki
-    assert p.read_bytes() == BOM + TABELA.encode()
+    konce = os.linesep.encode()  # nowy plik ma końce linii takie jak każdy inny na tym komputerze
+    assert p.read_bytes() == BOM + TABELA.encode().replace(b"\n", konce)
     assert ("utf-8-sig" in w) is (kod != "utf-8-sig")
     # Następny krok dopisuje po swojemu i plik dalej jest w jednym kodowaniu.
     _kod(praca, f"open('do_watku/nowy.csv', 'a', encoding='cp1250').write({DOPISANE!r})")
-    assert p.read_bytes() == BOM + (TABELA + DOPISANE).encode()
+    assert p.read_bytes() == BOM + (TABELA + DOPISANE).encode().replace(b"\n", konce)
 
 
 @mac

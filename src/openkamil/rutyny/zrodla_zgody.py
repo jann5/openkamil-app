@@ -9,13 +9,12 @@ wysyłki. W razie wątpliwości źródło liczy się jako nienazwane: to jedno p
 from __future__ import annotations
 
 import logging
-import os
 import re
 import unicodedata
 from collections.abc import Collection
-from pathlib import Path
+from functools import cache
 
-from openkamil import wlasne_slowa, zgody
+from openkamil import sciezki, wlasne_slowa, zgody
 from openkamil.rutyny.pochodzenie import APLIKACJA, INNE, KOMPUTER, NAZWY, ROZMOWA, bez_miejsca, rodzaj
 
 log = logging.getLogger(__name__)
@@ -48,16 +47,27 @@ _KONCOWKA = (
     r"\.(?:xls[xm]?|csv|pdf|docx?|txt|md|pptx?|ods|odt|rtf|json|xml|html?|pages|numbers|key|jpe?g|png|heic|zip|eml)"
     r"\b(?!/)"
 )
-# Folder w ścieżce może mieć spację w środku: „~/Moje dokumenty/”.
-_FOLDERY = r"(?:(?<=[\s(„\"'])|^)(?:~|/[\w.-]+)/(?:[^\s/,;~](?:[^/\n,;~]*[^\s/,;~])?/)*"
-_NAZWA_PLIKU = re.compile(rf"(?:{_FOLDERY}[^\s,;/]*?)?[\w-]+{_KONCOWKA}", re.I)
-# „~/Dokumenty/Lista klientów.xlsx”, ale nie „~/Faktury i zapisz do raport.xlsx”.
-_PLIK_ZE_SPACJA = re.compile(
-    rf"{_FOLDERY}[^\s/,;~](?:(?!\s(?:i|oraz|a|and|or|lub|albo|do|to|into|na|on|w|we|in|jako|as|potem|then)\s)[^/\n,;~])*?"
-    rf"{_KONCOWKA}",
-    re.I,
-)
-_SCIEZKA = re.compile(r"(?:(?<=\s)|^)(?:~|/[\w.-]+)/[^\s,;]+")
+
+
+@cache
+def _wzory_sciezek(windows: bool) -> tuple[re.Pattern, re.Pattern, re.Pattern]:
+    """Plik ze ścieżką, w której nazwa ma spację; każdy inny plik; sam folder. Na Windowsie ścieżka zaczyna się też od
+    dysku („C:/Users/…”) albo serwera („//firma/dokumenty”), a tekst ma już same „/” (`sciezki.ukosniki`)."""
+    poczatek = r"(?:~|[A-Za-z]:|//?[\w.-]+)" if windows else r"(?:~|/[\w.-]+)"
+    # Folder w ścieżce może mieć spację w środku: „~/Moje dokumenty/”.
+    foldery = rf"(?:(?<=[\s(„\"'])|^){poczatek}/(?:[^\s/,;~](?:[^/\n,;~]*[^\s/,;~])?/)*"
+    # „~/Dokumenty/Lista klientów.xlsx”, ale nie „~/Faktury i zapisz do raport.xlsx”.
+    ze_spacja = (
+        rf"{foldery}[^\s/,;~](?:(?!\s(?:i|oraz|a|and|or|lub|albo|do|to|into|na|on|w|we|in|jako|as|potem|then)\s)"
+        rf"[^/\n,;~])*?{_KONCOWKA}"
+    )
+    return (
+        re.compile(ze_spacja, re.I),
+        re.compile(rf"(?:{foldery}[^\s,;/]*?)?[\w-]+{_KONCOWKA}", re.I),
+        re.compile(rf"(?:(?<=\s)|^){poczatek}/[^\s,;]+"),
+    )
+
+
 _ZNAK_PLIKU = "plikosoby"  # w miejscu nazwy pliku podanej przez osobę: „plikosoby0”, „plikosoby1”
 # „z listy klienci.xlsx”
 _ZESTAW = re.compile(r"(?:list|tabel|zestawien|spis|wykaz|rejestr|baz|zalacznik|table|attachment)")
@@ -280,7 +290,7 @@ def _wyrazy(tekst: str) -> str:
 
 
 def _ta_sama_sciezka(a: str, b: str) -> bool:
-    x, y = (unicodedata.normalize("NFC", os.path.realpath(os.path.expanduser(s))).casefold() for s in (a, b))
+    x, y = (unicodedata.normalize("NFC", sciezki.prawdziwa(s)).casefold() for s in (a, b))
     return x == y
 
 
@@ -323,9 +333,10 @@ class Nazwane:
             nazwa = m.group().rsplit("/", 1)[1]
             return m.group() if any(_czasownik(w) or _ODDAJE.match(w) for w in _tokeny(nazwa)) else znak(m)
 
-        tekst = _PLIK_ZE_SPACJA.sub(ze_spacja, tekst)
-        tekst = _NAZWA_PLIKU.sub(znak, tekst)
-        tekst = _SCIEZKA.sub(" folderze ", tekst)
+        plik_ze_spacja, plik, folder = _wzory_sciezek(sciezki.windows())
+        tekst = plik_ze_spacja.sub(ze_spacja, sciezki.ukosniki(tekst))
+        tekst = plik.sub(znak, tekst)
+        tekst = folder.sub(" folderze ", tekst)
         tekst = re.sub(r"\be-mail", "mail", tekst, flags=re.I)
         for zdanie in _ZDANIA.split(tekst):
             zakaz = False
@@ -395,9 +406,9 @@ class Nazwane:
 
     def _ten_plik(self, podany: str, wziety: str) -> bool:
         """`wziety`: pełna ścieżka przeczytanego pliku albo sama jego nazwa."""
-        if "/" in podany:
+        if sciezki.z_folderem(podany):
             return _ta_sama_sciezka(podany, wziety)
-        podany, nazwa = _wyrazy(podany), _wyrazy(Path(wziety).name)
+        podany, nazwa = _wyrazy(podany), _wyrazy(sciezki.nazwa(wziety))
         if nazwa in (podany, podany.rsplit(".", 1)[0]):
             return True
         return nazwa.endswith(f" {podany}") and nazwa in self._tekst  # „Lista klientów.xlsx”: nazwa ze spacją

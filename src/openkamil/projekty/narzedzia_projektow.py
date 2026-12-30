@@ -17,7 +17,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 from urllib.parse import urlsplit
 
-from openkamil import komputer, zgody
+from openkamil import komputer, projekty, zgody
 from openkamil.pamiec import WLASCICIEL, BladPamieci
 from openkamil.projekty import bramka, dla_innych, kod, pliki, rejestr, serwer, wersje
 from openkamil.projekty.rejestr import FOLDER, USTAWIENIA, Projekt, Ustawienia
@@ -449,7 +449,7 @@ def _ile(n: int, jeden: str, kilka: str, wiele: str) -> str:
 def _co_dalej(p: Praca, plik: str) -> str:
     """Czy zmianę już widać: zwykłą stronę wystarczy odświeżyć, program trzeba uruchomić od nowa."""
     czesci = plik.replace("\\", "/").removeprefix("./").split("/")
-    if czesci[0] != FOLDER or len(czesci) < 3:
+    if czesci[0] != FOLDER or len(czesci) < 3 or not projekty.dostepne():
         return ""
     x = _znajdz(p, czesci[1])
     if x is None:
@@ -579,6 +579,7 @@ def narzedzia() -> list[Narzedzie]:
             "stałe zostanie zamieniony, ale lepiej czytać go z PORT. Gdy wystarczy zapisywać i pokazywać wpisy, użyj "
             "„zbiory” zamiast własnego serwera: taka strona da się potem wystawić pod linkiem.",
             w_katalogu=True,
+            wlaczone=projekty.dostepne,
             pliki=True,
             powtarzalne=True,
             skrot="Uruchom stronę, aplikację albo grę, którą robisz, i sprawdź ją w przeglądarce; działa z własnym serwerem",
@@ -596,6 +597,7 @@ def narzedzia() -> list[Narzedzie]:
             },
             _z_dysku(_stan),
             w_katalogu=True,
+            wlaczone=projekty.dostepne,
             pliki=True,
             czyta=True,
             powtarzalne=True,
@@ -608,6 +610,7 @@ def narzedzia() -> list[Narzedzie]:
             {"nazwa": ("string", True, "nazwa projektu")},
             _z_dysku(_zatrzymaj),
             w_katalogu=True,
+            wlaczone=projekty.dostepne,
             pliki=True,
             powtarzalne=True,
         ),
@@ -619,6 +622,7 @@ def narzedzia() -> list[Narzedzie]:
             {"nazwa": ("string", True, "nazwa projektu")},
             _z_dysku(_pokaz),
             w_katalogu=True,
+            wlaczone=projekty.dostepne,
             pliki=True,
             powtarzalne=True,
             skrot="Daj człowiekowi działającą stronę albo aplikację do klikania, z obrazem i przyciskiem",

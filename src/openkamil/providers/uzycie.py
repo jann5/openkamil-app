@@ -19,6 +19,8 @@ import subprocess
 import threading
 import time
 
+from openkamil import procesy
+
 from .accounts import Account, AccountStore
 
 # Nazwy okien w odpowiedziach dostawców -> nasze nazwy.
@@ -123,13 +125,15 @@ def okna_codex(wynik: dict) -> tuple[list[dict], str | None]:
 
 def odczytaj_codex(exe: list[str], env: dict[str, str], czas_s: float = CZAS_CODEX_S) -> tuple[list[dict], str | None]:
     """Pyta `codex app-server` o limity konta. Nie uruchamia modelu, więc nie zużywa limitu."""
-    proc = subprocess.Popen(  # noqa: S603  (argv z adaptera, bez powłoki, środowisko konta)
+    proc = procesy.uruchom(  # argv z adaptera, bez powłoki, środowisko konta
         [*exe, "app-server"],
         env=env,
         stdin=subprocess.PIPE,
         stdout=subprocess.PIPE,
         stderr=subprocess.DEVNULL,
         text=True,
+        encoding="utf-8",
+        errors="replace",
         bufsize=1,
         **AccountStore.opcje_procesu(),
     )
@@ -170,10 +174,7 @@ def odczytaj_codex(exe: list[str], env: dict[str, str], czas_s: float = CZAS_COD
                 return okna_codex(j.get("result") or {}) if "result" in j else ([], None)
         return [], None
     finally:
-        try:
-            proc.kill()
-        except OSError:
-            pass
+        procesy.zakoncz(proc)
         proc.wait()
         for strumien in (proc.stdin, proc.stdout):
             try:

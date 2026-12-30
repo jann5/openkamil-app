@@ -1,8 +1,8 @@
 """Slack w aplikacji na komputer: tokeny wklejone w oknie, sprawdzone w Slacku, zapisane 0600, bot startuje sam."""
 
-import stat
-
 import pytest
+
+from tests.system import tylko_wlasciciel
 
 from .atrapa_slacka import AtrapaSlacka
 
@@ -26,7 +26,7 @@ def test_slack_z_aplikacji_sprawdza_zapisuje_i_uruchamia(tmp_path, monkeypatch):
         assert st["polaczony"] is True and st["link_rozmowy"].startswith("https://slack.com/app_redirect?app=")
         assert "xoxb" not in str(st)  # tokeny nie wracają w odpowiedzi
         assert uruchomione == [("xoxb-dobry", "xapp-dobry")]
-        assert stat.S_IMODE((tmp_path / "slack.json").stat().st_mode) == 0o600
+        tylko_wlasciciel(tmp_path / "slack.json")
 
         # Po restarcie aplikacji Slack wstaje sam z zapisanych tokenów.
         s2 = SlackNaKomputerze(Ustawienia(katalog_danych=tmp_path, slack_bot_token=None, slack_app_token=None))

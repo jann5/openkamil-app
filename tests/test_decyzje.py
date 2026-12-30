@@ -6,17 +6,19 @@ nie wykonuje i nic nie wychodzi."""
 from __future__ import annotations
 
 import json
+from dataclasses import replace
 from datetime import timedelta
 
 import pytest
 
 from openkamil import config, decyzje, dysk, narzedzia, zakres, zgody
 from openkamil.decyzje import NIE_PYTAJ, PYTAJ, USUWANIE, WPROST, WSZEDZIE, WSZYSTKO, WYSYLKA, ZAKAZ, ZMIANA, Wpis
-from openkamil.ekran import skutek_polecenia, zgody_mac
+from openkamil.ekran import zgody_mac
 from openkamil.kanaly import slack_wpis
 from openkamil.pamiec import WLASCICIEL, Gdzie
 from openkamil.rozmowa.model import Miejsce
 from openkamil.wiedza import uslugi
+from tests.system import stare_pliki
 from tests.test_rutyny import swiat  # noqa: F401
 from tests.test_rutyny_cicho import bez_sieci, kamil  # noqa: F401
 from tests.test_wpis_na_kanal import C, zespol  # noqa: F401
@@ -98,7 +100,7 @@ def komputer(zespol, poczta, tmp_path, monkeypatch):  # noqa: F811
     kalendarze = {"kalendarze": [{"nazwa": "Praca", "konto": "", "zapis": True}], "jest": [None], "obok": [[]]}
     monkeypatch.setattr(zgody_mac, "jxa", lambda *a, **k: json.dumps(kalendarze))
     monkeypatch.setattr(zgody_mac, "jest", lambda z: True)
-    monkeypatch.setattr(skutek_polecenia, "_z_tego_zadania", lambda _stan, _od: False)  # rm usuwa rzeczy sprzed zadania
+    stare_pliki(monkeypatch)  # rm usuwa rzeczy sprzed zadania
     konto = {"notion": {"tokeny": {"access_token": "x"}, "konto": "Biuro"}}
     monkeypatch.setattr(uslugi, "_wczytaj", lambda *_a: json.loads(json.dumps(konto)))
     opis = [{"name": "notion-update-page", "inputSchema": {"type": "object"}}]
@@ -294,6 +296,35 @@ def test_decyzja_innej_osoby_niczego_nie_zmienia():
 def test_miejsce_ktorego_nie_ustalono_nie_dziala_nigdzie():
     ustal(NIE_PYTAJ, WYSYLKA, decyzje.BEZ_MIEJSCA)
     assert tabela() == (set(), set())
+
+
+# --- dwa zapisy w tej samej chwili (gruby zegar) ----------------------------------------------------------------------
+def test_w_tej_samej_chwili_liczy_sie_kolejnosc_zapisu(monkeypatch):
+    chwila = zgody._teraz()
+    monkeypatch.setattr(zgody, "_teraz", lambda: chwila)
+    ustal(NIE_PYTAJ, WYSYLKA, SOCIAL)
+    ustal(PYTAJ, WYSYLKA, SOCIAL)
+    assert co_z("kawa na social") == "karta"
+    ustal(NIE_PYTAJ, WYSYLKA, SOCIAL)
+    assert co_z("kawa na social") == "sam"
+
+
+@pytest.mark.parametrize("dawna", [NIE_PYTAJ, PYTAJ])
+def test_w_tej_samej_chwili_dawny_i_nowy_zapis_daja_pytanie(dawna):
+    """Zapisy z dwóch tabel nie mają wspólnej numeracji, więc numer nie może rozstrzygać: Kamil pyta."""
+    chwila = zgody._teraz()
+    nowa = PYTAJ if dawna == NIE_PYTAJ else NIE_PYTAJ
+    wpisy = [
+        Wpis(KTO, WYSYLKA, SOCIAL, dawna, utworzono=chwila, zgoda=7),
+        Wpis(KTO, WYSYLKA, SOCIAL, nowa, utworzono=chwila, id=3),
+    ]
+    assert [w.dawny for w in wpisy] == [True, False]
+    for x in (wpisy, wpisy[::-1]):
+        assert co_z("kawa na social", wpisy=x) == "karta"
+    pozniej = chwila + timedelta(seconds=1)
+    for i, w in enumerate(wpisy):  # gdy czas się różni, dalej wygrywa późniejszy
+        x = [replace(w, utworzono=pozniej), wpisy[1 - i]]
+        assert co_z("kawa na social", wpisy=x) == ("sam" if w.decyzja == NIE_PYTAJ else "karta")
 
 
 # --- pomyłka i odwołanie ----------------------------------------------------------------------------------------------

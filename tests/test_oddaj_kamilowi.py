@@ -211,6 +211,23 @@ def test_plik_ze_wskazanej_wiadomosci_trafia_do_pracy(biuro, monkeypatch):
     assert "umowa.pdf" in widziane and "[pliki: umowa.pdf]" in biuro.zlecenia[0].tekst
 
 
+def test_dwie_sprawy_z_plikiem_w_tej_samej_chwili(biuro, monkeypatch):
+    """Zegar Windowsa zmienia się co kilkanaście milisekund: druga osoba w tej samej chwili też dostaje swój plik."""
+    from openkamil.kanaly import slack as kanal
+
+    monkeypatch.setattr(kanal, "_pobierz_http", lambda *_: b"%PDF-1.4 umowa")
+    monkeypatch.setattr(slack_oddaj.time, "time_ns", lambda: 1_800_000_000_000_000_000)
+    plik = {"id": "F1", "name": "umowa.pdf", "size": 14, "mimetype": "application/pdf"}
+    plik["url_private_download"] = "https://files.slack.com/umowa.pdf"
+    biuro.klient.wiadomosci["conversations.replies"] = [{**FAKTURA, "files": [plik]}]
+    rozmowa = SimpleNamespace(kanal=SimpleNamespace(client=biuro.app.client))
+    foldery = [
+        slack_oddaj._z_watku(rozmowa, slack_oddaj.Miejsce("slack", ZESPOL, "C1", "50.1"), kto, KAMIL)[1]
+        for kto in (ANIA, BARTEK)
+    ]
+    assert foldery[0] != foldery[1] and all((f / "umowa.pdf").is_file() for f in foldery)
+
+
 # --- zdjęcie emotki -----------------------------------------------------------------------------------------------------------
 def _przerwa(monkeypatch, zamiast):
     """Podmienia przerwę tylko w module emotki: inne wątki programu nie mogą „zdjąć emotki” swoim czekaniem."""

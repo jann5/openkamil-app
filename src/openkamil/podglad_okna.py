@@ -20,7 +20,6 @@ import hashlib
 import html
 import io
 import mimetypes
-import os
 import re
 import shutil
 import subprocess  # noqa: S404 - tylko qlmanage, textutil i otwarcie pliku w programie, stałe argv
@@ -146,7 +145,7 @@ def _qlmanage() -> str | None:
 
 
 def _dokument(p: Path) -> Podglad:
-    if _qlmanage() is None and p.suffix.lower() != ".csv" and podglad_plikow._soffice() is None:  # noqa: SLF001
+    if _qlmanage() is None and p.suffix.lower() != ".csv" and not podglad_plikow.ma_czym(p.suffix.lower()):
         return _brak("nieznany")
     if p.stat().st_size > MAX_DOKUMENT:
         return _brak("za_duzy")
@@ -298,9 +297,11 @@ def otworz(p: Path) -> bool:
         return False
     try:
         if sys.platform == "win32":
-            os.startfile(p)  # noqa: S606 - tylko dokument z listy OTWIERANE
+            from openkamil.ekran import windows_system
+
+            windows_system.na_watku(lambda: windows_system.uruchom(str(p)))
             return True
         program = "/usr/bin/open" if sys.platform == "darwin" else "xdg-open"
         return subprocess.run([program, str(p)], capture_output=True, timeout=20).returncode == 0  # noqa: S603, S607
-    except (OSError, subprocess.SubprocessError):
+    except (OSError, subprocess.SubprocessError, RuntimeError):
         return False

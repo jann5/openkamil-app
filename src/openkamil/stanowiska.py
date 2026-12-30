@@ -37,6 +37,10 @@ from typing import BinaryIO
 from openkamil.config import ustawienia
 from openkamil.nazwy_plikow import klucz as klucz_nazwy
 
+WINDOWS = sys.platform == "win32"
+if WINDOWS:  # tam katalogu nie otwiera się po deskryptorze: te same funkcje na uchwytach
+    from openkamil import katalogi_windows as os  # type: ignore[no-redef]
+
 log = logging.getLogger(__name__)
 
 KATALOG = ".stanowiska"
@@ -118,7 +122,15 @@ def _jest(folder: int, nazwa: str) -> bool:
         os.stat(nazwa, dir_fd=folder, follow_symlinks=False)
     except FileNotFoundError:
         return False
+    except OSError as e:
+        if e.errno != errno.ELOOP:  # tak `katalogi_windows` zgłasza dowiązanie
+            raise
     return True
+
+
+def _obce_dowiazanie(folder: int, nazwa: str) -> bool:
+    """Na Windowsie dowiązań nie przenosimy, więc nie mają stanu, ale zajmują nazwę: nic ich nie nadpisze."""
+    return WINDOWS and _stan(folder, nazwa) is None and _jest(folder, nazwa)
 
 
 def _stan(folder: int, nazwa: str) -> Stan | None:
@@ -291,7 +303,7 @@ def _katalogi_do(korzen: int, czesci: tuple[str, ...]) -> Iterator[tuple[int, li
     try:
         for nazwa in czesci:
             cel, n = nazwa, 2
-            while (s := _stan(fd, cel)) is not None and s[0] != "D":
+            while _obce_dowiazanie(fd, cel) or ((s := _stan(fd, cel)) is not None and s[0] != "D"):
                 cel, n = _numerowana(nazwa, n), n + 1
             with suppress(FileExistsError):
                 os.mkdir(cel, dir_fd=fd)
@@ -337,6 +349,10 @@ def _wolna(k: int, nazwa: str, z: int, nazwa_z: str) -> str | None:
 def _wolne(folder: int) -> int:
     dysk = os.fstatvfs(folder)
     return dysk.f_bavail * dysk.f_frsize
+
+
+def _usun_drzewo(k: Path) -> None:
+    os.usun_drzewo(k) if WINDOWS else shutil.rmtree(k, ignore_errors=True)
 
 
 # --- dociągnięcie i oddanie -------------------------------------------------------------------------------------------
@@ -412,7 +428,7 @@ def _oddaj(z: int, do: int, wpisy: dict[str, Stan]) -> tuple[list[str], bool]:
             with _w_glab(z, czesci[:-1]) as skad, _katalogi_do(do, czesci[:-1]) as (k, uzyte):
                 nazwa = czesci[-1]
                 jest = _stan(k, nazwa)
-                if jest is not None and jest != wpisy.get(rel):
+                if (jest is not None and jest != wpisy.get(rel)) or _obce_dowiazanie(k, nazwa):
                     if _takie_same(skad, czesci[-1], k, nazwa) or (nazwa := _wolna(k, nazwa, skad, nazwa)) is None:
                         continue
                     obok.append("/".join((*uzyte, nazwa)))
@@ -473,7 +489,7 @@ def otworz(praca: Path, klucz: str, rodzic: str | None = None) -> Path:
                 raise
             if nowa:
                 _otwarte.discard((praca, klucz))
-                shutil.rmtree(cel, ignore_errors=True)
+                _usun_drzewo(cel)
                 with suppress(OSError):
                     _spis(praca, klucz).unlink()
             raise _brak_miejsca(praca, zrodlo) from e
@@ -499,7 +515,7 @@ def zamknij(praca: Path, klucz: str) -> list[str]:
         except OSError:
             log.exception("stanowisko: nie oddano kopii %s", klucz)
         if wszystko:
-            shutil.rmtree(cel, ignore_errors=True)
+            _usun_drzewo(cel)
             _spis(praca, klucz).unlink(missing_ok=True)
     return obok
 
@@ -534,7 +550,7 @@ def _oddaj_porzucone(praca: Path) -> list[str]:
             if _spis(praca, nazwa).is_file():
                 obok += zamknij(praca, nazwa)
             else:  # przerwane zakładanie albo nieudane sprzątanie: program tu nie ruszył albo pliki już wróciły
-                shutil.rmtree(praca / KATALOG / nazwa, ignore_errors=True)
+                _usun_drzewo(praca / KATALOG / nazwa)
         except OSError:
             log.exception("stanowisko: nie oddano kopii %s", nazwa)
     return obok

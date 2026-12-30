@@ -100,6 +100,29 @@ function szablonMenuMac({ nazwa = 'OpenKamil', akcje, menuPlikow = null, dewelop
   ];
 }
 
+/**
+ * Menu na Windowsie. Paska menu nie widać (okna go chowają), ale stąd działają skróty: Ctrl+C, Ctrl+F, powiększanie, F11.
+ * Bez własnego menu Electron podstawia angielskie, a w nim narzędzia deweloperskie i linki do swojej strony.
+ */
+function szablonMenuWindows({ akcje, deweloper = false, t = teksty.t().menu }) {
+  const [, plik, edycja, widok, okno, pomoc] = szablonMenuMac({ akcje, deweloper, t });
+  const tylkoMac = ['zoom', 'front'];
+  return [
+    { ...plik, submenu: [...plik.submenu, { type: 'separator' }, { label: t.sprawdzAktualizacje, click: akcje.sprawdzAktualizacje }, { label: t.coNowego, click: akcje.coNowego }] },
+    edycja,
+    {
+      ...widok,
+      submenu: [
+        ...widok.submenu,
+        // Klawisz „+” bez Shift to na wielu klawiaturach „=”: ma powiększać tak samo jak w przeglądarce.
+        { role: 'zoomIn', label: t.powieksz, accelerator: 'CmdOrCtrl+=', visible: false, acceleratorWorksWhenHidden: true },
+      ],
+    },
+    { label: okno.label, submenu: okno.submenu.filter((p) => !tylkoMac.includes(p.role)) },
+    { label: pomoc.label, submenu: pomoc.submenu },
+  ];
+}
+
 /** Pytanie o start razem z komputerem przy pierwszym uruchomieniu (wcześniej autostart włączał się bez pytania). */
 const pytanieAutostart = (t = teksty.t().start) => ({
   type: 'question',
@@ -112,4 +135,4 @@ const pytanieAutostart = (t = teksty.t().start) => ({
 });
 const AUTOSTART_TAK = 0;
 
-module.exports = { szablonMenuMac, szablonPrawegoPrzycisku, pytanieAutostart, AUTOSTART_TAK };
+module.exports = { szablonMenuMac, szablonMenuWindows, szablonPrawegoPrzycisku, pytanieAutostart, AUTOSTART_TAK };

@@ -36,6 +36,7 @@ if TYPE_CHECKING:
 log = logging.getLogger(__name__)
 Ramka = tuple[float, float, float, float]
 
+# Czas klatek i sprawdzeń haseł liczy perf_counter: monotonic na Windowsie stoi w miejscu po kilkanaście milisekund.
 FPS = 30
 ZDJEC_S = 12  # tyle razy na sekundę patrzymy na ekran; film i tak ma stałe 30 klatek
 MAX_BOK = 1920
@@ -227,7 +228,7 @@ class Nagranie:
         except BaseException:
             shutil.rmtree(self._katalog, ignore_errors=True)
             raise
-        self.start = time.monotonic()
+        self.start = time.perf_counter()
         self._watki = [
             threading.Thread(target=f, name=f"nagranie-{i}", daemon=True)
             for i, f in enumerate((self._nagrywaj, self._pilnuj_hasel))
@@ -247,7 +248,7 @@ class Nagranie:
     def krok(self, co: str, ramka: Any = None) -> None:
         """Kamil właśnie coś robi. Wołane tuż przed działaniem."""
         with self._zamek:
-            self._kroki.append((time.monotonic(), co, tuple(map(float, ramka)) if ramka is not None else None))
+            self._kroki.append((time.perf_counter(), co, tuple(map(float, ramka)) if ramka is not None else None))
 
     def zakoncz(self) -> dict:
         """Kończy i oddaje kroki z czasem z filmu. Film leży w `plik`, dopóki ktoś nie zawoła `posprzataj`."""
@@ -269,21 +270,21 @@ class Nagranie:
 
     # --- hasła ---
     def _sprawdz_hasla(self) -> None:
-        od = time.monotonic()
+        od = time.perf_counter()
         try:
             ramki = [tuple(map(float, r)) for r in self.zrodlo.hasla()]
         except Exception:  # program zajęty: zostaje to, co wiemy
             log.debug("pola haseł do nagrania", exc_info=True)
             ramki = self._hasla[-1].ramki if self._hasla else []
         with self._zamek:
-            self._hasla.append(_Hasla(od, time.monotonic(), ramki))
+            self._hasla.append(_Hasla(od, time.perf_counter(), ramki))
 
     def _pilnuj_hasel(self) -> None:
         while not self._stop.is_set():
-            od = time.monotonic()
+            od = time.perf_counter()
             with self.zrodlo.pula():
                 self._sprawdz_hasla()
-            self._stop.wait(max(HASLA_CO_S, time.monotonic() - od))
+            self._stop.wait(max(HASLA_CO_S, time.perf_counter() - od))
 
     def _do_zasloniecia(self, k: _Klatka) -> list[Ramka] | None:
         """Pola z ostatniego sprawdzenia przed klatką, z pierwszego po niej i z każdego pomiędzy. None: jeszcze czekamy."""
@@ -292,7 +293,8 @@ class Nagranie:
                 return None
             przed = max((i for i, h in enumerate(self._hasla) if h.do <= k.kiedy), default=0)
             po = next(i for i, h in enumerate(self._hasla) if h.od >= k.kiedy)
-            ramki = [r for h in self._hasla[przed : po + 1] for r in h.ramki]
+            # Przy równych czasach „po” bywa wcześniej na liście niż „przed”: pusty wycinek odsłoniłby hasło.
+            ramki = [r for h in self._hasla[min(przed, po) : max(przed, po) + 1] for r in h.ramki]
             del self._hasla[:przed]
         return ramki
 
@@ -301,7 +303,7 @@ class Nagranie:
         from PIL import Image as Im
         from PIL import ImageChops
 
-        kiedy = time.monotonic()
+        kiedy = time.perf_counter()
         ob, ramka = self.zrodlo.obraz()
         k = min(self.szer / max(ramka[2], 1), self.wys / max(ramka[3], 1), MAX_BOK / max(ramka[2], ramka[3], 1), 1.0)
         nowy = (min(max(round(ramka[2] * k), 1), self.szer), min(max(round(ramka[3] * k), 1), self.wys))
@@ -382,7 +384,7 @@ class Nagranie:
         bez_obrazu: float | None = None
         try:
             while not self._stop.is_set():
-                od = time.monotonic()
+                od = time.perf_counter()
                 with self.zrodlo.pula():
                     try:
                         if len(self._czeka) < MAX_CZEKA:
@@ -400,7 +402,7 @@ class Nagranie:
                 if od - self.start > MAX_ZEGAR_S:
                     self.uwaga = "Nagranie trwało pół godziny i skończyło się samo."
                     break
-                self._stop.wait(max(0.0, 1 / ZDJEC_S - (time.monotonic() - od)))
+                self._stop.wait(max(0.0, 1 / ZDJEC_S - (time.perf_counter() - od)))
             with self.zrodlo.pula():
                 self._sprawdz_hasla()
                 self._wypisz()

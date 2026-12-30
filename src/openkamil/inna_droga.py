@@ -43,6 +43,11 @@ def _poczta(p: Praca | None) -> str:
 def _kalendarz(p: Praca | None) -> str:
     from openkamil import narzedzia
 
+    if narzedzia._po_nazwie("windows_kalendarz", p=p) is not None:
+        return (
+            "Gdy człowiek ma klasyczny program Outlook, wydarzenia czytasz z niego przez windows_kalendarz "
+            "(z narzedzia_wywolaj). Podłączać niczego nie trzeba."
+        )
     if narzedzia._po_nazwie("mac_kalendarz", p=p) is None:
         return ""
     return (

@@ -10,6 +10,7 @@ podłączeniu wystarczy kliknąć jeszcze raz. Gdy nie wiadomo, czy coś wyszło
 
 from __future__ import annotations
 
+import sys
 from dataclasses import dataclass
 
 from openkamil.config import ustawienia
@@ -74,9 +75,19 @@ class Brak:
 
 
 _URUCHOM = dwa(tu("Uruchom aplikację OpenKamil na swoim komputerze."))
+_WINDOWS = sys.platform == "win32"
 FOLDERY = Brak(
-    dwa(tu("Foldery na Macu nie są udostępnione Kamilowi.")),
+    dwa(tu("Foldery na komputerze nie są udostępnione Kamilowi."))
+    if _WINDOWS
+    else dwa(tu("Foldery na Macu nie są udostępnione Kamilowi.")),
     dwa(
+        tu(
+            "Kliknij ikonę OpenKamil w zasobniku obok zegara › Pliki na komputerze › „Folder domowy i podfoldery” "
+            "(albo „Dodaj foldery…” i wybierz folder)."
+        )
+    )
+    if _WINDOWS
+    else dwa(
         tu(
             "Kliknij ikonę OpenKamil na górnym pasku Maca › Pliki na Macu › „Folder domowy i podfoldery” (albo „Dodaj "
             "foldery…” i wybierz folder)."
@@ -138,8 +149,20 @@ BRAKI = {
     "openkamil.komputer": Brak(
         dwa(tu("Programy i polecenia Kamila działają tylko w aplikacji OpenKamil na komputerze właściciela.")), _URUCHOM
     ),
+    "openkamil.komputer_zgoda": Brak(
+        dwa(
+            tu(
+                "Program za jednorazową zgodą właściciela Kamil uruchamia tylko w aplikacji OpenKamil na komputerze z Windowsem."
+            )
+        ),
+        _URUCHOM,
+    ),
     "openkamil.ekran.narzedzia_ekranu": Brak(
-        dwa(tu("Ekran komputera Kamil widzi tylko przez aplikację OpenKamil na Macu właściciela.")),
+        dwa(tu("Ekran komputera Kamil widzi tylko przez aplikację OpenKamil na komputerze właściciela.")),
+        dwa(ZRZUT_EKRANU[0]) if na_serwerze() else _URUCHOM,
+    ),
+    "openkamil.ekran.windows_apki": Brak(
+        dwa(tu("Programy na Windowsie Kamil obsługuje tylko przez aplikację OpenKamil na komputerze właściciela.")),
         dwa(ZRZUT_EKRANU[0]) if na_serwerze() else _URUCHOM,
         do_podlaczenia=not na_serwerze(),
     ),
@@ -153,6 +176,19 @@ BRAKI = {
     "openkamil.drugi_komputer": Brak(
         dwa("Do innego komputera Kamil jeszcze nie sięga: pracuje tylko na tym, na którym działa."),
         dwa("Przyślij tu pliki albo wrzuć je do folderu w chmurze, który Kamil otworzy w przeglądarce."),
+        do_podlaczenia=False,
+        niewydane=True,
+    ),
+    # Te dwa tylko na Windowsie.
+    "openkamil.projekty": Brak(
+        dwa("Na Windowsie Kamil nie robi jeszcze stron z własnym adresem ani programów z bazą na wpisy wielu osób."),
+        dwa("Kamil zrobi to samo jako jeden plik HTML, który otwiera się dwuklikiem i sam pamięta wpisy."),
+        do_podlaczenia=False,
+        niewydane=True,
+    ),
+    "openkamil.komputer_windows": Brak(
+        dwa("Na Windowsie uruchomiony program nie może jeszcze zadawać Kamilowi pytań w terminalu."),
+        dwa("Kamil poda odpowiedzi od razu w poleceniu."),
         do_podlaczenia=False,
         niewydane=True,
     ),

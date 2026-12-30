@@ -13,7 +13,17 @@ from dataclasses import dataclass, field
 from datetime import timedelta
 from typing import TYPE_CHECKING, Any
 
-from openkamil import decyzje, pamiec_tekst, szkice, wlasne_slowa, zakres_gdzie, zakres_strona, zgoda_zasieg, zgody
+from openkamil import (
+    decyzje,
+    pamiec_tekst,
+    sciezki,
+    szkice,
+    wlasne_slowa,
+    zakres_gdzie,
+    zakres_strona,
+    zgoda_zasieg,
+    zgody,
+)
 from openkamil.pamiec import BladPamieci
 
 if TYPE_CHECKING:
@@ -158,9 +168,9 @@ def _konkretne(p: Praca, rodzaj: str, nazwa: str, id_: str, slowa: str) -> Miejs
         return _mail(nazwa, id_, slowa)
     if rodzaj == STRONA:
         return _na_stronie(nazwa, id_, slowa)
-    if rodzaj == FOLDER or (rodzaj == NOTATKI and id_.startswith(("/", "~"))):
+    if rodzaj == FOLDER or (rodzaj == NOTATKI and (sciezki.pelna(id_) or id_.startswith("~"))):
         sciezka = zakres_gdzie._sprawdz(p, nazwa, id_ or nazwa, (slowa,))
-        if not sciezka.startswith("/"):
+        if not sciezki.pelna(sciezka):
             raise BladPamieci(f"gdzie: podaj w id pełną ścieżkę folderu „{nazwa}” (znajdziesz ją narzędziem dysku)")
         return Miejsce(decyzje.PLIK + sciezka, nazwa)
     if rodzaj == NOTATKI:

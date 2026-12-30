@@ -18,6 +18,22 @@ export const start = {
   otworz: 'Otwórz aplikację',
   przyciskOtworz: 'Otwórz OpenKamil',
   windows: 'Wersja na Windows będzie później.',
+  /** Instalacja na Windowsie: na /start/ i w „Na tym komputerze” (onboarding/NaWindows.tsx). */
+  naWindows: {
+    tytul: 'Kamil w aplikacji na Twoim komputerze',
+    telefon: 'Aplikacja działa na Macu i na Windowsie. Otwórz tę stronę na komputerze, żeby ją pobrać.',
+    bezPodpisu: 'Wersja testowa nie ma jeszcze podpisu, który zna Windows, więc za pierwszym razem trzeba ją przepuścić:',
+    kroki: [
+      'Otwórz pobrany plik OpenKamil-windows.exe. Jeśli przeglądarka zapyta, co z nim zrobić, wybierz „Zachowaj”.',
+      'Windows pokaże „System Windows ochronił ten komputer”. Kliknij „Więcej informacji”, a potem „Uruchom mimo to”.',
+      'OpenKamil zainstaluje się sam, bez hasła administratora, i od razu się otworzy.',
+    ],
+    nieMaTytul: 'Nie widzisz „Uruchom mimo to”?',
+    nieMa: [
+      'Windows 11 może mieć włączoną Inteligentną kontrolę aplikacji. Zatrzymuje programy bez podpisu i nie da się w niej dopuścić tylko jednego. Zostaw ją włączoną: na tym komputerze poczekaj na wersję z podpisem, a na razie użyj innego.',
+      'Na komputerze firmowym o programach decyduje zwykle dział IT. Pokaż im tę stronę i poproś o dopuszczenie OpenKamil.',
+    ],
+  },
   /** Karta po zalogowaniu do aplikacji podłączanej na serwerze (onboarding/PoLogowaniu.tsx). */
   poLogowaniu: {
     trwa: { tytul: 'Łączę…', wstep: 'Oddaję zgodę Kamilowi na Twoim serwerze. Nie zamykaj jeszcze tej karty.' },

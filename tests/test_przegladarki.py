@@ -1,6 +1,7 @@
 """Lista przeglądarek bez aplikacji: osobne profile, stałe id, nazwy i to, że nic nie zamienia jednej na drugą."""
 
 import json
+import shutil
 
 import pytest
 
@@ -8,6 +9,7 @@ from openkamil import config, komputer
 from openkamil.przegladarka import narzedzia_przegladarki as npz
 from openkamil.przegladarka.okno import BladPrzegladarki
 from openkamil.przegladarka.przegladarki import GLOWNA, KOLORY, NAJWIECEJ, Lista, profile_na_dysku
+from tests.system import tylko_wlasciciel
 
 
 def test_pierwsza_zostaje_na_dotychczasowym_profilu_a_nastepne_maja_wlasne(tmp_path):
@@ -17,7 +19,8 @@ def test_pierwsza_zostaje_na_dotychczasowym_profilu_a_nastepne_maja_wlasne(tmp_p
     a, b = li.dodaj("Firma A"), li.dodaj("  Firma\tB ", "czerwony")
     assert (a["kolor"], b["nazwa"], b["kolor"]) == ("zielony", "Firma B", "czerwony")
     assert li.profil(a["id"]) == tmp_path / f"przegladarka-profil-{a['id']}" != li.profil(b["id"])
-    assert Lista(tmp_path).lista() == li.lista() and (tmp_path / "przegladarki.json").stat().st_mode & 0o777 == 0o600
+    assert Lista(tmp_path).lista() == li.lista()
+    tylko_wlasciciel(tmp_path / "przegladarki.json")
     assert li.zmien(a["id"], nazwa="Firma A sp. z o.o.")["id"] == a["id"]  # ten sam profil, więc te same logowania
 
 
@@ -65,6 +68,29 @@ def test_wyczysc_kasuje_profile_i_liste_a_obcych_katalogow_nie_rusza(tmp_path):
     (tmp_path / "przegladarka-profil-kopia").mkdir()
     li.wyczysc()
     assert [p.name for p in tmp_path.iterdir()] == ["przegladarka-profil-kopia"]
+
+
+def test_profil_znika_w_calosci_gdy_przegladarka_jeszcze_sama_kasuje_swoje_pliki(tmp_path, monkeypatch):
+    li = Lista(tmp_path)
+    firma = li.dodaj("Firma A")["id"]
+    kasuj, przerwane = shutil.rmtree, []
+
+    def przerywane(profil, *a, **k):  # plik blokady zniknął między spisem folderu a kasowaniem
+        if profil not in przerwane:
+            przerwane.append(profil)
+            raise FileNotFoundError(2, "No such file or directory", str(profil / "SingletonLock"))
+        return kasuj(profil, *a, **k)
+
+    monkeypatch.setattr(shutil, "rmtree", przerywane)
+    for id_ in (GLOWNA, firma):
+        (li.profil(id_) / "Default").mkdir(parents=True)
+        (li.profil(id_) / "Default" / "Cookies").write_text("logowania")
+    profil = li.profil(firma)
+    li.usun(firma)
+    assert not profil.exists()
+    li.usun(li.dodaj("Bez profilu")["id"])  # nigdy nieotwarta: nie ma czego kasować
+    li.wyczysc()
+    assert not li.profil(GLOWNA).exists() and len(przerwane) == 3
 
 
 def test_porty_wszystkich_okien_sa_chronione_przed_programami_z_piaskownicy(tmp_path, monkeypatch):

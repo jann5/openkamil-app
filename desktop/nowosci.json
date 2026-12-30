@@ -1,5 +1,41 @@
 [
   {
+    "id": "2026-12-30-windows",
+    "data": "2026-12-30",
+    "nowe": [
+      "OpenKamil działa też na Windowsie: z rozmowami, plikami, przeglądarką i zaplanowanymi zadaniami."
+    ],
+    "en": {
+      "nowe": [
+        "OpenKamil now runs on Windows too, with chats, files, the browser and scheduled tasks."
+      ]
+    }
+  },
+  {
+    "id": "2026-12-29-prostszy-start",
+    "data": "2026-12-29",
+    "nowe": [
+      "Na tym komputerze możesz podłączyć też konto GitHub Copilot, Gemini albo Grok. Zrobisz to w Ustawienia › Konta AI."
+    ],
+    "ulepszone": [
+      "Pierwsze uruchomienie jest prostsze, a teksty na ekranach krótsze."
+    ],
+    "naprawione": [
+      "Zmiana samej wielkości liter w nazwie pliku nie usuwa go już z folderu zespołu."
+    ],
+    "en": {
+      "nowe": [
+        "On this computer you can now also connect a GitHub Copilot, Gemini or Grok account. You’ll find it in Settings › AI accounts."
+      ],
+      "ulepszone": [
+        "Getting started is simpler, and the text on screens is shorter."
+      ],
+      "naprawione": [
+        "Changing only the letter case in a file name no longer removes the file from the team folder."
+      ]
+    }
+  },
+  {
     "id": "2026-12-29-slack-moze-wiecej",
     "data": "2026-12-29",
     "nowe": [

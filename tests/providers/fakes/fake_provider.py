@@ -24,8 +24,9 @@ Poza tym odpowiada krótko, a otrzymany prompt zapisuje do prompt_<rodzaj>.txt w
 
 import json
 import os
-import select
+import queue
 import sys
+import threading
 import time
 
 kind = sys.argv[1]
@@ -50,6 +51,29 @@ def logged_in():
 
 def out(o):
     print(json.dumps(o), flush=True)
+
+
+def kody_z_terminala():
+    """Kody wpisywane w terminalu, po jednym na linię; koniec wejścia to pusty kod. Czyta osobny wątek, bo `select` na
+    Windowsie działa tylko na gniazdach. `os.read`, a nie `sys.stdin`: wątek czekający na `sys.stdin` psuje wyjście."""
+    kolejka = queue.Queue()
+
+    def czytaj():
+        reszta = b""
+        while True:
+            try:
+                kawalek = os.read(0, 4096)
+            except OSError:
+                kawalek = b""
+            if not kawalek:
+                return kolejka.put(reszta.decode("utf-8", "replace").strip())
+            *linie, reszta = (reszta + kawalek).replace(b"\r", b"\n").split(b"\n")
+            for linia in linie:
+                if linia.strip():
+                    kolejka.put(linia.decode("utf-8", "replace").strip())
+
+    threading.Thread(target=czytaj, daemon=True).start()
+    return kolejka
 
 
 # ---- logowanie, status, wylogowanie ---------------------------------------------------------
@@ -81,7 +105,6 @@ if is_login and args == ["login"] and (kind == "codex" or (kind == "agy" and os.
     # jak prawdziwe `codex login`: lokalny serwer wywołania zwrotnego (u prawdziwego port 1455), adres z redirect_uri i state.
     # Prawdziwe `agy login` robi to samo (http://localhost:<port>/auth/callback), ale tylko gdy widzi ekran (DISPLAY).
     # Dobry adres zwrotny (code=GOOD, właściwy state) kończy logowanie, zły state daje 400 „State mismatch” i dalsze czekanie.
-    import threading
     from http.server import BaseHTTPRequestHandler, HTTPServer
     from urllib.parse import parse_qs, quote, urlsplit
 
@@ -146,6 +169,7 @@ if is_login and args == ["login"] and (kind == "codex" or (kind == "agy" and os.
 if is_login:
     print("Otwórz adres i zaloguj się: https://auth.example.test/authorize?state=abc123&challenge=xyz", flush=True)
     marker = os.path.join(os.path.dirname(cred_path()), "zatwierdzone")
+    kody = kody_z_terminala()
     code = None
     for _ in range(600):
         if os.path.exists(marker):
@@ -154,9 +178,11 @@ if is_login:
                 f.write('{"token":"SEKRET-NIE-DO-LOGOW"}')
             print("Login successful", flush=True)
             sys.exit(0)
-        if select.select([sys.stdin], [], [], 0.1)[0]:
-            code = sys.stdin.readline().strip()
+        try:
+            code = kody.get(timeout=0.1)
             break
+        except queue.Empty:
+            pass
     if code is None:
         sys.exit(1)
     # Jak prawdziwy `claude auth login`: po niepełnym kodzie nie kończy się, czeka na kolejny. NIEPELNY i WYGASLY to
@@ -167,7 +193,7 @@ if is_login:
     }
     while code in niepelne:
         print(niepelne[code], flush=True)
-        code = sys.stdin.readline().strip()
+        code = kody.get()
     if code == "WYGASLY":
         print(
             "Finishing sign-in…\nCouldn't log in: That code wasn't accepted. It may be incomplete, expired,", flush=True

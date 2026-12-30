@@ -6,6 +6,7 @@ Prawdziwy JS na prawdziwej stronie sprawdza test_przegladarka_na_zywo.py.
 """
 
 import json
+import subprocess
 import sys
 import threading
 from pathlib import Path
@@ -21,6 +22,7 @@ from openkamil.przegladarka import okno as okno_mod
 from openkamil.przegladarka.cdp import BladCDP, Polaczenie
 from openkamil.przegladarka.strona import MASKA, ostateczny, pola_na_karcie
 from openkamil.rozmowa.model import Miejsce
+from tests.okno_na_zywo import pierwsza_linia
 
 ANIA = "slack:T1:UANIA"
 GDZIE = Gdzie("wlasciciel", "slack:T1", autor="UANIA")
@@ -727,6 +729,78 @@ def test_znajdz_przegladarke(tmp_path):
         p.parent.mkdir(parents=True)
         p.write_text("")
     assert okno_mod.znajdz([tmp_path]).name == "Google Chrome"
+
+
+def test_okno_ktorego_juz_nie_ma_nie_ma_tez_kart(tmp_path):
+    b = okno_mod.Przegladarka(tmp_path / "chrome", tmp_path / "profil")
+    b._ws = "ws://127.0.0.1:9/devtools/browser/x"  # nikt tam nie słucha: okno zgasło z ostatnią kartą
+    assert b.karty() == [] and not b.dziala()
+
+
+# Przeglądarka, która wstaje dopiero po chwili: tak jak Chrome zapisuje plik portu i odpowiada na /json/version.
+WOLNA = """import json, sys, time
+from http.server import BaseHTTPRequestHandler, HTTPServer
+from pathlib import Path
+profil, po = Path(sys.argv[1]), float(sys.argv[2])
+with (profil / "starty").open("a") as f:
+    f.write("x")
+time.sleep(po)
+class S(BaseHTTPRequestHandler):
+    def log_message(self, *_): pass
+    def do_GET(self):
+        d = json.dumps({"webSocketDebuggerUrl": f"ws://127.0.0.1:{s.server_address[1]}/devtools/browser/x"}).encode()
+        self.send_response(200)
+        self.send_header("Content-Length", str(len(d)))
+        self.end_headers()
+        self.wfile.write(d)
+s = HTTPServer(("127.0.0.1", 0), S)
+(profil / "DevToolsActivePort").write_text(f"{s.server_address[1]}\\n/devtools/browser/x")
+s.serve_forever()
+"""
+
+
+@pytest.fixture
+def wolna(tmp_path, monkeypatch):
+    b = okno_mod.Przegladarka(tmp_path / "chrome", tmp_path / "profil")
+    monkeypatch.setattr(b, "_pozwol_zapisywac", lambda: None)
+    b.po = 0.0
+    b.argv = lambda: [sys.executable, "-c", WOLNA, str(b.profil), str(b.po)]
+    b.starty = lambda: len((b.profil / "starty").read_text())
+    yield b
+    b._porzuc()
+
+
+def test_przegladarka_ktora_wolno_wstaje_rusza_przy_drugiej_probie(wolna, monkeypatch):
+    wolna.po = 3.0
+    monkeypatch.setattr(okno_mod, "CZAS_STARTU_S", 2)
+    with pytest.raises(okno_mod.BladPrzegladarki, match="nie wystartowała w 2 s"):
+        wolna.uruchom()
+    pierwsza = wolna._proces
+    monkeypatch.setattr(okno_mod, "CZAS_STARTU_S", 30)
+    wolna.uruchom()  # druga na tym samym profilu tylko by zgasła, a plik portu zniknąłby na dobre
+    assert wolna.dziala() and wolna._proces is pierwsza and wolna.starty() == 1
+
+
+def test_zawieszona_przegladarka_nie_blokuje_nastepnej_proby(wolna, monkeypatch):
+    wolna.po = 600.0
+    monkeypatch.setattr(okno_mod, "CZAS_STARTU_S", 2)
+    with pytest.raises(okno_mod.BladPrzegladarki):
+        wolna.uruchom()
+    zawieszona = wolna._proces
+    with pytest.raises(okno_mod.BladPrzegladarki):
+        wolna.uruchom()
+    assert zawieszona.poll() is not None and wolna._proces is None
+    wolna.po = 0.0
+    monkeypatch.setattr(okno_mod, "CZAS_STARTU_S", 30)
+    wolna.uruchom()
+    assert wolna.dziala() and wolna._proces is not zawieszona
+
+
+def test_most_okna_jest_pod_pusta_linia():
+    for wypisze, wynik in (("\\n  \\n{}\\nreszta", "{}\n"), ("\\n", "")):
+        p = subprocess.Popen([sys.executable, "-c", f"print('{wypisze}')"], stdout=subprocess.PIPE, text=True)  # noqa: S603
+        assert pierwsza_linia(p, 20) == wynik
+        p.communicate()
 
 
 def test_brak_przegladarki_czytelny_blad(monkeypatch, praca):

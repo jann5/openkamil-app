@@ -203,7 +203,7 @@ _ORIGIN = re.compile(r"\bgit\b[^\n;&|]*\bremote\s+(?:add|set-url)\s+(?:-\S+\s+)*
 
 
 def _program(sl: list[str]) -> tuple[str, list[str]]:
-    prog = sl[0].rsplit("/", 1)[-1].casefold()
+    prog = re.sub(r"(?<=\w)\.(?:exe|cmd|bat)$", "", re.split(r"[/\\]", sl[0])[-1].casefold())
     reszta = sl[1:]
     if prog in _PRZEZ or (prog in ("npm", "pnpm", "yarn", "bun", "uv") and reszta[:1] and reszta[0] in _DLX - {"run"}):
         if prog not in _PRZEZ or reszta[:1] == ["run"]:

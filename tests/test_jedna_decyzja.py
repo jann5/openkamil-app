@@ -15,6 +15,7 @@ from openkamil.ekran import skutek_polecenia
 from openkamil.jezyk_okna import wersja
 from openkamil.pamiec import Gdzie
 from openkamil.rozmowa.model import Miejsce
+from tests.system import stare_pliki
 
 OSOBA = "slack:T1:U_WL"
 GDZIE = Gdzie(pamiec.WLASCICIEL, "slack:T1")
@@ -27,10 +28,10 @@ def baza():
 
 
 @pytest.fixture(autouse=True)
-def stare_pliki(request, monkeypatch):
+def pliki_sprzed_zadania(request, monkeypatch):
     """Ścieżki z tych testów mają udawać pliki, które leżały na komputerze przed zadaniem."""
     if "wlasnych_plikow" not in request.node.name:
-        monkeypatch.setattr(skutek_polecenia, "_z_tego_zadania", lambda _stan, _od: False)
+        stare_pliki(monkeypatch)
 
 
 # --- każde narzędzie mówi, jaki ma skutek -----------------------------------------------------------------------------
@@ -39,6 +40,7 @@ def stare_pliki(request, monkeypatch):
 TYLKO_CZYTA = """pamiec_szukaj pamiec_o procedura_czytaj pamiec_lista procedury_lista procedura_historia pamiec_encja
     pamiec_ustalenia pamiec_zrobione pamiec_historia rozmowa_szukaj plik_czytaj zrodla_sprawdz listy_porownaj
     dokumenty_porownaj tabela_policz waluty_przelicz wplaty_rozlicz trasa_uloz arkusz_czytaj mac_kalendarz mac_kontakty
+    windows_kalendarz windows_kontakty
     zespol_szukaj pula_szukaj dysk_lista dysk_otworz baza_lista baza_schemat baza_zapytanie obsidian_szukaj
     obsidian_czytaj wiedza_narzedzia wiedza_czytaj aplikacje_lista aplikacja_testuj poczta_szukaj poczta_przeglad
     poczta_styl poczta_czytaj poczta_zalacznik poczta_skrzynki firma_profil wolna_pora plik_podglad klient_sprawdz
@@ -58,11 +60,11 @@ WYNIK_W_ROZMOWIE = """xlsx_utworz tabele_do_excela pdf_oferta pdf_dokument docx_
     projekt_pokaz projekt_spakuj projekt_zatrzymaj czesc_zapisz film_scena film_kadry film_zloz lektor_nagraj
     ekran_nagraj przegladarka_do_pdf"""
 PYTA_CZLOWIEKA = """pytania_zadaj pytania_odpowiedz popros_o_mozliwosc ekran_popros_o_zgode zespol_popros zespol_odmow
-    przegladarka_czekaj_na_czlowieka przegladarka_pokaz_czlowiekowi mac_powiadom formularz_zadaj"""
+    przegladarka_czekaj_na_czlowieka przegladarka_pokaz_czlowiekowi mac_powiadom windows_powiadom formularz_zadaj"""
 PIASKOWNICA = """kod_uruchom powloka_uruchom powloka_zatrzymaj powloka_napisz kod_zmien
     projekt_uruchom"""  # osobny komputer Kamila bez danych właściciela
 ZWYKLE_KROKI = """ekran_otworz_program ekran_drzewo ekran_zrzut ekran_kliknij ekran_wpisz ekran_wybierz_plik
-    ekran_klawisz ekran_otworz mac_schowek przegladarka_otworz przegladarka_odczyt przegladarka_kliknij
+    ekran_klawisz ekran_otworz mac_schowek windows_schowek przegladarka_otworz przegladarka_odczyt przegladarka_kliknij
     przegladarka_dolacz_plik przegladarka_wpisz przegladarka_klawisz przegladarka_przewin przegladarka_najedz
     przegladarka_historia przegladarka_zrzut przegladarka_pobierz przegladarka_karty przegladarka_przelacz
     przegladarka_zamknij_karte przegladarka_zaloguj przegladarka_wpisz_haslo przegladarka_wpisz_kod przegladarka_hasla
@@ -460,9 +462,10 @@ def test_usuwanie_wlasnych_plikow_zadania_nie_chowa_cudzych(tmp_path, monkeypatc
     from datetime import datetime, timedelta
 
     monkeypatch.setattr(skutek_polecenia, "_ODTWARZALNE", re.compile(r"(?!)"))  # folder testu leży w tymczasowych
+    monkeypatch.setattr(skutek_polecenia, "_tymczasowe", lambda *_a: False)
     (tmp_path / "klienci").mkdir()
     przed, po = datetime.now().astimezone() - timedelta(hours=1), datetime.now().astimezone() + timedelta(hours=1)
-    s = lambda x, od: skutek_polecenia.skutek(x.format(tmp_path), od).ryzyko  # noqa: E731
+    s = lambda x, od: skutek_polecenia.skutek(x.format(tmp_path.as_posix()), od).ryzyko  # noqa: E731
     for x in ("rm -rf {}/klienci", "cd {} && rm -rf klienci", "mkdir -p {0}/nowy && rm -rf {0}/nowy"):
         assert not s(x, przed), x
     for x in (

@@ -122,6 +122,9 @@ def test_dopisek_po_wyslaniu_nie_obiecuje_ze_poprawka_objela_calosc(kolejka, pop
             widziane.extend(z.sterowanie.odbierz())
             time.sleep(0.05)
         _wzial(z)
+        # Prawdziwa praca trwa jeszcze długo po dopisku: potwierdzenie ma dojść przed wynikiem.
+        while time.monotonic() < koniec and not kanal.teksty("1.1"):
+            time.sleep(0.05)
         return "Gotowe."
 
     kanal = Kanal()

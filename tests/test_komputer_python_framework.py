@@ -38,6 +38,7 @@ def _na_tym_pythonie(monkeypatch, exe: Path, nazwa: str = "Python") -> Path:
     return korzen
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="Python.framework jest tylko na Macu")
 @pytest.mark.parametrize(("nazwa", "ile"), [("Python", 1), ("", 0)])
 def test_do_uruchamiania_dochodzi_tylko_jeden_plik(monkeypatch, tmp_path, nazwa, ile):
     exe = tmp_path / "Versions/3.12/bin/python3"

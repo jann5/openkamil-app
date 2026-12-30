@@ -32,7 +32,7 @@ from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 from urllib.parse import parse_qsl, unquote, urljoin, urlsplit
 
-from openkamil import komputer, komputer_siec
+from openkamil import komputer, komputer_siec, komputer_windows
 from openkamil.aplikacje import narzedzia_aplikacji, rdzen, rest, skutki, wylaczanie
 from openkamil.aplikacje.katalog import BRAK, KLUCZ
 from openkamil.wiedza import mcp
@@ -450,8 +450,7 @@ class Uslugi:
                     s.close()
                 except OSError:
                     pass
-                with p._blokada:
-                    p._otwarte.discard(s)
+                p._zapomnij(s)
             log.info("usługa %s: %s %s -> %s", u.id, metoda[:10], sciezka.split("?")[0][:300], kod)
 
     def _zapamietaj(self, u: Usluga, powod: str) -> None:
@@ -470,8 +469,9 @@ class Uslugi:
         cel.append(s)
         if firma is not None:
             p._tunel(s, firma, host, port)
-        cel.append(s := p._otwarte_gniazdo(ssl.create_default_context().wrap_socket(s, server_hostname=host)))
-        return s
+        szyfrowane = ssl.create_default_context().wrap_socket(s, server_hostname=host)
+        cel.append(szyfrowane)
+        return p._otwarte_gniazdo(szyfrowane, zamiast=s)
 
     def _wyslij(
         self,
@@ -500,7 +500,7 @@ class Uslugi:
         if tresc is not None:
             naglowki["Content-Type"] = "application/json"
         polaczenie = http.client.HTTPConnection(a.hostname or "", a.port or 443)
-        polaczenie.sock = self._polacz(p, z_kluczem, cel)
+        polaczenie.sock = p.do_czytania(self._polacz(p, z_kluczem, cel))
         p._licz(len(tresc or b"") + len(z_kluczem))
         polaczenie.request(metoda, (a.path or "/") + (f"?{a.query}" if a.query else ""), tresc, naglowki)
         r = polaczenie.getresponse()
@@ -522,7 +522,10 @@ class Uslugi:
         korzen = b.path.rstrip("/")
         if (x.scheme, x.netloc.lower()) != (b.scheme, b.netloc) or not (x.path + "/").startswith(korzen + "/"):
             return pelny
-        return self._lokalny(u) + x.path[len(korzen) :] + (f"?{x.query}" if x.query else "")
+        reszta = x.path[len(korzen) :] + (f"?{x.query}" if x.query else "")
+        if self._port == komputer_windows.PORT:  # prawdziwy port zna tylko program, więc adres jest względem niego
+            return urlsplit(self._lokalny(u)).path + reszta
+        return self._lokalny(u) + reszta
 
     def _oddaj(
         self,

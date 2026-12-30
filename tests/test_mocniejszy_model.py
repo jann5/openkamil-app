@@ -292,6 +292,9 @@ class Usluga(Uslugi):
     def zapewnij_pelny_program(self, _):
         return None
 
+    def konto_dziala(self, _konto):
+        pass
+
     def zalecane(self, *_):
         return SONNET, "medium"
 

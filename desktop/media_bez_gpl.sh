@@ -69,8 +69,9 @@ if [ "$SYSTEM" = windows ]; then
   MIEJSCE="-$(printf '0%.0s' {1..32})"
   # shellcheck disable=SC2016
   NAZWA_FFMPEG=('SLIBNAME_WITH_MAJOR=$(SLIBPREF)$(FULLNAME)-$(LIBMAJOR)'"$MIEJSCE"'$(SLIBSUF)')
-  # Zlib na stałe w środku: bez tej biblioteki importu konsolidator nie ma wyboru.
-  rm -f /usr/x86_64-w64-mingw32/lib/libz.dll.a
+  # Zlib i wątki na stałe w środku: bez tych bibliotek importu konsolidator nie ma wyboru.
+  # Kompilator dokłada wątki sam jako -lpthread, a to ta sama biblioteka pod drugą nazwą.
+  rm -f /usr/x86_64-w64-mingw32/lib/lib{z,pthread,winpthread}.dll.a
   WSPOLNE+=(-DCMAKE_SYSTEM_NAME=Windows -DCMAKE_SYSTEM_PROCESSOR=AMD64 -DCMAKE_C_COMPILER=x86_64-w64-mingw32-gcc-posix
     -DCMAKE_CXX_COMPILER=x86_64-w64-mingw32-g++-posix -DCMAKE_RC_COMPILER=x86_64-w64-mingw32-windres
     -DCMAKE_RELEASE_POSTFIX="$MIEJSCE" -DCMAKE_SHARED_LINKER_FLAGS=-static)
@@ -87,6 +88,8 @@ cmake_buduj() { # katalog opcje...
 }
 cmake_buduj "$TMP/libde265" -DENABLE_SDL=OFF -DENABLE_DECODER=OFF -DENABLE_ENCODER=OFF
 WYLACZ=()
+# Pod nazwą z zerami libheif sam nie znajdzie dekodera i po cichu zbuduje się bez niego.
+[ "$SYSTEM" = linux ] || WYLACZ+=("-DLIBDE265_LIBRARY=$(ls "$TMP"/h/lib/libde265*.dll.a)" "-DLIBDE265_INCLUDE_DIR=$TMP/h/include")
 for o in X265 X265_PLUGIN LIBDE265_PLUGIN OPENJPH_DECODER OPENJPH_ENCODER OpenH264_DECODER OpenH264_ENCODER \
   HEADER_COMPRESSION AOM_DECODER AOM_ENCODER RAV1E DAV1D SvtEnc KVAZAAR JPEG_DECODER JPEG_ENCODER OpenJPEG_DECODER \
   OpenJPEG_ENCODER LIBSHARPYUV EXAMPLES EXAMPLE_HEIF_VIEW GDK_PIXBUF; do WYLACZ+=("-DWITH_$o=OFF"); done
@@ -98,6 +101,13 @@ if [ "$SYSTEM" = windows ]; then
   cp "$TMP"/f/openkamil/bin/*.dll "$CEL/av/"
   cp "$TMP"/h/bin/*.dll "$CEL/pillow_heif/"
   x86_64-w64-mingw32-strip --strip-unneeded "$CEL"/av/*.dll "$CEL"/pillow_heif/*.dll
+  # Tych bibliotek kompilatora nie ma ani w paczce, ani w Windowsie: aplikacja nie otworzyłaby filmu ani zdjęcia.
+  if x86_64-w64-mingw32-objdump -p "$CEL"/av/*.dll "$CEL"/pillow_heif/*.dll |
+    grep -iE 'DLL Name: (libwinpthread|libgcc|libstdc|libz|zlib)' | sort -u >&2; then
+    echo "Biblioteki dla Windowsa wołają pliki, których nie będzie w paczce." >&2
+    exit 1
+  fi
+  cp /usr/share/doc/mingw-w64-x86-64-dev/copyright "$CEL/licencje/mingw-w64.txt"
 else
   # Każda biblioteka raz, pod nazwą z samym numerem głównym (tak woła ją reszta).
   krotka() { readelf -d "$1" | sed -n 's/.*(SONAME).*\[\(.*\)\]/\1/p'; }
@@ -105,6 +115,14 @@ else
     for f in "$TMP/${para% *}"/lib/*.so.*; do [ -L "$f" ] || cp "$f" "$CEL/${para#* }/$(krotka "$f")"; done
   done
   strip --strip-unneeded "$CEL"/av/*.so.* "$CEL"/pillow_heif/*.so.*
+fi
+# Bez dekodera HEVC (libde265) zdjęcia HEIC się nie otworzą: libheif ma go wołać, a plik o tej nazwie ma leżeć obok.
+if [ "$SYSTEM" = windows ]; then zaleznosci() { x86_64-w64-mingw32-objdump -p "$1" | sed -n 's/.*DLL Name: //p'; }
+else zaleznosci() { readelf -d "$1" | sed -n 's/.*(NEEDED).*\[\(.*\)\]/\1/p'; }; fi
+DEKODER="$(zaleznosci "$(ls "$CEL"/pillow_heif/libheif*)" | grep '^libde265' || true)"
+if [ -z "$DEKODER" ] || [ ! -f "$CEL/pillow_heif/$DEKODER" ]; then
+  echo "libheif zbudował się bez dekodera zdjęć HEIC (libde265)." >&2
+  exit 1
 fi
 cp "$TMP/ffmpeg/COPYING.LGPLv2.1" "$CEL/licencje/FFmpeg-LGPL-2.1.txt"
 cp "$TMP/libheif/COPYING" "$CEL/licencje/libheif-LGPL-3.0.txt"

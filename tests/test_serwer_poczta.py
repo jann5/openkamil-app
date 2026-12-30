@@ -15,6 +15,7 @@ from openkamil.poczta import imap, konta, odkryj, w_przegladarce
 from openkamil.przegladarka import narzedzia_przegladarki as np
 from openkamil.przegladarka import wybor
 from openkamil.przegladarka.serwer import OknoSerwera
+from tests.system import tylko_wlasciciel
 from tests.test_zgody_ekran import KANAL, OLA, wyslij, zgoda_slowami
 
 SZEF = "slack:T1:U0SZEF123"
@@ -87,7 +88,8 @@ def test_haslo_skrzynki_tylko_zaszyfrowane(serwer, api, monkeypatch, caplog):
     r = api.post("/ai/poczta", json=SKRZYNKA)
     assert r.status_code == 200 and HASLO not in r.text and HASLO not in api.get("/ai/poczta").text
     plik = konta._katalog() / "konta.json"
-    assert HASLO.encode() not in plik.read_bytes() and plik.stat().st_mode & 0o77 == 0
+    assert HASLO.encode() not in plik.read_bytes()
+    tylko_wlasciciel(plik)
     (k,) = konta.lista()
     assert konta.haslo(k) == HASLO and HASLO not in caplog.text
     assert konta.lista("slack:T1:U0OLA4567") == []  # inna osoba nie ma tej skrzynki

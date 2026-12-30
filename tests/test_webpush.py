@@ -14,6 +14,7 @@ from cryptography.hazmat.primitives.kdf.hkdf import HKDF
 
 from openkamil import webpush
 from openkamil.webpush import WebPush, adres_dozwolony, czysta_subskrypcja, zaszyfruj
+from tests.system import tylko_wlasciciel
 
 
 def b(s: str) -> bytes:
@@ -77,12 +78,12 @@ def test_klucz_vapid_jest_prywatny_trwały_i_ma_postac_dla_przegladarki(tmp_path
     w = WebPush(tmp_path / "dane")
     pub = w.klucz_publiczny()
     plik = tmp_path / "dane" / "vapid.pem"
-    assert plik.stat().st_mode & 0o777 == 0o600
+    tylko_wlasciciel(plik)
     assert len(b(pub)) == 65 and b(pub)[0] == 4  # punkt P-256 bez kompresji
     assert WebPush(tmp_path / "dane").klucz_publiczny() == pub  # po restarcie ten sam klucz
     plik.write_text("to nie jest klucz")  # uszkodzony plik: nowy klucz zamiast awarii
     assert WebPush(tmp_path / "dane").klucz_publiczny() != pub
-    assert plik.stat().st_mode & 0o777 == 0o600
+    tylko_wlasciciel(plik)
 
 
 def test_podpis_vapid_sprawdza_sie_kluczem_publicznym_i_obejmuje_tylko_usluge_push(tmp_path):

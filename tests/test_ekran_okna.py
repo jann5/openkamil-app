@@ -24,6 +24,11 @@ from openkamil.rozmowa.model import Miejsce
 
 NOTATKI, POCZTA = 10, 20
 
+tylko_w_tle = pytest.mark.skipif(
+    sys.platform == "win32",
+    reason="praca w tle i wskazywanie po nazwie (element, okno, na_wierzch) są tylko na Macu; na Windowsie tych pól nie ma",
+)
+
 
 class El:
     """Element okna; `czyta` to, co widzi drzewo."""
@@ -374,6 +379,7 @@ def test_okno_po_tytule_i_numerze_a_niejednoznaczne_wymienia_numery(s, p):
     assert "ekran_okna" in zle(p, "ekran_drzewo", okno="Faktury")
 
 
+@tylko_w_tle
 def test_wybrane_okno_zostaje_celem_nastepnych_krokow(s, p):
     ok(p, "ekran_drzewo", okno="Zakupy")
     s.przod = POCZTA  # człowiek wrócił do poczty
@@ -444,6 +450,7 @@ def test_ostateczny_krok_z_menu_idzie_przez_zgode(s, p, sciezka):
 
 
 # --- praca w tle -----------------------------------------------------------------------------------------------------
+@tylko_w_tle
 def test_klik_i_pisanie_w_tle_nie_ruszaja_ekranu_ani_kursora(s, p):
     ok(p, "ekran_drzewo", okno="Zakupy")
     assert "w tle" in ok(p, "ekran_wpisz", element="Imię", tekst="Ola")
@@ -456,6 +463,7 @@ def test_klik_i_pisanie_w_tle_nie_ruszaja_ekranu_ani_kursora(s, p):
     assert s.ruchy == [] and s.przod == POCZTA and s.mysz == (500.0, 500.0)
 
 
+@tylko_w_tle
 def test_w_tle_obowiazuja_te_same_bezpieczniki(s, p):
     ok(p, "ekran_drzewo", okno="Zakupy")
     assert "ekran_zatwierdz_krok" in zle(p, "ekran_kliknij", element="Zapisz")
@@ -468,6 +476,7 @@ def test_w_tle_obowiazuja_te_same_bezpieczniki(s, p):
     assert s.kliki == [] and s.z_menu == [] and s.w_tle == [] and s.ruchy == []
 
 
+@tylko_w_tle
 def test_enter_w_komunikatorze_w_tle_nie_wysyla(s, p):
     s.kategoria = "social-networking"
     ok(p, "ekran_drzewo", okno="Zakupy")
@@ -478,6 +487,7 @@ def test_enter_w_komunikatorze_w_tle_nie_wysyla(s, p):
     assert s.w_tle == [] and s.ruchy == []
 
 
+@tylko_w_tle
 def test_gdy_czlowiek_pisze_krok_na_wierzchu_czeka_i_mowi_to_raz(s, p):
     p.postep = lambda t: powiedziane.append(t)
     powiedziane = []
@@ -490,6 +500,7 @@ def test_gdy_czlowiek_pisze_krok_na_wierzchu_czeka_i_mowi_to_raz(s, p):
     assert s.ruchy == [] and s.przod == POCZTA
 
 
+@tylko_w_tle
 def test_przerwa_czlowieka_wystarcza_i_ekran_wraca(s, p):
     ok(p, "ekran_drzewo", okno="Zakupy")
     s.co_sekunde = lambda: setattr(s, "bezruch", s.bezruch + 0.5)
@@ -498,12 +509,14 @@ def test_przerwa_czlowieka_wystarcza_i_ekran_wraca(s, p):
     assert s.przod == POCZTA and s.mysz == (500.0, 500.0)
 
 
+@tylko_w_tle
 def test_zgoda_czlowieka_teraz_nie_czeka(s, p):
     ok(p, "ekran_drzewo", okno="Zakupy")
     ok(p, "ekran_kliknij", element="Karta A", na_wierzchu="teraz")
     assert s.ruchy[0] == "przód Notatki" and "mysz Karta A" in s.ruchy
 
 
+@tylko_w_tle
 def test_gdy_nikogo_nie_ma_kamil_pracuje_zwykla_mysza_i_nie_oddaje_ekranu(s, p):
     s.bezruch = 4000.0
     ok(p, "ekran_drzewo", okno="Zakupy")
@@ -529,6 +542,7 @@ def test_ruch_kursora_w_polu_liczy_sie_jako_skutek(s, p):
     assert ok(p, "ekran_klawisz", skrot="right").startswith("naciśnięto right")
 
 
+@tylko_w_tle
 def test_zablokowany_ekran_zostawia_prace_w_tle(s, p):
     s.zablokowane, s.bezruch = True, 4000.0
     ok(p, "ekran_drzewo", okno="Zakupy")
@@ -544,6 +558,7 @@ def test_klawisz_w_tle_bez_skutku_mowi_co_dalej(s, p):
 
 
 # --- wskazanie elementu ----------------------------------------------------------------------------------------------
+@tylko_w_tle
 def test_element_ktory_jest_dwa_razy_wymaga_wyboru(s, p):
     s.elementy[1].append(El("Button", "Dodaj", na_klik=lambda: s.kliki.append("drugi")))
     ok(p, "ekran_drzewo", okno="Zakupy")
@@ -553,6 +568,7 @@ def test_element_ktory_jest_dwa_razy_wymaga_wyboru(s, p):
     assert "Widać m.in.: Imię" in zle(p, "ekran_kliknij", element="Nieznane")
 
 
+@tylko_w_tle
 def test_podpis_obok_pola_wskazuje_pole(s, p):
     pole = El("TextField", "", ramka=(120, 400, 150, 20))
     s.elementy[1] += [El("StaticText", "", "Adres:", ramka=(20, 400, 60, 20)), pole]
@@ -574,6 +590,7 @@ def test_przeciaganie_miedzy_elementami_i_kosz(s, p):
     assert "gdzie puścić" in zle(p, "ekran_przeciagnij", element="Karta A")
 
 
+@tylko_w_tle
 def test_zaslonietego_miejsca_nie_klika(s, p, monkeypatch):
     s.bezruch = 4000.0
     ok(p, "ekran_drzewo", okno="Zakupy")
@@ -583,6 +600,7 @@ def test_zaslonietego_miejsca_nie_klika(s, p, monkeypatch):
 
 
 # --- kilka kroków ----------------------------------------------------------------------------------------------------
+@tylko_w_tle
 def test_kroki_wypelniaja_formularz_i_pokazuja_zmiany(s, p):
     t = ok(
         p,
@@ -598,6 +616,7 @@ def test_kroki_wypelniaja_formularz_i_pokazuja_zmiany(s, p):
     assert "- StaticText „” = „lista pusta”" in t and s.ruchy == []
 
 
+@tylko_w_tle
 def test_kroki_staja_na_pierwszym_bledzie(s, p):
     t = ok(
         p,
@@ -614,6 +633,7 @@ def test_kroki_staja_na_pierwszym_bledzie(s, p):
     assert s.kliki == []
 
 
+@tylko_w_tle
 def test_kroki_staja_gdy_nie_ma_skutku(s, p):
     s.dodaj.na_klik = None
     t = ok(
@@ -635,6 +655,7 @@ def test_kroki_nieznane_i_ostateczne_nie_ruszaja_niczego(s, p):
     )
 
 
+@tylko_w_tle
 def test_kroki_oddaja_ekran_raz(s, p):
     s.bezruch = 60.0  # przerwa, ale człowiek jest w pobliżu
     ok(
@@ -646,6 +667,7 @@ def test_kroki_oddaja_ekran_raz(s, p):
     assert s.ruchy == ["przód Notatki", "mysz Karta A", "mysz Gotowe", "przód Poczta"]
 
 
+@tylko_w_tle
 def test_slad_do_filmu_nie_zawiera_wpisanego_tekstu(s, p):
     class Film:
         kroki = []
@@ -662,6 +684,7 @@ def test_slad_do_filmu_nie_zawiera_wpisanego_tekstu(s, p):
     assert Film.kroki[1][1] == s.dodaj.ramka and Film.kroki[2][1] is None
 
 
+@tylko_w_tle
 def test_menu_spod_prawego_przycisku_widac_i_mozna_z_niego_wybrac(s, p, monkeypatch):
     kosz = El("MenuItem", "Przenieś do Kosza")
     menu = [El("MenuItem", "Duplikuj", na_klik=lambda: None), kosz]
@@ -687,6 +710,7 @@ def test_menu_spod_prawego_przycisku_widac_i_mozna_z_niego_wybrac(s, p, monkeypa
     assert "ZATRZYMANE" in wynik and s.kliki == ["Duplikuj"]
 
 
+@tylko_w_tle
 def test_podpis_obok_pola_trafia_do_filmu(s, p):
     class Film:
         kroki = []
@@ -769,6 +793,7 @@ def test_program_i_plik_otwieraja_sie_za_oknem_czlowieka(otwieranie, p):
     assert otwieranie.przod == POCZTA and otwieranie.ruchy == []
 
 
+@tylko_w_tle
 @pytest.mark.parametrize(
     ("nazwa", "a"),
     [
@@ -784,6 +809,7 @@ def test_wysuniecie_na_prosbe_mowi_ze_zaslonilo_okno_czlowieka(otwieranie, p, na
     assert "zasłoniło" not in ok(p, nazwa, **a)  # już jest z przodu, nie ma o czym mówić drugi raz
 
 
+@tylko_w_tle
 def test_przy_pustym_biurku_nie_ma_komu_mowic_o_zaslonietym_oknie(otwieranie, p):
     otwieranie.bezruch = tlo.NIEOBECNY_S + 60
     assert "zasłoniło" not in ok(p, "ekran_otworz_program", nazwa="Notatki", na_wierzch=True)

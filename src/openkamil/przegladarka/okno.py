@@ -9,21 +9,26 @@ from __future__ import annotations
 import base64
 import contextlib
 import json
+import logging
+import os
 import shutil
 import subprocess
+import sys
 import threading
 import time
 import urllib.request
 from pathlib import Path
 from typing import Any
 
-from openkamil import pamiec_procesow
+from openkamil import pamiec_procesow, procesy
 from openkamil.przegladarka.cdp import BladCDP, OkienkoStrony, Polaczenie
 from openkamil.przegladarka.do_pdf_strony import BEZ_OKIENKA_DRUKU, CHCIALA_DRUKOWAC
 from openkamil.przegladarka.ladowanie import Ladowanie
 from openkamil.przegladarka.okienka import Okienka
 from openkamil.przegladarka.pobrania import Pobrania
 from openkamil.przegladarka.strona import wyrazenie
+
+log = logging.getLogger(__name__)
 
 PRZEGLADARKI = ("Google Chrome", "Microsoft Edge", "Brave Browser", "Chromium")
 BRAK = (
@@ -43,7 +48,20 @@ BRAK_LINUX = (
     "doinstalować pakiet chromium (w obrazie Kamila jest od razu); potem to samo zadanie zadziała bez zmian. Zwykłe "
     "strony możesz do tego czasu czytać narzędziami internetu."
 )
+# Windows: instalacja dla wszystkich albo tylko dla tego człowieka. Edge jest tam od razu.
+PROGRAMY_WINDOWS = (
+    "Google/Chrome/Application/chrome.exe",
+    "Microsoft/Edge/Application/msedge.exe",
+    "BraveSoftware/Brave-Browser/Application/brave.exe",
+    "Chromium/Application/chrome.exe",
+)
+BRAK_WINDOWS = (
+    "Na tym komputerze nie ma przeglądarki, której Kamil umie używać (Google Chrome, Microsoft Edge, Brave albo "
+    "Chromium). Napisz człowiekowi, że wystarczy zainstalować jedną z nich."
+)
 PLIK_PORTU = "DevToolsActivePort"
+# Na wolnym komputerze z Windowsem pierwszy start po włączeniu trwa nieraz dłużej niż pół minuty.
+CZAS_STARTU_S = 90 if sys.platform == "win32" else 30
 PUSTA = "about:blank"
 STAN_STRONY = "[document.readyState, location.href]"
 NARYSUJ = (
@@ -99,7 +117,12 @@ class StronaNieDziala(BladPrzegladarki):
 
 
 def znajdz(katalogi: list[Path] | None = None) -> Path | None:
-    """Pierwsza przeglądarka z rodziny Chromium w /Applications albo ~/Applications, a na Linuksie z PATH."""
+    """Pierwsza przeglądarka z rodziny Chromium w /Applications albo ~/Applications, na Windowsie w folderach
+    programów, a na Linuksie z PATH."""
+    if katalogi is None and procesy.NA_WINDOWS:
+        foldery = [os.environ.get(k) for k in ("PROGRAMFILES", "PROGRAMFILES(X86)", "LOCALAPPDATA")]
+        miejsca = (Path(f) / nazwa for nazwa in PROGRAMY_WINDOWS for f in foldery if f)
+        return next((p for p in miejsca if p.is_file()), None)
     if katalogi is None and pamiec_procesow.LINUX:
         return next((Path(p) for n in PROGRAMY_LINUX if (p := shutil.which(n))), None)
     for k in katalogi or [Path("/Applications"), Path.home() / "Applications"]:
@@ -111,6 +134,8 @@ def znajdz(katalogi: list[Path] | None = None) -> Path | None:
 
 
 def brak_przegladarki() -> str:
+    if procesy.NA_WINDOWS:
+        return BRAK_WINDOWS
     return BRAK_LINUX if pamiec_procesow.LINUX else BRAK
 
 
@@ -171,6 +196,7 @@ class Przegladarka:
         self.dodatkowe = dodatkowe
         self.aktywna: str | None = None
         self._proces: subprocess.Popen | None = None
+        self._wstaje = False  # uruchomiona, ale jeszcze nie odpowiedziała
         self._port: int | None = None
         self._ws: str | None = None
         self.okienka = Okienka()
@@ -202,34 +228,73 @@ class Przegladarka:
         """Czy okno na tym profilu działa (także uruchomione przed restartem serwera). Niczego nie uruchamia."""
         return self._z_pliku()
 
+    def _zgasla(self, czas: float) -> bool:
+        """Czy przeglądarka już nie działa albo przestanie najwyżej za tyle sekund."""
+        koniec = time.monotonic() + czas
+        while self.dziala():
+            if time.monotonic() > koniec:
+                return False
+            time.sleep(0.05)
+        return True
+
+    def _gasnie(self) -> bool:
+        """Poza Makiem Chrome kończy się sam po zamknięciu ostatniej karty i jeszcze chwilę odpowiada: nowa karta by
+        w nim przepadła, a nowe okno nie ruszy, dopóki stare trzyma profil."""
+        if sys.platform == "darwin" or self.karty() or not self._zgasla(3):
+            return False
+        if self._proces is not None:
+            with contextlib.suppress(subprocess.TimeoutExpired):
+                self._proces.wait(5)
+        return True
+
     def uruchom(self) -> None:
-        if self._z_pliku():
+        if self._z_pliku() and not self._gasnie():
             self._pozwol_zapisywac()
             return
         self._ws = self._port = None
         self.aktywna = None
         self._rozlacz_karty()
-        self.profil.mkdir(parents=True, exist_ok=True)
-        (self.profil / PLIK_PORTU).unlink(missing_ok=True)
-        self._proces = subprocess.Popen(  # noqa: S603 - stała ścieżka przeglądarki i stałe argumenty
-            self.argv(),
-            stdin=subprocess.DEVNULL,
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL,
-            start_new_session=True,  # okno zostaje otwarte (z sesją człowieka), gdy serwer się zatrzyma
-        )
-        koniec = time.monotonic() + 30
+        # Druga przeglądarka na tym samym profilu oddałaby start pierwszej i zgasła, a bez pliku portu nie byłoby jak się
+        # połączyć. Po nieudanym czekaniu czekamy więc dalej na tę samą, jeżeli jeszcze wstaje.
+        ponownie = self._wstaje and self._proces is not None and self._proces.poll() is None
+        if not ponownie:
+            self.profil.mkdir(parents=True, exist_ok=True)
+            (self.profil / PLIK_PORTU).unlink(missing_ok=True)
+            self._proces = subprocess.Popen(  # noqa: S603 - stała ścieżka przeglądarki i stałe argumenty
+                self.argv(),
+                stdin=subprocess.DEVNULL,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                **procesy.opcje(),  # okno zostaje otwarte (z sesją człowieka), gdy serwer się zatrzyma
+            )
+            self._wstaje = True
+        koniec = time.monotonic() + CZAS_STARTU_S
         while not self._z_pliku():
             if time.monotonic() > koniec:
+                port = "jest" if (self.profil / PLIK_PORTU).exists() else "brak"
+                log.warning(
+                    "przeglądarka nie odpowiada po %s s (ponownie: %s, plik portu: %s)", CZAS_STARTU_S, ponownie, port
+                )
+                if ponownie:  # zawieszona: następna próba ma zacząć od nowa, a nie trafić znów na nią
+                    self._porzuc()
                 raise BladPrzegladarki(
-                    "przeglądarka nie wystartowała w 30 s; spróbuj raz jeszcze tym samym narzędziem; gdy znowu się nie uda, napisz człowiekowi dokładnie ten błąd, bez zgadywania przyczyny"
+                    f"przeglądarka nie wystartowała w {CZAS_STARTU_S} s; spróbuj raz jeszcze tym samym narzędziem; gdy znowu się nie uda, napisz człowiekowi dokładnie ten błąd, bez zgadywania przyczyny"
                 )
             if self._proces.poll() is not None and not (self.profil / PLIK_PORTU).exists():
                 raise BladPrzegladarki(
                     "przeglądarka zamknęła się zaraz po starcie; spróbuj raz jeszcze tym samym narzędziem; gdy znowu się nie uda, napisz człowiekowi dokładnie ten błąd, bez zgadywania przyczyny"
                 )
             time.sleep(0.2)
+        self._wstaje = False
         self._pozwol_zapisywac()
+
+    def _porzuc(self) -> None:
+        """Zamknij naszą przeglądarkę, która nie wstała. Nikt w niej jeszcze nic nie zrobił."""
+        if self._proces is not None:
+            procesy.zakoncz(self._proces)
+            with contextlib.suppress(subprocess.TimeoutExpired):
+                self._proces.wait(5)
+        self._proces, self._wstaje = None, False
 
     def _pozwol_zapisywac(self) -> None:
         """Plik kliknięty na stronie zapisuje się w Pobrane/Kamil, a Kamil dostaje o nim notatkę (pobrania.py)."""
@@ -265,6 +330,7 @@ class Przegladarka:
                 self._proces.kill()
         self.pobrania.wylacz()
         self._ws = self._port = self._proces = self.aktywna = None
+        self._wstaje = False
 
     def _przegladarka(self, metoda: str, parametry: dict | None = None) -> dict:
         if self._ws is None:
@@ -274,7 +340,13 @@ class Przegladarka:
 
     # --- karty --------------------------------------------------------------------------------------------------------
     def karty(self) -> list[dict]:
-        cele = self._przegladarka("Target.getTargets").get("targetInfos") or []
+        """Otwarte karty. Żadnej też wtedy, gdy okna już nie ma: zamknął je człowiek albo zgasło z ostatnią kartą."""
+        try:
+            cele = self._przegladarka("Target.getTargets").get("targetInfos") or []
+        except BladCDP:
+            if self._zgasla(1):
+                return []
+            raise
         return [
             {"id": c["targetId"], "tytul": c.get("title") or "", "adres": c.get("url") or ""}
             for c in cele

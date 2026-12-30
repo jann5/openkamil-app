@@ -16,7 +16,8 @@ import tloGory from '../assets/tlo-gory.webp';
 import { Mark } from '../ui/Logo';
 import { wOknie } from './apiAi';
 import { adresAplikacji } from './dolaczenie';
-import { naMacu, naTelefonie } from './kamilLokalnie';
+import { naMacu, naTelefonie, naWindows, PobierzMacaLink, PobierzWindows, PobierzWindowsLink, WINDOWS_GOTOWY } from './kamilLokalnie';
+import { KrokiWindows } from './NaWindows';
 import { pilotAktywny } from './telefon';
 import { LinkWlasny } from './LinkWlasny';
 import PasekStrony from './PasekStrony';
@@ -88,6 +89,7 @@ export function ProstyEkran({ tytul, wstep, children }: { tytul: string; wstep: 
 
 function PobierzAplikacje() {
   const t = T.start;
+  const windows = naWindows();
   const oferta = useOferta();
   const [bezWyboru, setBezWyboru] = useState(() => new URLSearchParams(location.search).get('sciezka') === 'komputer');
   const [samo] = useState(() => pobieraOdRazu(location.search) && naMacu());
@@ -119,10 +121,10 @@ function PobierzAplikacje() {
           <div className="ok-account-row">
             <Mark size={30} />
           </div>
-          <h1 id="ok-title">{t.tytul}</h1>
+          <h1 id="ok-title">{WINDOWS_GOTOWY ? t.naWindows.tytul : t.tytul}</h1>
         </header>
         <div className="ok-inst">
-          {naTelefonie() && <p className="ok-inst-stan">{t.telefon}</p>}
+          {naTelefonie() && <p className="ok-inst-stan">{WINDOWS_GOTOWY ? t.naWindows.telefon : t.telefon}</p>}
           {WEJSCIE_MAILEM && (
             <p className="ok-inst-drobne">
               {T.kontoKamila.telefon.maszKamila}{' '}
@@ -136,21 +138,32 @@ function PobierzAplikacje() {
               <span className="ok-inst-nr" aria-hidden="true">1</span>
               <div className="ok-inst-tresc">
                 <h2>{t.pobierz}</h2>
-                <p>{t.wymagania}</p>
+                <p>{windows ? T.kreator.lokalnie.wymaganiaWindows : t.wymagania}</p>
                 <div className="ok-inst-akcje">
-                  <a className="ok-save ok-pobierz" href={POBIERZ_MAC_ZE_STRONY} download>
-                    <AppleLogo size={17} weight="fill" aria-hidden="true" /> {t.przyciskPobierz}{' '}
-                    <DownloadSimple size={16} aria-hidden="true" />
-                  </a>
+                  {windows ? (
+                    <PobierzWindows />
+                  ) : (
+                    <a className="ok-save ok-pobierz" href={POBIERZ_MAC_ZE_STRONY} download>
+                      <AppleLogo size={17} weight="fill" aria-hidden="true" /> {t.przyciskPobierz}{' '}
+                      <DownloadSimple size={16} aria-hidden="true" />
+                    </a>
+                  )}
+                  {windows ? <PobierzMacaLink /> : WINDOWS_GOTOWY && <PobierzWindowsLink />}
                 </div>
                 {samo && <p className="ok-start-samo" role="status">{t.samo}</p>}
                 <h3 className="ok-start-h">{t.pierwszeOtwarcie}</h3>
-                <p>{t.bezPodpisu}</p>
-                <ol className="ok-kroki-pobierania ok-start-kroki">
-                  {t.kroki.map((k) => (
-                    <li key={k}>{k}</li>
-                  ))}
-                </ol>
+                {windows ? (
+                  <KrokiWindows />
+                ) : (
+                  <>
+                    <p>{t.bezPodpisu}</p>
+                    <ol className="ok-kroki-pobierania ok-start-kroki">
+                      {t.kroki.map((k) => (
+                        <li key={k}>{k}</li>
+                      ))}
+                    </ol>
+                  </>
+                )}
               </div>
             </li>
             <li className="ok-inst-krok">
@@ -166,7 +179,7 @@ function PobierzAplikacje() {
             </li>
           </ol>
           <p className="ok-inst-drobne">
-            {t.windows}
+            {!WINDOWS_GOTOWY && t.windows}
             {sprzedajemy && (
               <>
                 {' '}

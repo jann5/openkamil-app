@@ -1,7 +1,6 @@
 """Teams daje link do pliku na chwilę: Kamil bierze plik od razu, a gdy go nie ma, wie, o który poprosić."""
 
 import io
-import stat
 import time
 import urllib.error
 
@@ -10,6 +9,7 @@ import pytest
 from openkamil import config, pliki_rozmowy, przechowywanie
 from openkamil.kanaly import pamiec_plikow, teams
 from openkamil.pamiec import BladPamieci, Gdzie
+from tests.system import tylko_wlasciciel
 
 from .atrapa_teams import aktywnosc, plik_od
 from .test_pliki_rozmowy import DAWNE, NOWE, linia, podglad
@@ -42,7 +42,8 @@ def pozniej(monkeypatch):
 def test_wczorajszy_plik_jest_pod_reka_takze_po_restarcie(t, tmp_path, pozniej):  # noqa: F811
     przyslij(t, "1001", "wydatki.csv")
     (kopia,) = kopie()
-    assert stat.S_IMODE(kopia.stat().st_mode) == 0o600 and stat.S_IMODE(kopia.parent.stat().st_mode) == 0o700
+    tylko_wlasciciel(kopia)
+    tylko_wlasciciel(kopia.parent)
     pozniej(t, 30)
     nowy, w = Teams(t.atrapa, tmp_path), {}
     nowy.rozmowa.wykonawca = podglad(w)
