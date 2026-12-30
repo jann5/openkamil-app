@@ -17,6 +17,10 @@ import { mowiWiecej, pozycje, tylkoWAplikacji, type Pozycja, type Rozmowa } from
 
 const Z = T.zgody;
 
+/** Tylko „**tekst**”: linków nie skracamy, bo przed zgodą trzeba widzieć cały adres. */
+const pogrubione = (tekst: string) =>
+  tekst.split(/\*\*([^*\n]+?)\*\*/g).map((t, i) => (i % 2 ? <strong key={i}>{t}</strong> : t));
+
 /** Skąd szkice: serwer aplikacji na tym komputerze albo (na telefonie) komputer przez sparowany, szyfrowany przekaźnik.
  *  Oba mają te same metody i kształty odpowiedzi, a o decyzji i tak rozstrzyga komputer (dokładnie raz). */
 const zrodlo = () => (pilotAktywny() ? pilot : apiAi);
@@ -220,7 +224,7 @@ export function KartaSzkicu({ id }: { id: number }) {
           .filter(Boolean)
           .map((t, i) => (
             <p key={i} style={{ whiteSpace: 'pre-wrap' }}>
-              {t}
+              {sz.pogrub ? pogrubione(t) : t}
             </p>
           ))}
       </div>

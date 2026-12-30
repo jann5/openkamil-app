@@ -93,7 +93,7 @@ def pozycje(sz: WidokSzkicu) -> list[dict]:
         pozycja(
             a,
             sz.tytul,
-            karta_prosby.bez_noty(zrodla_wysylki.bez_noty(sz.samo_dzialanie, a), a),
+            sz.samo_dzialanie,
             sz.id,
             sz.komu,
             sz.dokad,

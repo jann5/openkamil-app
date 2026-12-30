@@ -433,6 +433,7 @@ def test_zalacznik_od_nadawcy_trafia_do_zlecenia(e):
 
 
 def test_plik_kamila_idzie_w_tym_samym_mailu_co_odpowiedz(e, tmp_path):
+    e.kanal.opoznienie_plikow_s = 5  # plik ma czekać na odpowiedź także na zajętym komputerze
     plik = tmp_path / "wynik.txt"
     plik.write_text("wynik")
     e.wynik = Odpowiedz("Raport w załączniku.", pliki=(plik,))
@@ -477,14 +478,16 @@ def plik_proby():
     return config.ustawienia().katalog_danych / "proba" / "proba.txt"
 
 
-def szkic_proby(miejsce, linia="pierwsza", kto=KTO_SZEF) -> int:
+def szkic_proby(miejsce, linia="pierwsza", kto=KTO_SZEF, **dodatki) -> int:
     p = szkice.Podglad("Dopisać linię do pliku proba.txt", linia, str(plik_proby()))
     g = Gdzie(WLASCICIEL, f"email:{KAMIL}", autor=SZEF)
-    return szkice.zapisz(g, kto, "plik_dopisz", {"plik": "proba.txt", "linia": linia}, p, miejsce).id
+    return szkice.zapisz(g, kto, "plik_dopisz", {"plik": "proba.txt", "linia": linia, **dodatki}, p, miejsce).id
 
 
-def zlec_ze_szkicem(e, *linie):
-    e.wynik = lambda z: Odpowiedz("Przygotowałem szkic.", szkice=tuple(szkic_proby(z.miejsce, ln) for ln in linie))
+def zlec_ze_szkicem(e, *linie, **dodatki):
+    e.wynik = lambda z: Odpowiedz(
+        "Przygotowałem szkic.", szkice=tuple(szkic_proby(z.miejsce, ln, **dodatki) for ln in linie)
+    )
     e.odebrano()
     e.wynik = "Gotowe."
     return str(e.wyslane[-1]["Message-ID"])
@@ -524,6 +527,27 @@ def test_kilka_szkicow_wymaga_numeru(e):
     ids = sorted(szkic.id for szkic in szkice.czekajace(KTO_SZEF))
     assert odpowiedz_na(e, nadrzedny, f"zatwierdzam {ids[1]}", msgid="<z2@test.local>") == "zgoda"
     assert plik_proby().read_text().splitlines() == ["b"]
+
+
+PLACI = {"_nazwij": {"placi": True, "kwoty": ["120 zł"], "nazwy": ["sklep.pl"]}}
+
+
+@pytest.mark.parametrize("rzecz,dobrze,zle", [
+    (PLACI, "zapłać 120 zł, sklep.pl", "zapłać 90 zł, sklep.pl"),
+    ({"_nazwij": {"usuwa": True, "rzecz": [["raport.xlsx"]], "czyny": []}}, "Usuń raport.xlsx", "usuń umowa.pdf"),
+])  # fmt: skip
+def test_platnosc_i_usuniecie_zatwierdza_odpowiedz_ktora_nazywa_rzecz(e, rzecz, dobrze, zle):
+    nadrzedny = zlec_ze_szkicem(e, "pierwsza", **rzecz)
+    karta = next(m for m in e.wyslane if "Czeka na Twoją zgodę" in m.get_body().get_content()).get_body().get_content()
+    assert dobrze.casefold() in karta.casefold() and "ZATWIERDZAM" not in karta
+    for i, t in enumerate(("ZATWIERDZAM", "tak")):
+        assert odpowiedz_na(e, nadrzedny, t, msgid=f"<n{i}@test.local>") == "nazwij_rzecz"
+        assert dobrze.casefold() in e.wyslane[-1].get_body().get_content().casefold()
+    assert odpowiedz_na(e, nadrzedny, zle, msgid="<n5@test.local>") != "zgoda" and not plik_proby().exists()
+    assert odpowiedz_na(e, nadrzedny, dobrze, msgid="<n6@test.local>") == "zgoda"
+    assert plik_proby().read_text().splitlines() == ["pierwsza"]
+    odpowiedz_na(e, nadrzedny, dobrze, msgid="<n7@test.local>")
+    assert plik_proby().read_text().splitlines() == ["pierwsza"]  # drugi raz to samo zdanie nic nie robi
 
 
 def test_dluzsza_odpowiedz_to_zwykle_zlecenie_a_nie_zgoda(e):
@@ -730,6 +754,7 @@ def przez_kolejke(e, kolejka, monkeypatch):  # noqa: F811
 
 def test_gotowy_wynik_czeka_az_poczta_wroci(przez_kolejke, monkeypatch, tmp_path):
     e = przez_kolejke
+    e.kanal.opoznienie_plikow_s = 5  # plik ma czekać na odpowiedź także na zajętym komputerze
     plik = tmp_path / "raport.txt"
     plik.write_text("wynik")
     e.wynik = Odpowiedz("Raport w załączniku.", pliki=(plik,))

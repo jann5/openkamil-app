@@ -21,6 +21,7 @@ export default function DodajTelefon({ onClose }: { onClose: () => void }) {
   usePatrzy();
   const [kod, setKod] = useState<Kod | null>(null);
   const [blad, setBlad] = useState<string | null>(null);
+  const [pracuje, setPracuje] = useState(false);
   const [teraz, setTeraz] = useState(Date.now);
   const numer = useRef(0);
   const nowy = useCallback(async () => {
@@ -47,5 +48,31 @@ export default function DodajTelefon({ onClose }: { onClose: () => void }) {
     };
   }, [nowy]);
   const nowe = kod && dane?.urzadzenia.find((u) => !kod.przed?.urzadzenia.some((x) => x.id === u.id));
-  return <OknoDodajTelefon qrSvg={kod?.svg ?? null} zostalo={kod ? Math.max(0, Math.round((kod.koniec - teraz) / 1000)) : 0} polaczony={nowe ? nowe.nazwa : null} bezKonta={!dane?.konto} blad={blad} onNowyKod={() => void nowy()} onClose={onClose} />;
+  const wstrzymany = nowe?.wstrzymane ? nowe : null;
+  const przywroc = async () => {
+    if (!wstrzymany) return;
+    setPracuje(true);
+    setBlad(null);
+    try {
+      await apiAi.urzadzenia.wznow(wstrzymany.id);
+      await odswiez();
+    } catch (e) {
+      setBlad(trescBledu(e));
+    }
+    setPracuje(false);
+  };
+  return (
+    <OknoDodajTelefon
+      qrSvg={kod?.svg ?? null}
+      zostalo={kod ? Math.max(0, Math.round((kod.koniec - teraz) / 1000)) : 0}
+      polaczony={nowe && !wstrzymany ? nowe.nazwa : null}
+      wstrzymany={wstrzymany?.nazwa}
+      pracuje={pracuje}
+      bezKonta={!dane?.konto}
+      blad={blad}
+      onNowyKod={() => void nowy()}
+      onPrzywroc={() => void przywroc()}
+      onClose={onClose}
+    />
+  );
 }

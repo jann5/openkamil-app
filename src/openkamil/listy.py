@@ -30,7 +30,7 @@ from typing import TYPE_CHECKING, Any, NamedTuple
 from sqlalchemy import delete, false, func, insert, or_, select, update
 from sqlalchemy.exc import DBAPIError
 
-from openkamil import dla_zespolu, pamiec, pamiec_tekst, seria
+from openkamil import dla_zespolu, pamiec, pamiec_tekst, pamiec_wlasne, seria
 from openkamil import pliki as pl
 from openkamil.db.modele import Lista, WierszListy, ZmianaListy
 from openkamil.db.polaczenie import sesja
@@ -1207,6 +1207,7 @@ def do_xlsx(sciezka: Path, widok: Widok, w: Wynik, sumy: list[str]) -> dict[str,
 def _usun_na_dobre(s: Session, ids: list[int]) -> int:
     for model in (WierszListy, ZmianaListy):
         s.execute(delete(model).where(model.lista.in_(ids)))
+    pamiec_wlasne.usun(s, pamiec_wlasne.LISTA, ids)
     return int(s.execute(delete(Lista).where(Lista.id.in_(ids))).rowcount or 0)
 
 

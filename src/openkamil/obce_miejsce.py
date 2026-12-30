@@ -276,9 +276,12 @@ def przed(p: Praca, n: Narzedzie, a: dict[str, Any]) -> str | None:
     if (ocen := _SKUTEK.get(n.nazwa)) and zgody.R_LUDZIE in ocen(tresc).ryzyko:
         return None  # to widać już po samym poleceniu i pyta o to jego własna karta
     czytaj = dokad_wychodzi.z_kodu if n.nazwa == "kod_uruchom" else dokad_wychodzi.z_polecenia
-    miejsca = czytaj(tresc, _foldery(p))
-    if komputer_windows.WINDOWS and n.nazwa != "kod_uruchom":
-        miejsca = list(dict.fromkeys([*miejsca, *dokad_powershell.z_powershella(tresc)]))
+    foldery = _foldery(p)
+    windows = komputer_windows.WINDOWS and n.nazwa != "kod_uruchom"
+    miejsca = czytaj(skutek_windows.bez_tekstu_z_dolarem(tresc) if windows else tresc, foldery)
+    if windows:
+        w_srodku = [h for x in skutek_windows.programy(tresc) for h in czytaj(x, foldery)]  # klamry, Start-Process
+        miejsca = list(dict.fromkeys([*miejsca, *w_srodku, *dokad_powershell.z_powershella(tresc)]))
     for host in miejsca:
         if host != NIEZNANY and not wolno(p, host):
             return _stoj(host)

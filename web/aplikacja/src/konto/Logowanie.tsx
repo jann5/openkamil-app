@@ -2,14 +2,16 @@
  * Logowanie do konta: mail i kod z maila. Ten sam ekran zakłada konto i loguje, hasła nie ma.
  * Gdy konto ma już Kamila, sam mail go nie otwiera: dalej jest ProsbaODostep.tsx.
  */
-import { useState, type FormEvent, type ReactNode } from 'react';
-import { JEZYKI, NAZWY_JEZYKOW, T, jezyk, zmienJezyk } from '../i18n';
+import { useContext, useState, type FormEvent, type ReactNode } from 'react';
+import { JEZYKI, NAZWY_JEZYKOW, T, jezyk, zmienJezyk, type Jezyk } from '../i18n';
 import { Spinner } from '../onboarding/PolaczKonto';
 import Rama from '../onboarding/Rama';
+import { NadAplikacja } from '../onboarding/ramaKontekst';
 import { Desktop } from '../ui/ikony';
+import { zostawNaPotem } from './poZmianieJezyka';
 import PoleKodu from './PoleKodu';
 import { kawalki } from './warunki';
-import { czystyKod, mozePozniej, ZNAKI_KODU, type BladLogowania } from './typy';
+import { czystyKod, wyjscieZLogowania, ZNAKI_KODU, type BladLogowania } from './typy';
 import './konto.css';
 
 const Blad = ({ children, id }: { children: ReactNode; id?: string }) => (
@@ -19,27 +21,34 @@ const Blad = ({ children, id }: { children: ReactNode; id?: string }) => (
 );
 
 /** Zamiast osobnego ekranu z pytaniem o język: okno zna język systemu, a tu można go zmienić. */
-export const WyborJezyka = () => (
+const WyborJezyka = ({ onZmien }: { onZmien: (j: Jezyk) => void }) => (
   <span className="kn-jezyk" role="group" aria-label={T.kontoKamila.jezyk}>
     {JEZYKI.map((j) => (
-      <button key={j} type="button" lang={j} aria-pressed={j === jezyk} onClick={() => zmienJezyk(j)}>
+      <button key={j} type="button" lang={j} aria-pressed={j === jezyk} onClick={() => onZmien(j)}>
         {NAZWY_JEZYKOW[j]}
       </button>
     ))}
   </span>
 );
 
-export function EkranMaila({ poczatkowy = '', wysyla, blad, telefon, onWyslij, onPozniej, onWstecz }: { poczatkowy?: string; wysyla?: boolean; blad?: BladLogowania | null; telefon?: boolean; onWyslij: (mail: string) => void; onPozniej?: () => void; onWstecz?: () => void }) {
+/** `onTutaj`: wyjście do rozmów tego komputera, zawsze na ekranie. `onPozniej`: tylko gdy logowanie nie działa. */
+export function EkranMaila({ poczatkowy = '', intro, wysyla, blad, telefon, onWyslij, onPozniej, onTutaj, onWstecz }: { poczatkowy?: string; intro?: string; wysyla?: boolean; blad?: BladLogowania | null; telefon?: boolean; onWyslij: (mail: string) => void; onPozniej?: () => void; onTutaj?: () => void; onWstecz?: () => void }) {
   const M = T.kontoKamila.mail;
   const [mail, setMail] = useState(poczatkowy);
   // Nasza awaria nie może zatrzymać pierwszego uruchomienia. Literówkę w adresie człowiek poprawi sam.
-  const pozniej = !!onPozniej && mozePozniej(blad);
+  const wyjscie = wyjscieZLogowania({ tutaj: !!onTutaj, pozniej: !!onPozniej }, blad);
+  const nad = useContext(NadAplikacja) !== null;
+  // Zmiana języka wczytuje okno od nowa, więc otwarte logowanie i wpisany mail czekają na drugą stronę.
+  const naJezyk = (j: Jezyk) => {
+    if (j !== jezyk) zostawNaPotem({ mail, nad });
+    zmienJezyk(j);
+  };
   const wyslij = (e: FormEvent) => {
     e.preventDefault();
     if (!wysyla && mail.trim()) onWyslij(mail.trim());
   };
   return (
-    <Rama ekran="konto/mail" tytul={M.tytul} intro={M.intro} rog={<WyborJezyka />} wstecz={onWstecz} komputer auto>
+    <Rama ekran="konto/mail" tytul={M.tytul} intro={intro ?? M.intro} rog={<WyborJezyka onZmien={naJezyk} />} wstecz={onWstecz} komputer auto>
       <form className="ok-form" onSubmit={wyslij} noValidate>
         <label className="ok-field">
           {M.pole}
@@ -58,11 +67,11 @@ export function EkranMaila({ poczatkowy = '', wysyla, blad, telefon, onWyslij, o
           />
         </label>
         {blad && <Blad id="kn-blad">{blad.tekst}</Blad>}
-        {pozniej && <p className="ok-sr-drobne">{T.kontoKamila.bledy.pozniejOpis}</p>}
+        {wyjscie === 'pozniej' && <p className="ok-sr-drobne">{T.kontoKamila.bledy.pozniejOpis}</p>}
         <div className="ok-actions">
-          {pozniej && (
-            <button type="button" className="ok-later" onClick={onPozniej}>
-              {T.kontoKamila.bledy.pozniej}
+          {wyjscie && (
+            <button type="button" className="ok-later" onClick={wyjscie === 'tutaj' ? onTutaj : onPozniej}>
+              {wyjscie === 'tutaj' ? T.kontoKamila.gdzie.tenKomputer : T.kontoKamila.bledy.pozniej}
             </button>
           )}
           <button type="submit" className="ok-save" disabled={wysyla || !mail.trim()}>
@@ -95,11 +104,12 @@ export function EkranMaila({ poczatkowy = '', wysyla, blad, telefon, onWyslij, o
   );
 }
 
-export function EkranKodu({ mail, poczatkowy = '', sprawdza, blad, nowyZa, wyslane = 1, onKod, onNowy, onInnyMail, onPozniej }: { mail: string; poczatkowy?: string; sprawdza?: boolean; blad?: BladLogowania | null; nowyZa: number; /** Ile kodów już poszło. */ wyslane?: number; onKod: (kod: string) => void; onNowy: () => void; onInnyMail: () => void; onPozniej?: () => void }) {
+export function EkranKodu({ mail, poczatkowy = '', sprawdza, blad, nowyZa, wyslane = 1, onKod, onNowy, onInnyMail, onPozniej, onTutaj }: { mail: string; poczatkowy?: string; sprawdza?: boolean; blad?: BladLogowania | null; nowyZa: number; /** Ile kodów już poszło. */ wyslane?: number; onKod: (kod: string) => void; onNowy: () => void; onInnyMail: () => void; onPozniej?: () => void; onTutaj?: () => void }) {
   const K = T.kontoKamila.kod;
   const [kod, setKod] = useState(poczatkowy);
   // Ten kod już nie zadziała, więc zamiast poprawiania liter jest jeden przycisk.
   const martwy = blad?.kod === 'wygasl' || blad?.kod === 'proby';
+  const wyjscie = wyjscieZLogowania({ tutaj: !!onTutaj, pozniej: !!onPozniej }, blad, wyslane, nowyZa);
   const zmien = (k: string) => {
     setKod(k);
     if (k.length === ZNAKI_KODU && k !== kod) onKod(k);
@@ -137,7 +147,12 @@ export function EkranKodu({ mail, poczatkowy = '', sprawdza, blad, nowyZa, wysla
           )}
         </div>
       )}
-      {onPozniej && !sprawdza && mozePozniej(blad, wyslane, nowyZa) && (
+      {wyjscie === 'tutaj' && (
+        <button type="button" className="ok-link" onClick={onTutaj}>
+          {T.kontoKamila.gdzie.tenKomputer}
+        </button>
+      )}
+      {wyjscie === 'pozniej' && !sprawdza && (
         <p className="ok-sr-drobne">
           {T.kontoKamila.bledy.pozniejOpis}{' '}
           <button type="button" className="ok-link" onClick={onPozniej}>

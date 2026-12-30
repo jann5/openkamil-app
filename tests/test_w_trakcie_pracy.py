@@ -52,6 +52,7 @@ def test_odpowiedz_na_pytanie_o_etap_idzie_pod_pytaniem():
         narzedzia.zamknij(token)
     assert not blad and "pod pytaniem" in wynik
     assert pod == ["Policzone 200, liczę resztę."] and postep == []
+    assert p.odpowiedzi_w_trakcie == pod  # sprawdzenie końca wie, co osoba już dostała
 
 
 def test_zatrzymaj_wszystko_mowi_co_zatrzymal():

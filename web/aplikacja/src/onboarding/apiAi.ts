@@ -289,6 +289,8 @@ export type ProsbaApi = { id: string; tytul: string; opis: string; stan: string;
 export type StanSzkicu = 'czeka' | 'zatwierdzony' | 'wykonany' | 'odrzucony' | 'blad' | 'zastapiony' | 'wygasl';
 export type SzkicApi = {
   id: number;
+  /** „**tekst**” w podglądzie to pogrubienie. Brak: starszy komputer za telefonem. */
+  pogrub?: boolean;
   /** Język całej karty: okna, a gdy karty w nim nie ma, jej własny. Brak: starszy komputer za telefonem. */
   jezyk?: 'pl' | 'en';
   tytul: string;

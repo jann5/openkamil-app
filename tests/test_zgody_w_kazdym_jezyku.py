@@ -143,8 +143,10 @@ def test_opis_modelu_przy_wpisie(baza, wyslane):  # noqa: F811
     napisz(pracuj("codziennie wysyłaj raport na #raporty bez pytania"), "#raporty")
     ile = len(wyslane)
     assert "bez karty" in napisz(pracuj("Wrzuć raport"), "#raporty", DE, w_tresci=["nic"]) and len(wyslane) == ile + 1
-    wynik = napisz(pracuj("Wrzuć raport"), "#raporty", UA, w_tresci=["oferta"])
-    assert "czeka na zgodę" in wynik and "treść zawiera ofertę" in wynik and len(wyslane) == ile + 1
+    # Wzmianka o ofercie na kanale zespołu to zwykły wpis, a nowe zobowiązanie zawsze pyta, w każdym języku.
+    assert "bez karty" in napisz(pracuj("Wrzuć raport"), "#raporty", UA, w_tresci=["oferta"])
+    wynik = napisz(pracuj("Wrzuć raport"), "#raporty", UA, w_tresci=["zobowiazanie"])
+    assert "czeka na zgodę" in wynik and "nowe zobowiązanie pieniężne" in wynik and len(wyslane) == ile + 2
     # Zły opis nie zatrzymuje pracy: decyduje wtedy sam kod.
     assert "czeka na zgodę" in napisz(pracuj("Wrzuć raport"), "#raporty", UA, w_tresci=["cokolwiek"])
 

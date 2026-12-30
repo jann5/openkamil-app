@@ -207,7 +207,7 @@ def _film_kadry(p: Praca, a: dict) -> nf.Wynik:
 
     klucz = nf._klucz({**a, "odcisk": _odcisk(s, a)}, [])  # noqa: SLF001
     w = nf._zlec(p, f"kadry {s.strona}", klucz, film.KOLEJ, zrob)  # noqa: SLF001
-    return nf._poczekaj(w, s.strona, "film_kadry", film_nowy=False)  # noqa: SLF001
+    return nf._poczekaj(p, w, s.strona, "film_kadry", film_nowy=False)  # noqa: SLF001
 
 
 def _opis_studia() -> str:
@@ -253,7 +253,7 @@ def _film_scena(p: Praca, a: dict) -> nf.Wynik:
 
         klucz = nf._klucz({**a, "odcisk": odcisk}, [])  # noqa: SLF001
         w = nf._zlec(p, cel.name, klucz, film.KOLEJ, zrob)  # noqa: SLF001
-    wynik = nf._poczekaj(w, cel.name, "film_scena")  # noqa: SLF001
+    wynik = nf._poczekaj(p, w, cel.name, "film_scena")  # noqa: SLF001
     if w.koniec.is_set() and cel.is_file() and not isinstance(wynik, str):
         _oddaj(p, cel)
     return wynik

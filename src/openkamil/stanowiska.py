@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import ctypes
 import errno
+import hashlib
 import json
 import logging
 import os
@@ -29,8 +30,9 @@ import shutil
 import stat
 import sys
 import threading
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from contextlib import contextmanager, suppress
+from functools import partial
 from pathlib import Path
 from typing import BinaryIO
 
@@ -288,6 +290,60 @@ def _przepisz(z: int, nazwa: str, do: int, cel: str) -> None:
     finally:
         with suppress(OSError):
             os.unlink(tmp, dir_fd=do)
+
+
+def _skrot(korzen: int, rel: str) -> str:
+    *katalog, nazwa = rel.split("/")
+    with _w_glab(korzen, tuple(katalog)) as folder, _czytaj(folder, nazwa) as f:
+        return hashlib.file_digest(f, "sha256").hexdigest()
+
+
+def zrobione(praca: Path, klucz: str, najwyzej: int, bajtow: int) -> dict[str, str]:
+    """Pliki, które ta praca sama utworzyła albo zmieniła w swojej kopii: ścieżka -> skrót treści. Ponad limit: nic."""
+    praca = praca.resolve()
+    if (kopia := istnieje(praca, klucz)) is None:
+        return {}
+    _, wpisy = _czytaj_spis(praca, klucz)
+    with _korzen(praca, kopia) as k:
+        moje = {r: s for r, s in _drzewo(k).items() if s[0] == "F" and wpisy.get(r) != s and s[1] <= bajtow}
+        return {r: _skrot(k, r) for r in moje} if len(moje) <= najwyzej else {}
+
+
+def _wziete(praca: Path, klucz: str) -> dict[str, Stan]:
+    """Pliki w kopii, których nie zmieniła ani ta praca, ani zlecenie, którego jest częścią."""
+    kopia = istnieje(praca, klucz)
+    if kopia is None:
+        return {}
+    rodzic, wpisy = _czytaj_spis(praca, klucz)
+    with _korzen(praca, kopia) as k:
+        wynik = {r: s for r, s in _drzewo(k).items() if wpisy.get(r) == s}
+    if not rodzic or rodzic == klucz or istnieje(praca, rodzic) is None:
+        return wynik
+    jego = _wziete(praca, rodzic)
+    return {r: s for r, s in wynik.items() if r in jego}
+
+
+@contextmanager
+def zastane(
+    praca: Path, klucz: str | None, gora: set[str] | None
+) -> Iterator[list[tuple[str, int, Callable[[], str]]]]:
+    """Co program tej pracy może znaleźć w folderze, a czego sama nie zrobiła: (ścieżka, rozmiar, skrót treści), z
+    folderu i ze starszej wersji w jej kopii. Rozmiar -1: dowiązanie albo pusty katalog. `gora`: tylko te nazwy z
+    najwyższego poziomu."""
+    praca = praca.resolve()
+    kopia = istnieje(praca, klucz) if klucz else None
+    with _korzen(praca, praca) as f, _korzen(praca, kopia or praca) as k:
+        w_folderze = _drzewo(f)
+        w_kopii = _wziete(praca, klucz) if kopia is not None and klucz else {}
+        razem = [(f, r, s) for r, s in w_folderze.items()]
+        razem += [(k, r, s) for r, s in w_kopii.items() if w_folderze.get(r) != s]
+        z_zawartoscia = {r.rpartition("/")[0] for _, r, _ in razem}
+        yield [
+            (r, s[1] if s[0] == "F" else -1, partial(_skrot, korzen, r))
+            for korzen, r, s in razem
+            if (gora is None or klucz_nazwy(r.split("/")[0]) in {klucz_nazwy(x) for x in gora})
+            and not (s[0] == "D" and r in z_zawartoscia)
+        ]
 
 
 def _numerowana(nazwa: str, n: int) -> str:

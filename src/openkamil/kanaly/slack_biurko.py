@@ -498,9 +498,15 @@ def _szkic(sz: szkice.WidokSzkicu, adres: str | None) -> list[dict]:
     wynik = [_akapit(*co_komu_gdzie(sz))]
     if len(podglad) > MAX_PODGLAD and adres:
         poczatek = podglad[:MAX_PODGLAD].rsplit(None, 1)[0]
-        return [*wynik, _cytat(f"{poczatek}…"), _sekcja(f"*{_otworz(j, adres, 'Przeczytaj całość i zdecyduj')}*")]
+        return [
+            *wynik,
+            _cytat(slowa_kart.z_pogrubieniem(sz, f"{poczatek}…")),
+            _sekcja(f"*{_otworz(j, adres, 'Przeczytaj całość i zdecyduj')}*"),
+        ]
     if podglad:
-        wynik.append(_cytat(podglad))
+        wynik.append(_cytat(slowa_kart.z_pogrubieniem(sz, podglad)))
+    if sz.dopisek:
+        wynik.append(_akapit({"type": "text", "text": sz.dopisek}))
     wynik.append({"type": "actions", "block_id": f"kamil_szkic_{sz.id}", "elements": _przyciski_karty(sz)})
     return [*wynik, _drobne(_otworz(j, adres))] if adres else wynik
 

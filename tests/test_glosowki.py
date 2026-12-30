@@ -140,7 +140,7 @@ def test_nazwa_cudzego_pliku_nie_jest_zgoda_takze_po_powrocie(slack, pobrane, mo
 
 
 def test_tekst_z_nagraniem_w_trakcie_pracy_to_osobne_zlecenie(monkeypatch):
-    dopiski = []
+    dopiski, znaki = [], []
 
     class Kolejka:
         def w_watku(self, miejsce, autor, *, w_tle=False):
@@ -150,6 +150,9 @@ def test_tekst_z_nagraniem_w_trakcie_pracy_to_osobne_zlecenie(monkeypatch):
             dopiski.append(tekst)
             return "Dopisałem."
 
+        def oznacz(self, id_, rozmowa, miejsce, nr):
+            znaki.append((id_, nr))
+
     r = Rozmowa(SimpleNamespace(nazwa="slack"))
     monkeypatch.setattr(kolejka, "aktywna", lambda: Kolejka())
     monkeypatch.setattr(r, "_przez_kolejke", True)
@@ -157,7 +160,8 @@ def test_tekst_z_nagraniem_w_trakcie_pracy_to_osobne_zlecenie(monkeypatch):
     z = Zdarzenie("slack", "T1", "C1", "1.1", Rodzaj.WIADOMOSC, "1.2", ANIA, tekst="i to też")
     assert r._do_zlecenia_w_toku(z, "i to też") and dopiski == ["i to też"]
     assert not r._do_zlecenia_w_toku(replace(z, nagrania=(Nagranie("a.m4a", 10, True),)), "i to też")
-    assert len(dopiski) == 1  # nagranie nie przepada: posłucha go następne zlecenie
+    # Nagranie nie przepada: posłucha go następne zlecenie. Znak „czytam” ma tylko dopisek, który naprawdę wszedł.
+    assert len(dopiski) == 1 and znaki == [(5, "1.2")]
 
 
 def test_glosowka_nie_odpowiada_na_karte_pytan_nazwa_pliku(monkeypatch):

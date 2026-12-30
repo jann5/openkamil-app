@@ -419,7 +419,7 @@ class Rozmowa:
         try:
             ocena = poprawka.rozstrzygnij(zl.tekst, otwarte, z.kanal, pod, czeka)
             if ocena.numery and (zabrane := k.zabierz_wstrzymane(nowe)) is not None:
-                dopisane = [odp for id_ in ocena.numery if (odp := k.dopisz(id_, zabrane)) is not None]
+                dopisane = [(id_, odp) for id_ in ocena.numery if (odp := k.dopisz(id_, zabrane)) is not None]
                 informacja = poprawka.PO_ODDANIU
             elif ocena.niepewne:
                 niepewne = True
@@ -430,7 +430,9 @@ class Rozmowa:
             for f in zwolnij:  # dopiero po dopisaniu: praca, która czekała, widzi już nowe słowa
                 f()
         if dopisane:
-            self._odpisz_krotko(z.miejsce, dopisane[0])
+            for id_, _ in dopisane:
+                k.oznacz(id_, self, z.miejsce, z.wiadomosc)
+            self._potwierdz(z.miejsce, dopisane[0][1])
         elif zabrane is not None:  # tamta praca skończyła się w międzyczasie: to jednak osobne zlecenie
             nota = "\n".join(x for x in (zl.nota, informacja) if x)
             k.dodaj(self, replace(zl, tekst=zabrane, nota=nota or None), z.wiadomosc)
@@ -493,6 +495,7 @@ class Rozmowa:
             return True
         # Karta z pytaniami czeka na tę pracę: słowa w jej wątku to odpowiedź, a praca dostaje je razem z kliknięciami.
         if not z.pliki and any(not a.formularz for a in pytania.karty_pracy(id_)) and self._na_karte_pytan(z, tekst):
+            k.oznacz(id_, self, miejsce, z.wiadomosc)
             return True
         dopisek: str = tekst
         uwagi: list[str] = []
@@ -506,6 +509,7 @@ class Rozmowa:
         odp = k.dopisz(id_, dopisek)
         if odp is None:
             return False  # zlecenie właśnie się skończyło: to nowe zlecenie
+        k.oznacz(id_, self, miejsce, z.wiadomosc)
         self._potwierdz(miejsce, odp, *(k.jak_zlecajacy(id_, u, tekst) for u in uwagi))
         return True
 
@@ -561,6 +565,8 @@ class Rozmowa:
         zmiana = Zmiana(opis, slowa=nowe, cofa=stare)
         odp = k.dopisz(id_, zmiana)
         if odp is not None:
+            if not usunieta:  # poprawka wcześniejszej wiadomości: bloku postępu nie przenosimy
+                k.oznacz(id_, self, miejsce, z.wiadomosc, przenies=False)
             self._potwierdz(miejsce, odp)
         elif nowe:  # zlecenie właśnie się skończyło: poprawka staje się osobnym zadaniem
             tekst = zadanie_z_reszty([zmiana])
@@ -596,10 +602,12 @@ class Rozmowa:
         return pytania.odpowiedz_wiadomoscia(m, kto, zl.tekst) is not None
 
     def _potwierdz(self, miejsce: Miejsce, odp: str, *uwagi: str) -> None:
-        """Odpowiedź kolejki na dopisek, z przyciskiem, gdy da się nim od razu usunąć przeszkodę."""
+        """To, co osoba musi wiedzieć po dopisku (przeszkoda, plik, który nie doszedł), z przyciskiem, gdy da się nim od
+        razu usunąć przeszkodę. Zwykle nie ma nic: przyjęcie widać po znaku pracy, bez gotowych zdań."""
         przycisk = getattr(odp, "przycisk", None)
         tekst = odp if przycisk is None else odp.krotko  # type: ignore[attr-defined]
-        self._odpisz_krotko(miejsce, " ".join((tekst, *uwagi)), przycisk)
+        if razem := " ".join(x for x in (tekst, *uwagi) if x):
+            self._odpisz_krotko(miejsce, razem, przycisk)
 
     def _odpisz_krotko(self, miejsce: Miejsce, tekst: str, przycisk: Przycisk | None = None) -> str | None:
         """Numer wiadomości; None, gdy nie wyszła."""
@@ -891,6 +899,8 @@ class Rozmowa:
         if not miejsce.watek:
             # Rutyna pracuje w tle bez wiadomości „Kamil pracuje…”: osoba dostaje sam wynik.
             return replace(zl, uwagi=tuple(uwagi)), katalog, postep
+        if hasattr(zl.sterowanie, "przenies_postep"):
+            zl.sterowanie.przenies_postep = postep.przenies
         if (patrza := getattr(zl.sterowanie, "przy_czynnosci", None)) is not None:
             w_jezyku = "en" if postep.en else "pl"
             # Na kanale czytają też inni: nazwa pliku, strona i szukane słowa zostają w rozmowie prywatnej.

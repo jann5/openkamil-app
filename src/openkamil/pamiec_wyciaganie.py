@@ -638,7 +638,7 @@ def zapisz(
                 rodzaj=k.rodzaj,
                 temat=k.temat,
                 encje=k.encje,
-                zrodlo=Zrodlo(z.kanal, z.miejsce, z.autor, opis),
+                zrodlo=Zrodlo(z.kanal, z.miejsce, z.autor, opis, wlasne=z.wlasne),
                 kto_obiecal=k.kto if k.rodzaj == "ustalenie" else None,
                 termin=k.termin if k.rodzaj == "ustalenie" else None,
                 limit=limit,

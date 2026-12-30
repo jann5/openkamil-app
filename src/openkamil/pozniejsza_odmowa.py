@@ -320,6 +320,10 @@ def odmowa(
             if x.kiedy is None and not any(wlasne_slowa.zgoda(y.tekst, c) for y in wszystko[i + 1 :] for c in slowa):
                 return None
             return " ".join(x.tekst.split())[:200]
+    if d is not None and p.rutyna is not None:  # przebieg stałego zadania nie ma wątku: odmowa przychodzi obok
+        from openkamil import odmowa_w_rozmowach
+
+        return odmowa_w_rozmowach.przebiegu(int(p.rutyna), d)
     return None
 
 

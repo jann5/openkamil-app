@@ -444,3 +444,27 @@ def test_wiadomosc_ktora_czekala_w_przekazniku_dostaje_dopisek_o_spoznieniu(cent
     # Na czas (sekundy): bez dopisku.
     p.kolejka.append(od_teams({"typ": "aktywnosc", "aktywnosc": aktywnosc("3002", "A teraz?")}))
     assert czekaj(lambda: p.teksty()[-1] == "Zrobione.")
+
+
+def test_zdarzenia_z_teams_sa_potwierdzone_i_dzialaja_raz(centrala):
+    zrob, zlecenia = centrala
+    _, _, p = polaczony(zrob)
+
+    def z_numerem(surowa: str, nr: str) -> str:
+        return json.dumps({**json.loads(surowa), "nr": nr})
+
+    m = z_numerem(od_teams({"typ": "aktywnosc", "aktywnosc": aktywnosc("m1", "policz")}), "t1")
+    p.kolejka += [m, m]
+    assert czekaj(lambda: [x["nr"] for x in p.wyslane if x["typ"] == "odebrane"] == ["t1", "t1"])
+    assert czekaj(lambda: "Zrobione." in p.teksty())
+    assert zlecenia == ["policz"]
+
+
+def test_teams_ktore_jeszcze_nie_wstalo_zostawia_zdarzenie_w_przekazniku(centrala):
+    from openkamil.kanaly.slack_centrala import SlackPrzezCentrale
+
+    s, wyslane = SlackPrzezCentrale(ustawienia()), []
+    s._wyslij_ws = s._odebrane_teams._wyslij = wyslane.append
+    m = json.loads(od_teams({"typ": "aktywnosc", "aktywnosc": aktywnosc("m1", "policz")}))
+    s._odbierz(json.dumps({**m, "nr": "t1"}))
+    assert wyslane == []

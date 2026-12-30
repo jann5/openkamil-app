@@ -760,7 +760,18 @@ def karta_zgody(sz: WidokSzkicu, uwaga: str = "") -> dict:
             _naglowek(f"✋ **{j('Czeka na Twoją zgodę')}**"),
             *([_surowy(f"⚠️ {uwaga}")] if uwaga else []),
             *pola,
-            *([{"type": "Container", "style": "emphasis", "items": [_surowy(podglad)]}] if podglad else []),
+            *(
+                [
+                    {
+                        "type": "Container",
+                        "style": "emphasis",
+                        "items": [_surowy(*slowa_kart.z_pogrubieniem(sz, podglad))],
+                    }
+                ]
+                if podglad
+                else []
+            ),
+            *([_surowy(sz.dopisek)] if sz.dopisek else []),
             _drobny(slowa_kart.podpis(sz)),
         ],
         przyciski,

@@ -29,6 +29,7 @@ class Kanal:
     def __init__(self):
         self.lock = threading.Lock()
         self.wyslane: list[tuple[str, str]] = []  # (wątek, tekst)
+        self.znaki: list[tuple[str, bool]] = []  # (wiadomość, włączony?) w kolejności
         self._nr = 0
 
     def odpisz(self, miejsce, tekst, wzmianka, przycisk=None):  # noqa: ARG002
@@ -41,7 +42,12 @@ class Kanal:
         return None
 
     def znak_pracy(self, miejsce, wiadomosc, wlacz):  # noqa: ARG002
-        return None
+        with self.lock:
+            self.znaki.append((wiadomosc, wlacz))
+
+    def znak(self, wiadomosc: str) -> list[bool]:
+        with self.lock:
+            return [w for m, w in self.znaki if m == wiadomosc]
 
     def teksty(self, watek: str) -> list[str]:
         with self.lock:

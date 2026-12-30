@@ -114,6 +114,7 @@ def od_osoby(id_: int, zrodlo: str) -> bool:
 def wziete_przez_kamila(p: Praca, pliki: Iterable[Path]) -> dict[Path, frozenset[str]]:
     """Plik z rozmowy albo z okna jest od osoby. Ten, który Kamil sam skopiował do tej pracy, ma prywatne źródło, chyba
     że osoba nazwała je w tej samej prośbie."""
+    from openkamil.rutyny.pochodzenie import OBCA
     from openkamil.rutyny.zrodla_zgody import nienazwane
 
     if p._wyniki is None:  # noqa: SLF001  (niczego nie brał)
@@ -124,7 +125,7 @@ def wziete_przez_kamila(p: Praca, pliki: Iterable[Path]) -> dict[Path, frozenset
         if f.parent != p.katalog_wynikow():
             continue
         skad = {z_dysku[f.name]} if f.name in z_dysku else p.skad_pliki.get(f.name, frozenset())
-        wynik[f] = frozenset(x for x in skad if nienazwane({x}, p.slowa[:1], p.zlecajacy))
+        wynik[f] = frozenset(x for x in skad if nienazwane({x}, p.slowa[:1], p.zlecajacy, praca={x, OBCA}))
     return wynik
 
 

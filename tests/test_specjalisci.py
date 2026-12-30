@@ -16,6 +16,7 @@ from openkamil.db import sesja, silnik
 from openkamil.pamiec import BladPamieci, Gdzie
 from openkamil.rozmowa import obsluga, przytoczone
 from openkamil.rozmowa.model import Miejsce
+from openkamil.rutyny import zrodla_zalozenia
 from openkamil.specjalisci import Widok, bez_imienia, podpis, wolany
 from openkamil.sterowanie import Sterowanie, Zmiana
 from tests.test_slad_pracy import Usluga
@@ -673,6 +674,7 @@ def po_poczcie(dalej):
 def stale_zadanie():
     st = Sterowanie(7)
     st.rutyna = 5
+    zrodla_zalozenia.napisane_przez_osobe(5)  # założone w rozmowie bez cudzej treści
     return st
 
 

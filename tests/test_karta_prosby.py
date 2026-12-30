@@ -41,7 +41,8 @@ def test_karta_mowi_z_ktorej_prosby_pyta_i_ja_konczy():
     ustal(NIE_PYTAJ, WYSYLKA, "slack:", cytat="wpisy bez pytania")
     ustal(PYTAJ, WYSYLKA, SOCIAL, cytat="na #social zawsze mnie pytaj")
     sz = karta()
-    assert sz.podglad.startswith("Pytam, bo prosisz, żeby o to pytać: „na #social zawsze mnie pytaj”.")
+    assert "Pytam, bo prosisz, żeby o to pytać: „na #social zawsze mnie pytaj”." in sz.dopisek
+    assert not sz.podglad.startswith("Pytam")
     assert [k for k, _ in sz.wybory] == [karta_prosby.KONIEC, karta_prosby.TERAZ]
     r = szkice.zatwierdz(sz.id, KTO, wroc=False, wybor=karta_prosby.KONIEC)
     assert r.ok and "nie obowiązuje" in r.tekst
@@ -116,4 +117,4 @@ def test_przyciski_po_angielsku():
     )
     x = karta_prosby.z_wyborem(szkice.Podglad("t", "tekst"), [{"argumenty": {karta_prosby.KLUCZ: znak}}])
     assert wersja(x.wybory[0][1], True) == "Approve and end this request"
-    assert wersja(x.tekst, True).startswith("I’m asking because you asked me to check with you about this: “ask me”")
+    assert wersja(x.dopisek, True).startswith("I’m asking because you asked me to check with you about this: “ask me”")

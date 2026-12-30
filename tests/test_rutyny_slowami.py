@@ -430,8 +430,7 @@ def test_wynik_bez_drogi_do_osoby_czeka_w_aplikacji_raz(zegar, monkeypatch):
     assert [x["tekst"] for x in w] == [
         "Wynik „raport” jest gotowy, ale nie mam jak Ci go wysłać. Przeczytaj go tutaj. "
         "Żebym mógł pisać, wyślij mi w Teams dowolną wiadomość prywatną.\n\n„raport” jest gotowe. Nie wysłałem tego "
-        "sam na kanał w Teams, bo nie mam jeszcze Twojej zgody na wpisy tam. Wpis czeka na karcie poniżej: „Wyślij na "
-        "kanał” wyśle go od razu."
+        "sam na kanał w Teams, bo nie mam jeszcze Twojej zgody na wpisy tam."
     ] * 2
     karty = [sz for sz in szkice.czekajace(kto) if sz.narzedzie == "rutyna_wpis"]
     assert len(karty) == 2 and all("Raport: 3 nowe faktury." in sz.podglad for sz in karty)

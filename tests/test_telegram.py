@@ -782,7 +782,7 @@ def test_dlugi_szkic_caly_nad_karta(tg):
     karta = _karta(tg)
     przed = "\n".join(p["text"] for p in wyslane[: wyslane.index(karta)])
     assert "KONIEC SZKICU" in przed and "KONIEC SZKICU" not in karta["text"]
-    assert karty_tekstowe.CALOSC_WYZEJ in karta["text"] and "Bez Twojego kliknięcia" in karta["text"]
+    assert karty_tekstowe.CALOSC_WYZEJ in karta["text"] and "Czeka 7 dni" in karta["text"]
     assert len(karta["text"].encode("utf-16-le")) // 2 <= 4096
 
 

@@ -62,6 +62,7 @@ from openkamil import (
     pamiec_firma,
     pamiec_o_pytaniu,
     pamiec_szukanie,
+    pamiec_wlasne,
     pamiec_wyciaganie,
     panele_rozmowa,
     plan_zadania,
@@ -113,7 +114,7 @@ from openkamil.providers import Busy, ProviderAdapter, RunRequest, opisy, uzycie
 from openkamil.przegladarka import dalsza_droga, slad_stron, widok
 from openkamil.rozmowa import dziennik, przytoczone
 from openkamil.rozmowa.model import Miejsce, Nadawca, Odpowiedz, Przycisk, Zlecenie
-from openkamil.rutyny import pochodzenie, zrodla_wysylki
+from openkamil.rutyny import obca_tresc, pochodzenie, zrodla_wysylki
 from openkamil.sterowanie import Sterowanie, nota_dawnych, nota_dopisku, slowa_po_zmianach, tresc_po_zmianach
 from openkamil.udawana_zgoda import BEZ_KARTY, BEZ_NOWEJ_KARTY, udawana_zgoda
 from openkamil.wybor_plikow import Wybor
@@ -772,6 +773,7 @@ def wykonaj_tekst(
     po_rutynie: int | None = None,
     gotowe: tuple[Path, ...] = (),
     z_komputera: str | None = None,
+    cudze_wokol: bool = False,
 ) -> Wynik:
     """Jedno zlecenie na wybranym koncie AI (bez wyboru: pierwsze połączone, kolejność Claude, ChatGPT).
     Model i wysiłek idą do CLI tylko wtedy, gdy są w katalogu modeli tego konta. `gdzie`: czyja pamięć (domyślnie
@@ -793,7 +795,8 @@ def wykonaj_tekst(
     `z_linkami`: to samo tło i ta sama historia, ale z linkami do wiadomości; czyta je tylko Kamil w tym zleceniu, a
     nauka i pamięć dostają tekst bez adresów.
     `z_komputera`: zlecenie z drugiego komputera tej osoby (jego nazwa). Jej słowa są tylko w `slowa`; `tekst` składa
-    program z opisu od Kamila na tamtym komputerze, więc nie jest zgodą, uwagą ani kliknięciem na karcie."""
+    program z opisu od Kamila na tamtym komputerze, więc nie jest zgodą, uwagą ani kliknięciem na karcie.
+    `cudze_wokol`: w `historia` albo `tlo` są wiadomości innych osób albo przekazane dalej."""
     poczatek, ruszyla = datetime.now(UTC), time.monotonic()
     u = usluga or domyslna_usluga()
     konto = u.konto_do_pracy(dostawca, konto_ai) or u.konto_mimo_odrzucenia(dostawca, konto_ai)
@@ -910,13 +913,22 @@ def wykonaj_tekst(
         narzedzia.przyjmij_gotowe(praca, gotowe, wczesniejsze.oddane if wczesniejsze is not None else frozenset())
         praca.po_rutynie = po_rutynie
         przejeta = udzial is not None and udzial.swieza  # wiemy dokładnie, co czytał poprzednik
-        praca.pochodzenie |= zrodla_wysylki.dotychczas(praca) | pochodzenie.na_starcie(
+        przed_przerwa = zrodla_wysylki.z_wczesniejszej_proby(praca, przerwa=not przejeta)
+        praca.pochodzenie |= zrodla_wysylki.dotychczas(praca) | (przed_przerwa or frozenset())
+        praca.pochodzenie |= pochodzenie.na_starcie(
             praca,
-            wznowione=(wczesniejsze is not None and not przejeta) or wznow_sesje is not None,
+            wznowione=przed_przerwa is None
+            and ((wczesniejsze is not None and not przejeta) or wznow_sesje is not None),
             sam_czyta=not zapis,
         )
         if udzial is not None:
             praca.pochodzenie |= udzial.pochodzenie
+        # Tekst stałego zadania to jego polecenie, nie wiadomość; o nim wie `zrodla_zalozenia`.
+        wiadomosc_osoby = [tekst] if praca.rutyna is None else []
+        bez_sladu = bool(historia.strip()) and not przeczytane.ma_zapis(praca)
+        obca_tresc.z_wiadomosci(praca, wiadomosc_osoby, wokol=cudze_wokol or bez_sladu)
+        if praca.rutyna is not None:
+            zrodla_wysylki.zapamietaj(praca)
         if przejeta:
             praca.slowa = slowa_po_zmianach(praca.slowa, udzial.zmiany)
     if sterowanie is not None:
@@ -1010,6 +1022,8 @@ def wykonaj_tekst(
         z_linkami=z_linkami,
         miejsce=miejsce,
     )
+    if praca is not None:
+        obca_tresc.z_kontekstu(praca, wiadomosc)
     z_karty = uczenie.tresc_uwagi(tekst) if z_komputera is None else None
     slowa_teraz = z_karty or tekst if z_komputera is None else (slowa[0] if slowa else "")
     skad_dane: list[str] = praca.skad_dane if praca is not None else []
@@ -1443,6 +1457,7 @@ def wykonaj_tekst(
                         strony=slad_stron.dla_sedziego(praca) if praca is not None else (),
                         odsylaja=inna_droga.tylko_odsylaja(praca, mial),
                         w_tle=praca.programy_w_tle if praca is not None else (),
+                        w_trakcie=praca.odpowiedzi_w_trakcie if praca is not None else (),
                     ),
                 )
                 if werdykt is None or not werdykt.dalej:
@@ -1709,6 +1724,7 @@ def wykonaj_tekst(
     zrodlo = pamiec.Zrodlo(
         miejsce.kanal if miejsce else (skad or "aplikacja")[:16],
         f"{miejsce.rozmowa}/{miejsce.watek}" if miejsce else None,
+        wlasne=praca is not None and pamiec_wlasne.z_pracy(praca),
     )
 
     def sa_swieze() -> bool:
@@ -1738,6 +1754,7 @@ def wykonaj_tekst(
                     miejsce=miejsce,
                     wczesniej="" if bez_lekcji else pamiec_wyciaganie.slowa_ludzi(historia),
                     stan_na=stan_na,
+                    cudze=not zrodlo.wlasne,
                 )
             if wyciagac or sa_swieze():
                 _wyciagnij_po_zleceniu(
@@ -1999,6 +2016,7 @@ def _przeglad(
     miejsce: Miejsce | None = None,
     wczesniej: str = "",
     stan_na: datetime | None = None,
+    cudze: bool = True,
 ) -> None:
     """Krótki przebieg tańszym modelem z narzędziami pamięci; limit zmian procedur 25%. Błąd przeglądu nie szkodzi.
     `wczesniej`: wcześniejsze wiadomości ludzi w wątku, bo mogła tam paść prośba, żeby czegoś nie zapamiętywać.
@@ -2012,6 +2030,7 @@ def _przeglad(
     adres = narzedzia.adres_mcp()
     token, praca = narzedzia.otworz(g, przeglad=True, slowa=slowa)
     praca.uwaga, praca.watek_uwagi, praca.slowa_z = uczenie.tresc_uwagi(tekst), miejsce, stan_na
+    praca.czytal_cudze = cudze  # wpis z przeglądu jest tak samo pewny jak praca, po której powstaje
     praca.start = stan_na or praca.start  # słowa są sprzed przeglądu: co człowiek odwołał później, to nie wraca
     cwd = Path(tempfile.mkdtemp(prefix="przeglad-", dir=baza))
     try:
@@ -2456,6 +2475,7 @@ def wykonawca(
                 zaczynam=zl.zaczynam,
                 sterowanie=zl.sterowanie,
                 tlo=tlo_dla_modelu(zl),
+                cudze_wokol=obca_tresc.wsrod_wpisow((*zl.tlo, *zl.historia[:-1]), zl.zlecajacy),
                 z_linkami=z_linkami(zl),
                 w_tle=zl.w_tle,
                 gotowe=zl.gotowe,

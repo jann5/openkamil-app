@@ -344,7 +344,8 @@ def test_klikniecie_w_czasie_nowej_pracy_dolacza_do_niej_bez_zgody(biuro):
     biuro.pisz("1.2", "dodaj VAT", watek="1.1")
     czekaj_az(lambda: len(biuro.zlecenia) == 2)
     biuro.klik(wiad, guziki[1])
-    czekaj_az(lambda: any(t.startswith(f"„{KROKI[1]}”: Dobrze, uwzględnię to") for t in biuro.teksty()))
+    czekaj_az(lambda: biuro.zlecenia[1].sterowanie.dopiski)
+    assert not any(KROKI[1] in t for t in biuro.teksty())  # kliknięcie przyjęte bez gotowego zdania
     (zmiana,) = biuro.zlecenia[1].sterowanie.dopiski
     assert str(zmiana) == KROKI[1] and getattr(zmiana, "slowa", None) == ""
     biuro.trzymaj.set()
@@ -532,7 +533,7 @@ def test_najpierw_gdy_w_tej_samej_chwili_ktos_dopisuje(biuro, monkeypatch):
     def miedzy_odczytem_a_zapisem():
         if threading.current_thread() is threading.main_thread() and not raz:
             raz.append(1)
-            assert biuro.k.dopisz(2, "dodaj VAT")
+            assert biuro.k.dopisz(2, "dodaj VAT") is not None
         return zegar()
 
     with monkeypatch.context() as m:

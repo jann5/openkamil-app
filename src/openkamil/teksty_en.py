@@ -854,13 +854,7 @@ ZDANIA: dict[str, str] = {
     "Zatrzymać to zlecenie może tylko osoba, która je zleciła.": "Only the person who asked for this task can stop it.",
     "To zlecenie prowadzi inne uruchomienie aplikacji Kamila, więc stąd nie mogę go zatrzymać.": "Another running copy of Kamil’s app has this task, so I can’t stop it from here.",
     "Spróbuj za chwilę jeszcze raz.": "Try again in a moment.",
-    "Dobrze, uwzględnię to.": "OK, I’ll include that.",
     "Dalej nie mogę nad tym pracować.": "I still can’t work on this.",
-    "Twoją wiadomość też uwzględnię.": "I’ll include your message too.",
-    "Dobrze, uwzględnię to, gdy zacznę.": "OK, I’ll include that when I start.",
-    "Dobrze, uwzględnię to i próbuję teraz dokończyć.": "OK, I’ll include that, and I’m trying to finish now.",
-    "Uwaga, to wyszło przed Twoją wiadomością: {}.": "Note: this went out before your message: {}.",
-    "Skończyłem, zanim zdążyłem uwzględnić Twoją ostatnią wiadomość, więc robię to teraz.": "I finished before I could include your last message, so I’m doing it now.",
     # --- model na komputerze człowieka: Ollama i LM Studio (providers/lokalny.py, ai/logowanie.py) ---
     "Program Ollama jest wyłączony.": "Ollama isn’t running.",
     "Serwer w LM Studio jest wyłączony.": "The server in LM Studio is off.",
@@ -1504,6 +1498,8 @@ KARTY: dict[str, str] = {
     "Nie wyszło: {}.": "Not sent: {}.",
     "Powód: {}.": "Reason: {}.",
     "Miało wyjść {}, ale komputer był wtedy wyłączony albo bez internetu.": "It was due {}, but the computer was off or offline then.",
+    "Nie wysłałem: {}.": "Not sent: {}.",
+    "Jeśli ma pójść, kliknij „Zatwierdź”.": "If it should go out, click “Approve”.",
     "Jeśli ma pójść teraz, kliknij „Zatwierdź”.": "If it should go out now, click “Approve”.",
     "Wysłane: {}.": "Sent: {}.",
     "Miało wyjść {}, poszło z opóźnieniem.": "It was due {} and went out late.",
@@ -1525,7 +1521,7 @@ KARTY: dict[str, str] = {
     "{} nie obejmuje: {}": "{} does not cover: {}",
     # Skąd stałe zadanie bierze treść (rutyny/zrodla_zalozenia.py)
     "Skąd „{}” weźmie treść?": "Where will “{}” get its content?",
-    "To zadanie weźmie treść {} i użyje jej w tym, co wysyła. Gdy się zgodzisz, nie zapytam o to przy uruchomieniach. Bez zgody zapytam przy pierwszej wysyłce.": "This task will take content {} and use it in what it sends. If you agree, I won’t ask about it when the task runs. Without your consent, I’ll ask the first time it sends something.",
+    "To zadanie weźmie treść {} i użyje jej w tym, co wysyła.": "This task will take content {} and use it in what it sends.",
     "Tego zadania już nie ma, więc nic nie zapisuję.": "This task no longer exists, so I’m not saving anything.",
     "Zapisane. To zadanie będzie brać treść {} bez pytania.": "Saved. This task will take content {} without asking.",
     # Zgoda z kliknięcia (zgoda_z_klikniecia.py)
@@ -1699,6 +1695,7 @@ KARTY: dict[str, str] = {
     "obietnicę lub termin": "a promise or a deadline",
     "hasło, PIN lub klucz": "a password, PIN or key",
     "zobowiązanie pieniężne lub gwarancję": "a payment commitment or a guarantee",
+    "nowe zobowiązanie pieniężne": "a new payment commitment",
     "dane osobowe": "personal data",
     "tekst w języku, którego sam nie umiem sprawdzić": "text in a language I can’t check myself",
     "bez pytania pójdzie, gdy właściciel włączy „{}” w aplikacji ({})": "it will go without asking once the owner turns on “{}” in the app ({})",
@@ -1737,7 +1734,6 @@ KARTY: dict[str, str] = {
     "szkic nr {}": "draft no. {}",
     "(…dalszy ciąg w aplikacji OpenKamil)": "(…continued in the OpenKamil app)",
     "(…podgląd skrócony: {} z {} znaków)": "(…preview shortened: {} of {} characters)",
-    "Bez Twojego kliknięcia nic się nie stanie · czeka 7 dni · szkic nr {}": "Nothing happens unless you click · waits 7 days · draft no. {}",
     "Odpisz w tej rozmowie „spróbuj jeszcze raz” albo co zmienić, a przygotuję to od nowa.": "Reply “try again” in this conversation, or say what to change, and I’ll prepare it again.",
     "Do poprawy:": "To change:",
     "Do poprawy": "To change",
@@ -2775,14 +2771,13 @@ KARTY: dict[str, str] = {
     "i": "and",
     "; odbiorcy: {}": "; recipients: {}",
     "; gdzie: {}": "; where: {}",
-    "Stałe zadanie „{}” ({}).": "Standing task “{}” ({}).",
-    "„Zatwierdź całe zadanie”: od teraz będę to robić sam, bez pytania za każdym razem: {}.": "“Approve the whole task”: from now on I’ll do this on my own, without asking each time: {}.",
-    "O innego odbiorcę, miejsce albo rodzaj działania zapytam osobno.": "I’ll ask separately about a different recipient, place or kind of action.",
-    "O innego odbiorcę albo rodzaj działania zapytam osobno.": "I’ll ask separately about a different recipient or kind of action.",
-    "Nie widzę, w którym miejscu w {} to się dzieje, więc zgoda obejmie każde.": "I can’t see where in {} this happens, so the approval will cover any place there.",
     "; miejsce w {}: każde, bo nie widzę, w którym to się dzieje": "; place in {}: any, because I can’t see where this happens",
-    "Po „Zatwierdź” ten sam tekst wyślę też kolejnym nowym osobom z tego zadania bez pytania, a inną treść znów pokażę Ci na karcie.": "After you click “Approve”, I’ll also send this same text to new people in this task without asking, and I’ll show you any different text on a card again.",
-    "„Tylko ten raz”: zrobię teraz tylko to, a następnym razem znów zapytam.": "“Just this once”: I’ll do only this now, and ask again next time.",
+    "Część treści pochodzi {}.": "Part of this content comes {}.",
+    "Nie wiem, skąd pochodzi cała treść.": "I can’t tell where all of this content comes from.",
+    "Obejmie każde miejsce w {}.": "This covers any place in {}.",
+    "„Zatwierdź całe zadanie”: „{}” ({}) będzie to robić bez pytania: {}.": "“Approve the whole task”: “{}” ({}) will do this without asking: {}.",
+    "Po „Zatwierdź” ten sam tekst pójdzie też do kolejnych nowych osób z tego zadania.": "After you click “Approve”, this same text will also go to new people in this task.",
+    "Czeka 7 dni · szkic nr {}": "Waits 7 days · draft no. {}",
     "Zatwierdź całe zadanie": "Approve the whole task",
     "Tylko ten raz": "Just this once",
     "Następnym razem zrobię to bez pytania. Cofniesz to w aplikacji, w „Na co Kamil ma zgodę”, albo napisz mi, żebym znów pytał.": "Next time I’ll do this without asking. You can undo it in the app, under “What Kamil may do”, or tell me to ask again.",
@@ -2897,15 +2892,6 @@ KARTY: dict[str, str] = {
     ),
     "nie wiem, skąd pochodzi cała treść, a zadanie może zaglądać do prywatnych miejsc": (
         "I can't tell where all of the content comes from, and this task can look into private places"
-    ),
-    "To stałe zadanie bierze treść {}, a przy jego zakładaniu nie było o tym mowy.": (
-        "This recurring task takes content {}, which wasn't mentioned when it was set up."
-    ),
-    "Nie wiem, skąd pochodzi cała treść, a to stałe zadanie może zaglądać do prywatnych miejsc.": (
-        "I can't tell where all of this content comes from, and this recurring task may look into private places."
-    ),
-    "Gdy zgodzisz się na stałe, następnym razem treść z tego źródła pójdzie sama.": (
-        "If you approve this for good, content from this source will go out on its own next time."
     ),
     "Obejmie to też treść {}.": "This also covers content {}.",
     "z każdego źródła, do którego zagląda": "from every source it looks into",
@@ -3258,6 +3244,7 @@ KARTY: dict[str, str] = {
     "wystawia stronę w internecie": "puts a site on the internet",
     "działa z uprawnieniami administratora": "runs with administrator rights",
     "usuwa na stałe: {}": "permanently deletes: {}",
+    "pliki tymczasowe": "temporary files",
     "odinstalowuje: {}": "uninstalls: {}",
     "wyłącza albo uruchamia ponownie Maca": "shuts down or restarts the Mac",
     "zmienia zabezpieczenia Maca": "changes the Mac’s security settings",

@@ -107,6 +107,206 @@ def test_to_co_boli_ma_nazwany_skutek(polecenie, co):
     assert "Mac" not in str(s.co)
 
 
+# „@@” to miejsce na polecenie
+BLOKI = [
+    "if (1) { @@ }",
+    "if($a -eq 'b'){@@}",
+    "if (1) { 'a' } elseif (2) { 'b' } else { @@ }",
+    "foreach ($p in 1..3) { @@ }",
+    "for ($i = 0; $i -lt 3; $i++) { @@ }",
+    "while ($true) { @@; break }",
+    "do { @@ } while ($false)",
+    "try { @@ } catch { 'x' }",
+    "try { 'x' } catch { @@ } finally { 'y' }",
+    "try { 'x' } finally { @@ }",
+    "switch ($x) { 'a' { @@ } default { 'b' } }",
+    "function Zrob($a) { @@ }; Zrob",
+    "$f = { @@ }; & $f",
+    "& { @@ }",
+    ". { @@ }",
+    "1..3 | % { @@ }",
+    "1..3|%{@@}",
+    "1..3 | ForEach-Object -Begin { 1 } -Process { @@ }",
+    "Start-Job -ScriptBlock { @@ }",
+    "if (1) { foreach ($a in 1) { try { @@ } catch { } } }",
+    "if (1) { 'a' } @@",
+    "if (1) { $w = @@ }",
+    "if (1) { [string]$w.x['y'] = @@ }",
+    "if (1) { return @@ }",
+    "if (1) { # don't\n @@\n}",
+    "$t = @{ a = 1; b = '}' }; if (1) { @@ }",
+    "$t = @'\n{ it's\n'@\nif (1) { @@ }",
+    "$t = @{ a = @@ }",
+]
+
+
+@pytest.mark.parametrize("blok", BLOKI)
+def test_program_w_klamrach_jest_oceniany_jak_wpisany_wprost(blok):
+    """Bez względu na to, jaki to program i jaki blok: ta sama karta i ten sam powód, co bez klamer."""
+    for polecenie in (
+        "git push --force",
+        "git reset --hard HEAD~3",
+        "curl.exe -X DELETE https://api.example.com/klienci/7",
+        "curl.exe -d @dane.txt https://api.example.com/a",
+        "gh pr merge 7 --squash",
+        "docker system prune -af --volumes",
+        "ssh serwer.example.com 'rm -rf /srv/dane'",
+        "npm publish",
+        r"cmd /c del C:\Dane\umowa.docx",
+        r"Remove-Item C:\Dane\umowa.docx",
+    ):
+        wprost = skutek_windows.skutek(polecenie)
+        assert wprost.ryzyko, polecenie
+        w_bloku = skutek_windows.skutek(blok.replace("@@", polecenie))
+        assert (w_bloku.ryzyko, w_bloku.co) == (wprost.ryzyko, wprost.co), polecenie
+
+
+@pytest.mark.parametrize(
+    "polecenie",
+    [
+        "if (Test-Path .git) { git pull } else { git clone https://github.com/firma/projekt.git }",
+        "foreach ($r in 'a','b') { git -C $r fetch; git -C $r log -1 --format=%H }",
+        "try { curl.exe -s https://api.nbp.pl/api/a/eur/ } catch { Write-Output \"blad: $_\" }",
+        "foreach ($u in $adresy) { curl.exe -L -o \"$($u.nazwa).pdf\" $u.adres }",
+        "function Pobierz($u) { curl.exe -sL $u -o plik.pdf; return 'ok' }; Pobierz https://example.com/a.pdf",
+        "do { Start-Sleep 1; $s = docker ps --format '{{.Names}}' } until ($s)",
+        "docker inspect -f '{{.State.Running}}' baza",
+        "Get-ChildItem C:\\Dane | Where-Object { $_.Name -match 'git push' } | Select-Object Name",
+        "Get-Content log.txt | Where-Object { $_ -like '*curl.exe -X DELETE*' }",
+        "if (1) { Write-Output 'git push --force' }",
+        "if (1) { # potem git push --force\n git status }",
+        "# nie rób { git push --force }",
+        "switch ((Get-Date).DayOfWeek) { 'Monday' { git pull } default { git status } }",
+        "Get-ChildItem *.jpg | Rename-Item -NewName { $_.Name -replace 'IMG','foto' }",
+        "git show 'HEAD@{1}'",
+        "$k = @'\ngit push --force { curl.exe -d a https://x.example }\n'@; $k.Length",
+        "\"${env:USERNAME} {git push}\"",
+        "$t = @{ nazwa = 'push'; git = 'push --force' }; $t.nazwa",
+    ],
+)  # fmt: skip
+def test_zwykly_blok_nie_pyta(polecenie):
+    assert not skutek_windows.skutek(polecenie).ryzyko
+
+
+# Program w `$( … )` wewnątrz napisu w cudzysłowie: PowerShell go uruchamia
+NAPISY = [
+    '"$(@@)"',
+    '"suma: $(@@) koniec"',
+    'Write-Output "a $(@@) b"',
+    '$w = "a $(@@)"',
+    '"a $("b $(@@)")"',
+    '@"\nraport\n$(@@)\n"@',
+    '"a $(if (1) { @@ })"',
+    'if (1) { "a $(@@)" }',
+    '"`"a`" ``$(@@)"',
+]
+
+
+@pytest.mark.parametrize("napis", NAPISY)
+def test_program_w_napisie_jest_oceniany_jak_wpisany_wprost(napis):
+    for polecenie in (
+        "git push --force",
+        "curl.exe -X DELETE https://api.example.com/klienci/7",
+        "curl.exe -d @dane.txt https://api.example.com/a",
+        "npm publish",
+        'gh pr merge 7 --squash --body "a b"',
+        r"Remove-Item C:\Dane\umowa.docx",
+    ):
+        wprost = skutek_windows.skutek(polecenie)
+        assert wprost.ryzyko, polecenie
+        w_napisie = skutek_windows.skutek(napis.replace("@@", polecenie))
+        assert w_napisie.ryzyko == wprost.ryzyko and wprost.co in w_napisie.co, polecenie
+
+
+STARTY = [
+    "Start-Process git -ArgumentList 'push','--force'",
+    "saps git 'push','--force'",
+    "start git 'push --force'",
+    "START-PROCESS -FilePath git.exe -ArgumentList @('push', '--force') -Wait -NoNewWindow",
+    "Start-Process -Wait -ArgumentList 'push --force' -FilePath 'git'",
+    r"Start-Process 'C:\Program Files\Git\cmd\git.exe' 'push --force'",
+    r"Microsoft.PowerShell.Management\Start-Process git 'push --force'",
+    "$p = Start-Process git 'push --force' -PassThru",
+    "$p=Start-Process git 'push --force' -PassThru; $p.WaitForExit()",
+    "[object]$p = saps git 'push --force' -PassThru",
+    "(Start-Process git 'push --force' -PassThru -Wait).ExitCode",
+    "if ((Start-Process git 'push --force' -PassThru -Wait).ExitCode -eq 0) { 'ok' }",
+    "$k = $(Start-Process git 'push --force' -PassThru).Id",
+    "@(start git 'push --force' -PassThru)",
+    "[void](Start-Process git 'push --force')",
+    "function Wyslij { return Start-Process git 'push --force' -PassThru }",
+    "$t = @{ p = Start-Process git 'push --force' -PassThru }",
+    "try { Start-Process git 'push --force' } catch { }",
+    "\"$(Start-Process git 'push --force')\"",
+    "Start-Process cmd -ArgumentList '/c git push --force'",
+    "Start-Process powershell -ArgumentList '-Command \"git push --force\"'",
+    "$a = 'push', '--force'; Start-Process git -ArgumentList $a",
+    "$a = @('push', '--force')\nStart-Process git $a -Wait",
+    "$p = @{\n FilePath = 'git'\n ArgumentList = 'push', '--force'\n Wait = $true\n}\nStart-Process @p",
+    "$a = 'push', '--force'; git @a",
+    "Start-Process git -ArgumentList @(\n 'push'\n '--force'\n) -Wait",
+    "Start-Process git -ArgumentList @('push', '--force', $zdalne, \"$galaz\")",
+    "Start-Process git -ArgumentList ('push --force ' + $zdalne)",
+    "$a = @(\n 'push',\n '--force',\n $zdalne\n)\nStart-Process -FilePath git -ArgumentList $a",
+]
+
+
+@pytest.mark.parametrize("polecenie", STARTY)
+def test_program_z_start_process_jest_oceniany_jak_wpisany_wprost(polecenie):
+    assert skutek_windows.skutek(polecenie).ryzyko >= skutek_windows.skutek("git push --force").ryzyko
+
+
+def test_start_process_nie_gubi_argumentow_innych_programow():
+    for program, argumenty, wprost in (
+        ("npm.cmd", "publish", "npm publish"),
+        ("curl.exe", "-X DELETE https://api.example.com/a/7", "curl.exe -X DELETE https://api.example.com/a/7"),
+        ("docker", "system prune -af --volumes", "docker system prune -af --volumes"),
+        ("gh", "pr merge 7 --squash", "gh pr merge 7 --squash"),
+        ("ssh", 'serwer.example.com "rm -rf /srv/dane"', 'ssh serwer.example.com "rm -rf /srv/dane"'),
+    ):
+        ma_byc = skutek_windows.skutek(wprost).ryzyko
+        assert ma_byc, wprost
+        for start in (f"Start-Process {program} '{argumenty}'", f"$p = saps -FilePath {program} -A '{argumenty}'"):
+            assert skutek_windows.skutek(start).ryzyko >= ma_byc, start
+
+
+@pytest.mark.parametrize(
+    "polecenie",
+    [
+        "Write-Output '$(git push --force)'",
+        '"`$(git push --force)"',
+        "@'\n$(git push --force)\n'@",
+        "git commit -m 'uruchom $(git push) potem'",
+        '"$(git log -1 --format="%H")"',
+        '$v = "$(git rev-parse HEAD)"; "$v"',
+        '"suma: $($a.Count) plików $(Get-Date -f yyyy)"',
+        "$f = { 1 }; \"x $(& $f)\"",
+        "npm start",
+        "docker start baza",
+        "net start spooler",
+        "Get-Help Start-Process",
+        "Get-Command saps",
+        "$p = Start-Process notepad -PassThru",
+        "Start-Process https://example.com",
+        "$adres = 'https://example.com'; start $adres",
+        "$p = Start-Process winget -ArgumentList 'install','--id','Git.Git' -Wait -PassThru; $p.ExitCode",
+        "Start-Process git -ArgumentList 'status' -NoNewWindow",
+        "git commit -m 'start git push'",
+        'Write-Output "użyj: Start-Process git push"',
+        "$a = 'status', '-s'; git @a",
+        "$a = 'push', '--force'; 'użyj git @a'",
+        "$p = @{ Path = 'C:\\Dane'; Force = $true }; Get-ChildItem @p",
+    ],
+)  # fmt: skip
+def test_zwykly_napis_i_start_process_nie_pytaja(polecenie):
+    assert not skutek_windows.skutek(polecenie).ryzyko
+
+
+def test_bloki_nie_gubia_tego_co_widac_bez_nich():
+    """Cudzysłów w cudzysłowie myli dzielenie na bloki; wtedy zostaje ocena całego tekstu."""
+    assert skutek_windows.skutek('"a $("b # c") d"; git push').ryzyko
+
+
 @pytest.fixture
 def zwykly_folder(monkeypatch):
     """Folder testu leży wśród plików tymczasowych, których usuwanie nie wymaga pytania; tu ma być zwykłym folderem."""
@@ -317,6 +517,51 @@ def test_nowy_folder_ze_stara_rzecza_w_srodku_to_karta(tmp_path, daty):
     (p / "umowa.docx").write_text("dawna umowa")
     daty(p / "umowa.docx", od - timedelta(days=9))  # przyszła tu wcześniejszym poleceniem
     assert ryzyko(polecenie, od) == {R_USUWANIE}
+
+
+@pytest.mark.parametrize(
+    "polecenie",
+    [
+        "Get-Content '{folder}/umowa.docx'",
+        "python '{folder}/popraw.py'",
+        "powershell -c \"Get-ChildItem '{folder}'\"",
+        "python -c \"import docx; docx.Document('{folder}/umowa.docx')\"",
+    ],
+)
+def test_dokument_zapisany_od_nowa_dalej_jest_czlowieka(tmp_path, daty, polecenie):
+    """Nowy plik podmienia stary, więc daty ma świeże. Własny plik, podmieniony tak samo, znika bez pytania."""
+    od, folder = datetime.now(UTC) + START, tmp_path / "Klienci"
+    folder.mkdir()
+    umowa, robocze = folder / "umowa.docx", folder / "robocze.txt"
+    umowa.write_text("umowa sprzed zadania")
+    robocze.write_text("z zadania")
+    daty(umowa, od - timedelta(days=9))
+    ryzyko(polecenie.format(folder=folder), od)  # tę ocenę przechodzi każde polecenie, zanim ruszy
+    for x in (umowa, robocze):
+        obok = folder / "obok.tmp"
+        obok.write_text("nowa treść")
+        os.replace(obok, x)
+    assert ryzyko(f"Remove-Item '{umowa}'", od) == {R_USUWANIE}
+    assert ryzyko(f'cmd /c del "{umowa}"', od) == {R_USUWANIE}
+    assert ryzyko(f"Remove-Item '{folder}' -Recurse", od) == {R_USUWANIE}
+    assert ryzyko(f"Remove-Item '{robocze}'", od) == set()
+
+
+def test_poprawiona_kopia_z_zadania_nie_pyta(tmp_path, daty):
+    """Kopia powstała w zadaniu, tylko datę zmiany ma po oryginale: po poprawce znika jak każdy własny plik."""
+    od, kopia = datetime.now(UTC) + START, tmp_path / "kopia.docx"
+    kopia.write_text("x")
+    os.utime(kopia, (1, 1))
+    assert ryzyko(f"Remove-Item '{kopia}'", od) == {R_USUWANIE}
+    kopia.write_text("poprawiona")
+    assert ryzyko(f"Remove-Item '{kopia}'", od) == set()
+
+
+def test_pamiec_starych_nazw_ma_granice(tmp_path, monkeypatch):
+    monkeypatch.setattr(wlasne_windows, "_stare", {})
+    for i in range(wlasne_windows.MAX_ZADAN + 5):
+        wlasne_windows.zapamietaj_stare([str(tmp_path)], datetime.fromtimestamp(i + 1, UTC))
+    assert len(wlasne_windows._stare) == wlasne_windows.MAX_ZADAN
 
 
 def test_plik_przeniesiony_z_innego_dysku_to_karta(tmp_path, daty):

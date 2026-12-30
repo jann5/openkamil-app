@@ -311,9 +311,10 @@ def kliknij(rozmowa: Rozmowa, m: Miejsce, kto: str, czyje: str, nr: str, krok: s
         if k is not None and (id_ := k.w_watku(m, kto)) is not None:
             # Osoba zleciła tu już coś nowego: krok dołącza do tej pracy tak samo, jak dopisana wiadomość.
             if (odp := k.dopisz(id_, Zmiana(krok, slowa=""))) is not None:
-                # Z samego potwierdzenia dopisku nie wynika, co dołączyło: cytujemy propozycję w języku zlecającego.
-                cytat = k.jak_zlecajacy(id_, z_przekladem(f"„{krok}”", f"“{krok}”"))
-                rozmowa._odpisz_krotko(m, f"{cytat}: {odp}")
+                k.oznacz(id_, rozmowa, m, nr)
+                if odp:  # przeszkoda (limit, konto AI): wtedy trzeba powiedzieć, czego dotyczy
+                    cytat = k.jak_zlecajacy(id_, z_przekladem(f"„{krok}”", f"“{krok}”"))
+                    rozmowa._odpisz_krotko(m, f"{cytat}: {odp}")
                 return Klik(True)
         nota = z_przekladem(f"Biorę się za to: „{krok}”", f"I’m on it: “{krok}”")
         rozmowa.wznow(m, kto, nota, krok, p.prywatna, tekst_programu=True)

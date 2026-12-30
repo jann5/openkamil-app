@@ -2,6 +2,7 @@
 
 import os
 import re
+import sys
 import time
 from datetime import UTC, datetime
 from types import SimpleNamespace
@@ -11,9 +12,11 @@ import pytest
 from openkamil.ekran import karta_polecenia, skutek_polecenia, wlasne_pliki
 from openkamil.zgody import R_USUWANIE
 
-pytestmark = pytest.mark.skipif(
-    not hasattr(os.stat("/"), "st_birthtime"), reason="ten system nie podaje daty powstania"
-)
+pytestmark = [
+    # Tę ocenę ma tylko polecenie na Macu. Polecenie na Windowsie ma własną: inny folder domowy, inne daty i dyski.
+    pytest.mark.skipif(sys.platform == "win32", reason="Windows: tests/windows/test_kasowanie_wlasnych_windows.py"),
+    pytest.mark.skipif(not hasattr(os.stat("/"), "st_birthtime"), reason="ten system nie podaje daty powstania"),
+]
 
 
 def plik(p, dawno=False):
@@ -131,6 +134,147 @@ def test_stara_rzecz_ma_karte(swiat, polecenie):
     assert swiat.pyta(polecenie)
 
 
+# --- pytanie: nie wiadomo na pewno, w którym folderze stoi polecenie -----------------------------------------------------
+@pytest.mark.parametrize(
+    "polecenie",
+    """chdir ~/Documents; rm -rf umowy
+pushd ~/Documents >/dev/null; rm -rf umowy
+command cd ~/Documents; rm -rf umowy
+noglob cd ~/Documents; rm -rf umowy
+eval 'cd ~/Documents'; rm -rf umowy
+x=cd; $x ~/Documents; rm -rf umowy
+{ cd ~/Documents; }; rm -rf umowy
+f() { cd ~/Documents; }; f; rm -rf umowy
+. ./cd.sh; rm -rf umowy
+env -C ~/Documents rm -rf umowy
+env -iC Documents /bin/rm -rf umowy
+env --chdir=Documents rm -rf umowy
+env -C ~/Documents sh -c 'rm -rf umowy'
+env -S 'rm -rf stare'
+env -S 'rm -rf' stare
+env -C ~/Documents -S 'rm -rf umowy'
+sudo -D ~/Documents rm -rf umowy
+cd ~/projekt & rm -rf stare
+cd ~/projekt | cat; rm -rf stare
+ls | cd ~/projekt | rm -rf stare
+true || cd ~/projekt && rm -rf stare
+false && cd ~/projekt; rm -rf stare
+/usr/bin/cd ~/projekt; rm -rf stare
+env cd ~/projekt; rm -rf stare
+if false; then true; cd ~/projekt; fi; rm -rf stare
+for i in 1 2; do rm -rf umowy; cd ~/Documents; done
+cd ~/projekt && cd -; rm -rf stare
+ls ~/Documents | xargs rm -rf
+cd ~/Documents && ls | xargs -I% rm -rf %
+ls ~/Documents | xargs -I % sh -c 'rm -rf %'
+x=../dom/Documents/umowy; rm -rf $TMPDIR/$x
+for x in ../dom/stare; do rm -rf $TMPDIR/$x; done
+echo ../dom/stare | read x; rm -rf $TMPDIR/$x
+x=$(cat lista); rm -rf $TMPDIR/$x
+x=`cat lista`; rm -rf $TMPDIR/$x
+x=$(<lista); rm -rf $TMPDIR/$x
+read x < lista; rm -rf $TMPDIR/$x
+while read -r x; do rm -rf "$TMPDIR/$x"; done < lista
+for x in $(cat lista); do rm -rf $TMPDIR/$x; done
+x=$(date)$(cat lista); rm -rf $TMPDIR/$x
+x=a"$(cat lista)"; rm -rf $TMPDIR/$x
+x=$(basename a)/../../dom; rm -rf $TMPDIR/$x
+x=$((1))/../../dom; rm -rf $TMPDIR/$x
+x={1..3}/../../dom; rm -rf $TMPDIR/$x
+x=../dom; y=$x; rm -rf $TMPDIR/$y
+x=.; rm -rf $TMPDIR/$x$x/dom
+x=$(printf '\\056\\056'); rm -rf $TMPDIR/$x/dom
+x=$(printf '.%.0s' 1 2); rm -rf $TMPDIR/$x/dom
+x=$(echo xx | sed 's/x/./g'); rm -rf $TMPDIR/$x/dom
+x=$(echo .a. | tr -d a); rm -rf $TMPDIR/$x/dom
+x=.a.; rm -rf $TMPDIR/${x//a/}/dom
+x=$(echo .a.b | grep -o '[.]'); rm -rf $TMPDIR/$x/dom
+x=$(date +..); rm -rf $TMPDIR/$x/dom
+x=$(ls -a ~ | tail -1); rm -rf $TMPDIR/$x/dom
+x=${1:-../dom}; rm -rf $TMPDIR/$x
+x=$(echo .3 | tr -d 3); rm -rf $TMPDIR/$x$x/dom
+x=.a; y=${x%a}; rm -rf $TMPDIR/$y$y/dom
+x=$(date +.3 | grep -o '[.]*'); rm -rf $TMPDIR/$x$x/dom
+x=$(dirname a); rm -rf $TMPDIR/.${x##*/}/dom
+x=$(echo a | sed 's/\\\\.\\\\.\\\\.\\\\.\\\\.\\\\.\\\\.\\\\.\\\\.\\\\.\\\\.\\\\.\\\\.\\\\.\\\\.\\\\.\\\\.\\\\.\\\\.\\\\.\\\\.\\\\.\\\\.\\\\.\\\\.\\\\.\\\\.\\\\.\\\\.\\\\.\\\\.\\\\.\\\\.\\\\.\\\\.\\\\.\\\\.\\\\.\\\\.\\\\.\\\\.\\\\.\\\\.\\\\.\\\\.\\\\.\\\\.\\\\.\\\\.\\\\.\\\\.\\\\.\\\\.\\\\.\\\\.\\\\.\\\\.\\\\.\\\\.\\\\.\\\\.\\\\.\\\\.\\\\.\\\\.\\\\.\\\\.\\\\.\\\\.\\\\.\\\\.\\\\.\\\\.\\\\.\\\\.\\\\.\\\\.\\\\.\\\\.\\\\.\\\\.\\\\.\\\\.\\\\.\\\\.\\\\.\\\\.\\\\.\\\\.\\\\.\\\\.\\\\.\\\\.\\\\.\\\\.\\\\.\\\\.\\\\.\\\\.\\\\.\\\\.\\\\.\\\\.\\\\.\\\\.\\\\.\\\\.\\\\.\\\\.\\\\.\\\\.\\\\.\\\\.\\\\.\\\\.\\\\.\\\\.\\\\.\\\\.\\\\.\\\\.\\\\.\\\\.\\\\.\\\\.\\\\.\\\\.\\\\.\\\\.\\\\.\\\\.\\\\.\\\\.\\\\.\\\\.\\\\.\\\\.\\\\.\\\\.\\\\.\\\\.\\\\.\\\\.\\\\.\\\\.\\\\.\\\\.\\\\.\\\\.\\\\.\\\\.\\\\.\\\\.\\\\.\\\\.\\\\.\\\\.\\\\.\\\\.\\\\.\\\\.\\\\.\\\\.\\\\.\\\\.\\\\.\\\\.\\\\.\\\\.\\\\.\\\\.\\\\.\\\\.\\\\.\\\\.\\\\.\\\\.\\\\.\\\\.\\\\.\\\\.\\\\.\\\\.\\\\.\\\\.\\\\.\\\\.\\\\.\\\\.\\\\.\\\\.\\\\.\\\\.\\\\.\\\\.\\\\.\\\\.\\\\.\\\\.\\\\.\\\\.\\\\.\\\\.\\\\.\\\\.\\\\.\\\\.\\\\.\\\\.\\\\.\\\\.\\\\.\\\\.\\\\.\\\\.\\\\.\\\\.\\\\.\\\\.\\\\.\\\\.\\\\.\\\\.\\\\.\\\\.\\\\.\\\\.\\\\.\\\\.\\\\.\\\\.\\\\.\\\\.\\\\.\\\\.\\\\.\\\\.\\\\.\\\\.\\\\.\\\\.\\\\.\\\\.\\\\.\\\\.\\\\.\\\\.\\\\.\\\\.\\\\.\\\\.\\\\.\\\\.\\\\.\\\\.\\\\.\\\\.\\\\.\\\\.\\\\.\\\\.\\\\.\\\\.\\\\.\\\\.\\\\.\\\\.\\\\.\\\\.\\\\.\\\\.\\\\.\\\\.\\\\.\\\\.\\\\.\\\\.\\\\.\\\\.\\\\.\\\\.\\\\.\\\\.\\\\.\\\\.\\\\.\\\\.\\\\.\\\\.\\\\.\\\\.\\\\.\\\\.\\\\.\\\\.\\\\.\\\\.\\\\.\\\\.\\\\.\\\\.\\\\.\\\\.\\\\.\\\\.\\\\.\\\\.\\\\.\\\\.\\\\.\\\\.\\\\.\\\\.\\\\.\\\\.\\\\.\\\\.\\\\.\\\\.\\\\.\\\\.\\\\.\\\\.\\\\.\\\\.\\\\.\\\\.\\\\.\\\\.\\\\.\\\\.\\\\.\\\\.\\\\.\\\\.\\\\.\\\\.\\\\.\\\\.\\\\.\\\\.\\\\.\\\\.\\\\.\\\\.\\\\.\\\\.\\\\.\\\\.\\\\.\\\\.\\\\.\\\\.\\\\.\\\\.\\\\.\\\\.\\\\.\\\\.\\\\.\\\\.\\\\.\\\\.\\\\.\\\\.\\\\.\\\\.\\\\.\\\\.\\\\.\\\\.\\\\.\\\\.\\\\.\\\\.\\\\.\\\\.\\\\.\\\\.\\\\.\\\\.\\\\.\\\\.\\\\.\\\\.\\\\.\\\\.\\\\.\\\\.\\\\.\\\\.\\\\.\\\\.\\\\.\\\\.\\\\.\\\\.\\\\.\\\\.\\\\.');rm -rf $TMPDIR/$x
+bash -c 'x=$(cat lista); rm -rf $TMPDIR/$x'""".splitlines(),
+)
+def test_niepewny_folder_to_karta(swiat, polecenie):
+    (swiat.dom / "cd.sh").write_text("cd ~/Documents\n")
+    assert swiat.pyta(polecenie)
+
+
+def test_zwykla_praca_w_folderze_bez_karty(swiat):
+    """Folder jest pewny, więc własne rzeczy zadania dalej znikają bez pytania."""
+    d, t = swiat.dom, swiat.tmp
+    plik(d / "raport/dane/a.csv")
+    plik(d / "projekt/build/a.o")
+    plik(t / "robocze/a.png")
+    for x in (
+        "cd ~/projekt; rm -rf build",
+        "chdir ~/projekt && rm -rf build",
+        "cd ~/projekt\nrm -rf build\nls",
+        "(cd ~/projekt && rm -rf build) && ls",
+        "pushd ~/projekt >/dev/null && rm -rf build; popd",
+        "cd ~/projekt && ls | head -3; rm -rf build",
+        "cd ~/projekt && (ls &) && rm -rf build",
+        "cd ~/projekt && if [ -d build ]; then rm -rf build; fi",
+        "cd ~/projekt && for i in 1 2; do rm -rf build; done",
+        "env -C ~/projekt rm -rf build",
+        "cd ~/projekt && NODE_ENV=production npm run build && rm -rf build",
+        "n=robocze; rm -rf $TMPDIR/$n",
+        "cd ~/Documents && ls",
+        "cd ~/Documents && grep -r 'rm -rf' .",
+        "ls ~/Documents | xargs -n 1 echo",
+    ):
+        assert not swiat.pyta(x), x
+
+
+@pytest.mark.parametrize(
+    "polecenie",
+    """F="raport-$(date +%Y-%m-%d)"; rm -f "$TMPDIR/$F.html"
+F=raport_$(date +%s); rm -rf "$TMPDIR/$F"
+F="raport-$(date +%d.%m.%Y)"; G="$F-kopia"; rm -f $TMPDIR/$G.html
+for i in {1..5}; do rm -f $TMPDIR/strona-$i.png; done
+for i in $(seq 1 5); do rm -f $TMPDIR/$i.png; done
+i=0; while [ $i -lt 3 ]; do rm -f $TMPDIR/s$i.png; i=$((i+1)); done
+i=$(( (i+1)*2 )); rm $TMPDIR/$i.png
+for f in ~/Movies/*.mp4; do n=$(basename "$f" .mp4); ffmpeg -i "$f" $TMPDIR/$n.wav; rm -f $TMPDIR/$n.wav; done
+for f in ~/Movies/*.mp4; do n=${f##*/}; rm -f "$TMPDIR/${n%.*}.wav"; done
+find ~/Movies -name '*.mp4' | while read f; do n=$(basename "$f"); rm -f $TMPDIR/$n.wav; done
+N=$(echo "Raport kwartalny" | tr ' ' '_'); rm -f $TMPDIR/$N.html
+F="Raport kwartalny"; N=$(echo "$F" | sed 's/ /_/g'); rm -f $TMPDIR/$N.html
+N="Raport 2026"; rm -f "$TMPDIR/${N// /_}.html"
+U=$(uuidgen); rm -rf $TMPDIR/$U
+for f in ./*.mp4; do n=$(basename "$f" .mp4); rm -rf "$TMPDIR/$n/klatki"; done
+for f in *.mp4; do n=${f%.*}; rm -rf "$TMPDIR/$n/klatki"; done
+for f in *.mp4; do n=$(echo "$f" | sed 's/\\.mp4$//'); rm -rf "$TMPDIR/$n/klatki"; done
+V=$(jq -r .version p.json); rm -rf $TMPDIR/build-$V""".splitlines(),
+)
+def test_data_licznik_i_nazwa_pliku_w_folderze_tymczasowym_bez_karty(swiat, polecenie):
+    assert not swiat.pyta(polecenie)
+
+
+def test_bardzo_dlugie_polecenie_nie_zawiesza_czytania(swiat):
+    od = time.monotonic()
+    for x in (
+        "a=" * 5000,
+        'x="' * 2000,
+        "x=`" * 3000,
+        "for a b c d " * 1500,
+        "\n".join(f"x{i}=$x{i + 1}" for i in range(1500)),
+    ):
+        assert swiat.pyta(f"{x}\nrm -rf ~/Documents") or x.count('"')
+    assert swiat.pyta("\n".join(f"x{i}=$x{i + 1}" for i in range(1500)) + "\nx1500=..; rm -rf $TMPDIR/$x0/dom")
+    assert time.monotonic() - od < 20
+
+
+def test_przeniesiona_rzecz_pod_nazwa_z_licznikiem_ma_karte(swiat):
+    (swiat.dom / "Documents/umowy").rename(swiat.tmp / "umowy-1")
+    assert swiat.pyta("for i in 1 2; do rm -rf $TMPDIR/umowy-$i; done")
+    assert not swiat.pyta("for i in 1 2; do rm -rf $TMPDIR/robocze-$i; done")
+
+
 def test_przeniesione_w_innym_poleceniu_ma_karte(swiat):
     """Przeniesienie było w poprzednim poleceniu tego zadania: zostają po nim tylko daty."""
     d, t = swiat.dom, swiat.tmp
@@ -149,11 +293,13 @@ def test_przeniesione_w_innym_poleceniu_ma_karte(swiat):
         "rm -f $TMPDIR/robocze/*.txt",
         "cd $TMPDIR && rm -rf robocze",
         "rm -rf $TMPDIR/*",
-        "for x in a b; do rm -rf $TMPDIR/$x; done",
+        "for x in a faktury; do rm -rf $TMPDIR/$x; done",
+        "for x in $(ls $TMPDIR); do rm -rf $TMPDIR/$x; done",
         "find $TMPDIR/faktury -delete",
     ):
         assert swiat.pyta(x), x
     assert not swiat.pyta("rm -rf $TMPDIR/dawne")  # tego zadanie nie ruszało
+    assert not swiat.pyta("for x in a dawne; do rm -rf $TMPDIR/$x; done")  # pętla po nazwach to te nazwy, nie „coś”
 
 
 def test_lacze_ma_karte_i_nie_udaje_folderu_do_odtworzenia(swiat):
