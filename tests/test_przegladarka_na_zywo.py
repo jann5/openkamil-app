@@ -3,7 +3,7 @@
 Dwa okna, ten sam scenariusz:
 - „chrome”: osobne okno Chrome, Edge, Brave albo Chromium (macOS i Windows, `kamil serwer` bez aplikacji);
 - „aplikacja”: ukryte okno aplikacji OpenKamil (desktop/przegladarka.js w Electronie, sam, bez reszty aplikacji).
-Każde jest pomijane, gdy go tu nie ma (Electron: desktop/node_modules albo OPENKAMIL_ELECTRON=ścieżka do binarki), i gdy
+Każde jest pomijane, gdy go tu nie ma (Electron: desktop/node_modules po npx --no install-electron albo OPENKAMIL_ELECTRON), i gdy
 ustawiono OPENKAMIL_BEZ_PRZEGLADARKI=1. Strona działa na 127.0.0.1 na losowym porcie; nic nie idzie do internetu. Po
 teście okno jest zamykane, a profil usuwany. OPENKAMIL_DOWOD_ZRZUTU=ścieżka.png zapisuje zrzut okna jako dowód.
 """
@@ -397,7 +397,9 @@ def _serwer(tmp_path, monkeypatch):
 
 def _aplikacja(tmp_path, monkeypatch, flagi=(), przed=None):
     if ELECTRON is None:
-        brak_okna("okno aplikacji: brak Electrona (npm ci w desktop/ albo OPENKAMIL_ELECTRON)")
+        brak_okna(
+            "okno aplikacji: brak Electrona (w desktop/: npm ci i npx --no install-electron, albo OPENKAMIL_ELECTRON)"
+        )
     dane = tmp_path / "aplikacja-dane"
     dane.mkdir(parents=True, exist_ok=True)
     (dane / "jezyk.json").write_text('{"jezyk":"pl"}', "utf-8")  # niezależnie od języka systemu
@@ -944,7 +946,7 @@ def test_okno_aplikacji_ukryte_i_zamkniete(okno, strona):
     # Strona sprawdza wersję na trzy sposoby (nagłówek, marki, funkcje silnika). Każdy mówi to samo i prawdę: silnik,
     # który naprawdę działa, a nie numer podniesiony w nagłówku. Serwisy odrzucają silnik sprzed około pół roku.
     wersja = int(re.search(r"Chrome/(\d+)", Serwer.agenci[-1]).group(1))
-    assert wersja >= 142, f"silnik przeglądarki jest za stary dla części stron: {wersja}"
+    assert wersja >= 150, f"silnik przeglądarki jest za stary dla części stron: {wersja}"
     assert {m["version"] for m in marki if m["brand"] in ("Chromium", "Google Chrome")} == {str(wersja)}, marki
     assert re.findall(r'"([^"]+)";v="(\d+)"', Serwer.marki[-1]) == [(m["brand"], m["version"]) for m in marki]
     silnik = subprocess.run(  # noqa: S603 - Electron z testu

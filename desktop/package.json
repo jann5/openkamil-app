@@ -11,7 +11,7 @@
     "buduj": "./buduj.sh"
   },
   "devDependencies": {
-    "electron": "^39.0.0",
+    "electron": "^45.8.3",
     "electron-builder": "^26.0.0"
   },
   "build": {

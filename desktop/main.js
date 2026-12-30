@@ -228,7 +228,7 @@ function poddajSie() {
   odswiezMenu();
   czasNaPowrot = ratunek.oddaj(dane());
   if (czasNaPowrot || okno || !Notification.isSupported()) return;
-  const n = new Notification({ title: T().start.przyczyny.migracja[0], body: T().stan.stoi });
+  const n = raportProblemu.pilnujPowiadomienia(new Notification({ title: T().start.przyczyny.migracja[0], body: T().stan.stoi }), logi());
   n.on('click', () => pokazOkno());
   n.show();
 }
@@ -415,7 +415,7 @@ function powiedzOZasobniku() {
   if (fs.existsSync(znacznik) || !Notification.isSupported()) return;
   fs.writeFileSync(znacznik, new Date().toISOString());
   const [title, body] = T().ikona.wTle;
-  const n = new Notification({ title, body });
+  const n = raportProblemu.pilnujPowiadomienia(new Notification({ title, body }), logi());
   n.on('click', () => pokazOkno());
   n.show();
 }
@@ -930,7 +930,7 @@ const uiPrzekaznika = {
   },
   otworz: (adres) => shell.openExternal(adres),
   powiadom: (tytul, tekst) => {
-    if (Notification.isSupported()) new Notification({ title: tytul, body: tekst }).show();
+    if (Notification.isSupported()) raportProblemu.pilnujPowiadomienia(new Notification({ title: tytul, body: tekst }), logi()).show();
   },
 };
 
@@ -1067,7 +1067,7 @@ ipcMain.on('powiadom', (e, dane) => {
   if (!zOkna(e) || !Notification.isSupported() || !dane || typeof dane !== 'object') return;
   const tytul = String(dane.tytul ?? 'Kamil').slice(0, 120);
   const tekst = String(dane.tekst ?? '').slice(0, 300);
-  const n = new Notification({ title: tytul, body: tekst });
+  const n = raportProblemu.pilnujPowiadomienia(new Notification({ title: tytul, body: tekst }), logi());
   const zlecenie = typeof dane.zlecenie === 'string' ? dane.zlecenie.slice(0, 200) : '';
   n.on('click', () => {
     powiadomienia.delete(n);
@@ -1207,6 +1207,8 @@ app.whenReady().then(async () => {
   // Mikrofon tylko dla ekranu aplikacji i tylko dźwięk (dyktowanie w polu wiadomości); kamera i ekran nigdy.
   // Na Macu najpierw systemowe pytanie o mikrofon (Ustawienia systemowe › Prywatność i ochrona › Mikrofon).
   session.defaultSession.setPermissionRequestHandler((wc, uprawnienie, odpowiedz, szczegoly) => {
+    // Od Electrona 45 prośba o ekran przychodzi pod własną nazwą, nie jako 'media'.
+    if (uprawnienie === 'display-capture') return odpowiedz(false);
     if (uprawnienie !== 'media') return odpowiedz(true); // reszta jak dotąd (np. kopiowanie do schowka)
     const typy = szczegoly.mediaTypes || [];
     const swoj = !!okno && wc === okno.webContents && String(szczegoly.requestingUrl || '').startsWith(ADRES_EKRANU);

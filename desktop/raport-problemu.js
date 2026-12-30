@@ -112,10 +112,26 @@ function raport({ dane, dziennik: tekst, slowa = [], teraz = new Date(), t = tek
 
 const nazwaPliku = (teraz = new Date()) => `OpenKamil-raport-${teraz.toISOString().slice(0, 10)}.txt`;
 
-/** Linia o zakończeniu Kamila do dziennika: serwer, który padł, sam jej nie napisze. */
-function liniaKonca(kod, sygnal, teraz = new Date()) {
+/** Wpis aplikacji w dzienniku, w tym samym kształcie co linie Kamila, więc trafia też do raportu. */
+function liniaAplikacji(tresc, teraz = new Date()) {
   const d = new Date(teraz.getTime() - teraz.getTimezoneOffset() * 60000).toISOString().slice(0, 19).replace('T', ' ');
-  return `${d} WARNING aplikacja: serwer zakończył pracę (${sygnal ? `sygnał ${sygnal}` : `kod ${kod}`})\n`;
+  return `${d} WARNING aplikacja: ${tresc}\n`;
 }
 
-module.exports = { zakryj, przesiej, dziennik, raport, nazwaPliku, liniaKonca, NAJWIECEJ_LINII };
+/** Linia o zakończeniu Kamila do dziennika: serwer, który padł, sam jej nie napisze. */
+const liniaKonca = (kod, sygnal, teraz) => liniaAplikacji(`serwer zakończył pracę (${sygnal ? `sygnał ${sygnal}` : `kod ${kod}`})`, teraz);
+
+/** Powiadomienie, którego system nie pokaże (brak podpisu albo zgody), nie ginie bez śladu: wpis w dzienniku,
+ * bez treści powiadomienia. */
+function pilnujPowiadomienia(n, plik) {
+  n.on('failed', (_e, blad) => {
+    try {
+      fs.appendFileSync(plik, liniaAplikacji(`system nie pokazał powiadomienia (${String(blad).slice(0, 200)})`));
+    } catch {
+      /* np. pełny dysk */
+    }
+  });
+  return n;
+}
+
+module.exports = { zakryj, przesiej, dziennik, raport, nazwaPliku, liniaKonca, pilnujPowiadomienia, NAJWIECEJ_LINII };

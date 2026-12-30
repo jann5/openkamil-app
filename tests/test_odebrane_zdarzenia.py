@@ -5,7 +5,6 @@ deploy/przekaznik/potwierdzenia.test.mjs."""
 # ruff: noqa: F811  (fixtury z innych testów)
 
 import json
-import stat
 import time
 from urllib.parse import quote
 
@@ -16,6 +15,7 @@ from openkamil.odebrane_zdarzenia import Odebrane
 from openkamil.pamiec import WLASCICIEL, Gdzie
 from openkamil.rozmowa.model import Miejsce
 from tests.atrapa_slacka import ANIA, BARTEK
+from tests.system import tylko_wlasciciel
 from tests.test_slack_centrala import (  # noqa: F401
     PrzekaznikOtwarty,
     czekaj,
@@ -79,7 +79,8 @@ def test_tresc_jest_zaszyfrowana_i_znika_po_pracy(zapis, tmp_path):
     o = zrob()
     o.przyjmij(M)
     assert b"tajna" not in bajty(tmp_path)
-    assert stat.S_IMODE(o.plik.stat().st_mode) == 0o600 and stat.S_IMODE(o.plik.parent.stat().st_mode) == 0o700
+    tylko_wlasciciel(o.plik)
+    tylko_wlasciciel(o.plik.parent)
     ile = lambda: odebrane_zdarzenia._db(o.plik).execute("SELECT count(tresc) FROM zdarzenia").fetchone()[0]  # noqa: E731
     assert ile() == 1
     o.koniec(M)
@@ -143,6 +144,13 @@ def z_numerem(surowa: str, nr: str, **reszta) -> str:
 
 def odebrane(p) -> list[str]:
     return [m["nr"] for m in p.wyslane if m["typ"] == "odebrane"]
+
+
+def przerobione(s, ile: int) -> bool:
+    """Potwierdzenie wychodzi przed pracą, więc o jej skutki pytamy dopiero, gdy treść wszystkich zdarzeń zniknęła."""
+    with odebrane_zdarzenia._lock:
+        q = "SELECT count(*), count(tresc) FROM zdarzenia"
+        return odebrane_zdarzenia._db(s._odebrane.plik).execute(q).fetchone() == (ile, 0)
 
 
 def napisz(tekst: str, nr: str, ts: float | None = None) -> str:
@@ -214,11 +222,12 @@ def test_aplikacja_mowi_przekaznikowi_ze_potwierdza(kamil_slack):
 
 
 def test_klikniecie_zatwierdz_dziala_raz_takze_po_restarcie(kamil_slack):
-    p, _, restart, _ = kamil_slack
+    p, s, restart, _ = kamil_slack
     id_ = nowy_szkic("raz")
     p.kolejka += [klik(id_, "k1"), klik(id_, "k1")]
     assert czekaj(lambda: odebrane(p) == ["k1", "k1"])
-    assert czekaj(lambda: linie() == ["raz"])
+    assert czekaj(lambda: linie() == ["raz"] and szkice.szkic(id_).stan == szkice.WYKONANY)
+    assert czekaj(lambda: przerobione(s, 1))
     n, s = restart()
     s.start()
     n.kolejka.append(klik(id_, "k1"))
@@ -227,43 +236,43 @@ def test_klikniecie_zatwierdz_dziala_raz_takze_po_restarcie(kamil_slack):
 
 
 def test_spozniona_zgoda_przechodzi_te_same_sprawdzenia_co_swieza(kamil_slack, monkeypatch):
-    p, *_ = kamil_slack
+    p, s, *_ = kamil_slack
     odmowiony, cudzy, wygasly = nowy_szkic("odmowa"), nowy_szkic("cudzy"), nowy_szkic("stary")
     szkice.odrzuc(odmowiony, f"slack:T1:{ANIA}")
     p.kolejka += [klik(odmowiony, "a"), klik(cudzy, "b", BARTEK)]
-    assert czekaj(lambda: odebrane(p) == ["a", "b"])
+    assert czekaj(lambda: odebrane(p) == ["a", "b"] and przerobione(s, 2))
     teraz = szkice._teraz()
     monkeypatch.setattr(szkice, "_teraz", lambda: teraz + szkice.WAZNOSC * 1.01)
     p.kolejka.append(klik(wygasly, "c"))
-    assert czekaj(lambda: odebrane(p) == ["a", "b", "c"])
+    assert czekaj(lambda: odebrane(p) == ["a", "b", "c"] and przerobione(s, 3))
     time.sleep(0.3)
     assert linie() == [] and szkice.szkic(cudzy).stan == szkice.CZEKA
 
 
 def test_zmieniona_karta_nie_rusza_od_starego_klikniecia(kamil_slack):
-    p, *_ = kamil_slack
+    p, s, *_ = kamil_slack
     stary = nowy_szkic("stara treść")
     nowy = szkice.zastap(
         [stary], {"plik": "proba.txt", "linia": "nowa treść"}, szkice.Podglad("Dopisać", "nowa treść", "proba.txt")
     )
     assert nowy is not None and nowy.id != stary
     p.kolejka.append(klik(stary, "a"))
-    assert czekaj(lambda: odebrane(p) == ["a"])
+    assert czekaj(lambda: odebrane(p) == ["a"] and przerobione(s, 1))
     time.sleep(0.3)
     assert linie() == [] and szkice.szkic(nowy.id).stan == szkice.CZEKA
 
 
 def test_wiadomosc_zapisana_przed_zamknieciem_rusza_po_restarcie_raz(kamil_slack, monkeypatch):
     p, s, restart, zlecenia = kamil_slack
+    przerwane = []
     with monkeypatch.context() as c:
-        c.setattr(type(s), "_przekaz", lambda *_: None)  # aplikacja ginie zaraz po potwierdzeniu
+        c.setattr(type(s), "_przekaz", lambda _, m: przerwane.append(m["nr"]))  # aplikacja ginie zaraz po potwierdzeniu
         p.kolejka.append(napisz("policz faktury", "w1"))
-        assert czekaj(lambda: odebrane(p) == ["w1"])
-        time.sleep(0.1)
+        assert czekaj(lambda: odebrane(p) == ["w1"] and przerwane == ["w1"])
     n, s2 = restart()
     s2.start()
     assert czekaj(lambda: zlecenia == ["policz faktury"])
-    assert czekaj(lambda: list(Odebrane(s.plik.parent, "slack", print).do_wznowienia()) == [])  # treść już zniknęła
+    assert czekaj(lambda: przerobione(s2, 1))
     n2, s3 = restart()
     s3.start()
     n2.kolejka.append(napisz("a teraz?", "w2"))
@@ -286,8 +295,8 @@ def test_gdy_bot_nie_wstal_zdarzenie_zostaje_w_przekazniku_ale_koniec_zgody_nie(
     p.kolejka.append(napisz("policz", "w1"))
     koniec = {"type": "event_callback", "team_id": "T1", "event": {"type": "app_uninstalled"}}
     p.kolejka.append(z_numerem(od_slacka({"typ": "zdarzenie", "cialo": json.dumps(koniec)}), "z1"))
-    assert czekaj(lambda: odebrane(p) == ["z1"])
-    assert s._instalacja() is None and zlecenia == []
+    assert czekaj(lambda: odebrane(p) == ["z1"] and s._instalacja() is None)
+    assert zlecenia == []
 
 
 # --- telefon ----------------------------------------------------------------------------------------
