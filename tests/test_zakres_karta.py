@@ -108,8 +108,9 @@ def test_karta_mowi_co_dokad_i_jak_czesto_a_jeden_klik_wystarcza_na_zawsze(poczt
     t = mail(p, "szef@firma.pl", "poniedziałek")
     sz = karta(p)
     assert "Zatwierdź całe zadanie / Tylko ten raz / Odrzuć / Popraw" in t
-    assert "Stałe zadanie „Poranny raport” (codziennie o" in sz.podglad
-    assert "bez pytania za każdym razem: wysyłać maile; odbiorcy: szef@firma.pl" in sz.podglad
+    assert sz.podglad.startswith("Od: ")  # najpierw to, co pójdzie, zdanie o przycisku pod spodem
+    assert "„Zatwierdź całe zadanie”: „Poranny raport” (codziennie o" in sz.dopisek
+    assert sz.dopisek.count("\n") == 0 and "bez pytania: wysyłać maile; odbiorcy: szef@firma.pl" in sz.dopisek
     assert "poniedziałek" in sz.podglad and poczta == []
     w = klik(p)
     assert "Następnym razem zrobię to bez pytania" in w.tekst and poczta == ["szef@firma.pl"]
@@ -297,8 +298,8 @@ def test_po_angielsku_karta_i_wynik_w_jezyku_zadania(poczta):
     mail(p, "boss@firma.pl", "monday")
     sz = karta(p)
     assert sz.en and [n for _, n in sz.wybory] == ["Approve the whole task", "Just this once"]
-    assert "Standing task “Poranny raport” (every day at" in sz.dopisek
-    assert "without asking each time: send emails; recipients: boss@firma.pl" in sz.dopisek
+    assert "“Approve the whole task”: “Poranny raport” (every day at" in sz.dopisek
+    assert "without asking: send emails; recipients: boss@firma.pl" in sz.dopisek
     assert "Next time I’ll do this without asking" in klik(p).tekst and poczta == ["boss@firma.pl"]
 
 
@@ -319,9 +320,7 @@ def test_przyciski_w_slacku_teams_i_kartach_tekstowych():
 
 
 # --- karta mówi dokładnie to, co obejmie zgoda ------------------------------------------------------------------------
-KAZDE = "Nie widzę, w którym miejscu w Notion to się dzieje, więc zgoda obejmie każde."
-INNE = "O innego odbiorcę, miejsce albo rodzaj działania zapytam osobno."
-INNE_BEZ_MIEJSCA = "O innego odbiorcę albo rodzaj działania zapytam osobno."
+KAZDE = "Obejmie każde miejsce w Notion."
 
 
 @pytest.fixture
@@ -349,7 +348,7 @@ def test_aplikacja_bez_widocznego_miejsca_mowi_ze_zgoda_obejmie_kazde(aplikacja)
     p = dzien(id_)
     zrob_w(p, kubelek_xyz="Finanse", title="poniedziałek")
     sz = karta(p)
-    assert sz.wybory and KAZDE in sz.dopisek and INNE_BEZ_MIEJSCA in sz.dopisek and INNE not in sz.dopisek
+    assert sz.wybory and KAZDE in sz.dopisek
     klik(p)
     p = dzien(id_)
     zrob_w(p, kubelek_xyz="Kadry", title="wtorek")  # inne miejsce, którego nie widać: tak powiedziała karta
@@ -372,12 +371,12 @@ def test_lista_zgod_w_angielskim_oknie_mowi_to_samo(pl, en):
     assert jezyk_okna.przetlumacz({"opis": pl}) == {"opis": en}
 
 
-def test_aplikacja_z_widocznym_miejscem_pyta_o_inne_i_to_obiecuje(aplikacja):
+def test_aplikacja_z_widocznym_miejscem_pyta_o_inne(aplikacja):
     zrob_w, zrobione = aplikacja
     id_ = rutyna()
     p = dzien(id_)
     zrob_w(p, database_id="finanse", title="poniedziałek")
-    assert INNE in karta(p).dopisek and "zgoda obejmie każde" not in karta(p).dopisek
+    assert karta(p).wybory and KAZDE not in karta(p).dopisek
     klik(p)
     (z,) = zakres.lista(dzien(id_))
     assert z.zgoda.opis == "zmieniać dane w Notion"
@@ -390,7 +389,7 @@ def test_mail_ma_odbiorce_wiec_o_miejscu_nic_nie_mowi(poczta):
     id_ = rutyna()
     p = dzien(id_)
     mail(p, "szef@firma.pl", "poniedziałek")
-    assert INNE in karta(p).dopisek and "Nie widzę" not in karta(p).dopisek
+    assert karta(p).wybory and "każde" not in karta(p).dopisek
     klik(p)
     (z,) = zakres.lista(dzien(id_))
     assert "każde" not in z.zgoda.opis
@@ -399,8 +398,7 @@ def test_mail_ma_odbiorce_wiec_o_miejscu_nic_nie_mowi(poczta):
 def test_mail_z_aplikacji_nie_obiecuje_miejsca_i_nie_straszy_kazdym(aplikacja):
     p = dzien(rutyna())
     aplikacja[0](p, to="szef@firma.pl", subject="Raport")
-    t = karta(p).dopisek
-    assert INNE_BEZ_MIEJSCA in t and "Nie widzę" not in t and INNE not in t
+    assert karta(p).wybory and "każde" not in karta(p).dopisek
 
 
 def test_na_wspolnej_karcie_wystarczy_jedna_pozycja_bez_miejsca(aplikacja):
@@ -409,7 +407,7 @@ def test_na_wspolnej_karcie_wystarczy_jedna_pozycja_bez_miejsca(aplikacja):
     aplikacja[0](p, database_id="finanse", title="x")
     aplikacja[0](p, kubelek_xyz="Kadry", title="y")
     sz = karta(p)
-    assert sz.wybory and KAZDE in sz.dopisek and INNE not in sz.dopisek
+    assert sz.wybory and KAZDE in sz.dopisek
     klik(p)
     (z,) = zakres.lista(dzien(id_))
     assert len(aplikacja[1]) == 2 and "miejsce w Notion: każde" in z.zgoda.opis
@@ -421,8 +419,7 @@ def test_po_angielsku_tez_mowi_ze_kazde(aplikacja):
     p = dzien(id_, tresc)
     aplikacja[0](p, drawer_xyz="Finance", title="monday")
     sz = karta(p)
-    assert "I can’t see where in Notion this happens, so the approval will cover any place there." in sz.dopisek
-    assert "ask separately about a different recipient or kind of action" in sz.dopisek
+    assert "This covers any place in Notion." in sz.dopisek
     klik(p)
     (z,) = zakres.lista(dzien(id_))
     assert z.en == "change data in Notion; place in Notion: any, because I can’t see where this happens"

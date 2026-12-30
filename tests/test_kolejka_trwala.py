@@ -29,6 +29,7 @@ class Kanal:
     def __init__(self):
         self.lock = threading.Lock()
         self.wyslane: list[tuple[str, str]] = []  # (wątek, tekst)
+        self.znaki: list[tuple[str, bool]] = []  # (wiadomość, włączony?) w kolejności
         self._nr = 0
 
     def odpisz(self, miejsce, tekst, wzmianka, przycisk=None):  # noqa: ARG002
@@ -41,7 +42,12 @@ class Kanal:
         return None
 
     def znak_pracy(self, miejsce, wiadomosc, wlacz):  # noqa: ARG002
-        return None
+        with self.lock:
+            self.znaki.append((wiadomosc, wlacz))
+
+    def znak(self, wiadomosc: str) -> list[bool]:
+        with self.lock:
+            return [w for m, w in self.znaki if m == wiadomosc]
 
     def teksty(self, watek: str) -> list[str]:
         with self.lock:
@@ -52,13 +58,16 @@ def dm(ts: str, autor: str, tekst: str, rozmowa: str = "D1") -> Zdarzenie:
     return Zdarzenie("slack", "T1", rozmowa, ts, Rodzaj.WIADOMOSC, ts, autor=autor, tekst=tekst, prywatna=True)
 
 
-def czekaj_az(warunek, czas: float = 5.0) -> None:
+def czekaj_az(warunek, czas: float = 20.0) -> None:
+    """Limit jest dla zawieszonej pracy, nie dla wolnej maszyny. Po nim test mówi, na czym stanęła kolejka."""
     koniec = time.monotonic() + czas
     while time.monotonic() < koniec:
         if warunek():
             return
         time.sleep(0.02)
-    raise AssertionError("warunek nie spełnił się na czas")
+    with sesja() as s:
+        kolejka = [(w.id, w.stan, w.nie_przed, w.blad) for w in s.query(ZlecenieWKolejce).all()]
+    raise AssertionError(f"warunek nie spełnił się na czas; w kolejce: {kolejka}")
 
 
 def stany() -> dict[int, str]:

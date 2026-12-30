@@ -34,7 +34,7 @@ from sqlalchemy import delete, false, func, or_, select
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.orm import object_session
 
-from openkamil import dla_zespolu, pamiec_o_pytaniu, pamiec_tekst, przypiete, zastrzezenie, znaczniki
+from openkamil import dla_zespolu, pamiec_o_pytaniu, pamiec_tekst, pamiec_wlasne, przypiete, zastrzezenie, znaczniki
 from openkamil.db import sesja
 from openkamil.db.modele import (
     DostepFaktu,
@@ -194,6 +194,7 @@ class Zrodlo:
     autor: str | None = None
     opis: str | None = None
     kiedy: datetime | None = None  # kiedy padły te słowa; None: teraz
+    wlasne: bool = False  # na pewno ze słów tej osoby, a nie z cudzej treści (pamiec_wlasne.py)
 
 
 @dataclass
@@ -570,6 +571,8 @@ def zapisz_fakt(
             for osoba in {g.osoba, *(g.widzowie or ()), *(d.strip() for d in dostep if d and d.strip())}:
                 s.add(DostepFaktu(fakt=f.id, osoba=osoba[:160]))
         _dodaj_zrodlo(s, f.id, zrodlo, g, stan_na)
+        if zrodlo is not None and zrodlo.wlasne:
+            pamiec_wlasne.zapisz(s, pamiec_wlasne.FAKT, f.id, g, t)
         nazwy = pamiec_encje.polacz_fakt(s, g, f, encje)
         return _widok(f, g, zastapil=tuple(st.id for st in stare), encje=nazwy)
 
@@ -638,6 +641,8 @@ def zmien_fakt(
         if limit is not None and not pamiec_tekst.duplikat(f.tekst, nowy):
             limit.zuzyj()
         _wersja(s, f, powod or "poprawka", g.autor)
+        if zrodlo is not None and zrodlo.wlasne and pamiec_wlasne.jest(s, pamiec_wlasne.FAKT, f.id, g, f.tekst):
+            pamiec_wlasne.zapisz(s, pamiec_wlasne.FAKT, f.id, g, nowy)
         f.tekst = nowy
         f.zmieniono = _teraz()
         f.autor = g.autor or f.autor
@@ -895,6 +900,7 @@ def usun_na_zawsze(g: Gdzie, id_: int) -> str:
         f = _moj_fakt(s, g, id_, stany=None)
         for model in (WersjaFaktu, ZrodloFaktu, FaktEncja, DostepFaktu):
             s.execute(delete(model).where(model.fakt == f.id))
+        pamiec_wlasne.usun(s, pamiec_wlasne.FAKT, [f.id])
         s.delete(f)
         return f"fakt [{id_}] usunięty na zawsze"
 
@@ -1083,8 +1089,9 @@ def zapisz_procedure(
     przeglad: bool = False,
     pliki: dict[str, bytes] | None = None,
     usun_pliki: Iterable[str] = (),
+    wlasna: bool = False,
 ) -> str:
-    """Nowa procedura albo nowa wersja istniejącej. `przeglad`: zmiana z automatycznego przeglądu (limit 25%).
+    """Nowa procedura albo nowa wersja istniejącej. `wlasna`: opis jest ze słów tej osoby (pamiec_wlasne.py). `przeglad`: zmiana z automatycznego przeglądu (limit 25%).
     `pliki` dochodzą do tych, które już są (ta sama ścieżka: nowa treść); bez nich pliki zostają jak były."""
     nazwa = czysta_nazwa(nazwa)
     if not 2 <= len(nazwa) <= MAX_NAZWA or not any(z.isalnum() for z in nazwa):
@@ -1107,6 +1114,8 @@ def zapisz_procedure(
             s.flush()
             znaczniki.zdejmij(s, znaczniki.WYLACZONA, p.id)  # numer mógł mieć usunięta o tej samej nazwie
             p.pliki = json.dumps(_zapisz_pliki(s, p.id, pliki or {}), ensure_ascii=False)
+            if wlasna:
+                pamiec_wlasne.zapisz(s, pamiec_wlasne.PROCEDURA, p.id, g, opis)
             return f"zapisano nową procedurę „{nazwa}”"
         bez = set(usun_pliki)
         lista = {k: v for k, v in json.loads(p.pliki or "{}").items() if k not in bez}
@@ -1132,6 +1141,8 @@ def zapisz_procedure(
         )
         p.tresc, p.opis, p.wersja, p.zmieniono = t, opis or p.opis, p.wersja + 1, _teraz()
         p.pliki = nowe_pliki
+        if wlasna and opis:
+            pamiec_wlasne.zapisz(s, pamiec_wlasne.PROCEDURA, p.id, g, opis)
         return f"zapisano procedurę „{nazwa}”, wersja {p.wersja} (poprzednia do przywrócenia)"
 
 

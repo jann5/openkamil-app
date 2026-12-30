@@ -325,7 +325,7 @@ def test_dawne_zadanie_z_aplikacji_pokazuje_karte_i_po_zgodzie_dziala_dalej(dane
     (karta,) = _karty(id_)
     sz = szkice.szkic(karta)
     assert [k for k, _ in sz.wybory] == [zakres_karta.CALE, zakres_karta.RAZ]
-    assert "pliku próbnego" in sz.podglad and "Stałe zadanie" in sz.podglad
+    assert "pliku próbnego" in sz.podglad and "„dopisek” (codziennie o 9:00)" in sz.podglad
     assert szkice.zatwierdz(karta, "wlasciciel", wybor=zakres_karta.CALE).ok
     assert not szkice.zatwierdz(karta, "wlasciciel").ok  # drugi klik
     swiat.start()

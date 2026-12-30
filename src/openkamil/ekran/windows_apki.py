@@ -30,7 +30,7 @@ from typing import TYPE_CHECKING, Any
 from openkamil import dysk
 from openkamil.config import ustawienia
 from openkamil.dwa_teksty import BladDzialania
-from openkamil.ekran import karta_polecenia, mac_apki, odczyt_windows, skutek_windows, windows_skrypty
+from openkamil.ekran import karta_polecenia, mac_apki, odczyt_windows, skrypt_z_pliku, skutek_windows, windows_skrypty
 from openkamil.ekran import narzedzia_ekranu as ne
 from openkamil.jezyk_okna import dwa, polacz
 from openkamil.pamiec import BladPamieci
@@ -95,9 +95,18 @@ def _srodowisko(czytanie: bool) -> dict[str, str]:
         system = env.get("SystemRoot") or env.get("SYSTEMROOT") or r"C:\Windows"
         sciezka = next((k for k in env if k.upper() == "PATH"), "PATH")
         env[sciezka] = ";".join([rf"{system}\System32", system, env.get(sciezka, "")])
-        if czytanie:
-            dom = PureWindowsPath(Path.home())
-            env |= {"USERPROFILE": str(dom), "HOMEDRIVE": dom.drive, "HOMEPATH": str(dom)[len(dom.drive) :]}
+        # `~` i `$HOME` w PowerShellu mają prowadzić tam, gdzie patrzy Kamil. Firmowy komputer bywa ustawiony inaczej:
+        # USERPROFILE na C:, a HOMEDRIVE i HOMEPATH, z których bierze je PowerShell, na dysku sieciowym.
+        dom, firmowy = PureWindowsPath(Path.home()), env.get("HOMEDRIVE", "") + env.get("HOMEPATH", "")
+        env |= {"USERPROFILE": str(dom), "HOMEDRIVE": dom.drive, "HOMEPATH": str(dom)[len(dom.drive) :]}
+        if (
+            not czytanie
+            and firmowy
+            and "HOME" not in env
+            and PureWindowsPath(firmowy) != dom
+            and os.path.isdir(firmowy)
+        ):
+            env["HOME"] = firmowy  # Git trzyma tam ustawienia i klucze; bez tego szukałby ich w folderze z C:
     return env
 
 
@@ -278,6 +287,11 @@ def _tajne(skrypt: str) -> bool:
     return bool(_TAJNE.search(prosty)) or dane in prosty.casefold()
 
 
+def tajne(polecenie: str) -> bool:
+    """Hasła systemu i dane Kamila albo polecenie zakodowane: tego windows_polecenie nie zrobi nawet po zgodzie."""
+    return _tajne(polecenie) or bool(_ZAKODOWANE.search(polecenie))
+
+
 def _sprawdz(skrypt: str) -> None:
     if not skrypt:
         raise BladPamieci("podaj polecenie PowerShella, np. Get-Process | Select-Object -First 5 Name, CPU")
@@ -299,8 +313,10 @@ def _podglad(p: Praca, a: dict) -> Podglad:
     """Ta sama karta co na Macu: pytanie o skutek. Całe polecenie jest na niej tylko wtedy, gdy skutku nie widać z treści."""
     polecenie = (a.get("polecenie") or "").strip()
     _sprawdz(polecenie)
+    z = skutek_windows.przejrzyj(polecenie, p.start)
+    a["_skrypty"] = dict(z.skrypty)
     k = karta_polecenia.z_oceny(
-        skutek_windows.przejrzyj(polecenie, p.start),
+        z,
         a.get("co") or "",
         "Zmiana na Twoim komputerze",
         "Zrobić to na Twoim komputerze?",
@@ -536,6 +552,7 @@ def polecenie(_p: Praca, a: dict) -> str:
     się stało, a model także, co dalej."""
     skrypt, limit = (a.get("polecenie") or "").strip(), ne._limit(a)  # noqa: SLF001
     _sprawdz(skrypt)
+    skrypt_z_pliku.pilnuj(a.get("_skrypty"))
     w = uruchom(skrypt, sekundy=limit, czytanie=tylko_czyta(a))
     wyjscie, uwagi = _czyste(w.wyjscie) or "(puste)", _uwagi(w)
     # Przyczyna mówi śladowi pracy, że polecenie ruszyło i mogło coś zmienić (narzedzia._od_razu).

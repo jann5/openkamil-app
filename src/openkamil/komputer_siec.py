@@ -19,17 +19,20 @@ odszyfrowania.
 
 from __future__ import annotations
 
+import io
 import ipaddress
 import logging
+import os
 import selectors
 import shutil
 import socket
 import tempfile
 import threading
+import time
 from collections.abc import Callable, Collection
 from contextvars import ContextVar
 from pathlib import Path
-from typing import TYPE_CHECKING, NamedTuple, NoReturn
+from typing import TYPE_CHECKING, Any, NamedTuple, NoReturn
 from urllib.parse import urlsplit
 
 from openkamil import siec_firmowa
@@ -63,6 +66,9 @@ LIMIT = (
 )
 LACZENIE_S = 15.0
 CO_ILE_ZGODY_S = 0.5  # tak często sprawdzamy, czy zgody, na których stoją otwarte połączenia, dalej są
+# Na Windowsie własne `shutdown` nie budzi odczytu, który już czeka: robi to dopiero druga strona, gdy sama się rozłączy.
+# Dlatego czekamy tam krótkimi krokami i po każdym patrzymy, czy zgody nie cofnięto. None: system budzi sam.
+KROK_S: float | None = 0.5 if os.name == "nt" else None
 FIRMOWY = "pośrednik sieciowy firmy"
 
 _ZABLOKOWANE = tuple(
@@ -217,6 +223,7 @@ class Posrednik:
         self._blokada = threading.Lock()
         self._otwarte: set[socket.socket] = set()
         self._za_zgoda: dict[socket.socket, _ZaZgoda] = {}  # otwarte połączenia, których bez zgody by nie było
+        self._cofniete: set[socket.socket] = set()  # zamknięte przez nas, ale ich wątek może jeszcze czekać na dane
         self._koniec = threading.Event()
         self.gniazdo: Path | None = None
         if gniazdo:
@@ -438,6 +445,41 @@ class Posrednik:
                 if s is not None:
                     self._otwarte.discard(s)
                     self._za_zgoda.pop(s, None)
+                    self._cofniete.discard(s)
+
+    def _przerwane(self, *gniazda: socket.socket) -> bool:
+        return self._koniec.is_set() or not self._cofniete.isdisjoint(gniazda)
+
+    def _czytaj(self, s: socket.socket, ile: int) -> bytes:
+        """`recv` z połączenia ze światem, które po cofnięciu zgody kończy się od razu także na Windowsie."""
+        if KROK_S is None:
+            return s.recv(ile)
+        koniec = time.monotonic() + self.bez_ruchu_s
+        try:
+            while not self._przerwane(s):
+                s.settimeout(min(KROK_S, self.bez_ruchu_s))
+                try:
+                    return s.recv(ile)
+                except TimeoutError:
+                    if time.monotonic() >= koniec:
+                        raise
+            raise ConnectionAbortedError(COFNIETA)
+        finally:
+            s.settimeout(self.bez_ruchu_s)
+
+    def _gotowe(self, sel: selectors.BaseSelector, *gniazda: socket.socket) -> list[tuple[selectors.SelectorKey, int]]:
+        """Co ma dane; pusta lista: długo nic nie idzie albo połączenie jest już zamknięte."""
+        if KROK_S is None:
+            return sel.select(self.bez_ruchu_s)
+        koniec = time.monotonic() + self.bez_ruchu_s
+        while not self._przerwane(*gniazda):
+            if (gotowe := sel.select(min(KROK_S, self.bez_ruchu_s))) or time.monotonic() >= koniec:
+                return gotowe
+        return []
+
+    def do_czytania(self, s: socket.socket) -> Any:
+        """To samo gniazdo dla `http.client`, tylko że jego odpowiedź czytamy przez `_czytaj`."""
+        return s if KROK_S is None else _Krokami(self, s)
 
     def _pilnuj_zgod(self) -> None:
         """Człowiek cofnął zgodę, a program dalej trzyma połączenie: zamykamy je, zamiast czekać, aż skończy."""
@@ -462,7 +504,8 @@ class Posrednik:
                     continue  # właśnie się kończy albo zaczyna szyfrować; wtedy sprawdzi je `_otwarte_gniazdo`
                 tekst = f"{klucz(stoi_na.host, stoi_na.port)}: {COFNIETA}"
                 with self._blokada:
-                    self._za_zgoda.pop(s, None)
+                    if self._za_zgoda.pop(s, None) is not None:
+                        self._cofniete.add(s)
                     if tekst not in self.odmowy and len(self.odmowy) < 50:
                         self.odmowy.append(tekst)
 
@@ -473,7 +516,7 @@ class Posrednik:
         s.sendall(f"CONNECT {cel} HTTP/1.1\r\nHost: {cel}\r\n{logowanie}\r\n".encode("latin-1"))
         dane = b""
         while not dane.endswith(b"\r\n\r\n"):  # po bajcie, żeby nie zabrać początku tunelu
-            bajt = s.recv(1)
+            bajt = self._czytaj(s, 1)
             if not bajt or len(dane) > MAX_NAGLOWEK:
                 self._odmow(host, f"{FIRMOWY} przerwał połączenie; {ZADNA_ZGODA}")
             dane += bajt
@@ -517,9 +560,9 @@ class Posrednik:
                 s.setblocking(False)
                 sel.register(s, selectors.EVENT_READ)
             while not self._koniec.is_set():
-                gotowe = sel.select(self.bez_ruchu_s)
+                gotowe = self._gotowe(sel, a, b)
                 if not gotowe:
-                    return  # bez ruchu
+                    return  # bez ruchu albo po cofniętej zgodzie
                 for klucz, _ in gotowe:
                     zrodlo: socket.socket = klucz.fileobj  # type: ignore[assignment]
                     try:
@@ -564,6 +607,35 @@ class Posrednik:
             )
         except OSError:
             pass
+
+
+class _Krokami:
+    """Gniazdo, które `http.client` czyta przez `Posrednik._czytaj`. Zamyka je ten, kto je otworzył."""
+
+    def __init__(self, p: Posrednik, s: socket.socket):
+        self._p, self._s = p, s
+
+    def sendall(self, dane: bytes) -> None:
+        self._s.sendall(dane)
+
+    def makefile(self, _tryb: str = "rb") -> io.BufferedReader:
+        return io.BufferedReader(_Strumien(self._p, self._s))
+
+    def close(self) -> None:
+        """`http.client` zamyka gniazdo, zanim odda treść odpowiedzi; zwykłe gniazdo też wtedy jeszcze czyta."""
+
+
+class _Strumien(io.RawIOBase):
+    def __init__(self, p: Posrednik, s: socket.socket):
+        self._p, self._s = p, s
+
+    def readable(self) -> bool:
+        return True
+
+    def readinto(self, bufor: Any) -> int:
+        dane = self._p._czytaj(self._s, len(bufor))
+        bufor[: len(dane)] = dane
+        return len(dane)
 
 
 def _zapowiedziane(naglowki: list[bytes]) -> int:

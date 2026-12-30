@@ -205,6 +205,10 @@ async function odmowaPolecenia(komputer, zMenu) {
   if (online && (await komputer.znaPolecenia())) return '';
   const serwer = await komputer.naSerwerze();
   if (online) return serwer ? POLECENIE_NIEZNANE_SERWER : POLECENIE_NIEZNANE;
+  return tekstOdmowy(serwer, zMenu);
+}
+
+export function tekstOdmowy(serwer, zMenu) {
   if (zMenu) return serwer ? MENU_SERWER : MENU_WYLACZONY;
   return serwer ? KOMENDA_SERWER : KOMENDA_WYLACZONY;
 }
@@ -216,7 +220,7 @@ function komendaZFormularza(pola) {
 }
 
 /** Odpowiedź na kliknięcie, widoczna tylko dla klikającego. Adres daje sam Slack, więc działa też bez tokenu. */
-async function odpowiedzKlikajacemu(dane, text) {
+export async function odpowiedzKlikajacemu(dane, text) {
   const adres = String(dane?.response_url || '');
   if (!/^https:\/\/hooks\.slack\.com\//.test(adres)) return;
   try {
@@ -400,8 +404,12 @@ async function zdarzenie(req, env) {
   const typ = dane?.event?.type;
   const prosba = typTresci.includes('application/json') ? prosbaZeSlacka(dane) : null;
   const komputer = pokojKomputera(env, pokoj);
+  let gdyNieDojdzie = null; // te polecenia nie czekają na komputer, więc osoba ma usłyszeć, gdy przepadły po drodze
   if (['message_action', 'shortcut', 'slash_command'].includes(dane?.type)) {
-    const odmowa = await odmowaPolecenia(komputer, dane.type === 'message_action');
+    const zMenu = dane.type === 'message_action';
+    const adres = dane.type === 'shortcut' ? '' : String(dane.response_url || '');
+    gdyNieDojdzie = { zespol, osoba: kto, adres, zMenu, okno: dane.type !== 'slash_command' };
+    const odmowa = await odmowaPolecenia(komputer, zMenu);
     if (odmowa) {
       if (dane.type === 'shortcut') await komputer.napiszOsobie(zespol, kto, odmowa); // skrót nie niesie adresu odpowiedzi
       else await odpowiedzKlikajacemu(dane, odmowa);
@@ -409,7 +417,7 @@ async function zdarzenie(req, env) {
     }
   }
   const rozmowaLudzi = ['message', 'app_mention'].includes(typ);
-  await komputer.odSlacka(JSON.stringify({ typ: 'zdarzenie', cialo, typ_tresci: typTresci }), prosba, rozmowaLudzi);
+  await komputer.odSlacka(JSON.stringify({ typ: 'zdarzenie', cialo, typ_tresci: typTresci }), prosba, rozmowaLudzi, gdyNieDojdzie);
   if (typ === 'app_uninstalled') {
     await komputer.zapomnijSlacka(zespol);
     await r.usun(zespol);

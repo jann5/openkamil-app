@@ -6,6 +6,9 @@ trwa długo, a wątek nie zapełnia się wiadomościami. Wynik przychodzi osobn�
 skończona: tu zostają wtedy same zrobione kroki, a wiadomość bez żadnego zdania Kamila znika (`po_odpowiedzi`). Gdy
 praca kończy się kartą, stan mówi, że czeka na człowieka, a „Gotowe” pojawia się dopiero po wykonaniu (`po_karcie`).
 
+Gdy osoba coś dopisze w trakcie pracy, wiadomość schodzi pod jej słowa (`przenies`): w wątku jest jedna żywa i zawsze
+pod ostatnią wiadomością człowieka.
+
 Model widoku (`Widok`) nie zależy od komunikatora: Slack rysuje go Block Kitem, Teams i aplikacja mogą tak samo.
 Komunikator bez `pokaz_postep` dostaje każde zdanie jako osobną wiadomość, bez licznika. Bez `usun_postep` pusta
 wiadomość zostaje i wskazuje odpowiedź.
@@ -16,7 +19,7 @@ import time
 from collections.abc import Callable
 from dataclasses import dataclass
 from enum import StrEnum
-from threading import Event, Lock, Thread
+from threading import Event, Lock, Thread, Timer
 from typing import Self
 
 from openkamil.rozmowa.model import Kanal, Miejsce
@@ -25,6 +28,7 @@ log = logging.getLogger(__name__)
 
 ZNAK_ZYCIA_S = 45.0  # po tylu sekundach pracy bez słowa Kamila wiadomość i tak się pojawia
 TIK_S = 60.0  # co tyle odświeżamy licznik minut
+PRZENIES_PO_S = 2.0  # kilka wiadomości naraz to jedno przeniesienie (bez migania i limitów komunikatora)
 PLAN = "📋 "  # linia planu długiego zadania: jedna, każda nowa zastępuje poprzednią
 KROK_TERAZ = (" Teraz: ", " Now: ")  # tym zaczyna się w linii planu pierwszy niezrobiony krok
 
@@ -101,6 +105,7 @@ class Postep:
         znak_zycia_s: float = ZNAK_ZYCIA_S,
         tik_s: float | None = TIK_S,
         utrwal: Callable[[dict], None] | None = None,  # stan wiadomości, żeby restart go nie zgubił
+        przenies_po_s: float = PRZENIES_PO_S,  # 0: od razu, w tym samym wątku programu
     ):
         self.kanal = kanal
         self.miejsce = miejsce
@@ -110,6 +115,8 @@ class Postep:
         self.teraz = teraz
         self.znak_zycia_s = znak_zycia_s
         self.tik_s = tik_s
+        self.przenies_po_s = przenies_po_s
+        self._przenosiny: Timer | None = None
         self.linie: list[str] = []
         self.nr: str | None = None
         self.zatrzymaj: int | None = None  # numer zlecenia z kolejki (przycisk „Zatrzymaj”, póki Kamil pracuje)
@@ -180,6 +187,42 @@ class Postep:
             if self.nr is None and self.teraz() - self._start < self.znak_zycia_s:
                 return
             self._pokaz()
+
+    def przenies(self) -> None:
+        """Osoba coś dopisała: żywa wiadomość ma stanąć pod jej wiadomością. Jeszcze niepokazana i tak pojawi się niżej."""
+        if not self.zywa:
+            return
+        if self.przenies_po_s <= 0:
+            self._przenies()
+            return
+        with self._blokada:
+            if self.nr is None or self.stan is not Stan.PRACUJE or self._przenosiny is not None:
+                return
+            self._przenosiny = Timer(self.przenies_po_s, self._przenies)
+            self._przenosiny.daemon = True
+            self._przenosiny.start()
+
+    def _przenies(self) -> None:
+        """Nowa wiadomość z tymi samymi krokami, a stara znika. Gdy nowa nie wyjdzie, zostaje stara."""
+        with self._blokada:
+            self._przenosiny = None
+            if self.nr is None or self.stan is not Stan.PRACUJE:
+                return
+            stary, pokazany, self.nr, self._pokazany = self.nr, self._pokazany, None, None
+            self._pokaz()
+            if self.nr is None:
+                self.nr, self._pokazany = stary, pokazany
+                return
+            usun = getattr(self.kanal, "usun_postep", None)
+            try:
+                if usun is not None:
+                    usun(self.miejsce, stary)
+                    if self.zapisz is not None:
+                        self.zapisz(stary, None)
+                    return
+            except Exception as e:  # noqa: BLE001
+                log.warning("usunięcie przeniesionej wiadomości o postępie: %s", e)
+            self.zamknij_stara(stary, self.linie)  # bez usuwania (Teams): „Dalszy ciąg niżej”, bez przycisku
 
     def zakoncz(self, stan: Stan) -> None:
         self._koniec.set()

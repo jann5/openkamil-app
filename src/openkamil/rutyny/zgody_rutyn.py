@@ -15,12 +15,12 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any
 
-from openkamil import niewypelnione, zakres_wpis, zgody
+from openkamil import niewypelnione, odmowa_w_rozmowach, zakres_wpis, zgody
 from openkamil.db import sesja
 from openkamil.jezyk_okna import dwa, wersja, z_bledu, z_przekladem
 from openkamil.rozmowa.model import Miejsce
 from openkamil.rutyny import aplikacja, wpis_na_kanal, zrodla_wysylki, zrodla_zalozenia
-from openkamil.rutyny.pochodzenie import dla_miejsca
+from openkamil.rutyny.pochodzenie import ZEWNATRZ, dla_miejsca, tresci
 from openkamil.rutyny.zrodla_zgody import nienazwane
 
 log = logging.getLogger(__name__)
@@ -226,13 +226,21 @@ def cel_wysylki(
         # (`prywatna` False) oddaje tu wynik, którego kanał nie widział.
         return Cel(m, tekst, _slad(rutyna_id, m, wlasciciel, True, tekst), wpis=prywatna)
     d = _wpis(rutyna_id, m, wlasciciel, False, tekst)
+    cala_praca = pochodzenie
     if pochodzenie is not None:  # poprzedni wynik i plik, które na tym kanale już były, nic tu nie ujawniają
         pochodzenie = dla_miejsca(pochodzenie, d.odbiorcy[0])
     try:
         skad = zrodla_zalozenia.bez_potwierdzonych(rutyna_id, pochodzenie, tekst)
-        nowe = nienazwane(skad, zrodla_zalozenia.slowa_osoby(rutyna_id), d.kto, dzialanie=d.rodzaj, tresc=tekst)
-        d = replace(d, widziane=pochodzenie is not None and not pochodzenie, zrodla=nowe, opisane=opisane)
-        decyzja = niewypelnione.pilnuj(d, zgody.ocen(d))
+        slowa = zrodla_zalozenia.slowa_osoby(rutyna_id)
+        nowe = nienazwane(skad, slowa, d.kto, dzialanie=d.rodzaj, tresc=tekst, praca=cala_praca)
+        d = replace(
+            d,
+            widziane=pochodzenie is not None and not tresci(pochodzenie),
+            obcy_czytaja=pochodzenie is None or ZEWNATRZ in pochodzenie,
+            zrodla=nowe,
+            opisane=opisane,
+        )
+        decyzja = odmowa_w_rozmowach.pilnuj(rutyna_id, d, niewypelnione.pilnuj(d, zgody.ocen(d)))
     except Exception:  # noqa: BLE001  (bez oceny nie piszemy na kanał)
         log.exception("ocena wpisu rutyny %s", rutyna_id)
         decyzja = None
@@ -303,7 +311,7 @@ def _na_karte(
             log.warning("karta z wpisem rutyny %s", rutyna_id, exc_info=True)
         else:
             uwaga = wpis_na_kanal.CZEKA[en].format(**pola)
-            if len(d.tresc) > MAX_PODGLAD - 600:  # komunikator skraca kartę, a człowiek ma widzieć, co wysyła
+            if len(d.tresc) > MAX_PODGLAD:  # komunikator skraca kartę, a człowiek ma widzieć, co wysyła
                 uwaga = f"{uwaga}\n\n{d.tresc}"
             return Cel(gdzie, uwaga, _nic, szkice=(karta.id,), wpis=karta.id, cofnij=karta.cofnij)
     return Cel(m, f"{wpis_na_kanal.BEZ_KARTY[en].format(**pola)}\n\n{d.tresc}", _nic, wpis=False)
@@ -462,14 +470,15 @@ def _mailem(
         podglad = narzedzia_poczty._podglad_maila(p, a)
         slowa = zrodla_zalozenia.slowa_osoby(rutyna_id)
         skad = zrodla_zalozenia.bez_potwierdzonych(rutyna_id, pochodzenie, tekst)
+        obcym = {f.name for f in pliki} if zgody.z_zewnatrz(kto, map(zgody.odbiorca, adresy)) else ()
         d = replace(
             narzedzia_poczty._dzialanie_maila(p, a),
             rutyna=rutyna_id,
             narzedzie="rutyna",
-            zrodla=nienazwane(skad, slowa, kto, dzialanie=zgody.MAIL, tresc=tekst),
+            zrodla=nienazwane(skad, slowa, kto, dzialanie=zgody.MAIL, obcym=obcym, tresc=tekst, praca=pochodzenie),
             opisane=opisane,
         )
-        decyzja = niewypelnione.pilnuj(d, zgody.ocen(d))
+        decyzja = odmowa_w_rozmowach.pilnuj(rutyna_id, d, niewypelnione.pilnuj(d, zgody.ocen(d)))
         if decyzja.zrodla:
             podglad = zrodla_wysylki.Zatrzymane(decyzja, zrodla_wysylki.zapis(d, decyzja)).oznacz(a, podglad)
         sz = szkice.zapisz(p.gdzie, kto, "poczta_wyslij", a, podglad, m, en=en)

@@ -42,7 +42,7 @@ from fastapi.responses import HTMLResponse
 from openkamil import czekanie_na_system, dostepy, wlasna_karta, zgody
 from openkamil.config import ustawienia
 from openkamil.dwa_teksty import BladDzialania
-from openkamil.ekran import cel, dostepy_mac, karta_polecenia, skutek_polecenia, system, tlo
+from openkamil.ekran import cel, dostepy_mac, karta_polecenia, skrypt_z_pliku, skutek_polecenia, system, tlo
 from openkamil.ekran import zasady_windows as zw
 from openkamil.ekran import zgody_mac as zm
 from openkamil.ekran.odczyt_maca import tylko_odczyt
@@ -411,6 +411,21 @@ def _przed_enterem(mac: Any, f: dict) -> str:
     return ""
 
 
+def _uruchomi(mac: Any, wpisane: str = "", rola: str = "", okno: int = 0) -> str:
+    """Windows: czemu Enter, przycisk albo pozycja w tym miejscu uruchomiłyby polecenie bez karty. Pusto: można."""
+    if not system.windows() or (teksty := mac.do_uruchomienia(rola, okno)) is None:
+        return ""
+    return zw.uruchomi([wpisane, *teksty])
+
+
+_URUCHAMIANE = ("Button", "ListItem", "Link", "MenuItem")
+
+
+def _nie_uruchamia(mac: Any, napis: str, rola: str, okno: int = 0) -> None:
+    if rola in _URUCHAMIANE and (powod := _uruchomi(mac, napis if rola == "ListItem" else "", rola, okno)):
+        raise BladPamieci(powod)
+
+
 def _ostateczny(nazwa: str) -> bool:
     return bool(
         OSTATECZNE.match(nazwa or "") or strona_www.ostateczny(nazwa) or (system.windows() and zw.ostateczny(nazwa))
@@ -462,6 +477,7 @@ def _kliknij(p: Praca, a: dict) -> str:
             wezly = p.wezly_ekranu
         wlasna_karta.w_programie(wezly, napis, getattr(w, "ramka", None))
         _sprawdz_cel(w.haslo, napis, w.rola)
+        _nie_uruchamia(mac, napis, w.rola, getattr(getattr(w, "el", None), "okno", 0))
         wynik = mac.kliknij_wezel(w)
     elif a.get("x") is not None and a.get("y") is not None:
         el = mac.element_w_punkcie(float(a["x"]), float(a["y"])) or {}
@@ -469,6 +485,7 @@ def _kliknij(p: Praca, a: dict) -> str:
         napis = _napis(rola, el.get("nazwa") or "", el.get("wartosc") or "")
         _nie_wlasna_karta(mac, napis, (float(a["x"]), float(a["y"]), 0.0, 0.0), el.get("pid"))
         _sprawdz_cel(bool(el.get("haslo")), napis, rola)
+        _nie_uruchamia(mac, napis, rola, el.get("hwnd") or 0)
         mac.kliknij(float(a["x"]), float(a["y"]))
         wynik = f"kliknięto w punkt ({a['x']},{a['y']})"
     else:
@@ -517,6 +534,8 @@ def _z_klawiatury(mac: Any, a: dict) -> str:
             if system.windows() and czesc != "\n" and (powod := zw.litera_naciska(f)):
                 return f"Wpisane {wpisane} znaków, reszty nie wpisałem: {powod}"
             gdzie = (f.get("rola"), f.get("nazwa"), f.get("domyslny"), tuple(f.get("nieznany") or ()))
+            if czesc == "\n" and (powod := _uruchomi(mac, czesci[i - 1] if i else "")):
+                return f"Wpisane {wpisane} znaków, Entera nie nacisnąłem. {powod}"
             if czesc == "\n" and gdzie != sprawdzone:
                 if powod := _przed_enterem(mac, f):
                     return f"Wpisane {wpisane} znaków, Entera nie nacisnąłem. {powod}"
@@ -538,6 +557,8 @@ def _sprawdz_klawisz(mac: Any, skrot: str, fokus: Callable[[], dict]) -> None:
         if enter and (powod := _przed_enterem(mac, f)):
             raise BladPamieci(powod)
         _sprawdz_przycisk(mac, f)
+        if powod := _uruchomi(mac) if enter else _uruchomi(mac, rola="Button") if f.get("rola") == "Button" else "":
+            raise BladPamieci(powod)
 
 
 def _sprawdz_skrot_windows(skrot: str) -> None:
@@ -1065,11 +1086,15 @@ def _krok(p: Praca, a: dict) -> str:
     time.sleep(1.0)
     if a.get("skrot"):
         _klawisz_nie_na_karcie(mac, _skrot(a["skrot"]), mac.fokus)
+        if _skrot(a["skrot"]).split("+")[-1] in (*_ENTER, "spacja", "space") and (powod := _uruchomi(mac)):
+            raise BladPamieci(powod)
         mac.klawisz(_skrot(a["skrot"]))
         time.sleep(1.5)
         return f"Naciśnięto {_skrot(a['skrot'])} w programie {a['aplikacja']}."
     _, wezly = mac.drzewo(mac.pid_aplikacji(a["aplikacja"]))
-    wynik = mac.kliknij_wezel(_przycisk_kroku(wezly, a))
+    w = _przycisk_kroku(wezly, a)
+    _nie_uruchamia(mac, "", w.rola, getattr(getattr(w, "el", None), "okno", 0))
+    wynik = mac.kliknij_wezel(w)
     time.sleep(1.5)
     return f"{wynik[:1].upper()}{wynik[1:]} w programie {a['aplikacja']}."
 
@@ -1141,9 +1166,11 @@ def _podglad_polecenia(p: Praca, a: dict) -> Podglad:
     polecenie = (a.get("polecenie") or "").strip()
     if not polecenie:
         raise BladPamieci("podaj polecenie, np. brew install --cask signal")
-    if skutek_polecenia.przejrzyj(polecenie).admin:
+    z = skutek_polecenia.przejrzyj(polecenie, p.start)
+    if z.admin:
         raise BladPamieci(BEZ_ADMINISTRATORA)
-    return karta_polecenia.podglad(polecenie, a.get("co") or "", p.start)
+    a["_skrypty"] = z.skrypty  # uruchomi się dokładnie to, co zostało tu ocenione
+    return karta_polecenia.z_oceny(z, a.get("co") or "")
 
 
 # Polecenie, które właściciel sam napisał w wiadomości, wykona się bez karty, gdy jest jednym prostym poleceniem.
@@ -1282,6 +1309,7 @@ def _polecenie(p: Praca | None, a: dict) -> str:
     if not polecenie:
         raise BladPamieci("puste polecenie; nic nie uruchomiłem")
     wlasna_karta.w_poleceniu(polecenie)
+    skrypt_z_pliku.pilnuj(a.get("_skrypty"))
     if po_co := str(a.get("administrator") or "").strip():
         return _jako_administrator(polecenie, po_co, limit, p.en if p is not None else False)
     bramka = getattr(p, "bramka", None)

@@ -63,11 +63,14 @@ def test_wylaczone(okno):
     assert okno.post("/ai/urzadzenia/kod").status_code == 404
 
 
-@pytest.mark.parametrize("zmienna, wartosc, ma", [(None, "", True), ("OPENKAMIL_URUCHOMIENIE", "", False)])
+@pytest.mark.parametrize(
+    "zmienna, wartosc, ma",
+    [(None, "", True), ("OPENKAMIL_URUCHOMIENIE", "", False), ("OPENKAMIL_LACZENIE_URZADZEN", "0", False)],
+)
 def test_serwer_bez_ekranu_nie_ma_tej_drogi(monkeypatch, zmienna, wartosc, ma):
     from openkamil.config import ustawienia
 
-    monkeypatch.setenv("OPENKAMIL_LACZENIE_URZADZEN", "1")
+    monkeypatch.delenv("OPENKAMIL_LACZENIE_URZADZEN", raising=False)  # w wydanej aplikacji nikt jej nie ustawia
     monkeypatch.setenv("OPENKAMIL_URUCHOMIENIE", "a")
     monkeypatch.setattr("openkamil.urzadzenia.sys.platform", "darwin")
     monkeypatch.setattr("openkamil.rozmowa.spoznienie.na_komputerze", lambda: True)

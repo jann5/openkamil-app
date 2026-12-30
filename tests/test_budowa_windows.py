@@ -84,3 +84,20 @@ def test_workflow_nadaje_sie_do_publicznego_repozytorium():
                 assert re.fullmatch(r"[\w./-]+@[0-9a-f]{40}", akcja), akcja
                 if akcja.startswith("actions/checkout@"):
                     assert krok["with"]["persist-credentials"] is False
+
+
+def test_wydanie_dla_wszystkich_nie_dostaje_kanalu_testowego():
+    w = yaml.safe_load(WORKFLOW)
+    galezie = w[True]["push"]["branches"]
+    assert len(galezie) == 2 and "windows-wydanie" in galezie
+    # Nazwa gałęzi testowej z pliku, nie na sztywno: publiczna kopia nazywa ją inaczej.
+    testowa = next(g for g in galezie if g != "windows-wydanie")
+    kanaly = [
+        k["env"]["OPENKAMIL_KANAL"]
+        for p in w["jobs"].values()
+        for k in p["steps"]
+        if "OPENKAMIL_KANAL" in k.get("env", {})
+    ]
+    # Kanał „test” ma tylko gałąź testowa. Każda inna, także windows-wydanie, buduje wersję publiczną.
+    assert kanaly == [f"${{{{ inputs.kanal || (github.ref_name == '{testowa}' && 'test') || '' }}}}"]
+    assert w[True]["workflow_dispatch"]["inputs"]["kanal"]["default"] == ""

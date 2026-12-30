@@ -13,11 +13,12 @@ import pytest
 
 from openkamil import config, decyzje, dysk, narzedzia, zakres, zgody
 from openkamil.decyzje import NIE_PYTAJ, PYTAJ, USUWANIE, WPROST, WSZEDZIE, WSZYSTKO, WYSYLKA, ZAKAZ, ZMIANA, Wpis
-from openkamil.ekran import skutek_polecenia, zgody_mac
+from openkamil.ekran import zgody_mac
 from openkamil.kanaly import slack_wpis
 from openkamil.pamiec import WLASCICIEL, Gdzie
 from openkamil.rozmowa.model import Miejsce
 from openkamil.wiedza import uslugi
+from tests.system import stare_pliki
 from tests.test_rutyny import swiat  # noqa: F401
 from tests.test_rutyny_cicho import bez_sieci, kamil  # noqa: F401
 from tests.test_wpis_na_kanal import C, zespol  # noqa: F401
@@ -99,7 +100,7 @@ def komputer(zespol, poczta, tmp_path, monkeypatch):  # noqa: F811
     kalendarze = {"kalendarze": [{"nazwa": "Praca", "konto": "", "zapis": True}], "jest": [None], "obok": [[]]}
     monkeypatch.setattr(zgody_mac, "jxa", lambda *a, **k: json.dumps(kalendarze))
     monkeypatch.setattr(zgody_mac, "jest", lambda z: True)
-    monkeypatch.setattr(skutek_polecenia, "_z_tego_zadania", lambda _stan, _od: False)  # rm usuwa rzeczy sprzed zadania
+    stare_pliki(monkeypatch)  # rm usuwa rzeczy sprzed zadania
     konto = {"notion": {"tokeny": {"access_token": "x"}, "konto": "Biuro"}}
     monkeypatch.setattr(uslugi, "_wczytaj", lambda *_a: json.loads(json.dumps(konto)))
     opis = [{"name": "notion-update-page", "inputSchema": {"type": "object"}}]

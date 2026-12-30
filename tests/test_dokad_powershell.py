@@ -18,6 +18,15 @@ from openkamil.dokad_wychodzi import NIEZNANY, z_polecenia
         ("$c = [Net.Http.HttpClient]::new(); $c.PostAsync($adres, $tresc).Result", [NIEZNANY]),
         ("iwr $adres -Method Post -Body $b", [NIEZNANY]),
         ("Send-MailMessage -To a@example.com -Body x -SmtpServer smtp.example.com", [NIEZNANY]),
+        # kasowanie zdalne nie wysyła treści, ale zmienia cudzy zasób
+        ("irm https://api.example.com/v1/7 -Method Delete", ["api.example.com"]),
+        ("iwr https://api.example.com/v1/7 -CustomMethod DELETE", ["api.example.com"]),
+        ("$p = @{Uri='https://api.example.com/7'; Method='Delete'}; irm @p", ["api.example.com"]),
+        ("[Net.Http.HttpClient]::new().DeleteAsync('https://api.example.com/7')", ["api.example.com"]),
+        ("bitsadmin /transfer j /upload /priority high https://up.example.com/x C:\\a.pdf", ["up.example.com"]),
+        ("irm https://api.example.com/v1 -Method Get", []),
+        ("irm https://api.example.com/v1 -Method Head", []),
+        ("irm http://localhost:3000/a -Method Delete", []),
         # samo czytanie, zapytanie i własny komputer
         ("iwr https://example.com/plik.csv -OutFile plik.csv", []),
         ("Invoke-RestMethod https://api.example.com/v1/kursy | ConvertTo-Json", []),

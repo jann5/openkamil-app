@@ -10,14 +10,18 @@ import re
 from openkamil.dokad_wychodzi import _CZYTA_ZAPYTANIEM, NIEZNANY, host_z, swoj
 
 _ZADANIE = re.compile(r"(?<![\w.$-])(?:invoke-(?:restmethod|webrequest)|irm|iwr|curl|wget)(?![\w.-])", re.I)
+# Każda metoda poza czytaniem coś na stronie zmienia: POST, PUT, PATCH, DELETE, także podana przez zmienną.
+_CZYTA = r"(?!(?:get|head|options|trace|default)\b)"
 _ODDAJE = re.compile(
-    r"-me[a-z]*[\s:]+[\"']?(?:post|put|patch)\b|\bmethod\s*=\s*[\"'](?:post|put|patch)\b|(?<![\w-])-(?:bo|inf|form\b)[a-z]*|"
-    r"\b(?:body|infile|form)\s*=",
+    rf"(?<![\w-])-(?:me(?:t(?:h(?:od?)?)?)?|cu[a-z]*)[\s:]+[\"']?{_CZYTA}[$(\w]|\b(?:custom)?method[\"']?\s*=\s*[\"']{_CZYTA}\w|"
+    r"(?<![\w-])-(?:bo|inf|form\b)[a-z]*|\b(?:body|infile|form)\s*=",
     re.I,
 )
+KASUJE = re.compile(r"(?:-(?:me|cu)[a-z]*[\s:]+|method[\"']?\s*=\s*)[\"']?delete\b|\.deleteasync\s*\(", re.I)
 _INNE = re.compile(
-    r"\.upload(?:string|file|data|values)(?:async|taskasync)?\s*\(|\.(?:post|put|patch|send)async\s*\(|\bsend-mailmessage\b|"
-    r"\bstart-bitstransfer\b[^\n;]*-transfertype[\s:]+[\"']?upload|\.getrequeststream\s*\(",
+    r"\.upload(?:string|file|data|values)(?:async|taskasync)?\s*\(|\.(?:post|put|patch|send|delete)async\s*\(|\bsend-mailmessage\b|"
+    r"\bstart-bitstransfer\b[^\n;]*-transfertype[\s:]+[\"']?upload|\.getrequeststream\s*\(|"
+    rf"\bbitsadmin(?:\.exe)?\b[^\n;]*\s/upload|\.method\s*=\s*[\"']{_CZYTA}\w",
     re.I,
 )
 _PLIK = re.compile(r"(?<![\w-])-inf[a-z]*|\binfile\s*=|get-content|\bgc\b|readall(?:text|bytes|lines)|-form\b", re.I)
@@ -57,7 +61,7 @@ def z_powershella(polecenie: str) -> list[str]:
         if not (_INNE.search(zdanie) or (zadanie and _ODDAJE.search(calosc))):
             continue
         adresy = _ADRES.findall(calosc) or (_ADRES.findall(t) if _INNE.search(zdanie) else [])
-        if adresy and not _PLIK.search(calosc):
+        if adresy and not _PLIK.search(calosc) and not KASUJE.search(calosc):
             adresy = [x for x in adresy if not _CZYTA_ZAPYTANIEM.search(x) or "mutation" in calosc]
             if not adresy:
                 continue  # wyszukiwanie albo zapytanie: pyta, a nie oddaje

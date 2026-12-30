@@ -443,6 +443,70 @@ def test_tunel_i_program_do_wgrywania_na_macu(polecenie, gdzie):
     assert (gdzie in wynik) if gdzie else wynik is None
 
 
+def na_windowsie(monkeypatch, polecenie):
+    monkeypatch.setattr(obce_miejsce.komputer_windows, "WINDOWS", True)
+    n = types.SimpleNamespace(nazwa="windows_polecenie")
+    return obce_miejsce.przed(praca(SKUTEK), n, {"polecenie": polecenie})
+
+
+@pytest.mark.parametrize(
+    "blok",
+    [
+        "@@",
+        "try { @@ } catch { 'x' }",
+        "1..2 | % { @@ }",
+        "if (1) { 'a' } else { @@ }",
+        "foreach ($p in 1..2) { @@ }",
+        "function Wyslij { @@ }; Wyslij",
+        "& { @@ }",
+        "$w = @@",
+        'Write-Output "wynik: $(@@)"',
+        '@"\n$(@@)\n"@',
+        "cmd /c @@",
+        'powershell -Command "@@"',
+        "try { cmd /c @@ } catch { }",
+    ],
+)
+def test_nowy_serwis_na_windowsie_bez_wzgledu_na_zapis(monkeypatch, blok):
+    for polecenie, serwis in (
+        ("npx surge ./dist moja.surge.sh", "surge.sh"),
+        ("npx netlify deploy --prod", "netlify.com"),
+        ("npx netlify-cli deploy --dir dist", "netlify.com"),
+    ):
+        wynik = na_windowsie(monkeypatch, blok.replace("@@", polecenie))
+        assert wynik and serwis in wynik, polecenie
+
+
+@pytest.mark.parametrize(
+    "polecenie",
+    [
+        "Start-Process npx -ArgumentList 'netlify','deploy','--prod' -Wait",
+        "$p = saps npx.cmd 'netlify deploy --prod' -PassThru",
+        "try { Start-Process -FilePath npx -ArgumentList 'netlify deploy' } catch { }",
+        "$a = 'netlify', 'deploy'; Start-Process npx $a",
+    ],
+)
+def test_nowy_serwis_przez_start_process(monkeypatch, polecenie):
+    assert "netlify.com" in (na_windowsie(monkeypatch, polecenie) or "")
+
+
+@pytest.mark.parametrize(
+    "polecenie",
+    [
+        "Write-Output '$(npx netlify deploy)'",
+        '"`$(npx netlify deploy)"',
+        "if (1) { # potem npx netlify deploy\n git status }",
+        "try { npm run dev } catch { 'x' }",
+        "try { npx eslint . } catch { }",
+        'Write-Output "razem: $(git status --short)"',
+        "Start-Process notepad notatka.txt",
+        "Get-ChildItem | % { $_.Name }",
+    ],
+)
+def test_zwykle_polecenie_na_windowsie_nie_pyta_o_serwis(monkeypatch, polecenie):
+    assert na_windowsie(monkeypatch, polecenie) is None
+
+
 def test_plik_do_formularza_na_nazwanej_stronie():
     assert obce_miejsce.nazwane(("Dołącz plik z ofertą do formularza na przetargi.pl",), "przetargi.pl")
     assert not obce_miejsce.nazwane(("Dołącz do notatki, co wiemy o netlify.com",), "netlify.com")

@@ -30,6 +30,7 @@ jobs:
           - { name: system, tests: "tests/windows/test_system.py tests/windows/test_procesy.py tests/windows/test_zamykanie.py tests/windows/test_pora_windows.py tests/windows/test_na_pdf_windows.py" }
           - { name: compute, tests: "tests/windows/test_komputer.py tests/test_komputer_windows.py" }
           - { name: ai, tests: "tests/windows/test_programy_ai.py" }
+          - { name: consents, tests: "tests/windows/test_dom_windows.py tests/windows/test_zgody_windows.py tests/windows/test_kasowanie_wlasnych_windows.py" }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

@@ -56,6 +56,56 @@ def test_polecenie_po_czasie_dziala_dalej_i_oddaje_pliki(praca):
     assert not praca.powroty
 
 
+@pytest.fixture
+def wolny_rozruch(monkeypatch):
+    """Komputer, na którym piaskownica i powłoka wstają długo (Windows po włączeniu), zanim zacznie się polecenie."""
+    prawdziwe = komputer._Przebieg.wykonaj
+
+    def ustaw(sekundy: float) -> None:
+        def wykonaj(self, przygotuj):
+            self.zatrzymaj.wait(sekundy)
+            self.wstal = True
+            return prawdziwe(self, przygotuj)
+
+        monkeypatch.setattr(komputer._Przebieg, "wykonaj", wykonaj)
+        monkeypatch.setattr(
+            komputer._Przebieg, "ruszylo", lambda self: getattr(self, "wstal", False) and self.wyjscie.razem > 0
+        )
+
+    return ustaw
+
+
+def test_wolny_rozruch_nie_zjada_czasu_na_polecenie(praca, wolny_rozruch):
+    wolny_rozruch(4)
+    wynik = _uzyj(praca, "powloka_uruchom", polecenie="echo start; sleep 20; echo meta", czas=2)
+    # Pierwsze słowa widać w trakcie: polecenie trwa jeszcze kilkanaście sekund.
+    assert "start" in wynik and "meta" not in wynik and "nie został przerwany" in wynik
+
+
+def test_polecenie_ktore_jeszcze_nie_ruszylo_nie_udaje_pustego_wyniku(praca, wolny_rozruch, monkeypatch, caplog):
+    monkeypatch.setattr(komputer, "NA_ROZRUCH_S", 1)
+    wolny_rozruch(6)
+    wynik = _uzyj(praca, "powloka_uruchom", polecenie="echo start", czas=1)
+    assert "nie został przerwany" in wynik and "dopiero uruchamia to polecenie" in wynik and "(puste)" not in wynik
+    assert "piaskownica jeszcze się szykuje" in caplog.text
+    assert "start" in _uzyj(praca, "powloka_podglad", id=_id(wynik), czekaj_s=60)  # i nic nie zginęło
+
+
+def test_kiedy_polecenie_ruszylo(tmp_path, monkeypatch):
+    p = komputer._Przebieg(tmp_path, tmp_path, 5, powloka=True, siec=False)
+    monkeypatch.setattr(komputer.komputer_windows, "WINDOWS", False)
+    assert p.ruszylo()  # Mac i Linux: czekanie liczy się tak jak zawsze
+    monkeypatch.setattr(komputer.komputer_windows, "WINDOWS", True)
+    assert not p.ruszylo()
+    p.proc, p.tmp = SimpleNamespace(), tmp_path
+    assert not p.ruszylo()  # PowerShell działa, ale dopiero się szykuje
+    (tmp_path / "env_przed").write_text("")
+    assert p.ruszylo()
+    # Ten sam plik zapisuje nasz start PowerShella, ostatnią rzecz przed poleceniem.
+    slad, polecenie = "_kamil_stan 'env_przed'", "try { . ([ScriptBlock]::Create($polecenie"
+    assert f"{slad}\n{polecenie}" in komputer.komputer_windows._START_PS
+
+
 @pytest.mark.skipif(NA_WINDOWS, reason="na Windowsie Kamil nie ma terminala z odpisywaniem (pole `terminal` schowane)")
 def test_program_pyta_a_kamil_odpowiada(praca):
     od = time.monotonic()

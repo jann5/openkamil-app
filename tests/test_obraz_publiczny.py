@@ -204,7 +204,12 @@ def test_obraz_wysyla_tylko_czlowiek_po_udanej_probie():
         assert "self" + "-hosted" not in t
         assert all(re.search(r"@[0-9a-f]{40} # v", w) for w in t.splitlines() if "uses:" in w)
     assert ": write" not in proba
-    assert "ghcr" not in proba
+    # Z rejestru tylko pobiera jedno wydane już wydanie, po skrócie, żeby sprawdzić aktualizację. Nie loguje się ani nie
+    # wysyła, a jego klucz podpisu powstaje w samym przebiegu.
+    adres = re.escape("  STARY_OBRAZ: ghcr.io/jann5/openkamil-serwer@sha256:") + "[0-9a-f]{64}"
+    assert [w for w in proba.splitlines() if "ghcr" in w and not re.fullmatch(adres, w)] == []
+    assert proba.count("STARY_OBRAZ") == 2 and '"docker://$STARY_OBRAZ" oci-archive:stary.tar' in proba
+    assert proba.count("docker://") == 1 and not re.search(r"login|push\b(?!:)|--password|--creds|GH_TOKEN", proba)
     wyzwalacze = obraz[obraz.index("\non:\n") : obraz.index("\npermissions:")]
     assert re.findall(r"^  (\w+):", wyzwalacze, re.M) == ["workflow_dispatch"]
     assert re.findall(r"(\S+): write", obraz) == ["packages"]
@@ -212,6 +217,33 @@ def test_obraz_wysyla_tylko_czlowiek_po_udanej_probie():
     assert '.conclusion == "success"' in obraz
     assert 'and (.head_branch == "main" or .head_branch == "serwer-proba")' in obraz
     assert "build" not in obraz.replace("docker buildx imagetools", "")
+
+
+def test_restart_maszyny_rusza_takze_po_awarii_a_publikacja_dalej_nie():
+    """Obraz do restartu powstaje przed drogą człowieka i ma inną nazwę niż pliki, które bierze publikacja."""
+    if not (plik := REPO / ".github/workflows/serwer-proba.yml").is_file():
+        pytest.skip("przebiegu próby tu nie ma")
+    proba, restart = plik.read_text().split("\n  restart:\n")
+    przed, po = proba.split("- name: Droga człowieka\n")
+    assert re.findall(r"^ +name: (\S.*)$", przed.split("jobs:")[1], re.M)[1:] == ["do-restartu"]
+    assert re.findall(r"^ +name: (\S.*)$", po, re.M) == ["obraz-${{ matrix.procesor }}"]
+    assert "    needs: proba\n" in restart and "if: ${{ !cancelled() && !github.event.repository.private }}" in restart
+    assert "name: do-restartu\n" in restart and "name: obraz-" not in restart
+
+
+def test_latest_ustawia_tylko_czlowiek_na_wydany_obraz():
+    plik = REPO / ".github" / "workflows" / "serwer-latest.yml"
+    if not plik.exists():
+        pytest.skip("ta kopia nie ma plików próby")
+    t = plik.read_text()
+    wyzwalacze = t[t.index("\non:\n") : t.index("\npermissions:")]
+    assert re.findall(r"^  (\w+):", wyzwalacze, re.M) == ["workflow_dispatch"]
+    assert re.findall(r"(\S+): write", t) == ["packages"]
+    assert "inputs.potwierdzenie == 'LATEST'" in t and "github.ref == 'refs/heads/main'" in t
+    assert "secrets." not in t and "uses:" not in t and "self" + "-hosted" not in t
+    # Dane od człowieka trafiają do skryptu tylko jako zmienne i po sprawdzeniu, a skrót jest porównany przed i po.
+    assert "${{" not in t[t.index("run: |") :]
+    assert t.count('== "$SKROT" ]]') == 2
 
 
 def test_jeden_adres_obrazu():
@@ -224,6 +256,7 @@ def test_jeden_adres_obrazu():
         "deploy/wlasny/bake.hcl": r'^variable "OBRAZ" \{ default = "([^"]+)" \}',
         "deploy/wlasny/README.md": r"wydanie\.py spakuj WERSJA (\S+?)@sha256",
         ".github/workflows/serwer-obraz.yml": r"^ +obraz=(\S+)$",
+        ".github/workflows/serwer-latest.yml": r"^ +obraz=(\S+)$",
     }.items():
         if (REPO / nazwa).exists():  # publiczna kopia może nie mieć plików próby
             adresy[nazwa] = re.findall(wzor, (REPO / nazwa).read_text(), re.M)

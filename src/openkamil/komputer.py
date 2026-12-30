@@ -93,6 +93,7 @@ SANDBOX_EXEC = "/usr/bin/sandbox-exec"
 NICE = "/usr/bin/nice"
 POWLOKA = "/bin/bash"
 LIMIT_S = 120
+NA_ROZRUCH_S = 30  # Windows: tyle najwyżej dokładamy do czekania, zanim polecenie w ogóle się zacznie
 LIMIT_W_TLE_S = 6 * 60 * 60  # długie budowy i pobieranie; czekanie na nie nie zużywa AI
 MAX_KOD = 100_000
 MAX_POLECENIE = 20_000
@@ -580,6 +581,7 @@ class Wynik:
     hosty: list[str] = field(default_factory=list)  # adresy w internecie, z którymi program się łączył
     odmowy: list[str] = field(default_factory=list)  # połączenia, których pośrednik nie przepuścił
     trwa: str = ""  # id programu, który nie skończył w czasie czekania i działa dalej w tle
+    nie_ruszylo: bool = False  # Windows: `trwa`, ale samo polecenie jeszcze się nie zaczęło, więc nie ma wyjścia
     folder: str = ""  # folder, w którym skończyło polecenie, gdy inny niż folder pracy
     calosc: str = ""  # nazwa pliku roboczego z całym długim wynikiem
     bez_ochrony: bool = False  # ruszył poza piaskownicą, za zgodą na karcie (Windows)
@@ -896,6 +898,8 @@ class _Przebieg:
     stan: str = ""  # klucz ciągłości (folder i zmienne między poleceniami); "": każde polecenie od zera
     zapisz_stan: bool = True  # program, który przeszedł w tło, nie nadpisuje stanu nowszych poleceń
     wejscie: int | None = None  # deskryptor terminala, gdy program działa
+    tmp: Path | None = None  # Windows: tam start zostawia ślad, że doszedł do polecenia
+    proces_po_s: float = 0.0
 
     def dom(self) -> Path:
         return self.widok or self.praca
@@ -1078,7 +1082,9 @@ class _Przebieg:
             # Folder już ponad limitem: wolno sprzątać, ale nie dokładać więcej niż 16 MB.
             limit_bajtow = max(limit_miejsca(), zajete() + 16 * 1024 * 1024)
             if isinstance(zamkniete, komputer_windows.Piaskownica):
+                self.tmp = tmp
                 self.proc = zamkniete.start(wewnatrz, env)  # koniec Kamila kończy też jego zadanie, z całym drzewem
+                self.proces_po_s = time.monotonic() - start
             else:
                 self.proc = subprocess.Popen(  # noqa: S603 - stałe argv, treść modelu tylko w plikach w piaskownicy
                     argv,
@@ -1175,6 +1181,21 @@ class _Przebieg:
             odmowy=list(posrednik.odmowy) if posrednik else [],
             folder=folder,
         )
+
+    def ruszylo(self) -> bool:
+        """Czy zaczęło się już polecenie, a nie tylko przygotowania. Na Macu i Linuksie to ułamek sekundy, więc nie
+        odróżniamy. Na Windowsie prawa piaskownicy i pierwszy start PowerShella po włączeniu komputera trwają nieraz
+        kilkanaście sekund; tuż przed poleceniem nasz start zapisuje plik ze zmiennymi (komputer_windows._START_PS)."""
+        if not komputer_windows.WINDOWS:
+            return True
+        if self.proc is None:
+            return False
+        return (
+            not self.powloka or self.wyjscie.razem > 0 or (self.tmp is not None and (self.tmp / "env_przed").exists())
+        )
+
+    def rozruch(self) -> str:
+        return "piaskownica jeszcze się szykuje" if self.proc is None else f"proces od {self.proces_po_s:.1f} s"
 
     def _popros_o_koniec(self) -> None:
         """Serwer dostaje chwilę, żeby dopisać dane i zamknąć bazę; zwykły program kończymy od razu."""
@@ -1514,16 +1535,19 @@ def _czekaj_albo_w_tlo(z: ZadanieWTle, przygotuj: Callable[[Path], list[str]], c
 
     threading.Thread(target=bieg, name=f"komputer-{z.id}", daemon=True).start()
     koniec = time.monotonic() + czekanie.sekundy
+    ruszylo, najpozniej = przebieg.ruszylo(), koniec + NA_ROZRUCH_S
     razem, cicho_od = 0, time.monotonic()
     while not skonczyl.wait(0.1):
         if czekanie.zatrzymano():
             przebieg.zatrzymaj.set()
             continue
         teraz = time.monotonic()
+        if not ruszylo and (ruszylo := przebieg.ruszylo()):
+            koniec = min(teraz + czekanie.sekundy, najpozniej)  # czas czekania jest na polecenie, nie na rozruch
         if przebieg.wyjscie.razem != razem:
             razem, cicho_od = przebieg.wyjscie.razem, teraz
         pyta = przebieg.terminal and razem and teraz - cicho_od >= CISZA_W_TERMINALU_S
-        if teraz < koniec and not pyta and not czekanie.pilne():
+        if teraz < (koniec if ruszylo else najpozniej) and not pyta and not czekanie.pilne():
             continue
         with zamek:
             if skonczyl.is_set():
@@ -1539,6 +1563,10 @@ def _czekaj_albo_w_tlo(z: ZadanieWTle, przygotuj: Callable[[Path], list[str]], c
             odlaczony = True
         break
     if odlaczony:
+        if not ruszylo:
+            log.warning(
+                "program %s: polecenie nie ruszyło w %.1f s, %s", z.id, time.monotonic() - z.start, przebieg.rozruch()
+            )
         dane, z.pozycja, _ = przebieg.wyjscie.od(0)
         return Wynik(
             None,
@@ -1546,6 +1574,7 @@ def _czekaj_albo_w_tlo(z: ZadanieWTle, przygotuj: Callable[[Path], list[str]], c
             round(time.monotonic() - z.start, 1),
             limit_s=przebieg.limit_s,
             trwa=z.id,
+            nie_ruszylo=not ruszylo,
         )
     try:
         w = oddane[0]
@@ -2187,7 +2216,8 @@ def opis_wyniku(w: Wynik, *, pomocnik: bool = False) -> str:
         nul = "" if w.bez_ochrony else komputer_windows.bez_nul()
         if nul and (odmowa or re.search(r"/dev/null|(?<![a-z])nul(?![a-z])", wyjscie)):
             czesci.append(nul)
-    czesci.append(f"Wyjście ({w.czas_s} s):\n{w.wyjscie.strip() or '(puste)'}")
+    puste = "(jeszcze nic: komputer dopiero uruchamia to polecenie i zaraz samo ruszy)" if w.nie_ruszylo else "(puste)"
+    czesci.append(f"Wyjście ({w.czas_s} s):\n{w.wyjscie.strip() or puste}")
     if w.kod_wyjscia not in (0, None) and any(x in w.wyjscie for x in ("EOFError", "not a tty", "not a terminal")):
         czesci.append("Program chciał o coś zapytać. Uruchom go z terminal: true i odpowiedz przez powloka_napisz.")
     if w.calosc:

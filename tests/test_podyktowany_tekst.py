@@ -322,7 +322,7 @@ def test_karta_mowi_ze_ten_sam_tekst_pojdzie_tez_do_nowych_osob(poczta, arkusz):
     arkusz[1](p)
     mail(p, "b@firma.pl", CENY)
     sz = szkice.szkic(p.szkice[0])
-    assert sz.dopisek == DALEJ and sz.podglad.startswith(DALEJ) and not sz.wybory
+    assert sz.dopisek == DALEJ and sz.podglad.endswith(DALEJ) and not sz.wybory
     mail(p, "c@firma.pl", CENY)  # wspólna karta: to samo zdanie stoi raz
     assert szkice.szkic(p.szkice[0]).podglad.count(DALEJ) == 1 and len(p.szkice) == 1
     dane = {"kolumny": ["E-mail"], "wiersze": [["a@firma.pl"]]}
@@ -340,8 +340,7 @@ def test_karta_po_angielsku_mowi_to_samo(poczta, arkusz):  # noqa: F811
     arkusz[1](p)
     mail(p, "b@firma.pl", CENY)
     assert szkice.szkic(p.szkice[0]).dopisek == (
-        "After you click “Approve”, I’ll also send this same text to new people in this task without asking, and I’ll "
-        "show you any different text on a card again."
+        "After you click “Approve”, this same text will also go to new people in this task."
     )
 
 

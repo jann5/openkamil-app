@@ -3,6 +3,7 @@ import { useEffect, useSyncExternalStore } from 'react';
 import { jezyk } from '../i18n';
 import { apiAi, wOknie, type DoUsuniecia, type KontoKomputera, type KontoZalozone, type ZmianaKonta } from '../onboarding/apiAi';
 import { kontoTutaj, wczytajKontoOkna } from '../onboarding/kontoUrzadzenia';
+import { zostawione } from './poZmianieJezyka';
 import { zrodlo, type StanLaczenia } from './zrodlo';
 
 type Wspolne = {
@@ -20,7 +21,7 @@ type Wspolne = {
   usuniecia: DoUsuniecia[];
   zalozone: KontoZalozone | null;
 };
-let stan: Wspolne = { dane: null, prosba: null, logowanie: false, mail: null, zmiana: null, usuniecia: [], zalozone: null };
+let stan: Wspolne = { dane: null, prosba: null, logowanie: zostawione?.nad === true, mail: null, zmiana: null, usuniecia: [], zalozone: null };
 const sluchaja = new Set<() => void>();
 const subskrybuj = (f: () => void) => {
   sluchaja.add(f);

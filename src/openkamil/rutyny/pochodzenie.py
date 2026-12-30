@@ -12,6 +12,7 @@ pełną ścieżkę, dlatego zaznacza go samo wzięcie (`dysk.zaznacz`), a nie na
 from __future__ import annotations
 
 import os
+import re
 from collections.abc import Collection
 from typing import TYPE_CHECKING, Any
 
@@ -21,6 +22,8 @@ if TYPE_CHECKING:
 ZEWNATRZ = "zewnatrz"  # wpis czytają też osoby spoza zespołu
 INNE = "inne"
 ROZMOWA, APLIKACJA, KOMPUTER = "rozmowa", "aplikacja", "komputer"
+OBCA = "obca"  # praca czytała cudzą treść, choć żadne źródło tego nie mówi (obca_tresc.py)
+PRZERWA = "przerwa"  # to uruchomienie wróciło po przerwie
 NAZWY = "nazwy"  # Kamil widział nazwy plików na dysku, ale nie to, co w nich jest
 WIDZIANE = "widziane"  # „widziane:<miejsce>><źródło>”: ta treść już tam była, więc drugi raz nic nie ujawnia
 MAX_NAZW = 30
@@ -75,6 +78,10 @@ Z_KANALU = frozenset(
     # Lista własnych zleceń; przy innych tylko te z tej rozmowy.
     "lista_zlecen".split()
 )
+_W_PAKIECIE = {
+    "poczta": re.compile(r"^(?!.*(?:send|create|draft|reply|forward|write)).*(?:mail|inbox|outlook)"),
+    "kalendarz": re.compile(r"^(?!.*(?:create|insert|add|update|delete)).*calendar"),
+}
 ROZMOWY = ("rozmowa_szukaj", "rozmowa_cala", "slack_szukaj", "slack_kanal_pokaz")
 
 _ZRODLA = {
@@ -176,7 +183,9 @@ def z_narzedzia(p: Praca, nazwa: str, argumenty: Any) -> frozenset[str]:
             return frozenset({"prywatne"})
         return frozenset()
     if "__" in nazwa:  # podłączona aplikacja: <aplikacja>__<narzędzie>
-        return frozenset({f"{APLIKACJA}:{nazwa.split('__', 1)[0].casefold()}"})
+        aplikacja, _, co = nazwa.casefold().partition("__")
+        # Jedna aplikacja bywa całym pakietem: „google_workspace__search_gmail” czyta pocztę.
+        return frozenset({f"{APLIKACJA}:{aplikacja}", *(k for k, wzor in _W_PAKIECIE.items() if wzor.search(co))})
     skad = {_WPROST.get(nazwa) or _ZRODLA.get(nazwa.split("_", 1)[0], INNE)}
     if skad == {KOMPUTER} and a is not None and (co := str(a.get(_PLIK_Z.get(nazwa, "")) or "").strip()):
         if nazwa == "dysk_otworz" and os.path.isdir(os.path.expanduser(co)):  # nie rzuca, jak Path
@@ -216,11 +225,16 @@ def rodzaj(zrodlo: str) -> str:
 
 def w_skrocie(skad: Collection[str]) -> set[str]:
     """Do zapisu między uruchomieniami: zadanie, które co dzień czyta inny plik, nie zbiera ich nazw bez końca."""
-    wynik = {*skad}
+    wynik = {*skad} - {PRZERWA}
     for rodzaj_, ile in ((KOMPUTER, MAX_NAZW), (NAZWY, MAX_Z_LISTY)):
         if len(nazwy := {x for x in wynik if x.startswith(f"{rodzaj_}:")}) > ile:
             wynik = wynik - nazwy | {rodzaj_}
     return wynik
+
+
+def tresci(skad: Collection[str]) -> frozenset[str]:
+    """Źródła bez śladów, które mówią tylko o przebiegu pracy: wpis z samej tej rozmowy dalej nic nie ujawnia."""
+    return frozenset(x for x in skad if bez_miejsca({x}).isdisjoint({OBCA, PRZERWA}))
 
 
 def widziane(skad: Collection[str], miejsce: str) -> frozenset[str]:
@@ -279,13 +293,14 @@ def _ta_rozmowa(p: Praca, a: dict) -> bool:
 def na_starcie(p: Praca, *, wznowione: bool, sam_czyta: bool) -> frozenset[str]:
     """Co Kamil wie, zanim użyje pierwszego narzędzia. `wznowione`: ma w sesji wcześniejszą próbę, której źródeł nie
     znamy. `sam_czyta`: program AI ma własne narzędzia poza OpenKamilem."""
-    from openkamil.rutyny import pliki_zadania, przebieg
+    from openkamil.rutyny import obca_tresc, pliki_zadania, przebieg
 
     if p.rutyna is None and p.po_rutynie is None:
         return frozenset()
     skad = set()
     if p.rutyna is not None:  # plik, który Kamil sam wziął przy zakładaniu, jest w załącznikach każdego uruchomienia
         skad = {*przebieg.pochodzenie(p.rutyna), *pliki_zadania.zrodla(p.rutyna)}
+    skad |= obca_tresc.na_starcie(p)
     # Dalszy ciąg po karcie zna źródła wcześniejszej części z kolejki (`zrodla_wysylki.dotychczas`).
     if sam_czyta or (wznowione and p.rutyna is not None):
         skad.add(INNE)

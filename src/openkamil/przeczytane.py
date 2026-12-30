@@ -41,7 +41,7 @@ if TYPE_CHECKING:
 log = logging.getLogger(__name__)
 
 FOLDER, PLIK, WERSJA = "przeczytane", "zrodla.db", 1
-SLACK, PLIK_Z_DYSKU, ODCZYT = "slack", "plik", "odczyt"
+SLACK, PLIK_Z_DYSKU, ODCZYT, PRZEKAZANA = "slack", "plik", "odczyt", "przekazana"
 ZMIENIONE, USUNIETE, NIEPEWNE = "zmienione", "usuniete", "niepewne"
 DNI = 30
 TLO_S = 24 * 3600.0  # tyle wstecz Kamil widzi w rozmowie prywatnej inne wątki (dziennik.wczesniej)
@@ -182,7 +182,7 @@ def wiadomosc(kanal: str, m: dict, link: str = "", bot: str | None = None) -> No
         return
     if m.keys() <= {"ts", "thread_ts"}:
         return  # sam adres, bez treści
-    dane = {"kanal": kanal, "ts": m["ts"], "link": link}
+    dane = {"kanal": kanal, "ts": m["ts"], "link": link, "autor": m.get("user") or ""}
     o.zrodla[f"{SLACK}:{kanal}:{m['ts']}"] = (SLACK, odcisk(m), dane)
 
 
@@ -194,7 +194,8 @@ def watek(m: Miejsce, wiad: Iterable[dict], bot: str | None, adres: str) -> None
     kim, zrodla = Kim(adres=adres.rstrip("/")), {}
     for x in wiad:
         if x.get("ts") and x.get("user") != bot and (x.get("subtype") in _NOWA or x.get("subtype") == "bot_message"):
-            dane = {"kanal": m.rozmowa, "ts": x["ts"], "link": link_do(kim, m.rozmowa, x)}
+            link = link_do(kim, m.rozmowa, x)
+            dane = {"kanal": m.rozmowa, "ts": x["ts"], "link": link, "autor": x.get("user") or ""}
             zrodla[f"{SLACK}:{m.rozmowa}:{x['ts']}"] = (SLACK, odcisk(x), dane)
     _zapisz_w((f"{m.kanal}:{m.zespol}:{m.rozmowa}", m.watek or ""), zrodla)
 
@@ -345,9 +346,9 @@ def nota(p: Praca) -> str:
         return ""
 
 
-def _wiersze(gdzie: tuple[str, str]) -> list[dict]:
+def _wiersze(gdzie: tuple[str, str], prywatna: bool = False) -> list[dict]:
     rozmowa, watek_ = gdzie
-    prywatna = rozmowa.split(":")[-1][:1] in ("D", "U", "W") and rozmowa.startswith(f"{SLACK}:")
+    prywatna = prywatna or rozmowa.split(":")[-1][:1] in ("D", "U", "W") and rozmowa.startswith(f"{SLACK}:")
     teraz = time.time()
     try:
         poczatek = float(watek_)
@@ -369,6 +370,32 @@ def _wiersze(gdzie: tuple[str, str]) -> list[dict]:
         x |= {"zmieniono": zmieniono, **json.loads(dane)}
         wynik.setdefault(z, x)
     return list(wynik.values())
+
+
+def przekazana(p: Praca) -> None:
+    """Osoba przekazała albo wkleiła tu cudzą treść. Następna tura już jej nie dostaje, ale Kamil ją pamięta."""
+    _zapisz(p, {PRZEKAZANA: (PRZEKAZANA, "", {})})
+
+
+def ma_zapis(p: Praca) -> bool:
+    """Czy ta rozmowa ma numer, pod którym zostaje ślad odczytów. Rozmowa tylko w telefonie go nie ma."""
+    return _rozmowa(p) is not None
+
+
+def cudze_w_rozmowie(p: Praca) -> bool:
+    """Czy w tej rozmowie Kamil widział treść od kogoś innego niż osoba, która zleca: wiadomość, mail, stronę, program."""
+    if (gdzie := _rozmowa(p)) is None:
+        return False
+    moje = (p.zlecajacy or "").rpartition(":")[2]
+
+    def cudze(x: dict) -> bool:
+        if x["rodzaj"] == PRZEKAZANA:
+            return True
+        if x["rodzaj"] == ODCZYT:
+            return x.get("opis") != BEZ_SYGNALU["kontakty"]
+        return x["rodzaj"] == SLACK and (not x.get("autor") or x["autor"] != moje)
+
+    return _bezpiecznie("cudza treść", lambda: any(map(cudze, _wiersze(gdzie, p.gdzie.prywatna))), True)
 
 
 def _zna_zmiany() -> bool:

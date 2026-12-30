@@ -152,6 +152,16 @@ def _samo(tekst: str) -> bool:
     return bool(w) and set(w) <= _TAK | _OGOLNE | _OBOK and wlasne_slowa.zgoda(tekst, " ".join(w))
 
 
+_KAZDA = re.compile(r"(?:wszystk|cal[aeyo]|calosc|obie|oba$|obydw|obu$|kazd|all$|both|every|each)")
+
+
+def nie_mowi_ktora(tekst: str) -> bool:
+    """„Tak”, „ok, wyślij”: przy kilku czekających kartach nie wiadomo, o którą chodzi. „Wszystkie”, „ten do Ani” mówi."""
+    w = _wlasne(tekst)
+    znane = _TAK | _OGOLNE | _OBOK | _SPOSOB
+    return bool(w) and not any(_KAZDA.match(x) for x in w) and all(x in znane or _nazywa_skutek([x]) for x in w)
+
+
 # --- o co Kamil zapytał -----------------------------------------------------------------------------------------------
 def z_watku(wpisy: Iterable[Any], osoba: str) -> str | None:
     """Ostatnia wiadomość Kamila w komunikatorze, `wpisy` bez bieżącej. Tylko odpowiedź dla tej osoby, na którą nic
@@ -360,6 +370,50 @@ def _sama_odpowiedz(slowa: str, p: Praca, d: zgody.Dzialanie | None) -> bool:
     return bool(obcy) and not dodane and d is not None and not any(_sama_mowi_komu(t, d) for t in p.slowa)
 
 
+_PORA = re.compile(
+    r"(?:jutro|pojutrze|potem|pozniej|niedlugo|wkrotce|kiedy|gdy|gdyby|moze$|chyba|raczej|tomorrow|later|soon|when|maybe|perhaps|"
+    r"poniedzial|wtor|srod|czwart|piatek|piatk|sobot|niedziel|rano|wieczor|poludni|obiad|obiedzi)"
+)
+_POCHWALA = re.compile(r"(?:swietn|dobr|fajn|ladn|idealn|pieknie|bomba|nice|love|cool|lovely|excellent)")
+
+
+def bez_zastrzezen(odpowiedz: str, pytanie: str, d: zgody.Dzialanie, wybrana: bool = False) -> bool:
+    """Czy „tak, wyślij” zgadza się na to, co pokazano, takie, jakie jest, tam i teraz. Warunek, poprawka, inny odbiorca,
+    pora, wątpliwość i cudze słowa („Ania pisze: tak, wyślij”) znaczą co innego. W części ze skutkiem każde słowo musi
+    być znane; obok wolno dopisać zwykłe zdanie, byle nic nie kazało. `wybrana`: gotowa odpowiedź z karty, więc
+    jej słowa są Kamila i mogą opisywać rzecz inaczej niż pytanie."""
+    from openkamil import tak_na_pytanie
+
+    warunek = tak_na_pytanie._WARUNEK.search(odpowiedz) or re.search(r"\bjak\b(?! naj)", odpowiedz, re.I)
+    if "?" in odpowiedz or warunek or tak_na_pytanie._przeczy(odpowiedz):
+        return False
+    adresy = [x.casefold() for x in re.findall(r"[#@][\w-]+|[\w.+-]+@[\w.-]+\w", odpowiedz)]
+    if any(a not in pytanie.casefold() for a in adresy) and not _sama_mowi_komu(odpowiedz, d):
+        return False
+    nazwa = re.split(r"odbiorca: |: |grupie |wpis na ", d.tytul)[-1].strip()
+    slowa_pytania = {_norm(x) for x in re.findall(r"[\w'’]+", pytanie)}
+    znane = _TAK | _OGOLNE | _OBOK | _OKOLICZNOSC | _SPOSOB | _COS | slowa_pytania
+    znane |= {_norm(x) for x in zgody.imiona(nazwa)} | {"now"}
+    pierwsza = True
+    for czesc in re.split(r"[,.;:!\n→–—]+", odpowiedz):
+        w = [_norm(x) for x in re.findall(r"[\w'’]+", re.sub(r"[#@][\w-]+|[\w.+-]+@[\w.-]+", " ", czesc))]
+        if not w:
+            continue
+        # Skutek to wysłanie albo to, co nazwało pytanie („Usunąć…?” „tak, usuń”). „Dopisz datę” to nowe polecenie.
+        skutki = {
+            x for x in w if _WYSYLA.match(x) or (_nazywa_skutek([x]) and any(q[:4] == x[:4] for q in slowa_pytania))
+        }
+        obce = [x for x in w if x not in znane and x not in skutki]
+        if any(_PORA.match(x) for x in w) or any(_POPRAWIA.match(x) or wlasne_slowa.rozkaz(x) for x in obce):
+            return False
+        if wybrana and not any(x.isdigit() for x in obce):
+            continue
+        if obce and (skutki or (pierwsza and not any(_POCHWALA.match(x) for x in w))):
+            return False
+        pierwsza = False
+    return True
+
+
 def wypowiedzi(p: Praca, cytat: str) -> list[str]:
     """Wypowiedzi osoby, w których stoją te słowa zgody. Samo „wyślij” nad zleceniem jest całą odpowiedzią na kartę."""
     pasuja = [t for t in p.slowa if wlasne_slowa.zgoda(t, cytat)]
@@ -498,6 +552,9 @@ def zapytana(p: Praca, d: zgody.Dzialanie | None, karta: WidokSzkicu | None = No
         return False
     nazwane = cytat and not all(gole(t, cytat) for t in wypowiedzi(p, cytat))
     if nazwane and (zwiazane := z_pytania(p, cytat, d)) is not None:
+        zwiazane = [(q, o) for q, o in zwiazane if bez_zastrzezen(o, q, d)]
+        if not zwiazane:
+            return False
         return (karta is not None and _czekala(p, karta) and not _o_co_innym(p, karta)) or any(
             _ta_rzecz(q, o, d) for q, o in zwiazane
         )

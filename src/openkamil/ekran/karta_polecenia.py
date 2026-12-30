@@ -148,7 +148,9 @@ def _usuwanie(kasowane: list[skutek_polecenia.Kasowane]) -> tuple[Dwujezyczny, l
         for s in k.sciezki:
             r = _na_czas(lambda s=s, k=k: _rozwin(s, k.folder))
             rzeczy += r or []
-            nowe = None if r is None else _na_czas(lambda r=r: _pliki(r))
+            nowe = (
+                None if not r else _na_czas(lambda r=r: _pliki(r))
+            )  # nie widać tego teraz: „0 plików” byłoby nieprawdą
             pliki = None if pliki is None or nowe is None else pliki + nowe
     if not rzeczy and not pliki and not any(k.find for k in kasowane):
         # Niczego pod tą nazwą nie widać: plik powstanie dopiero w trakcie albo nazwa zależy od programu. „0 plików”

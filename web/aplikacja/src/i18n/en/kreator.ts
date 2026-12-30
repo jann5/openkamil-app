@@ -132,10 +132,6 @@ export const kreator: Slownik['kreator'] = {
     tytulDwa: 'Connect your Claude or ChatGPT account',
     tytulAplikacja: 'Connect your AI account',
     tytul: 'Which AI account should he use?',
-    subGemini: 'You need a Google account with Gemini.',
-    subCopilot: 'You need a GitHub account with Copilot.',
-    subCursor: 'You need a Cursor account.',
-    subGrok: 'You need a Grok account.',
     kontoAi: 'AI account',
   },
   gotowe: {
@@ -146,8 +142,6 @@ export const kreator: Slownik['kreator'] = {
     otworzAplikacje: 'Open the OpenKamil app',
   },
   pierwsze: {
-    subClaude: 'You need a Pro, Max or Team plan.',
-    subChatgpt: 'You need a Plus, Pro or Business plan.',
     polacz: (ai: string) => `Connect ${ai}`,
     bezLogowania: (kto: string | null) => (kto ? `${kto}, no sign-in needed` : 'Account from this computer, no sign-in needed'),
     inneKonto: (ai: string) => `Sign in with another ${ai} account`,

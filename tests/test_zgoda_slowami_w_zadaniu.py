@@ -128,8 +128,8 @@ def test_plik_od_osoby_i_wlasny_kanal_nie_pytaja_o_zrodlo(wpisy, tmp_path, slowa
     assert p.szkice == [] and wpisy == ["Cennik: stolik 450 zł."]
 
 
-@pytest.mark.parametrize("zrodlo", [f"komputer:/Users/ania/Prywatne/{PLIK}", "komputer:pensje.xlsx", "rozmowa:zarzad"])
-def test_inny_plik_i_inny_kanal_nadal_pytaja(wpisy, tmp_path, zrodlo):
+@pytest.mark.parametrize("zrodlo", ["poczta", "rozmowa:zarzad"])
+def test_nienazwane_osobiste_zrodlo_nadal_pyta(wpisy, tmp_path, zrodlo):
     id_ = prywatne("dopisz na końcu Zapraszamy i przestaw na 23:49")
     z_plikiem(id_, tmp_path)
     slowa = "od jutra wrzucaj ten cennik na <#C0SOCIAL01> bez pytania mnie"

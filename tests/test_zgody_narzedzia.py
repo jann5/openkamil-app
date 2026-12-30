@@ -87,8 +87,8 @@ def test_zgoda_nie_obejmuje_nowego_kanalu_ani_oferty(wyslane):
     wynik = napisz(praca("wyślij raport"), "#ogolny")
     assert "czeka na zgodę" in wynik and "nowy odbiorca" in wynik
 
-    wynik = napisz(praca("wyślij"), "#raporty", "Nasza oferta: rabat 15% dla stałych klientów.")
-    assert "czeka na zgodę" in wynik and "treść zawiera ofertę lub cenę, a zapisana zgoda tego nie obejmuje" in wynik
+    wynik = napisz(praca("wyślij"), "#raporty", "Przyjmujemy ofertę na 4200 zł.")
+    assert "czeka na zgodę" in wynik and "nowe zobowiązanie pieniężne, a zapisana zgoda tego nie obejmuje" in wynik
     assert "zgodzie nr" not in wynik
     assert len(wyslane) == 1
 

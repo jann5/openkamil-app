@@ -89,6 +89,8 @@ def test_start_programu(dysk, monkeypatch, gdzie, ruszyl):
     monkeypatch.setattr("openkamil.epoka_rozmow.przy_starcie", lambda: None)
     monkeypatch.setattr("openkamil.narzedzia.ustaw_adres", lambda a: None)
     monkeypatch.setattr("openkamil.pamiec_md.wlacz_kopie", lambda: None)
+    # Sieć Windowsa ma własny wątek bez końca, więc tu by nie wrócił. Pilnuje go test_windows_system.py.
+    monkeypatch.setattr("openkamil.windows.wlacz", lambda katalog: None)
     monkeypatch.setattr(wejscie.uvicorn.Server, "run", lambda self: setattr(self, "started", True))
     # Wszystko, co rusza w tle poza `_rusz_prace`, ma tu wyjść na jaw.
     monkeypatch.setattr(wejscie.threading.Thread, "start", lambda self: self.run())

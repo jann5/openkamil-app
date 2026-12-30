@@ -21,9 +21,21 @@ const ZMIENNE = [
   'PSMODULEPATH', 'ONEDRIVE', 'ONEDRIVECONSUMER', 'ONEDRIVECOMMERCIAL', 'NUMBER_OF_PROCESSORS', 'PROCESSOR_ARCHITECTURE',
 ];
 
+/** Foldery modułów PowerShella: systemowy pierwszy. PowerShell szuka polecenia w nich po kolei, więc duży pakiet w Program
+ *  Files (np. Az) potrafił dołożyć pół minuty do pierwszego Get-Date. Modułów PowerShella 7 wersja 5.1 nie umie wczytać,
+ *  a siódemka dopisuje swoje foldery sama. */
+function moduly(sciezka, windows) {
+  if (!sciezka || !windows) return sciezka;
+  const systemowe = path.win32.join(windows, 'System32', 'WindowsPowerShell', 'v1.0', 'Modules');
+  const klucz = (f) => path.win32.normalize(f.trim()).replace(/\\+$/, '').toLowerCase();
+  const reszta = sciezka.split(';').filter((f) => f.trim() && klucz(f) !== klucz(systemowe) && !/\\powershell(\\\d[^\\]*)?\\modules$/.test(klucz(f)));
+  return [systemowe, ...reszta].join(';');
+}
+
 function srodowisko(env = process.env) {
   // Prawdziwe process.env na Windowsie nie patrzy na wielkość liter, zwykły obiekt (testy) już tak.
   const bezWielkosci = new Map(Object.entries(env).map(([k, w]) => [k.toUpperCase(), w]));
+  if (bezWielkosci.has('PSMODULEPATH')) bezWielkosci.set('PSMODULEPATH', moduly(bezWielkosci.get('PSMODULEPATH'), bezWielkosci.get('SYSTEMROOT')));
   return {
     ...Object.fromEntries(ZMIENNE.map((k) => [k, bezWielkosci.get(k)]).filter(([, w]) => w)),
     OPENKAMIL_DYSK_FOLDERY: 'desktop', // foldery wybiera człowiek w menu ikony, tak samo jak na Macu

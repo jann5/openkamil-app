@@ -235,7 +235,8 @@ def test_stop_po_skonczonej_pracy_gasi_czekajaca_karte(kolejka):  # noqa: F811
 
 
 def test_cisza_po_pracy_nie_jest_zgoda(kolejka):  # noqa: F811
-    praca = Praca(("pytania_zadaj", {"pytania": [{"pytanie": "Wysłać do klienta?", "opcje": ["Tak, wyślij", "Nie"]}]}))
+    pyta = ("pytania_zadaj", {"pytania": [{"pytanie": "Wysłać do klienta?", "opcje": ["Tak, wyślij", "Nie"]}]})
+    praca = Praca(pyta, pyta)  # za pierwszym razem słyszy, że lepiej od razu pokazać treść na karcie (pytanie_o_skutek)
     praca.koniec.set()
     ruszaj(kolejka, praca)
     a = karta()

@@ -18,7 +18,8 @@ on:
         required: false
         default: ""
   push:
-    branches: [windows-app]
+    # windows-app: kanał testowy. windows-wydanie: zwykłe wydanie dla wszystkich, bez kanału.
+    branches: [windows-app, windows-wydanie]
 
 permissions:
   contents: read

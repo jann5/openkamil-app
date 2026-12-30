@@ -14,7 +14,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from openkamil import dane_osob, niewypelnione, szkice, zgody
+from openkamil import dane_osob, niewypelnione, odmowa_w_rozmowach, szkice, zgody
 from openkamil.config import ustawienia
 from openkamil.db import sesja
 from openkamil.jezyk_obcy import obcy
@@ -36,43 +36,22 @@ _KATALOG = "rutyny-wpisy"  # kopie plików czekające na kliknięcie (przechowyw
 
 # Wszystkie napisy: (po polsku, po angielsku).
 CZEKA = (
-    "„{nazwa}” jest gotowe. Nie wysłałem tego sam na {kanal}, bo {powod}. Wpis czeka na karcie poniżej: "
-    "„Wyślij na kanał” wyśle go od razu.",
-    "“{nazwa}” is ready. I did not post it to {kanal} myself because {powod}. The post is waiting on the card below: "
-    "“Post to channel” sends it right away.",
+    "„{nazwa}” jest gotowe. Nie wysłałem tego sam na {kanal}, bo {powod}.",
+    "“{nazwa}” is ready. I did not post it to {kanal} myself because {powod}.",
 )
 BEZ_KARTY = (
     "„{nazwa}” jest gotowe. Nie wysłałem tego sam na {kanal}, bo {powod}. Cały wpis masz tutaj:",
     "“{nazwa}” is ready. I did not post it to {kanal} myself because {powod}. Here is the whole post:",
 )
 _TYTUL = ("Wysłać ten wpis na {kanal}?", "Post this to {kanal}?")
-_TRESC = ("Treść wpisu:", "Post:")
 _PLIKI = ("Pliki: {pliki}", "Files: {pliki}")
 _ZAKRES = (
-    "„Wyślij i dalej bez pytania”: następne wpisy tego zadania też pójdą same na {kanal}. {dalej}",
-    "“Post and stop asking”: the next posts from this task will go to {kanal} on their own too. {dalej}",
+    "„Wyślij i dalej bez pytania”: następne wpisy tego zadania na {kanal}{takze}.",
+    "“Post and stop asking”: the next posts from this task to {kanal}{takze}.",
 )
-_SZEROKO = (
-    "Także z ofertą, umową albo zobowiązaniem pieniężnym. O dane osobowe dalej zapytam.",
-    "This includes offers, contracts and payment commitments. I will still ask about personal data.",
-)
-_Z_DANYMI = (
-    "Także z ofertą, umową albo zobowiązaniem pieniężnym i z tym: {dane}. O inne dane osób zapytam raz, gdy dojdą.",
-    "This includes offers, contracts and payment commitments, and also: {dane}. If other personal data comes up, I will ask once.",
-)
-_WASKO = (
-    "O ofertę, umowę, zobowiązanie pieniężne i dane osobowe dalej zapytam.",
-    "I will still ask about offers, contracts, payment commitments and personal data.",
-)
-_ZE_ZRODLEM = ("Obejmuje to też treść {skad}.", "This also includes content {skad}.")
-_Z_NIEZNANYM = (
-    "Obejmuje to też treść, o której nie wiem, skąd pochodzi.",
-    "This also includes content when I cannot tell where it comes from.",
-)
-_TEZ_INNY_JEZYK = (
-    "Obejmuje to też wpisy w języku, którego sam nie umiem sprawdzić.",
-    "This also includes posts in a language I cannot check myself.",
-)
+_TAKZE = (", także {co}", ", including {co}")
+_Z_NIEZNANYM = ("z treścią, której źródła nie znam", "content when I cannot tell where it comes from")
+_TEZ_INNY_JEZYK = ("w języku, którego nie umiem sprawdzić", "posts in a language I cannot check")
 _WYBORY = (
     ((ZAWSZE, "Wyślij i dalej bez pytania"), (TERAZ, "Wyślij na kanał")),
     ((ZAWSZE, "Post and stop asking"), (TERAZ, "Post to channel")),
@@ -91,6 +70,7 @@ _KLASY = {
     "umowa": ("umowę lub zamówienie", "a contract or an order"),
     "obietnica": ("obietnicę lub termin", "a promise or a deadline"),
     zgody.ZOBOWIAZANIE: ("zobowiązanie pieniężne lub gwarancję", "a payment commitment or a guarantee"),
+    zgody.NOWE_ZOBOWIAZANIE: ("nowe zobowiązanie pieniężne", "a new payment commitment"),
     zgody.HASLO: ("hasło, PIN lub klucz", "a password, PIN or key"),
     OSOBOWE: ("dane osobowe", "personal data"),
     zgody.INNY_JEZYK: ("tekst w języku, którego sam nie umiem sprawdzić", "text in a language I cannot check myself"),
@@ -149,7 +129,7 @@ def powod(decyzja: zgody.Decyzja | None, skad: Collection[str] | None, en: bool)
     """Dlaczego wpis nie poszedł sam, zwykłymi słowami."""
     if decyzja is None:
         return _BLAD_OCENY[en]
-    if isinstance(decyzja, niewypelnione.PusteMiejsca):
+    if isinstance(decyzja, (niewypelnione.PusteMiejsca, odmowa_w_rozmowach.PoOdmowie)):
         return str(wersja(decyzja.powod, en))
     if not decyzja.klasy and decyzja.zrodla:
         nazwane = po_ludzku(decyzja.zrodla, en)
@@ -183,31 +163,34 @@ def _na_stale(
     decyzja: zgody.Decyzja | None, skad: Collection[str] | None, inny_jezyk: bool = False
 ) -> tuple[str, ...] | None:
     """Klasy treści i prywatne źródła, które obejmie „dalej bez pytania”. None: bez tego przycisku, bo i tak
-    zapytalibyśmy następnym razem (zobowiązania i dane osób na kanale z osobami z zewnątrz). Z danych osób obejmuje tylko te
-    rodzaje, które są na tej karcie. Puste miejsca to sprawa tej jednej treści: zgoda na następne wpisy już jest."""
-    if isinstance(decyzja, niewypelnione.PusteMiejsca):
+    zapytalibyśmy następnym razem (nowe zobowiązanie pieniężne, a na kanale z osobami z zewnątrz także umowy i dane osób).
+    Z danych osób obejmuje tylko te rodzaje, które są na tej karcie. Puste miejsca to sprawa tej jednej treści: zgoda na
+    następne wpisy już jest."""
+    if decyzja is None or isinstance(decyzja, (niewypelnione.PusteMiejsca, odmowa_w_rozmowach.PoOdmowie)):
         return None
     szeroko = skad is not None and ZEWNATRZ not in skad
-    if decyzja is None or (decyzja.klasy - {zgody.INNY_JEZYK} and not szeroko):
+    zostaja = decyzja.klasy - {zgody.INNY_JEZYK, zgody.NOWE_ZOBOWIAZANIE}
+    if zostaja and not szeroko:
         return None
-    klasy = zgody.RYZYKOWNE - {OSOBOWE} if szeroko else frozenset()
+    if zgody.NOWE_ZOBOWIAZANIE in decyzja.klasy and not zostaja and not decyzja.zrodla and decyzja.zgoda:
+        return None  # na zwykłe wpisy zgoda już jest, a o zobowiązanie zapytamy i tak
+    klasy = zgody.W_ZESPOLE if szeroko else frozenset()
     klasy |= {k for k in decyzja.klasy if k == OSOBOWE or k.startswith(dane_osob.ZNACZNIK)}
     if inny_jezyk or zgody.INNY_JEZYK in decyzja.klasy:
         klasy |= {zgody.INNY_JEZYK}
     return tuple(sorted(klasy | {f"{zgody.ZRODLO}{x}" for x in decyzja.zrodla}))
 
 
-def _dalej(klasy: tuple[str, ...], zrodla: Collection[str], en: bool) -> str:
-    """Co obejmie „dalej bez pytania”, a o co Kamil dalej zapyta."""
-    zdania = [(_SZEROKO if zgody.RYZYKOWNE & set(klasy) else _WASKO)[en]]
+def _dalej(klasy: tuple[str, ...], zrodla: Collection[str], kanal: str, en: bool) -> str:
+    """Co obejmie „dalej bez pytania”: miejsce, a obok zwykłych wpisów tylko to, na co osoba zgadza się dodatkowo."""
+    takze = []
     if OSOBOWE in klasy:
-        zdania = [_Z_DANYMI[en].format(dane=_dane(klasy, en) or _KLASY[OSOBOWE][en])]
+        takze.append(_dane(klasy, en) or _KLASY[OSOBOWE][en])
     if zrodla:
-        skad = po_ludzku(zrodla, en)
-        zdania.insert(0, _ZE_ZRODLEM[en].format(skad=skad) if skad else _Z_NIEZNANYM[en])
+        takze.append(po_ludzku(zrodla, en) or _Z_NIEZNANYM[en])
     if zgody.INNY_JEZYK in klasy:
-        zdania.insert(0, _TEZ_INNY_JEZYK[en])
-    return " ".join(zdania)
+        takze.append(_TEZ_INNY_JEZYK[en])
+    return _ZAKRES[en].format(kanal=kanal, takze=_TAKZE[en].format(co=", ".join(takze)) if takze else "")
 
 
 def karta(
@@ -230,18 +213,16 @@ def karta(
     klasy = _na_stale(decyzja, skad, obcy(tekst))
 
     def podglad(en: bool) -> Podglad:
-        linie = []
+        dol = [_PLIKI[en].format(pliki=", ".join(f.name for f in pliki))] if pliki else []
         if klasy is not None:
-            zrodla = decyzja.zrodla if decyzja is not None else ()
-            linie += [_ZAKRES[en].format(kanal=kanaly[en], dalej=_dalej(klasy, zrodla, en)), ""]
-        if pliki:
-            linie += [_PLIKI[en].format(pliki=", ".join(f.name for f in pliki)), ""]
+            dol.append(_dalej(klasy, decyzja.zrodla if decyzja is not None else (), kanaly[en], en))
         return Podglad(
             _TYTUL[en].format(kanal=kanaly[en]),
-            "\n".join([*linie, _TRESC[en], tekst]),
+            tekst,
             dokad=kanaly[en],
             wybory=_WYBORY[en] if klasy is not None else _WYBORY[en][1:],
             odmowa=_ODMOWA[en],
+            dopisek="\n".join(dol),
         )
 
     osoba = WLASCICIEL if zgody._jest_wlascicielem(kto) else kto

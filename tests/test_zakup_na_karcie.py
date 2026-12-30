@@ -121,12 +121,9 @@ def test_kazdy_zakup_platnosc_i_usuniecie_pyta_zawsze(monkeypatch, przycisk, rod
     sz = szkice.szkic(p.szkice[-1])
     n = narzedzia._po_nazwie("przegladarka_zatwierdz_klik")
     assert narzedzia._dzialanie(p, n, dict(sz.argumenty)).rodzaj == rodzaj
-    # Zakupu nie ominie też zatwierdzanie czekających słowami. Usunięcie człowiek może potwierdzić słowem.
+    # Samo „zatwierdzam” nie wystarcza ani przy zakupie, ani przy trwałym usunięciu: trzeba kliknąć albo nazwać rzecz.
     t, _ = wywolaj(_praca("zatwierdzam"), "szkice_zatwierdz", szkice=[sz.id], **{narzedzia.ZGODA: "zatwierdzam"})
-    if rodzaj == KUP:
-        assert "czeka na „Zatwierdź” na karcie, na której stoi kwota" in t and a.klikniete == [], t
-    else:
-        assert "Zatwierdzone 1 z 1" in t and len(a.klikniete) == 1, t
+    assert "Zatwierdzone 0 z 1" in t and "czekają na „Zatwierdź” na karcie" in t and a.klikniete == [], t
 
 
 def test_bez_kwoty_na_stronie_karta_mowi_to_wprost(monkeypatch):

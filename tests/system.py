@@ -38,6 +38,17 @@ def dom_czlowieka(monkeypatch, dom: Path) -> Path:
     return dom
 
 
+def stare_pliki(monkeypatch) -> None:
+    """Wszystko, co kasuje polecenie z testu, leżało na komputerze przed zadaniem, choć tych plików tu nie ma.
+
+    Mac i Windows poznają własne rzeczy zadania inaczej, a ocena obu poleceń działa na każdym systemie, więc podmieniamy
+    oba sprawdzenia. Że to działa, pilnuje test_skutek_windows.py."""
+    from openkamil.ekran import skutek_polecenia, wlasne_windows
+
+    monkeypatch.setattr(skutek_polecenia, "_z_tego_zadania", lambda _rzecz, _od: False)
+    monkeypatch.setattr(wlasne_windows, "z_tego_zadania", lambda _rzecz, _od: False)
+
+
 def tylko_wlasciciel(sciezka: Path, prawa: int | None = None) -> None:
     """Mac i Linux: prawa 0600 pliku i 0700 folderu (albo podane). Windows: żadne inne konto ani grupa nie ma dostępu.
 

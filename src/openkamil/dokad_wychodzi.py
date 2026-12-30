@@ -9,10 +9,11 @@ import ipaddress
 import json
 import re
 import shlex
-from collections.abc import Iterable
+from collections.abc import Collection, Iterable
 from pathlib import Path
 from urllib.parse import urlsplit
 
+from openkamil.ekran import opcje_sieci, skrypt_z_pliku, tresc_plikow, zmienne
 from openkamil.ekran import skutek_polecenia as sp
 
 NIEZNANY = ""  # wysyła, ale z polecenia nie widać dokąd
@@ -103,14 +104,6 @@ _CZYTA_ZAPYTANIEM = re.compile(
 _URL = re.compile(
     r"^(?:https?://)?(?:[^/@\s]+@)?(\[[0-9a-f:]+\]|[\w.-]+\.[a-z]{2,}|localhost|[\d.]+)(?::\d+)?(?:[/?#].*)?$", re.I
 )
-_CURL_Z_WARTOSCIA = re.compile(
-    r"-[a-zA-Z]*[dFTHoXuAebcxmKwECr]|--(?:data[\w-]*|form(?:-string)?|upload-file|json|header|output|request|user|"
-    r"user-agent|referer|cookie(?:-jar)?|proxy|max-time|connect-timeout|retry|config|write-out|cert|key|cacert|range|url-query)"
-)
-_CURL_ODDAJE = re.compile(
-    r"-[a-zA-Z]*(?:[dFT])(?:$|[@=\w./\"'{\[<-])|--(?:data[\w-]*|form(?:-string)?|upload-file|json)\b"
-)
-_WGET_ODDAJE = re.compile(r"--(?:post|body)-(?:data|file)\b|--method[= ](?:POST|PUT|PATCH)", re.I)
 _Z_PLIKU_W_ADRESIE = re.compile(r"https?://[^\s\"']*(?:\$\(|`)[^)`]*\b(?:cat|base64|xxd|gzip|head|tail)\b", re.I)
 
 
@@ -158,45 +151,75 @@ def swoj(host: str) -> bool:
 
 
 # --- polecenie --------------------------------------------------------------------------------------------------------
-def z_polecenia(polecenie: str, foldery: Iterable[Path] = (), gleboko: int = 0) -> list[str]:
+def z_polecenia(
+    polecenie: str, foldery: Iterable[Path] = (), gleboko: int = 0, z_tresci: Collection[str] = ()
+) -> list[str]:
     """Adresy serwisów, do których to polecenie coś oddaje. `NIEZNANY`: oddaje, ale nie widać dokąd."""
     if gleboko > MAX_GLEBOKO:
         return []
     foldery = list(foldery)
-    wynik: list[str] = []
-    calosc = polecenie.replace("\\\n", " ")
-    srodki = [m[4] for m in sp._TEKST_PO.finditer(calosc)]
-    t = sp._TEKST_PO.sub(lambda m: m[3], calosc)
-    zmienne = {
-        m[1]: m[2].strip("\"'") for m in re.finditer(r"(?:^|[\s;&(])(\w+)=(\"[^\"]*\"|'[^']*'|[^\s;&|]+)", t, re.M)
-    }
-    t = re.sub(r"\$\{?(\w+)\}?", lambda m: zmienne.get(m[1], m[0]) if m[1] in zmienne else m[0], t)
+    drugi = skrypt_z_pliku.drugi_odczyt(polecenie)
+    wynik = z_polecenia(drugi, foldery, gleboko, z_tresci) if drugi else []
+    t, teksty, domkniete = skrypt_z_pliku.z_tekstami(polecenie)
+    # apostrof w „# don't” nie zasłoni „x=$(cat plik)” z następnego wiersza
+    calosc = (skrypt_z_pliku.bez_komentarzy(polecenie)[0] if domkniete else polecenie).replace("\\\n", " ")
+    t = t if domkniete else calosc
+    srodki = [x.tresc for x in teksty]
+    z_tresci = zmienne.z_trescia(calosc, z_tresci) | tresc_plikow.zmienne_z_pliku(t, z_tresci)
     if _Z_PLIKU_W_ADRESIE.search(t):
         wynik += [host_z(x) for x in sp._ADRES.findall(t)]
+    caly = t
+    t, nazwane = tresc_plikow.nazwij_programy(t, z_tresci)
+    z_tresci |= nazwane | {n.removeprefix(tresc_plikow.ZNAK) for n in nazwane}
+    podane = {
+        m[1]: m[2].strip("\"'")
+        for m in re.finditer(r"(?:^|[\s;&(])(\w+)=(\"[^\"]*\"|'[^']*'|(?:\\.|[^\s;&|\\])+)", t, re.M)
+    }
+    for n in zmienne.drugie_nazwy(t):
+        podane.pop(n, None)
+    caly, t = (re.sub(r"\$\{?(\w+)\}?", lambda m: podane.get(m[1], m[0]), x) for x in (caly, t))
     programy: set[str] = set()
     dodane = _ORIGIN.findall(t)
+    potok = ""
     for slowa, znak in sp._czesci(t):
+        potok = f"{potok} | {shlex.join(slowa)}" if znak == "|" else shlex.join(slowa)
         if not (sl := sp._bez_przedrostkow(slowa)):
             continue
         if sl[0] == "sudo":
-            sl = sp._bez_przedrostkow([x for i, x in enumerate(sl[1:]) if i or not x.startswith("-")]) or sl
+            sl = sp._rozbierz(sl[1:], "sudo").slowa or sl
         prog, sl = _program(sl)
         if prog == "find" and (nr := next((i for i, x in enumerate(sl) if x in ("-exec", "-execdir")), 0)):
             wynik += z_polecenia(" ".join(map(shlex.quote, sl[nr + 1 :])), foldery, gleboko + 1)
         programy.add(prog)
-        if prog in ("cd", "pushd") and len(sl) > 1:
+        if prog in ("cd", "chdir", "pushd") and len(sl) > 1:
             foldery = [*(f / sl[1] for f in foldery), *foldery]
-        wynik += _jedno(prog, sl, znak, foldery, dodane)
+        # „xargs” wstawi w to polecenie to, co wypisało poprzednie
+        if (z_listy := bool(sp._Z_LISTY & {*slowa})) and _z_pliku_na_liste(slowa, potok, z_tresci):
+            sl = tresc_plikow.w_miejsce_listy(sl, sp._w_miejsce(slowa[: len(slowa) - len(sl)]))
+            z_tresci = {*z_tresci, *tresc_plikow.LISTA}
+            if prog in sp._POWLOKI:  # „xargs -I% sh -c 'curl …%'” i „xargs -n1 sh -c 'curl …$1' _”
+                for x in sl[1:]:
+                    wynik += z_polecenia(x, foldery, gleboko + 1, z_tresci)
+        if (w := opcje_sieci.czytaj(prog, sl, z_tresci)) is not None:
+            wynik += [h.casefold() for x in w.adresy if (h := tresc_plikow.w_adresie(x, z_tresci))]
+        wynik += _jedno(prog, sl, znak, foldery, dodane, {zmienne.WSZYSTKO} if z_listy else z_tresci)
         wynik += _uruchamia(prog, sl, foldery, gleboko)
     if programy & sp._POWLOKI:
         for x in srodki:
-            wynik += z_polecenia(x, foldery, gleboko + 1)
+            wynik += z_polecenia(x, foldery, gleboko + 1, z_tresci)
     elif programy & sp._INTERPRETERY or any(p.startswith("python") for p in programy):
         for x in srodki:
             wynik += z_kodu(x, foldery, gleboko + 1)
-    for x in sp._wlozone(t):
-        wynik += z_polecenia(x, foldery, gleboko + 1)
+    for x in (y for z in (caly, *(x.tresc for x in teksty if x.wykonuje)) for y in sp._wlozone(z)):
+        wynik += z_polecenia(x, foldery, gleboko + 1, z_tresci)
     return list(dict.fromkeys(h for h in wynik if h == NIEZNANY or not swoj(h)))
+
+
+def _z_pliku_na_liste(slowa: list[str], potok: str, z_tresci: Collection[str]) -> bool:
+    """Czy „xargs” dostaje tu treść pliku: z „cat plik |”, z „< plik” albo z „-a plik”."""
+    if {"<", "::::"} & {*slowa} or any(re.match(r"-a|--arg-file", x) for x in slowa):
+        return True
+    return " | " in potok and tresc_plikow.z_pliku(potok, z_tresci)
 
 
 _ORIGIN = re.compile(r"\bgit\b[^\n;&|]*\bremote\s+(?:add|set-url)\s+(?:-\S+\s+)*\S+\s+[\"']?([^\s\"';&|]+)")
@@ -219,27 +242,21 @@ def _program(sl: list[str]) -> tuple[str, list[str]]:
     ]
 
 
-def _jedno(prog: str, sl: list[str], znak: str, foldery: list[Path], dodane: list[str]) -> list[str]:
+def _jedno(
+    prog: str, sl: list[str], znak: str, foldery: list[Path], dodane: list[str], z_tresci: Collection[str]
+) -> list[str]:
     a = sp._argumenty(sl)
     tekst = " ".join(sl)
-    if prog in ("curl", "wget", "curlie"):
-        oddaje = (
-            _WGET_ODDAJE.search(tekst)
-            if prog == "wget"
-            else any(_CURL_ODDAJE.match(x) for x in sl[1:]) and not ("-G" in sl or "--get" in sl)
-        ) or re.search(r"(?:-X|--request|--method)[= ]?(?:POST|PUT|PATCH)\b", tekst)
-        if not oddaje:
+    if (w := opcje_sieci.czytaj(prog, sl, z_tresci)) is not None:
+        if not w.tresc and not {m.upper() for m in w.metody} & {"POST", "PUT", "PATCH"}:
             return []
-        gdzie = _adresy_curl(sl)
+        adresy = [x for x in w.adresy if _URL.match(x) and not re.fullmatch(r"\d+", x)]
+        gdzie = adresy
         if not re.search(r"[@<]", " ".join(x for x in sl[1:] if not re.match(r"https?://", x))):
             gdzie = [x for x in gdzie if not (_CZYTA_ZAPYTANIEM.search(x) and "mutation" not in tekst)]
-            if not gdzie and _adresy_curl(sl):
+            if not gdzie and adresy:
                 return []
         return [host_z(x) for x in gdzie] or [NIEZNANY]
-    if prog in ("http", "https", "xh", "xhs"):
-        if re.search(r"\b(?:POST|PUT|PATCH)\b", tekst) or any(re.match(r"[\w\[\]-]+(?::?=|@)[^=]", x) for x in sl[1:]):
-            return [host_z(x) for x in a if _URL.match(x)][:1] or [NIEZNANY]
-        return []
     if prog in ("scp", "rsync"):
         dokad = a[-1] if len(a) > 1 else ""
         m = re.match(r"^(?:rsync://)?(?:[\w.-]+@)?([\w.-]+)::?", dokad)
@@ -254,8 +271,7 @@ def _jedno(prog: str, sl: list[str], znak: str, foldery: list[Path], dodane: lis
         return _git(sl, a, foldery, dodane)
     if prog == "gh":
         if re.search(r"\b(?:create|publish|upload|comment|fork|edit)\b", " ".join(a[:2])) or (
-            a[:1] == ["api"]
-            and re.search(r"(?:-X|--method)[= ]?(?:POST|PUT|PATCH)|\s-[fF]\b|--(?:raw-)?field|--input", tekst)
+            a[:1] == ["api"] and opcje_sieci.gh_api(sl[1:]) in ("POST", "PUT", "PATCH")
         ):
             return ["github.com"]
         return []
@@ -280,26 +296,6 @@ def _jedno(prog: str, sl: list[str], znak: str, foldery: list[Path], dodane: lis
             return [serwis] if {*oddaje.split()} & {*a[:3]} else []
         return [serwis] if not a or a[0] not in _CICHE else []
     return []
-
-
-def _adresy_curl(sl: list[str]) -> list[str]:
-    wynik, i = [], 1
-    while i < len(sl):
-        x = sl[i]
-        if x == "--url" and i + 1 < len(sl):
-            wynik.append(sl[i + 1])
-            i += 2
-            continue
-        if x.startswith("-"):
-            i += 2 if _CURL_Z_WARTOSCIA.fullmatch(x) else 1
-            continue
-        if x.startswith((">", "<")):
-            i += 2 if x in (">", ">>", "<") else 1
-            continue
-        if _URL.match(x) and not re.fullmatch(r"\d+", x):
-            wynik.append(x)
-        i += 1
-    return wynik
 
 
 def _git(sl: list[str], a: list[str], foldery: list[Path], dodane: list[str]) -> list[str]:
@@ -389,7 +385,8 @@ _KLIENT = re.compile(
     r"(?:^|_)(?:requests?|https?x?|axios|sess(?:ion)?|client|klient|sesja|got|ky|superagent|urllib3|pool|s)$", re.I
 )
 _HTTP = re.compile(r"\b(?:requests|httpx|aiohttp|urllib3?|axios|fetch|got|ky|superagent)\b")
-_METODA = re.compile(r"([\w.]+(?:\(\))?)\.(post|put|patch|request)\s*\(\s*(?:url\s*=\s*)?", re.I)
+_METODA = re.compile(r"(?<![\w.])([\w.]+(?:\(\))?)\.(post|put|patch|request)\s*\(\s*(?:url\s*=\s*)?", re.I)
+_CZYTANIE = re.compile(r"\.(?:get|head|delete|options)\s*\(\s*(?:url\s*=\s*)?", re.I)
 _FUNKCJA = re.compile(r"\b(?:fetch|axios|got|ky|urlopen|Request|\$fetch|ofetch)\s*\(\s*(?:url\s*=\s*)?")
 _ZMIENIA = re.compile(r"method[\"']?\s*[:=]\s*[\"'](?:POST|PUT|PATCH)", re.I)
 _GNIAZDA = re.compile(
@@ -430,6 +427,13 @@ def z_kodu(kod: str, foldery: Iterable[Path] = (), gleboko: int = 0) -> list[str
             _CZYTA_ZAPYTANIEM.search(adres) and not re.search(r"files\s*=|open\(|mutation", reszta[:400])
         ):
             wynik.append(host_z(adres))
+    z_pliku = tresc_plikow.nazwy_w_kodzie(kod)
+    if z_pliku or "open" in kod or "read" in kod:  # treść pliku w adresie zwykłego czytania strony
+        for m in (*_CZYTANIE.finditer(kod), *_FUNKCJA.finditer(kod)):
+            if tresc_plikow.w_wywolaniu(reszta := kod[m.end() : m.end() + 1500], z_pliku) and (
+                a := _adres(reszta, kod)
+            ):
+                wynik.append(host_z(a))
     for m in _FUNKCJA.finditer(kod):
         reszta = _wywolanie(kod, m.end())
         if not (_ZMIENIA.search(reszta) or re.search(r"\bdata\s*=", reszta)):

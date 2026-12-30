@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import os
 import re
+from datetime import UTC, datetime
 from pathlib import Path, PureWindowsPath
 from typing import Any
 
@@ -81,6 +82,36 @@ def litera_naciska(f: dict) -> str:
         "tu jak skrót i mogłaby coś nacisnąć. Kliknij najpierw pole, w którym chcesz pisać (ekran_drzewo, potem "
         "ekran_kliknij), a przycisk albo pozycję menu naciśnij przez ekran_kliknij."
     )
+
+
+# „%temp%”, „%appdata%\\Firma”: folder wpisany zmienną Windowsa, a nie polecenie.
+_FOLDER_ZE_ZMIENNEJ = re.compile(r"\s*\"?%[\w()]+%(?:\\[^\"&|<>%]*)?\"?\s*")
+
+
+def uruchomi(teksty: list[str]) -> str:
+    """Czemu nie nacisnąć Entera tam, gdzie wpisany tekst idzie do wykonania: ta sama ocena co w windows_polecenie.
+    Pusto, gdy to folder, strona, program albo polecenie, o które i tam nikt nie pyta."""
+    from openkamil.ekran import skutek_windows, windows_apki
+    from openkamil.ekran.zlozone_windows import CMD, PS, dla_okna_uruchamiania
+
+    # Kiedy zaczęło się zadanie, stąd nie wiadomo. Bez daty pyta o każdy plik poza folderem tymczasowym, a z datą
+    # „teraz” także o to, co w tymczasowym już leży.
+    daty = (None, datetime.now(UTC))
+    for t in dict.fromkeys(x.strip() for x in teksty):
+        if not t or _FOLDER_ZE_ZMIENNEJ.fullmatch(t):
+            continue
+        # tu `|` i `;` nie dzielą wiersza: po nazwie PowerShella całość dostaje on
+        oceny = [(t, CMD), *((x, PS) for x in [dla_okna_uruchamiania(t)] if x)]
+        if not windows_apki.tajne(t) and not any(
+            skutek_windows.przejrzyj(x, od, jezyk=jezyk).ryzyko for x, jezyk in oceny for od in daty
+        ):
+            continue
+        return (
+            "To, co stoi w tym polu, uruchomiłoby się jak polecenie, którego skutku człowiek stąd nie zobaczy. Wyczyść "
+            "pole i wywołaj windows_polecenie z tym samym poleceniem: zlecone pójdzie od razu, a inne pokaże człowiekowi "
+            "na karcie, co zmieni. Sam folder, program i adres strony możesz tu wpisywać dalej."
+        )
+    return ""
 
 
 _POZYCJE = ("ListItem", "List", "TreeItem", "Outline", "Image")

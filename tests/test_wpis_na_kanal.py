@@ -13,7 +13,7 @@ from openkamil import czekajace_karty, kolejka, narzedzia, oddawanie, przechowyw
 from openkamil.kanaly import slack_wpis
 from openkamil.pamiec import Gdzie
 from openkamil.rozmowa.model import Miejsce, Odpowiedz
-from openkamil.rutyny import pochodzenie, przebieg, wpis_na_kanal, zgody_rutyn
+from openkamil.rutyny import pochodzenie, przebieg, wpis_na_kanal, zgody_rutyn, zrodla_zalozenia
 from tests.test_kolejka_trwala import czekaj_az
 from tests.test_rutyny import rutyna, swiat, zaloz  # noqa: F401
 from tests.test_rutyny_cicho import bez_sieci, dzien, kamil, zrob  # noqa: F401
@@ -49,6 +49,7 @@ def zespol(kamil, monkeypatch):  # noqa: F811
 
 def zadanie(zgoda: bool = True, slowa: str = "codziennie o 9 wrzucaj tu krótko, co dziś ustaliliśmy") -> int:
     id_ = zaloz(rutyny.Gdzie("slack", "T1", C, False), nazwa="ustalenia", slowa=slowa)
+    zrodla_zalozenia.napisane_przez_osobe(id_)  # założone w rozmowie bez cudzej treści
     if zgoda:
         zgody.udziel(zgody_rutyn._wpis(id_, KANAL, "U_ANIA", False, ""), zgody.Przycisk(ANIA))
     return id_
@@ -108,8 +109,8 @@ def test_ten_kanal_podany_na_rozne_sposoby(zespol, a):
 @pytest.mark.parametrize(
     ("nazwa", "a", "skad"),
     [
-        ("poczta_szukaj", {}, "część treści pochodzi z poczty, a nie z tego kanału"),
-        ("rozmowa_szukaj", {"kanal": "D1"}, "część treści pochodzi z innej rozmowy, a nie z tego kanału"),
+        ("poczta_szukaj", {}, "część treści pochodzi z poczty"),
+        ("rozmowa_szukaj", {"kanal": "D1"}, "część treści pochodzi z innej rozmowy"),
         ("rozmowa_szukaj", {"kanal": "wszystkie"}, "z innej rozmowy"),
         ("rozmowa_szukaj", {"link": "https://x.slack.com/archives/C9ZARZAD1/p1700000000000100"}, "z innej rozmowy"),
         ("rozmowa_szukaj", {"kanal": "#zarzad"}, "z innej rozmowy"),
@@ -121,11 +122,11 @@ def test_tresc_spoza_kanalu_czeka_na_karcie_z_przyciskiem(zespol, nazwa, a, skad
     dzien(zespol)
     assert zespol.kanal.w_rozmowie(C) == []
     (wiadomosc,) = zespol.kanal.w_rozmowie("U_ANIA")
-    assert wiadomosc.startswith("„ustalenia” jest gotowe. Nie wysłałem tego sam na #social, bo wpis zawiera ")
-    assert skad in wiadomosc and "„Wyślij na kanał” wyśle go od razu" in wiadomosc
+    assert wiadomosc.startswith("„ustalenia” jest gotowe. Nie wysłałem tego sam na #social, bo część treści ")
+    assert skad in wiadomosc and "poniżej" not in wiadomosc
     assert "od nowa" not in wiadomosc and "zgody nr" not in wiadomosc and "zgodzie nr" not in wiadomosc
     sz = karta(zespol)
-    assert sz.tytul == "Wysłać ten wpis na #social?" and USTALENIA in sz.podglad
+    assert sz.tytul == "Wysłać ten wpis na #social?" and sz.podglad.startswith(USTALENIA)
     assert sz.wybory == (("zawsze", "Wyślij i dalej bez pytania"), ("teraz", "Wyślij na kanał"))
     assert sz.odmowa == "Nie wysyłaj"
 
@@ -209,7 +210,7 @@ def test_puste_miejsce_w_tresci_czeka_na_karcie_mimo_zgody(zespol):
     dzien(zespol)
     assert zespol.kanal.w_rozmowie(C) == []
     (wiadomosc,) = zespol.kanal.w_rozmowie("U_ANIA")
-    assert "sam na #social, bo w treści zostały puste miejsca: [imię klienta]. Wpis czeka" in wiadomosc
+    assert "sam na #social, bo w treści zostały puste miejsca: [imię klienta]." in wiadomosc
     sz = karta(zespol)
     assert sz.wybory == (("teraz", "Wyślij na kanał"),)  # zgoda na następne wpisy już jest
     kliknij(sz)
@@ -455,7 +456,7 @@ def test_opis_modelu_zaostrza_wynik_w_innym_jezyku(zespol):
     zespol.gra(z_poczty(PO_NIEMIECKU, "umowa"))
     dzien(zespol)
     assert zespol.kanal.w_rozmowie(C) == []
-    assert "umowę" in zespol.kanal.w_rozmowie("U_ANIA")[0]
+    assert "z poczty" in zespol.kanal.w_rozmowie("U_ANIA")[0]
 
 
 def test_wynik_oddany_pozniej_pamieta_opis():

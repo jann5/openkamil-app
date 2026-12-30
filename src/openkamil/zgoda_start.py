@@ -17,7 +17,7 @@ import time
 from datetime import datetime
 from typing import TYPE_CHECKING, Any
 
-from openkamil import decyzje, wlasne_slowa, zasada_pytania, zgody
+from openkamil import decyzje, trwala_odmowa, wlasne_slowa, zasada_pytania, zgody
 from openkamil.db import sesja
 from openkamil.db.modele import Meta
 from openkamil.jezyk_okna import dwa, polacz, wersja
@@ -75,7 +75,7 @@ def o_pytaniu(tekst: str) -> bool:
     """Czy w tych słowach osoby jest mowa o tym, o co pytać albo czego na razie nie robić."""
     if not (t := _tresc(tekst)).strip():
         return zaciska(tekst)
-    if _O_PYTANIU.search(t) or _WSTRZYMAJ.search(t):
+    if _O_PYTANIU.search(t) or _WSTRZYMAJ.search(t) or trwala_odmowa.jest(t):
         return True
     if _NA_RAZIE.search(t) and wlasne_slowa.zakazuje(t):
         return True
@@ -89,15 +89,31 @@ def zapisuje(p: Praca) -> bool:
     return bool(p.slowa) and not p.przeglad and not p.pomocnik
 
 
-def zauwaz(p: Praca, tekst: str | None = None) -> str:
-    """Dopisek dla modelu, gdy ta wiadomość mówi o pytaniu. Pusty: nie mówi albo jest już zapisana."""
+def trwala(p: Praca, tekst: str | None = None, *, wszystko: bool = False) -> tuple[str, str | None]:
+    """„Nie wysyłaj już na ten kanał”: zapisuje program, gdy zna miejsce. Słowa dopisane w trakcie stałego zadania też
+    się liczą, bo napisała je jego osoba. Oddaje dopisek dla modelu i resztę wiadomości (None: nic nie zapisano)."""
+    t = p.slowa[0] if tekst is None and p.slowa else tekst or ""
+    dopisane = p.rutyna is not None and tekst is not None and p.z_komputera is None and not p.obcy
+    if p.od_innej or not t.strip() or not (dopisane or zapisuje(p)):
+        return "", None
+    try:
+        nota, reszta = trwala_odmowa.zapisz(p, t, wszystko=wszystko)
+    except Exception:  # noqa: BLE001  (zlecenie idzie dalej, a sama praca i tak słucha odmowy)
+        log.warning("nie zapisano odmowy na stałe", exc_info=True)
+        return "", None
+    return nota, reszta if nota else None
+
+
+def zauwaz(p: Praca, tekst: str | None = None, *, reszta: str | None = None) -> str:
+    """Dopisek dla modelu, gdy ta wiadomość mówi o pytaniu. Pusty: nie mówi albo jest już zapisana. `reszta`: co z niej
+    zostało, gdy część zapisał już program."""
     t = p.slowa[0] if tekst is None and p.slowa else tekst or ""
     if not t.strip():
         return ""
     if not zapisuje(p):  # tu nikt nie zapisze decyzji osoby, więc zostaje samo zawężenie
         return _zawez(p, t)
     try:
-        if not o_pytaniu(t) or _juz_zapisana(p, t):
+        if not o_pytaniu(t if reszta is None else reszta) or _juz_zapisana(p, t):
             return ""
         zaciska_ = zaciska(t)
     except Exception:  # noqa: BLE001  (zlecenie idzie dalej)
@@ -240,7 +256,7 @@ def _zawez(p: Praca, t: str) -> str:
     from openkamil import narzedzia
 
     if not zaciska(t):
-        return ""
+        return trwala(p, t, wszystko=True)[0]
     p.sprawa_cofnieta = False
     cofniete = narzedzia._cofnij_slowami(p, t)
     return cofniete + zasada_pytania.ze_slow(p, t, razem=bool(cofniete))

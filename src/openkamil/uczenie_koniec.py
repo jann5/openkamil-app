@@ -191,6 +191,7 @@ def wiadomosc(
     strony: list[str] | tuple[str, ...] = (),
     odsylaja: list[str] | tuple[str, ...] = (),
     w_tle: list[str] | tuple[str, ...] = (),
+    w_trakcie: list[str] | tuple[str, ...] = (),
 ) -> str:
     """Co sędzia widzi: prośbę (z końcem rozmowy), odpowiedź i suchy ślad pracy. Bez pamięci i bez kontekstu firmy."""
     czesci = []
@@ -202,6 +203,11 @@ def wiadomosc(
             "Nowsze słowa tej osoby, napisane w trakcie pracy, w kolejności. Są ważniejsze niż zlecenie i niż "
             "wcześniejsze z nich, więc odpowiedź ma być zgodna z nimi:\n"
             + "\n".join(f"{i}. {z[:2000]}" for i, z in enumerate(zmiany, 1))
+        )
+    if w_trakcie:  # bez tego pytanie z dopisku wygląda na pominięte i osoba dostaje tę samą odpowiedź drugi raz
+        czesci.append(
+            "To Kamil odpisał tej osobie w wątku jeszcze w trakcie pracy. Ma to u siebie, więc te punkty są załatwione, "
+            "choć nie ma ich w odpowiedzi końcowej:\n" + "\n".join(f"- {x}" for x in w_trakcie)
         )
     czesci.append("Odpowiedź Kamila:\n" + _skrot(odpowiedz.strip(), ODPOWIEDZ_ZNAKI))
     narzedzia = [n for n in narzedzia if n not in odsylaja]

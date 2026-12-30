@@ -144,7 +144,7 @@ def test_dopisek_do_czekajacego_na_limit_trafia_do_tresci(kolejka):
     assert "i dodaj wykres" in wyk_.proby[-1]
     assert len(stany()) == 1
     # Godzina jest znana, więc odpowiedź ją podaje, zamiast samego „gdy zacznę”.
-    assert kanal.teksty("5.1")[1].startswith(f"{kol.DOPISANE} Wrócę do tego sam ")
+    assert kanal.teksty("5.1")[1].startswith("Wrócę do tego sam ")
 
 
 def test_dopisek_w_chwili_odkladania_nie_uruchamia_pracy_dwa_razy(kolejka):
@@ -165,7 +165,7 @@ def test_dopisek_w_chwili_odkladania_nie_uruchamia_pracy_dwa_razy(kolejka):
     r.przyjmij(dm("6.1", "U_ANIA", "zrób raport"))
     assert pisze.wait(5)
     id_ = wiersz().id
-    assert k.dopisz(id_, "spróbuj teraz") == kol.DOPISANE_RUSZAM
+    assert k.dopisz(id_, "spróbuj teraz") == ""  # przyjęte; że ruszyło, pokaże sama praca
     k.obudz()
     time.sleep(kol.TIK + 0.3)
     assert len(wyk_.proby) == 1 and stany() == {id_: kol.CZEKA}

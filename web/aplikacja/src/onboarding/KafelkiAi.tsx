@@ -1,6 +1,6 @@
 /*
  * Wybór AI jako kafelki: znak i nazwa, bez opisów, od dwóch do sześciu pozycji na jednym ekranie. Listę daje serwer Kamila
- * (dostawcyAi.ts), kolejność poKolei() z app/pierwszeKonto.ts. Jaki plan jest potrzebny, widać dopiero po wybraniu kafelka.
+ * (dostawcyAi.ts), kolejność poKolei() z app/pierwszeKonto.ts. O własnym koncie mówi jedno zdanie pod kafelkami.
  */
 import type { ReactNode } from 'react';
 import type { DostawcaZLogowaniem } from './apiAi';
@@ -10,14 +10,8 @@ import { BrandColor, type BrandId } from '../ui/Brand';
 import { T } from '../i18n';
 import './kafelkiAi.css';
 
-export const PLAN_AI: Record<DostawcaZLogowaniem, string> = {
-  claude: T.kreator.pierwsze.subClaude,
-  chatgpt: T.kreator.pierwsze.subChatgpt,
-  gemini: T.kreator.ai.subGemini,
-  copilot: T.kreator.ai.subCopilot,
-  cursor: T.kreator.ai.subCursor,
-  grok: T.kreator.ai.subGrok,
-};
+/** Jedno zdanie o koncie, raz na ekranie wyboru AI. */
+export const PotrzebneKonto = () => <p className="ok-ai-konto">{T.serwer.wybor.kontoAi}</p>;
 
 /** „Claude albo ChatGPT” tylko wtedy, gdy to cały wybór. */
 export function TytulKont() {
