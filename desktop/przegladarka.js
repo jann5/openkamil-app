@@ -26,6 +26,7 @@ const profilPrzegladarki = require('./profil-przegladarki');
 const usypianie = require('./usypianie');
 const okienkaStron = require('./okienka-strony');
 const { wyslijDoStrony } = require('./miedzy-stronami');
+const zrzuty = require('./zrzuty');
 const raportProblemu = require('./raport-problemu');
 const teksty = require('./teksty-aplikacji');
 const { wersjaDlaStron } = require('./windows');
@@ -948,18 +949,23 @@ async function polecenie(id, metoda, parametry, czasS) {
   if (!v || v.webContents.isDestroyed()) throw new Error('nie ma takiej karty');
   // Nagłówki wysyła sesja (naglowkiZadania), więc sama zmiana nazwy na stronie by do serwisu nie doszła.
   if (metoda === 'Emulation.setUserAgentOverride') v.webContents.__uaWidoku = String(parametry?.userAgent || '');
+  if (metoda.endsWith('DeviceMetricsOverride')) v.webContents.__innyEkran = metoda.startsWith('Emulation.set');
   // Zrzut i kliknięcia potrzebują narysowanej strony: karta musi być tą widoczną w oknie (nawet ukrytym).
   if (aktywna !== id && (metoda === 'Page.captureScreenshot' || metoda.startsWith('Input.'))) przelacz(id);
   const ms = Math.min(NAJDLUZEJ_MS, Math.max(1000, Number(czasS) * 1000 || 20000));
   const ruch = !['Runtime.evaluate', 'Page.captureScreenshot', 'Page.printToPDF'].includes(metoda);
   if (ruch) ruchyKamila.set(id, Date.now());
+  const najdluzej = Math.min(ms - 500, 5000);
+  const wyslij = () => {
+    if (metoda === 'Page.printToPDF') return wydruk(v.webContents, parametry || {});
+    if (metoda !== 'Page.captureScreenshot') return wyslijDoStrony(v.webContents, metoda, parametry || {}, najdluzej);
+    return zrzuty.zrzut(v.webContents, parametry || {}, najdluzej, { innyEkran: v.webContents.__innyEkran === true });
+  };
   let zegar;
   try {
     const praca = () =>
       Promise.race([
-        metoda === 'Page.printToPDF'
-          ? wydruk(v.webContents, parametry || {})
-          : wyslijDoStrony(v.webContents, metoda, parametry || {}, Math.min(ms - 500, 5000)),
+        wyslij(),
         new Promise((_, zle) => {
           zegar = setTimeout(() => zle(new Error(`brak odpowiedzi na ${metoda}`)), ms);
         }),
@@ -1019,6 +1025,7 @@ const uzyj = (id) => id && uzyte.set(id, Date.now());
 const uzylCzlowiek = (id) => kartyKamila.delete(id);
 
 function pilnujUsypiania(id, wc) {
+  zrzuty.pilnuj(wc);
   wc.on('did-navigate', () => {
     wc.__ruszana = false;
     trzymane.delete(id);
@@ -1048,6 +1055,7 @@ function zajetaKarta(id, wc) {
     wc.isLoadingMainFrame() || // reklama w ramce potrafi wczytywać się bez końca
     wc.isCurrentlyAudible() ||
     budzone.has(id) ||
+    zrzuty.wToku(wc) || // strona uśpiona w trakcie takiego zrzutu zamyka całą aplikację
     (trzymane.get(id) || 0) > Date.now() ||
     httpKarty.has(id) ||
     okienka.otwarte(id) !== null ||

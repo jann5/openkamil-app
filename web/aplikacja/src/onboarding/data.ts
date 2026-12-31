@@ -12,8 +12,8 @@ export type ToolId = 'gmail' | 'outlook';
 export type TaskId = 'poranny' | 'faktury' | 'raport' | 'maile';
 export type ToolState = 'off' | 'laczy' | 'ok';
 
-/** Teams jeszcze nie przyjmuje zleceń: w kreatorze nie ma „Dodaj do Teams”, a strona Teams pokazuje „Teams wkrótce”. */
-export const TEAMS_GOTOWY = false;
+/** Teams przyjmuje zlecenia. `false` chowa „Dodaj do Teams” w kreatorze, a strona Teams pokazuje „Teams wkrótce”. */
+export const TEAMS_GOTOWY = true;
 
 export const AI_NAME: Record<Ai, string> = { claude: 'Claude', chatgpt: 'ChatGPT', gemini: 'Gemini', copilot: 'GitHub Copilot', cursor: 'Cursor', grok: 'Grok' };
 

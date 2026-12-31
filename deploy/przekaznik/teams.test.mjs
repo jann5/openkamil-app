@@ -86,6 +86,7 @@ async function token(dane = {}, { kid = 'k1', klucz = para.privateKey } = {}) {
 // --- atrapa sieci -------------------------------------------------------------------------------------------------------
 let siec = [];
 let odpowiedzTeams = { status: 201, body: { id: 'akt-1' } };
+let odmowaTokenu = null;
 globalThis.fetch = async (adres, opcje = {}) => {
   const a = String(adres);
   siec.push({ adres: a, ...opcje });
@@ -93,6 +94,7 @@ globalThis.fetch = async (adres, opcje = {}) => {
     return Response.json({ jwks_uri: 'https://login.botframework.com/v1/.well-known/keys' });
   }
   if (a === 'https://login.botframework.com/v1/.well-known/keys') return Response.json({ keys: [jwk] });
+  if (a.startsWith('https://login.microsoftonline.com/') && odmowaTokenu) return Response.json(odmowaTokenu, { status: 401 });
   if (a.startsWith('https://login.microsoftonline.com/')) return Response.json({ access_token: 'TOKEN-BOTA', expires_in: 3600 });
   if (a.startsWith(SERWIS.replace(/\/$/, ''))) return Response.json(odpowiedzTeams.body, { status: odpowiedzTeams.status });
   throw new Error(`nieoczekiwany adres ${a}`);
@@ -102,6 +104,7 @@ const doTeamsWyslane = () => siec.filter((r) => r.adres.startsWith('https://smba
 beforeEach(() => {
   siec = [];
   odpowiedzTeams = { status: 201, body: { id: 'akt-1' } };
+  odmowaTokenu = null;
   T.wyczyscKlucze();
   T.wyczyscTokenBota();
 });
@@ -109,7 +112,7 @@ beforeEach(() => {
 // --- centrala w pamięci ------------------------------------------------------------------------------------------------
 function centrala() {
   const pokoje = new Map();
-  const env = { TEAMS_APP_ID: APP, TEAMS_APP_PASSWORD: 'haslo-bota' };
+  const env = { TEAMS_APP_ID: APP, TEAMS_APP_PASSWORD: 'haslo-bota', TEAMS_TENANT: 'nasza-organizacja' };
   const rej = new T.TeamsRejestr(ctx(), env);
   env.TEAMS_REJESTR = { jurisdiction() { return this; }, idFromName: (n) => n, get: () => rej };
   env.PRZEKAZNIK = {
@@ -263,6 +266,93 @@ test('strony Teams: po polsku i angielsku, z tym samym przyciskiem powrotu co Sl
   assert.equal(za.r.status, 429);
   assert.ok(Number(za.r.headers.get('retry-after')) > 0);
   assert.match(za.tekst, /Too many tries.*Try again in \d+\s(s|min)\./s);
+});
+
+test('„Dodaj do Teams” prowadzi do aplikacji z katalogu, a obca firma dostaje paczkę i kroki dla administratora', async () => {
+  const c = centrala();
+  const { APP_ID } = await import('./teams_paczka.js');
+  const pobierz = (adres, env, jezyk = 'pl') => T.teams(new Request(`https://centrala.test${adres}`, { headers: { 'accept-language': jezyk } }), env);
+  const dodaj = `/teams/dodaj?pokoj=${A}&n=${N}`;
+  const katalog = 'https://teams.microsoft.com/l/app/25478d75-2d44-4207-8dfc-987c71ef1926';
+  const nasza = { ...c.env, TEAMS_APP_ID: APP_ID };
+
+  let html = await (await pobierz(dodaj, { ...nasza, TEAMS_LINK_APLIKACJI: katalog })).text();
+  assert.ok(html.includes(`<a class="btn" href="${katalog}"`));
+  assert.ok(!html.includes(`l/app/${APP_ID}`)); // identyfikator bota to nie identyfikator aplikacji w katalogu
+  assert.ok(html.includes('<a href="/teams/firma">Teams nie znajduje Kamila?</a>'));
+  html = await (await pobierz(dodaj, nasza)).text();
+  assert.ok(html.includes('<a class="btn" href="/teams/firma"') && !html.includes('/l/app/')); // bez linku z katalogu nie ma martwego linku
+
+  for (const [jezyk, lang, wzor] of [['pl', 'pl', /Przekaż nową aplikację/], ['en', 'en', /Upload new app/]]) {
+    const r = await pobierz('/teams/firma', nasza, jezyk);
+    html = await r.text();
+    assert.equal(r.status, 200);
+    assert.ok(html.includes(`<html lang="${lang}">`) && html.includes('href="/teams/kamil-teams.zip"'));
+    assert.match(html, wzor);
+    assert.ok(decodeURIComponent(html.match(/href="(mailto:[^"]+)"/)[1]).includes('https://centrala.test/teams/firma')); // list do administratora
+    assert.ok(!/[A-Z2-9]{4}-[A-Z2-9]{4}/.test(html)); // stronę wysyła się dalej: bez kodu parowania
+  }
+
+  const zip = await pobierz('/teams/kamil-teams.zip', nasza);
+  assert.equal(zip.headers.get('content-type'), 'application/zip');
+  const bajty = Buffer.from(await zip.arrayBuffer());
+  assert.equal(bajty.subarray(0, 2).toString(), 'PK');
+  assert.ok(bajty.includes('manifest.json'));
+
+  // Cudza centrala z własnym botem nie rozdaje naszej paczki.
+  assert.equal((await pobierz('/teams/kamil-teams.zip', c.env)).status, 404);
+  assert.equal((await pobierz('/teams/firma', c.env)).status, 404);
+  assert.ok(!(await (await pobierz(dodaj, c.env)).text()).includes('/teams/firma'));
+});
+
+test('bez TEAMS_TENANT centrala nie udaje, że Teams działa', async () => {
+  const c = centrala();
+  const env = { ...c.env, TEAMS_TENANT: '' };
+  assert.equal((await T.teams(new Request(`https://centrala.test/teams/dodaj?pokoj=${A}&n=${N}`), env)).status, 503);
+  await assert.rejects(T.tokenTeams(env));
+  assert.equal(siec.length, 0);
+});
+
+test('nieudana wysyłka do Teams zostawia sam kod, bez treści, rozmowy i osoby', async () => {
+  const c = centrala();
+  const k = c.komputer(A);
+  await sparuj(c, A);
+  const env = c.env;
+  const zapisy = [];
+  const log = console.log;
+  console.log = (x) => zapisy.push(x);
+  try {
+    odpowiedzTeams = { status: 401, body: { message: 'Authorization has been denied for 29:ania' } };
+    const przed = siec.length;
+    await T.doTeams(env, SERWIS, 'a:rozmowa', 'POST', { type: 'message', text: 'tajna treść' });
+    await T.doTeams(env, SERWIS, 'a:rozmowa', 'PUT', { type: 'message', text: 'tajna treść' }, '1');
+    assert.equal(siec.slice(przed).filter((r) => r.adres.includes('login.microsoftonline.com/nasza-organizacja/')).length, 2); // po 401 świeży token
+    odpowiedzTeams = { status: 403, body: { error: { message: 'tajna treść' } } };
+    assert.equal(await T.obcyWTeams(env, SERWIS, 'a:rozmowa', TENANT), true);
+    // Odpowiedź wprost z centrali (zły kod) i odpowiedź komputera idą tą samą drogą.
+    await c.zTeams(wiadomosc('Połącz AAAA-BBBB'));
+    await env.PRZEKAZNIK.get(A).wyslijDoTeams(k.ws, { id: '1', dane: JSON.stringify({ metoda: 'wyslij', rozmowa: wiadomosc('x').conversation.id, aktywnosc: { type: 'message', text: 'tajna treść' } }) });
+    const spadl = async (a) => {
+      if (String(a).startsWith('https://login.')) return Response.json({ access_token: 'T', expires_in: 3600 });
+      throw new Error(`nie ma sieci do ${a}`);
+    };
+    await assert.rejects(T.doTeams(env, SERWIS, 'a:rozmowa', 'POST', { text: 'tajna treść' }, null, spadl));
+    T.wyczyscTokenBota();
+    odmowaTokenu = { error: 'invalid_client', error_codes: [7000229], error_description: 'AADSTS7000229: tenant 29:ania' };
+    await assert.rejects(T.doTeams(env, SERWIS, 'a:rozmowa', 'POST', { text: 'tajna treść' }));
+  } finally {
+    console.log = log;
+  }
+  assert.deepEqual(zapisy.map((x) => JSON.parse(x)), [
+    { teams_wysylka: 'wiadomosc', kod: 401 },
+    { teams_wysylka: 'zmiana', kod: 401 },
+    { teams_wysylka: 'osoby', kod: 403 },
+    { teams_wysylka: 'wiadomosc', kod: 403 },
+    { teams_wysylka: 'wiadomosc', kod: 403 },
+    { teams_wysylka: 'wiadomosc', kod: 0 },
+    { teams_token: 'odmowa', kod: 401, blad: 7000229 },
+  ]);
+  assert.equal(k.ws.wyslane.at(-1).kod, 403); // komputer dowiaduje się, że nie poszło
 });
 
 test('„Connect KOD” łączy tak samo jak „Połącz KOD”, a zły kod dostaje odpowiedź w tym samym języku', async () => {

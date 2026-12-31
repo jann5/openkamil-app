@@ -127,7 +127,7 @@ export const kreator = {
   teams: {
     kodWygasl: 'Kod wygasł. Wróć i kliknij „Dodaj do Teams” jeszcze raz.',
     otworzyla: 'W przeglądarce otworzyła się strona Kamila dla Teams.',
-    dodajTam: 'Dodaj tam aplikację OpenKamil, kliknij „Napisz do Kamila” i wyślij gotową wiadomość z kodem.',
+    dodajTam: 'Dodaj tam Kamila, kliknij „Napisz do Kamila” i wyślij gotową wiadomość z kodem.',
     nieWidzisz: 'Nie widzisz strony? Otwórz jeszcze raz',
   },
   ai: {

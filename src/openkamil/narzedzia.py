@@ -6290,6 +6290,8 @@ def _prace_zatrzymaj(p: Praca, a: dict) -> str:
     zatrzymaj = getattr(p.bramka, "zatrzymaj_w_watku", None)
     if zatrzymaj is None:
         return "Tutaj nie ma innych zleceń do zatrzymania. Przerwij tę pracę i napisz, co jest gotowe."
+    if ktore := str(a.get("ktore") or "").strip():
+        return _zatrzymaj_obok(p, ktore)
     przed = _moje_programy(p) if komputer.wlaczone() else []  # zatrzymane znikną z listy, a ich pliki zostaną
     swoje = set(p.prowadzone)
     zatrzymane = zatrzymaj()  # zlecenia i programy z zapisanym powrotem
@@ -6321,12 +6323,43 @@ def _prace_zatrzymaj(p: Praca, a: dict) -> str:
         if pliki
         else ""
     )
+    dopisek += _co_obok(p)
     if not zatrzymane:
-        return f"Poza tym zleceniem nic tu nie działało. Przerwij tę pracę i napisz, co jest gotowe.{dopisek}"
+        return f"Poza tym zleceniem nic w tym wątku nie działało. Przerwij tę pracę i napisz, co jest gotowe.{dopisek}"
     return (
         f"Zatrzymane: {'; '.join(zatrzymane)}. Teraz zakończ też tę pracę: napisz, co zatrzymane i co jest "
         f"gotowe.{dopisek}"
     )
+
+
+def _obok(p: Praca) -> list[tuple[str, str]]:
+    inne = getattr(p.bramka, "inne_watki", None)
+    return [] if inne is None else inne()
+
+
+def _co_obok(p: Praca) -> str:
+    """Praca tej osoby w innych wątkach tej rozmowy: narzędzie jej samo nie rusza, ale nie wolno mówić, że jej nie ma."""
+    if not (obok := _obok(p)):
+        return ""
+    lista = "\n".join(f"- {watek}: «{opis}»" for watek, opis in obok)
+    return (
+        " UWAGA: w tej rozmowie nadal trwa inna praca dla tej osoby, z jej wcześniejszych wiadomości (id: prośba):\n"
+        f"{lista}\nJeśli prosi o przerwanie którejś z nich, zatrzymaj ją teraz: prace_zatrzymaj z ktore: id (kilka po "
+        "przecinku). Gdy nie wiadomo, o którą chodzi, zapytaj. Nie pisz, że nic już nie działa, dopóki trwają."
+    )
+
+
+def _zatrzymaj_obok(p: Praca, ktore: str) -> str:
+    chciane = [x for x in re.split(r"[\s,;]+", ktore) if x]
+    znane = dict(_obok(p))
+    zatrzymane = [z for watek in chciane if watek in znane for z in p.bramka.zatrzymaj_w_watku(watek)]
+    brak = [w for w in chciane if w not in znane]
+    czesci = []
+    if zatrzymane:
+        czesci.append(f"Zatrzymane: {'; '.join(zatrzymane)}. Napisz krótko, co zatrzymane.")
+    if brak:
+        czesci.append(f"Tych już nie ma wśród trwających: {', '.join(brak)}.")
+    return " ".join(czesci or ["Nic nie zatrzymałem: ta praca właśnie się skończyła."]) + _co_obok(p)
 
 
 def _pliki_zatrzymanych(p: Praca, programy: list[komputer.ZadanieWTle]) -> str:
@@ -6497,8 +6530,9 @@ NARZEDZIA += [
     Narzedzie(
         "prace_zatrzymaj",
         "Zatrzymaj wszystko, co robisz dla tej osoby w tym wątku, tak jak przycisk „Zatrzymaj”: inne jej zlecenia, "
-        "pomocników i programy w tle. Cudzych nie rusza. Tylko gdy sama o to prosi.",
-        {},
+        "pomocników i programy w tle. Cudzych nie rusza. Tylko gdy sama o to prosi. Pokaże też, co trwa dla niej w tej "
+        "rozmowie poza tym wątkiem.",
+        {"ktore": ("string", False, "id prac z innych wątków tej rozmowy, z listy, którą zwróciło to narzędzie")},
         _prace_zatrzymaj,
         "Potem nie zaczynaj nic nowego: napisz krótko, co zatrzymane, a co już gotowe.",
         kanal=(*KOMUNIKATORY, APLIKACJA),

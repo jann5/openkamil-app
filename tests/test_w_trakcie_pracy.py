@@ -66,6 +66,30 @@ def test_zatrzymaj_wszystko_mowi_co_zatrzymal():
     assert not blad and "zlecenie „raport”; program w tle „paragony”" in wynik
 
 
+def test_stop_nie_mowi_ze_nic_nie_dziala_gdy_praca_trwa_w_innym_watku():
+    st, stop = Sterowanie(1), []
+    trwa = {"100": "porównaj trzy programy", "200": "policz faktury"}
+
+    def zatrzymaj(watek=None):
+        if watek is None:
+            return []
+        stop.append(watek)
+        return [f"zlecenie „{trwa.pop(watek)}”"]
+
+    st.zatrzymaj_w_watku, st.inne_watki = zatrzymaj, lambda: list(trwa.items())
+    token, p = narzedzia.otworz(GDZIE, miejsce=SLACK, bramka=st)
+    try:
+        wynik, blad = narzedzia.wywolaj(p, "prace_zatrzymaj", {})
+        assert not blad and "nadal trwa" in wynik and "100: «porównaj trzy programy»" in wynik and stop == []
+        wynik, blad = narzedzia.wywolaj(p, "prace_zatrzymaj", {"ktore": "100, 999"})
+        assert not blad and stop == ["100"] and "Zatrzymane: zlecenie „porównaj trzy programy”" in wynik
+        assert "999" in wynik and "200: «policz faktury»" in wynik  # reszta działa dalej i narzędzie to mówi
+        wynik, blad = narzedzia.wywolaj(p, "prace_zatrzymaj", {"ktore": "200"})
+    finally:
+        narzedzia.zamknij(token)
+    assert stop == ["100", "200"] and "trwa" not in wynik
+
+
 @pytest.mark.skipif(sys.platform != "darwin", reason="polecenie w zsh na Macu")
 def test_dlugie_polecenie_na_macu_oddaje_glos_gdy_osoba_pisze(tmp_path, monkeypatch):
     monkeypatch.setattr(ne.Path, "home", lambda: tmp_path)

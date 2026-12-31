@@ -9,7 +9,7 @@ export const odpowiedzi = {
   zapasowe: 'Użyj konta zapasowego',
   tytulSlack: 'Jak Kamil odpowiada w Slacku',
   tytulTeams: 'Jak Kamil odpowiada w Teams',
-  opisTeams: 'Możesz to ustawić już teraz. Teams jeszcze nie odbiera zleceń.',
+  opisTeams: 'Wybór dotyczy zleceń z Teams.',
   tytulTelegram: 'Jak Kamil odpowiada w Telegramie',
   opisTelegram: 'Wybór dotyczy zleceń z Telegrama.',
   tytulDiscord: 'Jak Kamil odpowiada na Discordzie',
