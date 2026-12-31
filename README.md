@@ -51,7 +51,7 @@ Mention Kamil in a Slack channel the way you would mention a colleague. He reads
 
 <table>
   <tr>
-    <td width="50%"><img src="docs/obrazy/oferta-en.png" alt="A task from the Slack channel sales, finished with a Word document"></td>
+    <td width="50%"><img src="docs/obrazy/oferta-en.png" alt="Slack channel sales: Anna asks Kamil for a quote and Kamil replies there with a Word document"></td>
     <td width="50%"><img src="docs/obrazy/faktury-en.png" alt="Kamil found three overdue invoices, attached a spreadsheet and asks who should get a reminder"></td>
   </tr>
   <tr>

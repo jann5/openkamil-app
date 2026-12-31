@@ -51,7 +51,7 @@ Oznacz Kamila na kanale w Slacku tak, jak oznaczasz kogoś z zespołu. Przeczyta
 
 <table>
   <tr>
-    <td width="50%"><img src="docs/obrazy/oferta-pl.png" alt="Zadanie z kanału na Slacku zakończone dokumentem Word"></td>
+    <td width="50%"><img src="docs/obrazy/oferta-pl.png" alt="Kanał sprzedaż na Slacku: Ania prosi Kamila o ofertę, a Kamil odpowiada tam dokumentem Word"></td>
     <td width="50%"><img src="docs/obrazy/faktury-pl.png" alt="Kamil znalazł trzy zaległe faktury, dołączył arkusz i pyta, komu przypomnieć"></td>
   </tr>
   <tr>
