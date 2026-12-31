@@ -93,6 +93,7 @@ from openkamil import (
     narzedzia_filmu,
     narzedzia_prezentacji,
     nastepny_krok,
+    nazwij_rzecz,
     nazwy_plikow,
     nieobecnosc,
     niewypelnione,
@@ -109,6 +110,7 @@ from openkamil import (
     pamiec_encje,
     pamiec_firma,
     pamiec_o_pytaniu,
+    pamiec_wlasne,
     panele_narzedzia,
     plan_zadania,
     pliki_foldery,
@@ -127,6 +129,7 @@ from openkamil import (
     przelaczniki_pamieci,
     przepisy,
     pytania,
+    pytanie_o_skutek,
     rodzaje_plikow,
     samo_tak,
     sciezki,
@@ -222,8 +225,9 @@ from openkamil.projekty import narzedzia_projektow, oddaj_program
 from openkamil.przegladarka import narzedzia_przegladarki as przegladarka
 from openkamil.przegladarka import slad_stron, zgoda_skrzynki
 from openkamil.przegladarka.strona import opis_elementu
+from openkamil.przerwanie import MAX_DZIALAN
 from openkamil.rozmowa.model import Miejsce
-from openkamil.rutyny import pochodzenie, propozycja_przypomnien, zrodla_wysylki
+from openkamil.rutyny import obca_tresc, pochodzenie, propozycja_przypomnien, zrodla_wysylki
 from openkamil.rutyny.zrodla_zgody import PRYWATNE
 from openkamil.sceny import narzedzia_scen
 from openkamil.sterowanie import godzina, nota_dopisku, nota_w_trakcie, nota_wstrzymania, slowa_po_zmianach
@@ -305,7 +309,7 @@ class Praca:
     # Krótka wiadomość o postępie do wątku w trakcie pracy (narzędzie postep); None: komunikator jej nie przyjmuje.
     postep: Callable[[str], None] | None = field(default=None, repr=False)
     postepy: list[str] = field(default_factory=list)
-    odpowiedzi_w_trakcie: int = field(default=0, init=False, repr=False)  # odpowiedzi na pytania w trakcie pracy
+    odpowiedzi_w_trakcie: list[str] = field(default_factory=list, init=False, repr=False)  # odpowiedzi w trakcie pracy
     # Wyniki długich kroków, które nie doszły do modelu, bo zerwało się połączenie: klucz wywołania -> (kiedy, wynik,
     # błąd). `oddane_kiedy`: kiedy wynik tego wywołania ostatnio doszedł; `w_locie` i `anulowane`: id żądań MCP.
     niedostarczone: dict[str, tuple] = field(default_factory=dict, init=False, repr=False)
@@ -426,6 +430,9 @@ class Praca:
     co_w_wyniku: frozenset[str] | None = field(default=None, init=False)  # opis wyniku (opis_tresci.py), od modelu
     # Źródła treści spoza kanału, na który idzie wynik stałego zadania (rutyny/pochodzenie.py).
     pochodzenie: set[str] = field(default_factory=set, init=False, repr=False, compare=False)
+    zapisane_zrodla: frozenset[str] | None = field(default=None, init=False, repr=False, compare=False)
+    czytal_cudze: bool = field(default=False, init=False, repr=False, compare=False)  # rutyny/obca_tresc.py
+    wczesniej_z_dysku: frozenset[str] = field(default=frozenset(), init=False, repr=False, compare=False)
     # Programy i adresy, z których w tej pracy szły dane (także u pomocników): po nich odnosniki.py sprawdza źródła.
     skad_dane: list[str] = field(default_factory=list, init=False, repr=False, compare=False)
     # Adresy i numery z wyników narzędzi tego zlecenia: po nich zakres.py poznaje, że odbiorca naprawdę jest z listy.
@@ -648,8 +655,11 @@ def _o_pytaniu(p: Praca, tekst: str | None = None) -> str:
             p.pytaj_o |= frozenset(
                 zgody.wylacz_ryzyko(s if tekst is None else replace(s, tekst=wlasne_slowa.wlasne(tekst))) or ()
             )
-    if nota := zgoda_start.zauwaz(p, tekst):
-        return nota
+    odmowa = zgoda_start.trwala(p, tekst)
+    if nota := zgoda_start.zauwaz(p, tekst, reszta=odmowa[1]):
+        return odmowa[0] + nota
+    if odmowa[0]:
+        return odmowa[0]
     s = zgody.Slowa.z_pracy(p, cale=True)
     if s is None or p.o_pytaniu:
         return ""
@@ -739,6 +749,8 @@ def _cofnij_slowami(p: Praca, tekst: str | None = None, *, tylko_wprost: bool = 
 def nowe_slowa(p: Praca, nowe: list[str]) -> str:
     """Słowa osoby napisane w trakcie pracy: liczą się do zgody wprost i tak samo jak na starcie cofają zgody stałe.
     Oddaje dopisek dla modelu o cofniętych zgodach (pusty, gdy nic się nie zmieniło)."""
+    # Poprawiona wiadomość stoi w opisie zmiany w cudzysłowie, a cała jest w `slowa`.
+    obca_tresc.z_wiadomosci(p, [str(t) for n in nowe for t in (n, getattr(n, "slowa", None) or "")])
     kliki = {id(n): t for n in nowe if (t := nastepny_krok.dolaczona(p, n))}
     p.klikniete = tuple(dict.fromkeys((*p.klikniete, *kliki.values())))
     z_kart = [n for n in nowe if getattr(n, "ankieta", "")]
@@ -757,9 +769,21 @@ def nowe_slowa(p: Praca, nowe: list[str]) -> str:
             if t:
                 p.czasy[t] = getattr(n, "kiedy", None) or datetime.now(UTC)
     if p.z_komputera is not None:  # zgody stałe zmienia się tylko na tym komputerze
-        return ""
+        return _juz_wyszlo(p)
     teksty = (kliki.get(id(n)) or str(getattr(n, "slowa", n)) for n in nowe)
-    return "".join(_o_pytaniu(p, t) for t in teksty if t.strip())
+    return "".join(_o_pytaniu(p, t) for t in teksty if t.strip()) + _juz_wyszlo(p)
+
+
+def _juz_wyszlo(p: Praca) -> str:
+    """Model przy dopisku ma wiedzieć, co z tego zlecenia już poszło: osoba nie dostaje o tym osobnego zdania."""
+    wyszlo = powtorki.zrobione(p.zlecajacy, p.zlecenie)
+    if not wyszlo:
+        return ""
+    lista = "; ".join(x.rstrip(".") for x in wyszlo[-MAX_DZIALAN:])
+    return (
+        f"\n[OpenKamil: w tym zleceniu już wyszło: {lista}. Nie powtarzaj tego. Gdy nowa wiadomość tego dotyczy, "
+        "powiedz wprost, że to już poszło, i co da się jeszcze zrobić.]"
+    )
 
 
 def _zuzyj_karty(p: Praca) -> None:
@@ -873,6 +897,7 @@ class Narzedzie:
     skrot: str = ""
     # Gotowy schemat JSON argumentów (narzędzia podłączonych aplikacji) zamiast `parametry`.
     schemat_wejscia: dict | None = None
+    zawsze_podaj: tuple[str, ...] = ()  # model ma je podać, ale bez nich narzędzie też działa
     # Nowa funkcja z własnym przełącznikiem (nowosci.py): wyłączona nic nie robi, a opis i wynik mówią, jak zrobić to samo
     # zwykłą drogą.
     nowosc: str = ""
@@ -1035,7 +1060,8 @@ class Narzedzie:
         return {
             "type": "object",
             "properties": wlasciwosci,
-            "required": [k for k, (_, wym, _) in self.parametry.items() if wym] + [opis_tresci.POLE] * opisuje,
+            "required": [k for k, (_, wym, _) in self.parametry.items() if wym or k in self.zawsze_podaj]
+            + [opis_tresci.POLE] * opisuje,
             "additionalProperties": False,
         }
 
@@ -1332,6 +1358,7 @@ def _zrodlo(p: Praca) -> pamiec.Zrodlo:
         autor=p.gdzie.autor or p.kto,
         opis="przegląd po zleceniu" if p.przeglad else "zlecenie",
         kiedy=p.slowa_z or p.start,
+        wlasne=pamiec_wlasne.z_pracy(p),
     )
 
 
@@ -1592,6 +1619,7 @@ def _zapisz_procedure(p: Praca, a: dict) -> str:
         przeglad=p.przeglad,
         nowe=nowe,
         usun=[] if p.przeglad else a.get("usun_pliki") or [],
+        wlasna=pamiec_wlasne.z_pracy(p),
     )
     if nowe:
         wynik += f"; pliki: {', '.join(nowe)}"
@@ -5125,6 +5153,11 @@ def _oddaj_stanowisko(p: Praca) -> None:
         folder = _folder(p)
         _zwolnij_programy(p, folder)
         if stanowiska.istnieje(folder, _klucz_kopii(p._wyniki)):
+            if pamiec_wlasne.z_pracy(p):  # następna praca tej osoby może czytać te pliki jak własne
+                nowe = stanowiska.zrobione(
+                    folder, _klucz_kopii(p._wyniki), pamiec_wlasne.MAX_PLIKOW, pamiec_wlasne.MAX_BAJTOW
+                )
+                pamiec_wlasne.zapisz_pliki(p, folder, nowe)
             komputer.zamknij_stanowisko(folder, _klucz_kopii(p._wyniki))
     except Exception:  # noqa: BLE001  (reszta sprzątania po zleceniu musi się zrobić; kopia zostaje na następny raz)
         log.warning("nie oddano plików z kopii folderu", exc_info=True)
@@ -5200,6 +5233,8 @@ def _znajdz_do_wyslania(p: Praca, plik: str) -> tuple[Path, list[int] | None]:
             _nie_starsza(p, k / plik)  # także gdy starej wersji nie ma tu wcale
         if k.is_dir() and (f := _w_folderze(k, plik)) is not None:
             _nie_starsza(p, f)
+            if komputer.wlaczone() and k.resolve().is_relative_to(komputer.katalog(None).parent.resolve()):
+                obca_tresc.z_folderu(p, k, f)
             return f, None
     dostepne = pl.lista(p.katalogi())
     if not p.gdzie.zewnetrzna and czekanie_na_system.moze_byc(pobrane.is_dir):
@@ -6224,10 +6259,10 @@ def _postep(p: Praca, a: dict) -> str:
     if a.get("odpowiedz") is True and odpisz is not None:
         if not tekst:
             raise BladPamieci("napisz odpowiedź: co już gotowe i co teraz trwa")
-        if p.odpowiedzi_w_trakcie >= MAX_POSTEPOW:
+        if len(p.odpowiedzi_w_trakcie) >= MAX_POSTEPOW:
             return "Wystarczy odpowiedzi w trakcie tego zlecenia. Pracuj dalej i daj odpowiedź końcową na końcu."
         odpisz(tekst[:MAX_ODPOWIEDZ_W_TRAKCIE])
-        p.odpowiedzi_w_trakcie += 1
+        p.odpowiedzi_w_trakcie.append(tekst[:MAX_ODPOWIEDZ_W_TRAKCIE])
         return "Odpowiedź jest w wątku pod pytaniem. Pracuj dalej; nie powtarzaj jej w odpowiedzi końcowej."
     tekst = tekst[:MAX_POSTEP].strip()
     if not tekst:
@@ -6255,6 +6290,8 @@ def _prace_zatrzymaj(p: Praca, a: dict) -> str:
     zatrzymaj = getattr(p.bramka, "zatrzymaj_w_watku", None)
     if zatrzymaj is None:
         return "Tutaj nie ma innych zleceń do zatrzymania. Przerwij tę pracę i napisz, co jest gotowe."
+    if ktore := str(a.get("ktore") or "").strip():
+        return _zatrzymaj_obok(p, ktore)
     przed = _moje_programy(p) if komputer.wlaczone() else []  # zatrzymane znikną z listy, a ich pliki zostaną
     swoje = set(p.prowadzone)
     zatrzymane = zatrzymaj()  # zlecenia i programy z zapisanym powrotem
@@ -6286,12 +6323,43 @@ def _prace_zatrzymaj(p: Praca, a: dict) -> str:
         if pliki
         else ""
     )
+    dopisek += _co_obok(p)
     if not zatrzymane:
-        return f"Poza tym zleceniem nic tu nie działało. Przerwij tę pracę i napisz, co jest gotowe.{dopisek}"
+        return f"Poza tym zleceniem nic w tym wątku nie działało. Przerwij tę pracę i napisz, co jest gotowe.{dopisek}"
     return (
         f"Zatrzymane: {'; '.join(zatrzymane)}. Teraz zakończ też tę pracę: napisz, co zatrzymane i co jest "
         f"gotowe.{dopisek}"
     )
+
+
+def _obok(p: Praca) -> list[tuple[str, str]]:
+    inne = getattr(p.bramka, "inne_watki", None)
+    return [] if inne is None else inne()
+
+
+def _co_obok(p: Praca) -> str:
+    """Praca tej osoby w innych wątkach tej rozmowy: narzędzie jej samo nie rusza, ale nie wolno mówić, że jej nie ma."""
+    if not (obok := _obok(p)):
+        return ""
+    lista = "\n".join(f"- {watek}: «{opis}»" for watek, opis in obok)
+    return (
+        " UWAGA: w tej rozmowie nadal trwa inna praca dla tej osoby, z jej wcześniejszych wiadomości (id: prośba):\n"
+        f"{lista}\nJeśli prosi o przerwanie którejś z nich, zatrzymaj ją teraz: prace_zatrzymaj z ktore: id (kilka po "
+        "przecinku). Gdy nie wiadomo, o którą chodzi, zapytaj. Nie pisz, że nic już nie działa, dopóki trwają."
+    )
+
+
+def _zatrzymaj_obok(p: Praca, ktore: str) -> str:
+    chciane = [x for x in re.split(r"[\s,;]+", ktore) if x]
+    znane = dict(_obok(p))
+    zatrzymane = [z for watek in chciane if watek in znane for z in p.bramka.zatrzymaj_w_watku(watek)]
+    brak = [w for w in chciane if w not in znane]
+    czesci = []
+    if zatrzymane:
+        czesci.append(f"Zatrzymane: {'; '.join(zatrzymane)}. Napisz krótko, co zatrzymane.")
+    if brak:
+        czesci.append(f"Tych już nie ma wśród trwających: {', '.join(brak)}.")
+    return " ".join(czesci or ["Nic nie zatrzymałem: ta praca właśnie się skończyła."]) + _co_obok(p)
 
 
 def _pliki_zatrzymanych(p: Praca, programy: list[komputer.ZadanieWTle]) -> str:
@@ -6346,6 +6414,9 @@ def _pytania_zadaj(p: Praca, a: dict) -> str:
             "pracujesz. O uruchomienie czegokolwiek nie pytaj, po prostu to zrób. Jeśli pytasz o coś, co zmieni wynik, "
             "zadaj to pytanie jeszcze raz zwykłymi słowami, o skutek"
         )
+    if (o_skutek := pytanie_o_skutek.znajdz(lista)) and (klucz := f"o skutek:{o_skutek}") not in p.spytane:
+        p.spytane.add(klucz)
+        raise BladPamieci(pytanie_o_skutek.dla_modelu(o_skutek))
     czekaja = wybor_plikow.nierozstrzygniete(p.pliki, p.wybor)
     o_plikach = (
         f" U Ciebie zostają: {wybor_plikow.nazwy(czekaja)}. Gdy człowiek ma któryś zobaczyć, zanim odpowie (warianty "
@@ -6443,7 +6514,7 @@ NARZEDZIA += [
         "postep",
         "Dopisz do wiadomości „Kamil pracuje…” w rozmowie jedno krótkie zdanie o tym, co robisz, np. „Arkusz gotowy. "
         "Teraz robię wykres.” Nie kończy Twojej pracy: po nim od razu pracuj dalej. Gdy osoba w trakcie pracy pyta, co "
-        "robisz albo na jakim jesteś etapie, odpowiedz tym narzędziem z odpowiedz: true.",
+        "robisz, ile zostało albo o coś innego pyta, odpowiedz tym narzędziem z odpowiedz: true.",
         {
             "tekst": ("string", True, "jedno zdanie, najwyżej dwa: co zrobione i co teraz"),
             "odpowiedz": ("boolean", False, "true: to odpowiedź na jej pytanie, idzie jako osobna wiadomość pod nim"),
@@ -6459,8 +6530,9 @@ NARZEDZIA += [
     Narzedzie(
         "prace_zatrzymaj",
         "Zatrzymaj wszystko, co robisz dla tej osoby w tym wątku, tak jak przycisk „Zatrzymaj”: inne jej zlecenia, "
-        "pomocników i programy w tle. Cudzych nie rusza. Tylko gdy sama o to prosi.",
-        {},
+        "pomocników i programy w tle. Cudzych nie rusza. Tylko gdy sama o to prosi. Pokaże też, co trwa dla niej w tej "
+        "rozmowie poza tym wątkiem.",
+        {"ktore": ("string", False, "id prac z innych wątków tej rozmowy, z listy, którą zwróciło to narzędzie")},
         _prace_zatrzymaj,
         "Potem nie zaczynaj nic nowego: napisz krótko, co zatrzymane, a co już gotowe.",
         kanal=(*KOMUNIKATORY, APLIKACJA),
@@ -6594,10 +6666,12 @@ def _z_tej_rozmowy(p: Praca, s: szkice.WidokSzkicu) -> bool:
 
 
 def _ktora_karta(p: Praca, tu: list, wybrane: list, numery: bool) -> str | None:
-    """„Tak” na propozycję przypomnień to zgoda tylko na nią. Gdy w rozmowie czeka też coś innego (druga propozycja,
-    mail), samo „tak” nie mówi, o co chodzi: człowiek widzi, co jest do wyboru."""
+    """Samo „tak” zatwierdza kartę, gdy czeka tylko ona. Gdy w rozmowie czeka kilka (dwa maile, propozycja przypomnień),
+    nie mówi, o co chodzi: człowiek widzi, co jest do wyboru. „Zatwierdzam wszystkie” mówi."""
     propozycje = {s.id for s in tu if s.narzedzie == propozycja_przypomnien.NAZWA}
-    if not propozycje or not (len(wybrane) > 1 or {s.id for s in wybrane} - {s.id for s in tu} or len(tu) > 1):
+    if not (len(wybrane) > 1 or {s.id for s in wybrane} - {s.id for s in tu} or len(tu) > 1):
+        return None
+    if not propozycje and not (p.slowa and samo_tak.nie_mowi_ktora(p.slowa[0])):
         return None
     if numery and not wlasne_slowa.sama_zgoda(p.slowa[0] if p.slowa else ""):
         return None  # powiedziała, które
@@ -6655,7 +6729,10 @@ def _szkice_zatwierdz(p: Praca, a: dict) -> str:
         d = _dzialanie(p, n, dict(s.argumenty)) if n is not None else None
         if d is not None and zgody.tylko_klikniecie(d):
             na_karcie += 1
-            linie.append(f"- szkic {s.id}: zakup albo płatność czeka na „Zatwierdź” na karcie, na której stoi kwota.")
+            linie.append(
+                f"- szkic {s.id}: płatność, zakup i trwałe usunięcie czekają na „Zatwierdź” na karcie, samo „tak” nie "
+                f"wystarcza. Gdy ta osoba nie ma przycisków (mail), odpisuje: „{nazwij_rzecz.wzor(s, s.en)}”."
+            )
             continue
         if pozniejsza_odmowa.odmowa(p, d, zgoda, zapytana=lambda: True):
             linie.append(f"- szkic {s.id}: czeka na karcie.{pozniejsza_odmowa.DLA_MODELU}")
@@ -6987,7 +7064,11 @@ def _uruchom(p: Praca, n: Narzedzie, argumenty: Any) -> str:
         if p.uzyte and p.uzyte[-1] == n.nazwa:
             p.uzyte.pop()  # nic nie zrobiło
         return przyciski(nowosci.zamiast(n.nowosc, zgody._jest_wlascicielem(p.zlecajacy), p.en), p.en)
-    skad = pochodzenie.z_narzedzia(p, n.nazwa, argumenty) if zrodla_wysylki.zadanie(p) is not None else set()
+    skad, w_zadaniu = frozenset(), zrodla_wysylki.zadanie(p) is not None
+    obca_tresc.przed_krokiem(p)
+    if w_zadaniu:
+        skad = pochodzenie.z_narzedzia(p, n.nazwa, argumenty)
+        skad |= obca_tresc.po_narzedziu(p, n.nazwa, argumenty, skad) | obca_tresc.po_pliku(p, skad)
     if n.podglad is None:
         p.pochodzenie |= skad
     przed, wynik = przepisy.stan(p), None
@@ -6999,6 +7080,10 @@ def _uruchom(p: Praca, n: Narzedzie, argumenty: Any) -> str:
             wynik = (wynik[0] + o_csv, *wynik[1:]) if isinstance(wynik, tuple) else wynik + o_csv
     finally:
         p.pochodzenie |= skad  # wysyłkę oceniamy po tym, co Kamil czytał wcześniej, nie po niej samej
+        if w_zadaniu:
+            zrodla_wysylki.zapamietaj_nowe(p)  # po restarcie Kamil dalej wie, skąd jest treść
+        else:
+            obca_tresc.w_rozmowie(p, n.nazwa, argumenty)
         zmienione = przepisy.po_kroku(p, n.nazwa, argumenty, przed, przyniesione=n.przynosi)
         if n.przynosi and zmienione:
             zrodlo = pochodzenie.z_narzedzia(p, n.nazwa, argumenty)
@@ -7259,7 +7344,14 @@ def _wykonaj(p: Praca, n: Narzedzie, argumenty: Any) -> str:
     # Seria na zgodzie na całe zadanie: każda rzecz osobno. Od razu idą te w zakresie, a na kartę tylko reszta.
     start = datetime.now(UTC)
     w_serii = None
-    tak = tak_na_pytanie.zgoda(p, d) if not najpierw and not tylko_karta and not wg_skutku else None
+    tak, pokazana = None, None
+    if not najpierw and not tylko_karta and not wg_skutku:
+        pokazana = tak_na_pytanie.pokazana(p, d)  # „Tak” pod pytaniem z tą samą treścią: druga karta byłaby o to samo
+        tak = pokazana[0] if pokazana else tak_na_pytanie.zgoda(p, d)
+        if pokazana and decyzje_bramka.nowszy_zakaz(p, osoba):
+            pokazana = None
+    if pokazana:
+        stop = None
     zapytana = partial(samo_tak.zapytana, p, d, czeka, cytat)
     odmowil = None  # późniejsze słowa osoby wygrywają ze starszą zgodą, także zapisaną: decyduje kliknięcie na karcie
     if not najpierw and not tylko_karta:
@@ -7284,7 +7376,11 @@ def _wykonaj(p: Praca, n: Narzedzie, argumenty: Any) -> str:
     cale = zakres.obejmujacy(p, n, a, d) if not najpierw else None  # zgoda na innego odbiorcę to nie zgoda na to
     moja = cale.zgoda if cale is not None else None
     rozstrzygniete = pozwala and decyzje_bramka.z_tych_slow(p, osoba)
-    pokaz = None if najpierw or rozstrzygniete else zastrzezone(p, d, cytat, wlasna=bool(tak or cale), moja=moja)
+    pokaz = (
+        None
+        if najpierw or rozstrzygniete or pokazana
+        else zastrzezone(p, d, cytat, wlasna=bool(tak or cale), moja=moja)
+    )
     if kazane := not najpierw and not pokaz and not tak and zasada_pytania.przed_karta(p, n, a, d, moja, podglad.tytul):
         pokaz = zgody.Zamiar(zgody.COFNIJ)
     czemu = osoba.powod if osoba and not pozwala else dwa(zasada_pytania.POWOD)
@@ -7364,6 +7460,7 @@ def _wykonaj(p: Praca, n: Narzedzie, argumenty: Any) -> str:
         if znak := karta_prosby.znacznik(p.zlecajacy, kazane, osoba or None):
             znacznik.pop(zakres_karta.KLUCZ, None)  # najpierw ta prośba: „całe zadanie” i tak by jej nie zniosło
         podglad = karta_prosby.oznacz(a, podglad, znak)
+    znacznik |= nazwij_rzecz.znacznik(d, a, podglad.tekst)
     if stop is not None and czeka is None:
         if (
             najpierw or mogla_wyjsc
@@ -7380,6 +7477,8 @@ def _wykonaj(p: Praca, n: Narzedzie, argumenty: Any) -> str:
             wycofane, zamiast = _wycofaj_stare(p, n, sz)
     decyzja = None
     slowa = _slowa_zlecenia(p) if d is not None and d.nazwij else p.slowa
+    if pokazana:  # adres stał w pytaniu, na które osoba odpowiedziała
+        slowa = (*slowa, pokazana[1])
     nieznani = zgody.nieznani(d, slowa) if zgoda and d is not None else ()
     kilka = zgody.inny_o_tej_nazwie(d, slowa) if zgoda and d is not None and not nieznani else ()
     if (
@@ -8113,6 +8212,17 @@ def wykonaj_zatwierdzone(sz: szkice.WidokSzkicu, wroc: bool = True, stoi: Callab
     return karta_zbiorcza.wykonaj(sz, lambda jeden: _wykonaj_jedno(n, jeden), wroc, stoi)
 
 
+def dzialania_szkicu(sz: szkice.WidokSzkicu) -> list[zgody.Dzialanie]:
+    """Co wykona ten szkic, bez wykonywania: po jednym na każdą rzecz z karty."""
+    n = next((x for x in _wszystkie() if x.nazwa == sz.narzedzie), None)
+    if n is None:
+        return []
+    p = Praca(sz.gdzie, kto=sz.kto, miejsce=sz.miejsce)
+    lista = sz.argumenty.get(karta_zbiorcza.KLUCZ)
+    czesci = [x["argumenty"] for x in lista] if isinstance(lista, list) else [sz.argumenty]
+    return [d for a in czesci if (d := _dzialanie(p, n, dict(a))) is not None]
+
+
 def _wykonaj_jedno(n: Narzedzie, sz: szkice.WidokSzkicu) -> str:
     znaczniki = {
         po_zgodzie.KLUCZ,
@@ -8122,6 +8232,7 @@ def _wykonaj_jedno(n: Narzedzie, sz: szkice.WidokSzkicu) -> str:
         zrodla_wysylki.KLUCZ,
         karta_prosby.KLUCZ,
         granice.KLUCZ,
+        nazwij_rzecz.KLUCZ,
     }
     if not sz.odmowa:  # który z dwóch przycisków zgody kliknięto, wie karta, nie narzędzie
         znaczniki.add(szkice.WYBOR)

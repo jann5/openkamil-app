@@ -12,7 +12,7 @@ The setup page in the browser starts the app with one button via `openkamil://ur
 
 For now the app is signed ad hoc. A build that opens without a macOS warning needs an Apple Developer ID certificate and notarization.
 
-Windows: the `OpenKamil-windows.exe` installer (per user, no administrator rights) is in preparation and not ready for everyday use. `desktop/sprawdz_aplikacje.py` checks a build on a clean machine: Kamil starts, talks to the setup page, downloads the provider programs, signs in locally without a code, and opens via `openkamil://`. Without code signing, Windows shows a SmartScreen warning on first launch ("More info" → "Run anyway").
+Windows: the `OpenKamil-windows.exe` installer (per user, no administrator rights) runs on 64-bit Windows 10 or later. `desktop/sprawdz_aplikacje.py` checks a build on a clean machine: Kamil starts, talks to the setup page, downloads the provider programs, signs in locally without a code, and opens via `openkamil://`. Without code signing, Windows shows a SmartScreen warning on first launch ("More info" → "Run anyway").
 
 ### Use your phone as a remote
 

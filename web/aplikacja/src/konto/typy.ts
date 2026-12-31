@@ -28,6 +28,13 @@ export type BladLogowania = { kod: KodBledu; tekst: string };
 export const mozePozniej = (blad: BladLogowania | null | undefined, wyslane = 0, nowyZa = 0) =>
   blad ? !['zly', 'wygasl', 'proby'].includes(blad.kod) : wyslane > 1 && nowyZa <= 0;
 
+/**
+ * Wyjście z logowania. Okno, które pokazywało Kamila z innego komputera, ma zawsze drogę do własnych rozmów: dostęp mógł
+ * zniknąć razem z kontem, więc logowanie nie może być jedynym wyjściem. Gdzie indziej zostaje tylko wyjście na czas awarii.
+ */
+export const wyjscieZLogowania = (d: { tutaj: boolean; pozniej: boolean }, blad?: BladLogowania | null, wyslane = 0, nowyZa = 0): 'tutaj' | 'pozniej' | null =>
+  d.tutaj ? 'tutaj' : d.pozniej && mozePozniej(blad, wyslane, nowyZa) ? 'pozniej' : null;
+
 /** Pierwszy ekran nowej instalacji. Kto już używał tu Kamila, pracuje dalej bez pytania o konto. */
 export const ekranNaStart = (s: { wlaczone: boolean; konto?: string | null }, uzywany: boolean): 'pyta' | 'nic' => (s.wlaczone && !s.konto && !uzywany ? 'pyta' : 'nic');
 

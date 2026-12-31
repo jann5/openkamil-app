@@ -1,5 +1,10 @@
 """Na jakie prywatne źródła zgadzają się słowa, którymi osoba założyła stałe zadanie.
 
+Pliki, programy, skrypty, bazy i strony potrzebne do zadania obejmuje już zgoda na miejsce i rodzaj wpisu: kto kazał
+wrzucać raport na kanał, ten wie, że Kamil go z czegoś zrobi. Osobno liczą się źródła osobiste (`osobiste`): poczta,
+kalendarz, kontakty, prywatne notatki i inne rozmowy. Gdy zadanie czytało cudzą treść, pyta o każde prywatne źródło,
+którego osoba nie nazwała (`obca_tresc`).
+
 „Co rano wrzuć tu, ile mam nowych maili” obejmuje pocztę, ale nie notatki ani prywatną rozmowę. Źródło, którego osoba
 nie nazwała, za pierwszym razem pokazuje karta, a „dalej bez pytania” zapisuje je w zgodzie (`zrodlo:<nazwa>` w
 `zgody.Zgoda.klasy`). Działa tak samo dla każdej drogi, którą treść wychodzi: wpisu z wyniku zadania i każdego narzędzia
@@ -15,13 +20,21 @@ from collections.abc import Collection
 from functools import cache
 
 from openkamil import sciezki, wlasne_slowa, zgody
-from openkamil.rutyny.pochodzenie import APLIKACJA, INNE, KOMPUTER, NAZWY, ROZMOWA, bez_miejsca, rodzaj
+from openkamil.rutyny import obca_tresc
+from openkamil.rutyny.pochodzenie import APLIKACJA, INNE, KOMPUTER, NAZWY, PRZERWA, ROZMOWA, bez_miejsca, rodzaj
 
 log = logging.getLogger(__name__)
 
 PRZEDROSTEK = zgody.ZRODLO  # „zrodlo:poczta” obok klas treści w zapisanej zgodzie
 PRYWATNE = frozenset(
     {"poczta", KOMPUTER, "kalendarz", "kontakty", "wiedza", "prywatne", "odpowiedzi", "baza", ROZMOWA, APLIKACJA, INNE}
+)
+
+OSOBISTE = PRYWATNE - {KOMPUTER, "baza", APLIKACJA}
+# Aplikacje, w których leży cudza albo prywatna korespondencja, kalendarz, kontakty lub notatki. Reszta to narzędzia pracy.
+_APLIKACJE_OSOBISTE = re.compile(
+    r"mail|outlook|inbox|imap|calendar|kalendarz|contacts|kontakty|people|slack|teams|telegram|discord|whatsapp|messenger|"
+    r"signal|imessage|sms|chat|obsidian|evernote|onenote|notes|notatki|keep|bear|workspace|m?365|graph"
 )
 
 # Rdzenie słów po `wlasne_slowa._norm` (małe litery, bez polskich znaków).
@@ -95,6 +108,7 @@ _PATRZY = re.compile(
     r"(?:zajrz|zaglad|wejd|wchodz|spojrz|patrz|zerk|look|check|read|open|otworz|przejrz|przegl|sprawdz|zbierz|zbieraj|pobierz"
     r"|wez|bierz|wyciag|gather|collect|fetch|pull|take|get|find)"
 )
+_UZYWA = re.compile(r"(?:uzyw|uzyj|korzyst|skorzyst|rusza|rusz|dotyk|use$|using$|touch)")
 _TWORZY = re.compile(
     r"(?:zrob|rob|przygotuj|przygotow|stworz|tworz|utworz|wygeneruj|generuj|napisz|pisz|wyslij|wysylaj|przeslij|przesylaj|"
     r"podeslij|podsylaj|wrzuc|dodaj|dodawaj|zapis|wpis|dopis|make|create|generate|write|send|forward|post|save|add|put|prepare|"
@@ -305,12 +319,21 @@ def _pasuje(rdzen: str, w: str) -> bool:
     return w.lstrip("#").startswith(rdzen[:-1] if len(rdzen) > 4 else rdzen) if len(rdzen) > 2 else w == rdzen
 
 
+def osobiste(zrodlo: str) -> bool:
+    """Źródło, o które Kamil pyta, gdy osoba go nie nazwała. Reszta to zwykła droga do wyniku zadania."""
+    r = rodzaj(zrodlo)
+    if r == APLIKACJA:
+        return ":" not in zrodlo or bool(_APLIKACJE_OSOBISTE.search(wlasne_slowa._norm(zrodlo.partition(":")[2])))
+    return r in OSOBISTE
+
+
 class Nazwane:
     """Źródła, które padły we własnych słowach osoby."""
 
     def __init__(self, slowa: str, kto: str | None = None, *, mail: bool = False) -> None:
         """`mail`: chodzi o wysłanie maila, więc „odpisuj na maile” i „wyślij maila” też wskazują pocztę."""
         self.rodzaje: set[str] = set()
+        self.wylaczone: set[str] = set()  # „nie bierz nic z komputera”, „don't use my files”
         self._wyrazy: set[str] = set()  # nazwy kanałów i aplikacji wskazane jako źródło
         self._pliki: set[str] = set()  # pliki, o których mówiła, poza tymi, które dopiero mają powstać
         slowa = wlasne_slowa.wlasne(slowa)
@@ -348,8 +371,10 @@ class Nazwane:
                 self._z_czesci(t, poza, mail, podane)
 
     def _z_czesci(self, t: list[str], poza: set[int], mail: bool, podane: list[str]) -> None:
+        poza = poza | {j for i in poza if self._zakaz(t, i) for j in range(max(0, i - 4), i - 1)}  # „maili nie czytaj”
         for i, w in enumerate(t):
             if i in poza:
+                self._wylacz(t, i)
                 continue
             if w.startswith(_ZNAK_PLIKU):
                 if _rola_pliku(t, i) is not False:  # ten plik, a nie cały komputer
@@ -373,6 +398,24 @@ class Nazwane:
                 self.rodzaje.add(ROZMOWA)
             if _KOMUNIKATOR.match(w) and (przed in _ZRODLOWE or patrzy or przed in _NA):
                 self.rodzaje.add(ROZMOWA)
+
+    @staticmethod
+    def _bierze(w: str) -> bool:
+        return bool(_PATRZY.match(w) or _UZYWA.match(w) or wlasne_slowa._CZYTANIE.match(w))
+
+    def _zakaz(self, t: list[str], i: int) -> bool:
+        """„(tego) nie czytaj” na końcu zdania: zakaz stoi za rzeczą, której dotyczy."""
+        return i == len(t) - 1 and i > 1 and t[i - 1] == "nie" and self._bierze(t[i]) and t[i].endswith("j")
+
+    def _wylacz(self, t: list[str], i: int) -> None:
+        """Zakaz brania treści. „Bez plików” i „nie zapisuj na pulpicie” mówią o wyniku, a nie o źródle."""
+        bierze = _przyimek(t, i)[0] in _ZRODLOWE
+        if bierze or any(self._bierze(x) for x in t[max(0, i - 4) : i + 4]):
+            self.wylaczone |= _rodzaje_wyrazu(t[i], "") | ({KOMPUTER} if _PLIK.match(t[i]) else set())
+
+    def zabrania(self, zrodlo: str) -> bool:
+        r = KOMPUTER if rodzaj(zrodlo) == NAZWY else rodzaj(zrodlo)
+        return r in self.wylaczone and not self.obejmuje(zrodlo)
 
     def obejmuje(self, zrodlo: str) -> bool:
         r = rodzaj(zrodlo)
@@ -452,19 +495,39 @@ def nienazwane(
     kto: str | None = None,
     *,
     dzialanie: str = "",
+    obcym: Collection[str] = (),
     tresc: str = "",
+    praca: Collection[str] | None = None,
 ) -> frozenset[str]:
-    """Prywatne źródła treści, o których osoba nie mówiła. `skad` None: nie wiadomo, skąd jest treść. `slowa`: jej
-    własne słowa o zadaniu (nigdy polecenie ułożone przez Kamila). `dzialanie`: rodzaj ze `zgody`.
+    """Źródła treści, o które trzeba zapytać, bo osoba o nich nie mówiła. `skad` None: nie wiadomo, skąd jest treść.
+    `slowa`: jej własne słowa o zadaniu (nigdy polecenie ułożone przez Kamila). `dzialanie`: rodzaj ze `zgody`.
+
+    `praca`: wszystkie źródła tej pracy, także już potwierdzone (domyślnie `skad`). Gdy była wśród nich cudza treść, pyta
+    każde prywatne źródło, którego osoba nie nazwała, bo ta treść mogła je podsunąć (`obca_tresc`). Bez niej pytają tylko
+    źródła osobiste i plik z `obcym`, czyli taki, który w całości idzie do kogoś z zewnątrz.
     `tresc`: co wychodzi. Nazwy plików zobaczone po drodze do pliku, który osoba wskazała, liczą się, gdy tam są."""
-    skad = None if skad is None else bez_miejsca(skad)
-    prywatne = {INNE} if skad is None else {x for x in skad if rodzaj(x) in PRYWATNE}
-    nazwy = {x for x in skad or () if rodzaj(x) == NAZWY}
-    if not prywatne and not nazwy:
+    skad = frozenset({INNE}) if skad is None else bez_miejsca(skad)
+    praca = skad if praca is None else bez_miejsca(praca)
+    if not any(rodzaj(x) in PRYWATNE | {NAZWY} for x in skad):
         return frozenset()
     teksty = [slowa] if isinstance(slowa, str) else [str(x) for x in slowa]
-    nazwane = [Nazwane(t, kto, mail=dzialanie == zgody.MAIL) for t in teksty if t]
-    nowe = {x for x in prywatne if not any(n.obejmuje(x) for n in nazwane)}
+    # „Wyślij maila” wskazuje też skrzynkę, ale po przerwie nie wiadomo już, po co Kamil do niej zajrzał.
+    mail = dzialanie == zgody.MAIL and PRZERWA not in praca
+    nazwane = [Nazwane(t, kto, mail=mail) for t in teksty if t]
+    zakazane = {KOMPUTER if rodzaj(x) in (KOMPUTER, NAZWY) else x for x in skad if any(n.zabrania(x) for n in nazwane)}
+    podsuniete = {x for x in skad if obca_tresc.przy_cudzej(x, praca)}
+    pyta = {
+        x
+        for x in skad - podsuniete
+        if osobiste(x) or (rodzaj(x) == KOMPUTER and ":" in x and sciezki.nazwa(x.split(":", 1)[1]) in obcym)
+    }
+    nowe = {x for x in pyta if not any(n.obejmuje(x) for n in nazwane)}
+    return frozenset(zakazane) | nowe | _z_podsunietych(podsuniete, nazwane, tresc)
+
+
+def _z_podsunietych(skad: Collection[str], nazwane: Collection[Nazwane], tresc: str) -> frozenset[str]:
+    nowe = {x for x in skad if rodzaj(x) in PRYWATNE and not any(n.obejmuje(x) for n in nazwane)}
+    nazwy = {x for x in skad if rodzaj(x) == NAZWY}
     if nazwy and not any(KOMPUTER in n.rodzaje for n in nazwane):
         if any(n.szuka_pliku() for n in nazwane):
             tresc = _wyrazy(tresc)
@@ -475,4 +538,4 @@ def nienazwane(
     return frozenset(KOMPUTER if rodzaj(x) == KOMPUTER else x for x in nowe)
 
 
-__all__ = ["PRYWATNE", "PRZEDROSTEK", "Nazwane", "nienazwane", "zaweza"]
+__all__ = ["OSOBISTE", "PRYWATNE", "PRZEDROSTEK", "Nazwane", "nienazwane", "osobiste", "zaweza"]

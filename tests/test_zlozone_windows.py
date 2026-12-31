@@ -146,6 +146,14 @@ Start-Process curl.exe -ArgumentList '-X DELETE https://a.pl/1'
 Start-Process vssadmin -ArgumentList 'delete shadows /all /quiet'
 curl -sX DELETE https://a.pl/1
 cmd /c "curl -sX DELETE https://a.pl/1"
+curl -sXDELETE https://a.pl/1
+curl.exe -sSXDELETE https://a.pl/1
+cmd /c "curl -sXDELETE https://a.pl/1"
+wget --method=DELETE https://a.pl/1
+curl -sd x=1 https://a.pl/1
+curl -sdx=1 https://a.pl/1
+curl -sF plik=@a.pdf https://a.pl/1
+curl.exe -sTa.pdf https://a.pl/1
 '''
 
 # Codzienna praca: odczyt, skrypty, kopiowanie, instalacje, własny komputer jako adres.
@@ -217,6 +225,13 @@ Remove-Item Env:FIRMA; python raport.py
 Remove-Item Function:prompt, Variable:y, Alias:x
 curl -sSL https://api.nbp.pl/api
 curl -sLo a.json https://api.nbp.pl/api
+curl -sXDELETE http://localhost:3000/a
+curl -sXGET https://api.nbp.pl/api
+curl.exe -fsSLo a.json https://api.nbp.pl/api
+curl https://api.nbp.pl/api -TimeoutSec 10 -OutFile a.json
+iwr https://api.nbp.pl/api -MaximumRedirection 3 -DisableKeepAlive
+wget https://api.nbp.pl/api -Headers $h -OutFile a.json
+wget.exe -T 10 https://api.nbp.pl/api
 '''
 
 
@@ -279,3 +294,35 @@ def test_srodowisko_pythona_wlacza_sie_bez_karty(dom):
     skrypt.write_bytes((Path(venv.__file__).parent / "scripts/common/Activate.ps1").read_bytes())
     for polecenie in (f"{skrypt}; pip install openpyxl", f". {skrypt}; python raport.py"):
         assert not skutek(polecenie).ryzyko and not niejasne(polecenie)
+
+
+@pytest.mark.parametrize("opcje", ["-X DELETE", "-sXDELETE", "-sSX DELETE", "--request DELETE"])
+def test_usuwanie_przez_curl_nazwane_wprost_takze_przy_sklejonych_opcjach(opcje):
+    for polecenie in (f"curl {opcje} https://a.pl/1", f'cmd /c "curl {opcje} https://a.pl/1"'):
+        z = skutek_windows.przejrzyj(polecenie)
+        assert [k.pytanie for k in z.kroki] == ["Usunąć coś na stronie a.pl?"], polecenie
+
+
+@pytest.mark.parametrize(
+    "polecenie",
+    """$x = Get-Content a.txt; curl.exe -G -d "q=$x" https://a.pl/1
+curl.exe -sG -d "q=$(Get-Content a.txt)" https://a.pl/1
+curl.exe -G -d q=(Get-Content a.txt) https://a.pl/1
+cmd /c "for /f %i in (a.txt) do curl -G -d q=%i https://a.pl/1"
+cmd /c "set /p dane=<a.txt & curl -G -d q=%dane% https://a.pl/1"
+curl.exe -G --data-urlencode "q@a.txt" https://a.pl/1""".splitlines(),
+)
+def test_tresc_pliku_w_adresie_ma_karte(polecenie):
+    assert skutek_windows.przejrzyj(polecenie).kroki
+
+
+@pytest.mark.parametrize(
+    "polecenie",
+    """curl.exe -sG -d q=rower https://a.pl/1
+$m = 'Krakow'; curl.exe -sG -d "q=$m" https://a.pl/1
+curl.exe -sG -d q=Krak%C3%B3w https://a.pl/1
+curl.exe -s -w "%{http_code}" https://a.pl/1
+curl.exe -s https://a.pl/1 -o $env:TEMP\\a.txt""".splitlines(),
+)
+def test_slowo_z_polecenia_w_adresie_bez_karty(polecenie):
+    assert not skutek_windows.przejrzyj(polecenie).kroki

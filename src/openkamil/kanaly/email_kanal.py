@@ -38,7 +38,7 @@ from dataclasses import asdict, dataclass, field
 from datetime import datetime
 from pathlib import Path
 
-from openkamil import nazwy_plikow, szkice, uwaga, zgoda
+from openkamil import nazwij_rzecz, nazwy_plikow, szkice, uwaga, zgoda
 from openkamil import pliki_rozmowy as pr
 from openkamil.db import sesja
 from openkamil.jezyk import angielski
@@ -132,6 +132,11 @@ NIE_MA_SZKICU = {
     False: "W tym wątku nie ma szkicu nr {nr}.",
     True: "There is no draft no. {nr} in this thread.",
 }
+# Płatność i trwałe usunięcie: samo „tak” nie wystarcza (nazwij_rzecz.py).
+NAZWIJ = {
+    False: tu("Jeszcze nic nie zrobiłem. Żeby zatwierdzić, odpisz: „{wzor}”."),
+    True: tu("I haven’t done anything yet. To approve, reply: “{wzor}”."),
+}
 CZEKAJA = {
     False: " Na decyzję czekają szkice: {numery}.",
     True: " Drafts waiting for your decision: {numery}.",
@@ -151,6 +156,7 @@ KARTA = {
         "numer, np. „ZATWIERDZAM {nr}”. Możesz też zdecydować w aplikacji OpenKamil. Szkic jest ważny 7 dni."),
         "wybor": tu("Odpisz jednym słowem: ZATWIERDZAM ({najwezszy}) albo ODRZUCAM. Gdy w tym wątku czeka kilka szkiców, "
         "dopisz numer, np. „ZATWIERDZAM {nr}”. „{inne}” wybierzesz w aplikacji OpenKamil. Pytanie jest ważne 7 dni."),
+        "nazwij": tu("Żeby zatwierdzić, odpisz: „{wzor}”. Żeby odrzucić: ODRZUCAM. Żeby zmienić: POPRAW i napisz co."),
     },
     True: {
         "czeka": "Waiting for your approval (draft {nr}). I won’t send or change anything without it.",
@@ -162,6 +168,7 @@ KARTA = {
         "wybor": tu("Reply with one word: APPROVE ({najwezszy}) or REJECT. When several drafts are waiting in this thread, "
         "add the number, e.g. “APPROVE {nr}”. You can choose “{inne}” in the OpenKamil app. The question is valid for "
         "7 days."),
+        "nazwij": tu("To approve, reply: “{wzor}”. To reject: REJECT. To change it: CHANGE and say what."),
     },
 }  # fmt: skip
 PROSBA = {
@@ -769,13 +776,17 @@ class EmailKanal:
         if kon := self._prosba_mailem(w, t, k) or self._poprawka_mailem(w, t, k, watek):
             return kon
         m = _DECYZJA.match(w.tekst.strip()) if len(w.tekst) <= 60 else None
-        if m is None:
+        karty = [sz for i in t.get("szkice", []) if (sz := szkice.szkic(i)) is not None and sz.stan == szkice.CZEKA]
+        nazwane = [sz.id for sz in karty if m is None and nazwij_rzecz.nazwana(sz, w.tekst)]
+        if m is None and not nazwane:
             return None
-        czekajace = [i for i in t.get("szkice", []) if (sz := szkice.szkic(i)) is not None and sz.stan == szkice.CZEKA]
+        czekajace = [sz.id for sz in karty]
         wszystkie = t.get("szkice", [])
         miejsce = Miejsce(KANAL, k.adres.lower(), w.nadawca, watek)
         kto = f"{KANAL}:{k.adres.lower()}:{w.nadawca}"
-        wybrany = int(m.group("nr")) if m.group("nr") else None
+        # „Zapłać 120 zł, sklep.pl” wskazuje kartę samo; dwie takie same karty to ta sama rzecz, liczy się nowsza.
+        wybrany = nazwane[-1] if m is None else int(m.group("nr")) if m.group("nr") else None
+        tak = m is None or bool(m.group("tak"))
         if (not czekajace or (wybrany and wybrany not in czekajace)) and wszystkie and _WPROST.search(w.tekst):
             # Decyzja o szkicu już rozstrzygniętym (np. w aplikacji) albo o złym numerze: mówimy, co z nim jest.
             stary = wybrany or wszystkie[-1]
@@ -795,14 +806,19 @@ class EmailKanal:
         if wybrany is not None and wybrany not in czekajace:
             return None
         id_ = wybrany if wybrany is not None else czekajace[0]
+        karta = next(sz for sz in karty if sz.id == id_)
+        en = self._po_angielsku(watek)
+        if tak and m is not None and (wzor := nazwij_rzecz.wzor(karta, en)):
+            self._odpisz_krotko(miejsce, NAZWIJ[en].format(wzor=wzor))
+            return "nazwij_rzecz"
         slowa = f"odpowiedź mailem: „{w.tekst.strip()[:60]}”"
-        r = szkice.zatwierdz(id_, kto, slowa) if m.group("tak") else szkice.odrzuc(id_, kto, "")
+        r = szkice.zatwierdz(id_, kto, slowa) if tak else szkice.odrzuc(id_, kto, "")
         self._licz("decyzje_mailem")
         nr = self._odpisz_krotko(miejsce, r.tekst)
         if nr:
             with contextlib.suppress(Exception):
                 self.rozmowa()._zapisz_kamila(miejsce, nr, r.tekst)  # noqa: SLF001
-        return "zgoda" if m.group("tak") else "odrzucenie"
+        return "zgoda" if tak else "odrzucenie"
 
     def _poprawka_mailem(self, w: ew.Przychodzacy, t: dict, k: konta.Konto, watek: str) -> str | None:
         """„POPRAW: co zmienić” albo „CHANGE: …”: szkic odrzucony, a uwaga staje się nowym zadaniem, jak po przycisku Popraw na czacie.
@@ -1027,7 +1043,9 @@ class EmailKanal:
             return None
         o = zgoda.opis(sz)
         k = KARTA[self._po_angielsku(miejsce.watek)]
-        podglad = sz.podglad.strip() or k["brak"]
+        from openkamil.kanaly import slowa_kart
+
+        podglad = slowa_kart.bez_gwiazdek(sz, sz.samo_dzialanie.strip()) or k["brak"]
         if len(podglad) > 4000:
             podglad = f"{podglad[:4000].rstrip()}\n{k['skrocony']}"
         linie = [k["czeka"].format(nr=sz.id), "", f"{k['co']}: {o.co}"]
@@ -1039,7 +1057,9 @@ class EmailKanal:
         if len(sz.wybory) > 1:  # mail nie ma przycisków, a zgoda bez wyboru znaczy najwęższą możliwość
             *inne, najwezszy = [napis for _, napis in sz.wybory]
             jak = k["wybor"].format(nr=sz.id, najwezszy=najwezszy.lower(), inne=" / ".join(inne))
-        linie += ["", k["podglad"], podglad, "", jak]
+        if wzor := nazwij_rzecz.wzor(sz, self._po_angielsku(miejsce.watek)):
+            jak = k["nazwij"].format(wzor=wzor)
+        linie += ["", k["podglad"], podglad, "", *([sz.dopisek, ""] if sz.dopisek else []), jak]
         with self._blokada:
             d = self._stan()
             t = d["watki"].setdefault(

@@ -25,13 +25,18 @@
 // albo zmieniono. Przekaźnik trzyma dla niej sam znacznik (Slack, rozmowa, numer wiadomości, bez treści i osoby), aż
 // potwierdzi, że go przerobiła, i nie dłużej niż WAZNOSC_ZMIAN_MS. Pilnuje tego budzik pokoju, więc termin działa też wtedy,
 // gdy komputer nigdy nie wróci.
+// Połączenie komputera bywa zerwane, a przekaźnik dowiaduje się o tym dopiero z ciszy (ZYWY_MS): `send` się udaje, a nic nie
+// dochodzi. Aplikacja z `umie=potwierdzenia` dostaje więc zdarzenia z numerem i odpisuje `odebrane`, gdy zapisze je u
+// siebie (doKomputera). Do tej chwili zdarzenie jest tylko w pamięci pokoju. Na dysk, do tej samej kolejki i z tymi samymi
+// limitami co przy wyłączonym komputerze, trafia dopiero bez potwierdzenia, i przychodzi jeszcze raz po połączeniu, z tym
+// samym numerem. Rozmowy ludzi bez Kamila idą bez numeru, bo w kolejce nie zostają nigdy.
 // Pokoje są w UE (ue.js). Pokój powstaje dopiero przy pierwszym połączeniu komputera z tokenem i nie więcej niż
 // NOWE_POKOJE_NA_IP na godzinę z jednego adresu (limity.js); odrzucona próba nie zapisuje nic. Jeden pokój przyjmuje
 // najwyżej POLACZENIA_KOMPUTERA i POLACZENIA_TELEFONU na 10 minut. Ponad limit: 429 z Retry-After.
 import { DurableObject } from 'cloudflare:workers';
 import { adresIp, policz, zaDuzo } from './limity.js';
 import { DLUZEJ, DLUZEJ_EN, wJezyku } from './odpowiedzi.js';
-import { OSOBA, ZESPOL, doSlacka, jezykZeSlacka, pokojKomputera, rejestr } from './slack.js';
+import { OSOBA, ZESPOL, doSlacka, jezykZeSlacka, odpowiedzKlikajacemu, pokojKomputera, rejestr, tekstOdmowy } from './slack.js';
 import { bazaRozmowy, doTeams, obcyWTeams } from './teams.js';
 import { sprzatanie } from './sprzatanie.js';
 import { dzialaj, skrzynka } from './skrzynka.js';
@@ -50,6 +55,9 @@ const MAX_PROSB = 300;
 const WAZNOSC_ZMIAN_MS = 30 * 24 * 3600 * 1000; // aplikacja i tak trzyma wiadomości najwyżej tyle
 const MAX_ZMIAN = 3000; // więcej: jeden znacznik „zapomnij wszystko”
 const ZYWY_MS = 45 * 1000; // komputer wysyła „ping” co 15 s; dłuższa cisza = śpi albo nie ma sieci
+const ODBIOR_MS = 10 * 1000; // komputer potwierdza zwykle w ułamku sekundy; po tym czasie zdarzenie idzie do kolejki
+const MAX_W_DRODZE = 100; // tyle zdarzeń (i tyle znaków) czeka na potwierdzenie w pamięci, dalsze od razu w kolejce
+const MAX_W_DRODZE_ZNAKOW = 16 * 1024 * 1024;
 const MAX_ROZMOW_TEAMS = 5000; // rozmowy Teams, do których ten pokój może pisać (najstarsze wypadają)
 export const WYLACZONY = 'Kamil jest teraz wyłączony. Odpowie, gdy jego komputer się włączy.';
 const CZEKA = 'Wiadomość czeka, nie pisz jej drugi raz.'; // tylko przy prośbach, które trafiły do kolejki
@@ -179,6 +187,7 @@ export class Przekaznik extends DurableObject {
   constructor(ctx, env) {
     super(ctx, env);
     this.klikniecia = new Map(); // id → funkcja kończąca czekanie na odpowiedź komputera (kliknięcie w karcie Teams)
+    this.wDrodze = new Map(); // numer → zdarzenie wysłane komputerowi, którego jeszcze nie potwierdził
     // Odpowiedź na „ping” bez budzenia obiektu; czas ostatniej odpowiedzi mówi, czy komputer żyje.
     ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair('ping', 'pong'));
     // Pusty pokój (nigdy nie połączył się z nim komputer) nie ma tabel, dopóki nie zostanie założony: próba z
@@ -198,10 +207,10 @@ export class Przekaznik extends DurableObject {
     this.zalozony = true;
     this.ctx.storage.sql.exec('CREATE TABLE IF NOT EXISTS ustawienia (k TEXT PRIMARY KEY, v TEXT NOT NULL)');
     this.ctx.storage.sql.exec(
-      'CREATE TABLE IF NOT EXISTS skrzynka (id INTEGER PRIMARY KEY AUTOINCREMENT, do_kogo TEXT NOT NULL, od TEXT NOT NULL, dane TEXT NOT NULL, czas INTEGER NOT NULL, prosba INTEGER NOT NULL DEFAULT 0, watek TEXT NOT NULL DEFAULT \'\')',
+      'CREATE TABLE IF NOT EXISTS skrzynka (id INTEGER PRIMARY KEY AUTOINCREMENT, do_kogo TEXT NOT NULL, od TEXT NOT NULL, dane TEXT NOT NULL, czas INTEGER NOT NULL, prosba INTEGER NOT NULL DEFAULT 0, watek TEXT NOT NULL DEFAULT \'\', nr TEXT)',
     );
-    // Pokoje sprzed prośb mają starą tabelę: dokładamy kolumny (drugi raz SQLite odmawia, i dobrze).
-    for (const kol of ["prosba INTEGER NOT NULL DEFAULT 0", "watek TEXT NOT NULL DEFAULT ''"]) {
+    // Starsze pokoje mają tabelę bez tych kolumn: dokładamy je (drugi raz SQLite odmawia, i dobrze).
+    for (const kol of ["prosba INTEGER NOT NULL DEFAULT 0", "watek TEXT NOT NULL DEFAULT ''", 'nr TEXT']) {
       try {
         this.ctx.storage.sql.exec(`ALTER TABLE skrzynka ADD COLUMN ${kol}`);
       } catch {
@@ -288,7 +297,7 @@ export class Przekaznik extends DurableObject {
     if (tresc === null) return new Response('Za duża treść: sygnał może mieć najwyżej 64 KB.', { status: 413 });
     const dane = JSON.stringify({ klucz, tresc });
     const komputer = this.komputer();
-    if (komputer) komputer.send(JSON.stringify({ typ: 'wiadomosc', od: 'zaczep', dane }));
+    if (komputer) this.doKomputera(komputer, 'zaczep', dane);
     else this.odloz('komputer', 'zaczep', dane);
     const odpowiedz = komputer ? 'Przyjęte.' : ZACZEP_CZEKA;
     return new Response(odpowiedz, { status: 202, headers: { 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'no-store' } });
@@ -332,7 +341,8 @@ export class Przekaznik extends DurableObject {
       const zmiany = umie.includes('zmiany');
       this.ustawZmiany(zmiany);
       this.ctx.acceptWebSocket(serwer, ['komputer']);
-      serwer.serializeAttachment({ od: Date.now() });
+      serwer.serializeAttachment({ od: Date.now(), potwierdza: umie.includes('potwierdzenia') });
+      this.odlozWDrodze(); // stare połączenie nie potwierdzi już niczego
       this.sql('DELETE FROM wylaczony_watki'); // przy następnym wyłączeniu każdy wątek znowu dostanie informację
       if (zmiany) this.dajZmiany(serwer); // przed kolejką: prośba z niej czyta już tylko to, co w Slacku nadal jest
       this.dostarcz(serwer, 'komputer', widziany);
@@ -370,20 +380,24 @@ export class Przekaznik extends DurableObject {
     }
     const tagi = this.ctx.getTags(ws);
     if (m.typ === 'stan') return ws.send(JSON.stringify(this.stan()));
+    if (m.typ === 'odebrane' && tagi.includes('komputer')) {
+      this.zyje(ws);
+      return this.odebrane([m.nr].flat());
+    }
     if (m.typ === 'slack_zmiany' && tagi.includes('komputer')) {
-      ws.serializeAttachment({ od: Date.now() });
+      this.zyje(ws);
       if (!Number.isInteger(m.do)) return this.dajZmiany(ws); // komputer nie ma pewności, że słyszał wszystko
       return this.sql('DELETE FROM slack_zmiany WHERE id <= ?', m.do);
     }
     if (typeof m.dane !== 'string') return;
 
     if (tagi.includes('komputer')) {
-      ws.serializeAttachment({ od: Date.now() });
+      this.zyje(ws);
       if (m.typ === 'slack_token') return this.zapiszTokenSlacka(ws, m);
       if (m.typ === 'slack_trasa') return this.sprawdzTrase(ws); // komputer może zapytać jeszcze raz (zmiany i tak dostaje od razu)
       if (['kamil', 'katalog', 'pula'].includes(m.typ)) return this.doKamili(ws, m);
       if (m.typ === 'teams') return this.wyslijDoTeams(ws, m);
-      if (m.typ === 'teams_odpowiedz') return this.klikniecia.get(String(m.id || ''))?.(m.dane);
+      if (m.typ === 'teams_odpowiedz') return this.klikniecia.get(String(m.id || ''))?.gotowe(m.dane);
       if (!URZADZENIE.test(m.do || '')) return;
       const telefony = this.ctx.getWebSockets(`t:${m.do}`);
       const tresc = JSON.stringify({ typ: 'wiadomosc', od: 'komputer', dane: m.dane });
@@ -397,12 +411,104 @@ export class Przekaznik extends DurableObject {
     if (!urz) return;
     const komputer = this.komputer();
     if (this.poczekalnia && (!komputer || m.dane.length > POCZEKALNIA_WIADOMOSC)) return;
+    const czeka = () => ws.send(JSON.stringify({ ...this.stan(), zakolejkowane: true }));
     if (komputer) {
-      komputer.send(JSON.stringify({ typ: 'wiadomosc', od: urz, dane: m.dane }));
+      this.doKomputera(komputer, urz, m.dane, { pilnuj: !this.poczekalnia, gdyNiema: czeka });
     } else {
       this.odloz('komputer', urz, m.dane);
-      ws.send(JSON.stringify({ ...this.stan(), zakolejkowane: true }));
+      czeka();
     }
+  }
+
+  /** Zdarzenie do włączonego komputera. Aplikacja, która potwierdza odbiór, dostaje je z numerem, a my pamiętamy je, aż go
+   * odeśle. Bez potwierdzenia trafia do kolejki: po ODBIOR_MS, przy zamknięciu połączenia albo przy nowym.
+   * `pilnuj`: false dla tego, co przy wyłączonym komputerze też by nie czekało.
+   * `gdyNiema`: co powiedzieć nadawcy, gdy po ZYWY_MS zdarzenie nadal czeka, a komputera nie ma.
+   * `odmowa`: polecenie, które nie czeka w kolejce (slack.js): nadawca słyszy, że Kamil go nie przyjął. */
+  doKomputera(ws, od, dane, { watek = '', pilnuj = true, gdyNiema = null, odmowa = null } = {}) {
+    const tresc = { typ: 'wiadomosc', od, dane };
+    const wpis = { od, dane, watek, gdyNiema, odmowa, czas: Date.now() };
+    const zNumerem = pilnuj && this.potwierdza(ws);
+    const nr = zNumerem ? crypto.randomUUID() : null;
+    try {
+      ws.send(JSON.stringify(zNumerem ? { ...tresc, nr } : tresc));
+    } catch {
+      if (pilnuj) this.bezOdbioru(nr, wpis); // połączenie właśnie się zamknęło
+      return;
+    }
+    if (!zNumerem) return;
+    let znakow = dane.length;
+    for (const w of this.wDrodze.values()) znakow += w.dane.length;
+    if (this.wDrodze.size >= MAX_W_DRODZE || znakow > MAX_W_DRODZE_ZNAKOW) return this.bezOdbioru(nr, wpis);
+    wpis.budzik = setTimeout(() => this.zDrogi(nr), ODBIOR_MS);
+    this.wDrodze.set(nr, wpis);
+  }
+
+  potwierdza(ws) {
+    return ws.deserializeAttachment()?.potwierdza === true;
+  }
+
+  /** Znak życia od komputera na tym połączeniu. */
+  zyje(ws) {
+    ws.serializeAttachment({ ...ws.deserializeAttachment(), od: Date.now() });
+  }
+
+  /** Komputer zapisał u siebie zdarzenia o tych numerach: tu już nie są potrzebne. */
+  odebrane(numery) {
+    let zKolejki = false;
+    for (const nr of numery.slice(0, MAX_PROSB + MAX_W_SKRZYNCE)) {
+      if (typeof nr !== 'string' || !nr) continue;
+      const klik = this.klikniecia.get(nr);
+      if (klik) klik.odebrane = true;
+      if (this.wDrodze.has(nr)) {
+        clearTimeout(this.wDrodze.get(nr).budzik);
+        this.wDrodze.delete(nr);
+      } else {
+        zKolejki = this.sql("DELETE FROM skrzynka WHERE do_kogo = 'komputer' AND nr = ? RETURNING id", nr).length > 0 || zKolejki;
+      }
+    }
+    if (zKolejki && !this.stan().czeka) this.rozeslijStan(); // telefon widzi, że nic już nie czeka
+  }
+
+  zDrogi(nr) {
+    const w = this.wDrodze.get(nr);
+    if (!w) return;
+    clearTimeout(w.budzik);
+    this.wDrodze.delete(nr);
+    this.bezOdbioru(nr, w);
+  }
+
+  /** Wszystko, czego komputer nie potwierdził, w kolejności wysłania. */
+  odlozWDrodze() {
+    for (const nr of [...this.wDrodze.keys()]) this.zDrogi(nr);
+  }
+
+  /** Komputer nie potwierdził odbioru. Zdarzenie czeka dalej tak samo, jak gdyby komputer był wyłączony. */
+  bezOdbioru(nr, w) {
+    if (w.odmowa?.okno) return this.odmow(w.odmowa); // okno w Slacku otwiera się w 3 s albo wcale
+    const numer = nr || crypto.randomUUID();
+    this.odloz('komputer', w.od, w.dane, w.watek, { nr: numer, czas: w.czas });
+    if (!w.gdyNiema && !w.odmowa) return;
+    // Zwykle aplikacja zauważa zerwane połączenie sama i wraca przed upływem tego czasu.
+    setTimeout(() => this.nadalCzeka(numer, w), Math.max(0, w.czas + ZYWY_MS + 1000 - Date.now()));
+  }
+
+  async nadalCzeka(nr, w) {
+    try {
+      if (this.komputer() || !this.sql('SELECT 1 FROM skrzynka WHERE nr = ?', nr).length) return;
+      if (!w.odmowa) return await w.gdyNiema();
+      this.sql('DELETE FROM skrzynka WHERE nr = ?', nr);
+      await this.odmow(w.odmowa);
+    } catch {
+      /* grzeczność: zdarzenie i tak czeka w kolejce */
+    }
+  }
+
+  /** `/kamil`, menu wiadomości albo skrót, których komputer nie odebrał: to samo zdanie co przy wyłączonym komputerze. */
+  async odmow({ zespol, osoba, adres, zMenu }) {
+    const text = tekstOdmowy(this.naSerwerze(), zMenu);
+    if (adres) await odpowiedzKlikajacemu({ response_url: adres }, text);
+    else await this.napiszOsobie(zespol, osoba, text); // skrót nie niesie adresu odpowiedzi
   }
 
   /** Kamil–Kamil od komputera tego pokoju: opis puli, katalog zespołu albo wiadomość do Kamila innej osoby. */
@@ -436,7 +542,7 @@ export class Przekaznik extends DurableObject {
   odKamila(dane, tylkoOnline = false) {
     if (typeof dane !== 'string' || dane.length > MAX_WIADOMOSC) return false;
     const komputer = this.komputer();
-    if (komputer) komputer.send(JSON.stringify({ typ: 'wiadomosc', od: 'kamil', dane }));
+    if (komputer) this.doKomputera(komputer, 'kamil', dane, { pilnuj: !tylkoOnline });
     else if (!tylkoOnline) this.odloz('komputer', 'kamil', dane);
     return Boolean(komputer) || !tylkoOnline;
   }
@@ -452,8 +558,9 @@ export class Przekaznik extends DurableObject {
 
   /** Wiadomość ze Slacka (od Workera, po sprawdzeniu podpisu Slacka) dla komputera tego pokoju.
    * `prosba`: skrót wiadomości od osoby (slack.js prosbaZeSlacka) albo null dla innych zdarzeń.
-   * `rozmowaLudzi`: zdarzenie to wiadomość (też bota, edycja, wzmianka z app_mention), nie zdarzenie techniczne. */
-  async odSlacka(dane, prosba = null, rozmowaLudzi = false) {
+   * `rozmowaLudzi`: zdarzenie to wiadomość (też bota, edycja, wzmianka z app_mention), nie zdarzenie techniczne.
+   * `odmowa`: przy poleceniu, które nie czeka na wyłączony komputer: gdzie i komu powiedzieć, że nie doszło. */
+  async odSlacka(dane, prosba = null, rozmowaLudzi = false, odmowa = null) {
     if (typeof dane !== 'string') return false;
     const komputer = this.komputer();
     const slack = this.tokenSlacka();
@@ -464,16 +571,21 @@ export class Przekaznik extends DurableObject {
       if (doKamila && slack && slack.zespol === prosba.zespol) await this.zaDuzaSlack(slack, prosba);
       return false;
     }
-    if (komputer) {
-      komputer.send(JSON.stringify({ typ: 'wiadomosc', od: 'slack', dane }));
-      return true;
-    }
     // Czeka tylko to, co wymaga komputera: prośby do Kamila (każdy wątek osobno) i zdarzenia techniczne (instalacja,
     // odinstalowanie). Rozmowy ludzi, w których nikt Kamila nie woła, nie zajmują kolejki.
-    if (!doKamila && (prosba || rozmowaLudzi)) return true;
-    this.odloz('komputer', 'slack', dane, doKamila ? `slack:${prosba.prywatna ? prosba.kanal : `${prosba.kanal}:${prosba.watek}`}` : '');
-    if (doKamila) this.zapiszWylaczony(prosba.zespol, Boolean(slack && slack.zespol === prosba.zespol));
-    if (doKamila && slack && slack.zespol === prosba.zespol) await this.wylaczonySlack(slack, prosba);
+    const czeka = doKamila || !(prosba || rozmowaLudzi);
+    const watek = doKamila ? `slack:${prosba.prywatna ? prosba.kanal : `${prosba.kanal}:${prosba.watek}`}` : '';
+    const powiedz = async () => {
+      this.zapiszWylaczony(prosba.zespol, Boolean(slack && slack.zespol === prosba.zespol));
+      if (slack && slack.zespol === prosba.zespol) await this.wylaczonySlack(slack, prosba);
+    };
+    if (komputer) {
+      this.doKomputera(komputer, 'slack', dane, { watek, pilnuj: czeka, gdyNiema: doKamila ? powiedz : null, odmowa });
+      return true;
+    }
+    if (!czeka) return true;
+    this.odloz('komputer', 'slack', dane, watek);
+    if (doKamila) await powiedz();
     return true;
   }
 
@@ -535,24 +647,44 @@ export class Przekaznik extends DurableObject {
   poprawKolejke(z, nowa) {
     if (!z.ts) return;
     const klucz = `slack:${z.kanal}`;
-    for (const w of this.sql("SELECT id, dane FROM skrzynka WHERE do_kogo = 'komputer' AND od = 'slack' AND (watek = ? OR watek LIKE ?)", klucz, `${klucz}:%`)) {
+    const wWatku = (w) => w.od === 'slack' && (w.watek === klucz || w.watek.startsWith(`${klucz}:`));
+    for (const w of this.czekajace(wWatku)) {
       try {
         const d = JSON.parse(w.dane);
         const c = JSON.parse(d.cialo);
         const e = c.event;
         if (e?.ts !== z.ts || c.team_id !== z.zespol) continue;
         if (z.co === 'usuniete') {
-          this.sql('DELETE FROM skrzynka WHERE id = ?', w.id);
+          w.usun();
         } else if (nowa) {
           const { edited, ...tresc } = nowa;
           c.event = { ...tresc, type: e.type, subtype: e.subtype, files: nowa.files || e.files, channel: e.channel, channel_type: e.channel_type, event_ts: e.event_ts };
           const dane = JSON.stringify({ ...d, cialo: JSON.stringify(c) });
-          if (dane.length <= MAX_WIADOMOSC) this.sql('UPDATE skrzynka SET dane = ? WHERE id = ?', dane, w.id);
+          if (dane.length <= MAX_WIADOMOSC) w.zmien(dane);
         }
       } catch {
         /* to nie zdarzenie Slacka */
       }
     }
+  }
+
+  /** Prośby, których komputer jeszcze nie ma na pewno: z kolejki i te w drodze, które mogły nie dojść. */
+  czekajace(pasuje) {
+    const zKolejki = this.sql("SELECT id, od, dane, watek FROM skrzynka WHERE do_kogo = 'komputer' AND prosba = 1").map((w) => ({
+      ...w,
+      usun: () => this.sql('DELETE FROM skrzynka WHERE id = ?', w.id),
+      zmien: (dane) => this.sql('UPDATE skrzynka SET dane = ? WHERE id = ?', dane, w.id),
+    }));
+    const zDrogi = [...this.wDrodze].map(([nr, w]) => ({
+      od: w.od,
+      dane: w.dane,
+      watek: w.watek,
+      usun: () => this.odebrane([nr]),
+      zmien: (dane) => {
+        w.dane = dane;
+      },
+    }));
+    return [...zKolejki, ...zDrogi].filter(pasuje);
   }
 
   /** Wiadomość do Kamila za duża na przekaźnik: osoba słyszy, co zrobić, zamiast milczenia. */
@@ -764,14 +896,11 @@ export class Przekaznik extends DurableObject {
       return false;
     }
     const komputer = this.komputer();
-    if (komputer) {
-      komputer.send(JSON.stringify({ typ: 'wiadomosc', od: 'teams', dane }));
-      return true;
-    }
-    if (zmiana) return this.zmianaWTeams(dane, zmiana);
-    if (rozmowaLudzi && !prosba) return true; // wiadomość, w której nikt nie woła Kamila: nie zajmuje kolejki
-    this.odloz('komputer', 'teams', dane, prosba ? `teams:${prosba.klucz}` : '');
-    if (prosba?.rozmowa && bazaRozmowy(prosba.rozmowa) === rozmowa && this.pierwszyRaz(`teams:${prosba.klucz}`)) {
+    // Wiadomość, w której nikt nie woła Kamila, nie zajmuje kolejki; jej zmiana też nie.
+    const czeka = zmiana ? this.zmianaWTeams(zmiana) : Boolean(prosba) || !rozmowaLudzi;
+    const watek = zmiana ? `teams:${zmiana.klucz}` : prosba ? `teams:${prosba.klucz}` : '';
+    const powiedz = async () => {
+      if (!prosba?.rozmowa || bazaRozmowy(prosba.rozmowa) !== rozmowa || !this.pierwszyRaz(`teams:${prosba.klucz}`)) return;
       try {
         const [pl, en] = this.naSerwerze() ? [WYLACZONY_SERWER, WYLACZONY_SERWER_EN] : [WYLACZONY_TEAMS, WYLACZONY_TEAMS_EN];
         const text = wJezyku(prosba.jezyk, pl, en);
@@ -779,55 +908,69 @@ export class Przekaznik extends DurableObject {
       } catch {
         /* grzeczność; aktywność i tak czeka w kolejce */
       }
+    };
+    if (komputer) {
+      this.doKomputera(komputer, 'teams', dane, { watek, pilnuj: czeka, gdyNiema: powiedz });
+      return true;
     }
+    if (!czeka) return true;
+    this.odloz('komputer', 'teams', dane, watek);
+    await powiedz();
     return true;
   }
 
-  /** Zmieniona wiadomość przy wyłączonym komputerze czeka tylko wtedy, gdy jest do Kamila albo poprawia prośbę, która
-   * jeszcze tu leży. Czeka tak długo jak prośba i tylko w ostatniej wersji. Cudza rozmowa nie zostawia treści. */
-  zmianaWTeams(dane, zmiana) {
+  /** Czy zmieniona wiadomość ma czekać na komputer: tylko wtedy, gdy jest do Kamila albo poprawia prośbę, która jeszcze tu
+   * leży. Czeka tak długo jak prośba i tylko w ostatniej wersji. Cudza rozmowa nie zostawia treści. */
+  zmianaWTeams(zmiana) {
     const watek = `teams:${zmiana.klucz}`;
     let czekaProsba = false;
-    for (const w of this.sql("SELECT id, dane FROM skrzynka WHERE do_kogo = 'komputer' AND od = 'teams' AND watek = ?", watek)) {
+    for (const w of this.czekajace((x) => x.od === 'teams' && x.watek === watek)) {
       try {
         const a = JSON.parse(w.dane).aktywnosc;
         if (!zmiana.id || String(a?.id || '') !== zmiana.id) continue;
-        if (a.type === 'messageUpdate') this.sql('DELETE FROM skrzynka WHERE id = ?', w.id);
+        if (a.type === 'messageUpdate') w.usun();
         else czekaProsba = true;
       } catch {
         /* to nie wiadomość z Teams */
       }
     }
-    if (zmiana.doKamila || czekaProsba) this.odloz('komputer', 'teams', dane, watek);
-    return true;
+    return Boolean(zmiana.doKamila || czekaProsba);
   }
 
-  /** Kliknięcie w karcie: czeka na odpowiedź komputera (nowa karta albo komunikat). null: komputer śpi albo nie zdążył. */
+  /** Kliknięcie w karcie: czeka na odpowiedź komputera (nowa karta albo komunikat). null: komputer odebrał je, ale nie
+   * zdążył odpowiedzieć. Nie idzie do kolejki: Teams pokazuje odpowiedź od razu, więc gdy komputer nie potwierdził
+   * odbioru, osoba słyszy, żeby kliknąć jeszcze raz. */
   async odTeamsInvoke(dane, serviceUrl, rozmowa, czasMs, jezyk = 'pl') {
     if (typeof dane !== 'string' || dane.length > MAX_WIADOMOSC) return null;
     this.zapamietajRozmowe(serviceUrl, rozmowa);
     const komputer = this.komputer();
-    if (!komputer) {
+    const nieDoszlo = () => {
       const [pl, en] = this.naSerwerze() ? [KLIK_SERWER, KLIK_SERWER_EN] : [KLIK_WYLACZONY, KLIK_WYLACZONY_EN];
-      const value = wJezyku(jezyk, pl, en);
-      return { statusCode: 200, type: 'application/vnd.microsoft.activity.message', value };
-    }
+      return { statusCode: 200, type: 'application/vnd.microsoft.activity.message', value: wJezyku(jezyk, pl, en) };
+    };
+    if (!komputer) return nieDoszlo();
     const id = crypto.randomUUID();
+    const zNumerem = this.potwierdza(komputer);
+    const klik = { odebrane: !zNumerem }; // starsza aplikacja nie potwierdza, więc nie wiemy, czy doszło
     const odpowiedz = new Promise((gotowe) => {
       const czas = setTimeout(() => gotowe(null), czasMs);
-      this.klikniecia.set(id, (d) => {
+      klik.gotowe = (d) => {
         clearTimeout(czas);
+        klik.odebrane = true;
         try {
           const o = JSON.parse(d);
           gotowe(o && typeof o === 'object' ? o : null);
         } catch {
           gotowe(null);
         }
-      });
+      };
+      this.klikniecia.set(id, klik);
     });
-    komputer.send(JSON.stringify({ typ: 'wiadomosc', od: 'teams', dane, id }));
     try {
-      return await odpowiedz;
+      komputer.send(JSON.stringify({ typ: 'wiadomosc', od: 'teams', dane, id, ...(zNumerem ? { nr: id } : {}) }));
+      return (await odpowiedz) ?? (klik.odebrane ? null : nieDoszlo());
+    } catch {
+      return nieDoszlo(); // połączenie właśnie się zamknęło
     } finally {
       this.klikniecia.delete(id);
     }
@@ -875,6 +1018,7 @@ export class Przekaznik extends DurableObject {
     if (!this.ctx.getTags(ws).includes('komputer')) return;
     const ostatnio = this.ostatnio(ws);
     if (ostatnio > this.widzianyZapisany()) this.sql('INSERT OR REPLACE INTO ustawienia (k, v) VALUES (?, ?)', 'widziany', String(ostatnio));
+    if (!this.komputer(ws)) this.odlozWDrodze(); // nowego połączenia nie ma: potwierdzenie już nie przyjdzie
     this.rozeslijStan(ws);
   }
 
@@ -928,17 +1072,20 @@ export class Przekaznik extends DurableObject {
   }
 
   /** `watek`: klucz wątku prośby do Kamila (Slack, Teams). Z nim wiadomość trafia do osobnej puli próśb: limit na wątek
-   * i ogólny, a nie ten sam co dla reszty. Bez niego (telefon, Kamil–Kamil, zdarzenia techniczne): do MAX_W_SKRZYNCE. */
-  odloz(doKogo, od, dane, watek = '') {
+   * i ogólny, a nie ten sam co dla reszty. Bez niego (telefon, Kamil–Kamil, zdarzenia techniczne): do MAX_W_SKRZYNCE.
+   * `wyslane`: numer i chwila przyjęcia zdarzenia, które już raz poszło do komputera, a nie zostało potwierdzone. */
+  odloz(doKogo, od, dane, watek = '', wyslane = null) {
+    if (doKogo === 'komputer' && !wyslane) this.odlozWDrodze(); // wcześniejsze zdarzenia przed tym
     const prosba = watek ? 1 : 0;
     this.sql(
-      'INSERT INTO skrzynka (do_kogo, od, dane, czas, prosba, watek) VALUES (?, ?, ?, ?, ?, ?)',
+      'INSERT INTO skrzynka (do_kogo, od, dane, czas, prosba, watek, nr) VALUES (?, ?, ?, ?, ?, ?, ?)',
       doKogo,
       od,
       dane,
-      Date.now(),
+      wyslane?.czas || Date.now(),
       prosba,
       watek,
+      wyslane?.nr || null,
     );
     this.nastawBudzik();
     const najnowsze = (gdzie, limit, ...p) =>
@@ -985,13 +1132,22 @@ export class Przekaznik extends DurableObject {
     this.nastawBudzik();
   }
 
-  /** Skrzynka odbiorcy. `wylaczonyOd`: od kiedy komputer był wyłączony (ms), dla dopisku „odpowiedź spóźniona”. */
+  /** Skrzynka odbiorcy. `wylaczonyOd`: od kiedy komputer był wyłączony (ms), dla dopisku „odpowiedź spóźniona”.
+   * Komputer, który potwierdza odbiór, dostaje każde zdarzenie raz na połączenie i dopiero wtedy znika ono stąd. */
   dostarcz(ws, doKogo, wylaczonyOd = 0) {
-    const wiersze = this.sql('SELECT id, od, dane FROM skrzynka WHERE do_kogo = ? ORDER BY id', doKogo);
+    const zNumerem = doKogo === 'komputer' && this.potwierdza(ws);
+    if (zNumerem) {
+      for (const { id } of this.sql("SELECT id FROM skrzynka WHERE do_kogo = 'komputer' AND nr IS NULL")) {
+        this.sql('UPDATE skrzynka SET nr = ? WHERE id = ?', crypto.randomUUID(), id);
+      }
+    }
+    const wiersze = this.sql('SELECT id, od, dane, nr FROM skrzynka WHERE do_kogo = ? ORDER BY id', doKogo);
     const dodatek = wylaczonyOd > 0 ? { wylaczony_od: wylaczonyOd } : {};
     // `z_kolejki`: wiadomość czekała w przekaźniku, więc komputer nie odrzuca jej jako starej (może mieć kilka dni).
-    for (const w of wiersze) ws.send(JSON.stringify({ typ: 'wiadomosc', od: w.od, dane: w.dane, z_kolejki: true, ...dodatek }));
-    if (wiersze.length) this.sql('DELETE FROM skrzynka WHERE do_kogo = ? AND id <= ?', doKogo, wiersze[wiersze.length - 1].id);
+    for (const w of wiersze) {
+      ws.send(JSON.stringify({ typ: 'wiadomosc', od: w.od, dane: w.dane, z_kolejki: true, ...dodatek, ...(zNumerem ? { nr: w.nr } : {}) }));
+    }
+    if (wiersze.length && !zNumerem) this.sql('DELETE FROM skrzynka WHERE do_kogo = ? AND id <= ?', doKogo, wiersze[wiersze.length - 1].id);
   }
 
   sql(zapytanie, ...parametry) {

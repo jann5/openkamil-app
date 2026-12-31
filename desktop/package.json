@@ -11,7 +11,7 @@
     "buduj": "./buduj.sh"
   },
   "devDependencies": {
-    "electron": "^39.0.0",
+    "electron": "^45.8.3",
     "electron-builder": "^26.0.0"
   },
   "build": {
@@ -53,6 +53,7 @@
       "podpowiedz_preload.js",
       "pobrania.js",
       "miedzy-stronami.js",
+      "zrzuty.js",
       "pliki-z-zewnatrz.js",
       "kawalek-ekranu.js",
       "render_sceny.js",

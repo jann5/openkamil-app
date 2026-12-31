@@ -15,6 +15,9 @@ TMP="$(cygpath -m "$(mktemp -d)")"
 trap 'rm -rf "$TMP"' EXIT
 export PYTHONUTF8=1 # skrypty z polskimi literami idą przez potok, a tam Python bierze stronę kodową Windowsa
 
+# Za stary silnik przeglądarki zatrzymuje budowanie, jak w buduj.sh: strony piszą wtedy, że przeglądarka jest nieobsługiwana.
+node silnik.js
+
 rm -rf build dist
 mkdir -p build
 # Biblioteki dla komputera Kamila (kod_uruchom), jak w buduj.sh.

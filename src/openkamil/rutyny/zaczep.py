@@ -2,7 +2,8 @@
 
 Adres to https://…/przekaznik/<pokój>/zaczep/<klucz>. Komputer ma na to własny pokój w przekaźniku i łączy się z nim
 wychodząco, więc w domu niczego nie trzeba otwierać. Klucz wskazuje zadanie (`rutyny.sygnal`). Gdy komputer śpi, sygnały
-czekają w przekaźniku do 3 dni. Połączenie istnieje tylko wtedy, gdy jest choć jedno takie zadanie."""
+czekają w przekaźniku do 3 dni, a przekaźnik zapomina sygnał dopiero, gdy ten komputer go zapisze.
+Połączenie istnieje tylko wtedy, gdy jest choć jedno takie zadanie."""
 
 from __future__ import annotations
 
@@ -16,6 +17,7 @@ from pathlib import Path
 from openkamil import klucz_serwera, rutyny
 from openkamil.config import ustawienia
 from openkamil.czuwanie import Czuwanie, czekaj, przerwa_po
+from openkamil.odebrane_zdarzenia import UMIE, Odebrane
 
 log = logging.getLogger(__name__)
 
@@ -31,6 +33,16 @@ class Zaczep:
         self._lock = threading.RLock()
         self._stop = threading.Event()
         self._watek: threading.Thread | None = None
+        self._ws = None
+        self._odebrane = Odebrane(katalog, "zaczep", self._wyslij)
+
+    def _wyslij(self, wiadomosc: dict) -> None:
+        if (ws := self._ws) is None:
+            return
+        try:
+            ws.send(json.dumps(wiadomosc))
+        except Exception:  # noqa: BLE001  (połączenie padło: sygnał przyjdzie jeszcze raz)
+            log.debug("zaczep: nie wysłano potwierdzenia", exc_info=True)
 
     def _dane(self) -> dict:
         """Pokój i token tego komputera (zakładane raz, plik tylko dla właściciela)."""
@@ -63,13 +75,21 @@ class Zaczep:
         """Wiadomość z przekaźnika. True: sygnał trafił do zadania."""
         try:
             m = json.loads(surowa)
-            if m.get("od") != "zaczep":
+            if m.get("od") != "zaczep" or not self._odebrane.przyjmij(m):
                 return False
+        except (ValueError, AttributeError):
+            return False
+        return self._do_zadania(m)
+
+    def _do_zadania(self, m: dict) -> bool:
+        try:
             d = json.loads(m["dane"])
             klucz, tresc = str(d["klucz"]), str(d.get("tresc") or "")
+            return rutyny.sygnal(klucz, tresc)
         except (ValueError, KeyError, TypeError, AttributeError):
             return False
-        return rutyny.sygnal(klucz, tresc)
+        finally:
+            self._odebrane.koniec(m)
 
     def _petla(self) -> None:
         if self._polacz_ws is not None:
@@ -79,17 +99,22 @@ class Zaczep:
         przerwa = 1.0
         while not self._stop.is_set():
             d = self._dane()
-            adres = f"{self.przekaznik}/{d['pokoj']}?rola=komputer&token={d['token']}"
+            adres = f"{self.przekaznik}/{d['pokoj']}?rola=komputer&token={d['token']}&umie={UMIE}"
             try:
                 with connect(adres, open_timeout=15, ping_interval=None, max_size=512 * 1024) as ws:
-                    przerwa = 1.0
+                    self._ws, przerwa = ws, 1.0
                     with Czuwanie(ws, "zaczep", **self._czuwanie) as czuwanie:
+                        with czuwanie.praca():
+                            for m in self._odebrane.do_wznowienia():
+                                self._do_zadania(m)
                         for wiadomosc in ws:
                             with czuwanie.praca():
                                 if isinstance(wiadomosc, str) and wiadomosc != "pong":
                                     self.odbierz(wiadomosc)
             except Exception as e:  # noqa: BLE001  (sieć, uśpienie komputera: próbujemy dalej)
                 log.info("zaczep: brak połączenia z przekaźnikiem (%s)", type(e).__name__)
+            finally:
+                self._ws = None
             if czekaj(self._stop, przerwa):
                 break
             przerwa = przerwa_po(przerwa)

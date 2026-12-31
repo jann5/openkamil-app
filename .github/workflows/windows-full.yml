@@ -89,6 +89,8 @@ jobs:
           node-version: 24
       - run: npm ci --no-audit --no-fund
         working-directory: desktop
+      - run: npx --no install-electron
+        working-directory: desktop
       - run: uv sync --locked
       - run: uv pip install pytest-timeout==2.4.0
       - run: uv run --no-sync python -m pytest -v -rs --tb=long --durations=10 --timeout=240 -p no:cacheprovider ${{ matrix.tests }}

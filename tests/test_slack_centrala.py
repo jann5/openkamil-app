@@ -796,7 +796,8 @@ def test_wiadomosci_ktore_przyslal_slack_zostaja_do_czytania(kamil_w_slacku):
     s, p, _, _ = kamil_w_slacku
 
     def zapisane():
-        w = slack_odebrane._db().execute("SELECT ts, tresc FROM wiadomosci WHERE rozmowa=ukryj('C1')")
+        with slack_odebrane._lock:  # bez niej SQLite i Python potrafią czekać na siebie bez końca
+            w = slack_odebrane._db().execute("SELECT ts, tresc FROM wiadomosci WHERE rozmowa=ukryj('C1')").fetchall()
         return [slack_odebrane._odszyfruj("T1", "C1", ts, tresc)["text"] for ts, tresc in w]
 
     p.kolejka += [trasa(True), "pong"]
@@ -830,9 +831,9 @@ def test_zmiany_z_czasu_gdy_komputer_byl_wylaczony(kamil_w_slacku, monkeypatch):
         )
 
     def zapisane():
-        return [
-            t for (t,) in slack_odebrane._db().execute("SELECT ts FROM wiadomosci WHERE length(tresc)>0 ORDER BY ts")
-        ]
+        q = "SELECT ts FROM wiadomosci WHERE length(tresc)>0 ORDER BY ts"
+        with slack_odebrane._lock:
+            return [t for (t,) in slack_odebrane._db().execute(q)]
 
     def zmiany(lista, do):
         p.kolejka.append(json.dumps({"typ": "slack_zmiany", "zmiany": lista, "do": do, "wszystkie": True}))
@@ -880,5 +881,9 @@ def test_gdy_slack_pisze_gdzie_indziej_nie_ma_tu_po_co_trzymac_tresci(kamil_w_sl
     s, p, _, _ = kamil_w_slacku
     slack_odebrane._bezpiecznie("test", lambda: slack_odebrane._wpisz("T1", "C1", {"ts": "1.1"}, time.time()))
     p.kolejka.append(trasa(False))
-    ile = lambda: slack_odebrane._db().execute("SELECT count(*) FROM wiadomosci").fetchone()[0]  # noqa: E731
+
+    def ile():
+        with slack_odebrane._lock:  # bez niej SQLite i Python potrafią czekać na siebie bez końca
+            return slack_odebrane._db().execute("SELECT count(*) FROM wiadomosci").fetchone()[0]
+
     assert czekaj(lambda: ile() == 0)

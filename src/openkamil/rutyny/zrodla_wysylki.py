@@ -19,10 +19,10 @@ from typing import TYPE_CHECKING, Any
 
 from openkamil import zgody
 from openkamil.db import sesja
-from openkamil.jezyk_okna import dwa, polacz, wersja, z_przekladem
+from openkamil.jezyk_okna import dwa, z_przekladem
 from openkamil.rutyny import pochodzenie, zrodla_zalozenia
 from openkamil.rutyny.zrodla_zgody import nienazwane
-from openkamil.szkice import WYBOR
+from openkamil.szkice import WYBOR, dopisz
 
 if TYPE_CHECKING:
     from openkamil.narzedzia import Narzedzie, Praca
@@ -132,11 +132,13 @@ def sprawdz(
         return w, None
     rodzaj = opis.rodzaj if opis is not None else ""
     miejsca = set(opis.odbiorcy) if opis is not None else set()
-    miejsce = miejsca.pop() if len(miejsca) == 1 else None
+    miejsce = next(iter(miejsca)) if len(miejsca) == 1 else None
     skad = pochodzenie.bez_celu(p, pochodzenie.dla_miejsca(p.pochodzenie, miejsce), miejsce)
     tresc = _teksty(a)
     skad = zrodla_zalozenia.bez_potwierdzonych(nr, skad, tresc)
-    nowe = nienazwane(skad, [*zrodla_zalozenia.slowa_osoby(nr), *p.slowa], p.zlecajacy, dzialanie=rodzaj, tresc=tresc)
+    obcym = opis.zalaczniki if opis is not None and zgody.z_zewnatrz(p.zlecajacy, miejsca) else ()
+    slowa = [*zrodla_zalozenia.slowa_osoby(nr), *p.slowa]
+    nowe = nienazwane(skad, slowa, p.zlecajacy, dzialanie=rodzaj, obcym=obcym, tresc=tresc, praca=p.pochodzenie)
     if not nowe:
         return w, None
     ogolne = _dla_narzedzia(p, n, nr, nowe)
@@ -182,37 +184,21 @@ def _znaczniki(poz: Collection[dict]) -> list[dict]:
 
 
 def nota(poz: Collection[dict]) -> str:
-    """Zdanie na górę karty: skąd jest treść i co zrobi drugi przycisk. Puste: karta nie ma tu nic do powiedzenia."""
+    """Zdanie przy przyciskach: skąd jest treść. Puste: karta nie ma tu nic do powiedzenia."""
     if not (znaczniki := _znaczniki(poz)):
         return ""
     zrodla = {x for z in znaczniki for x in z["zrodla"]}
     skad = z_przekladem(pochodzenie.po_ludzku(zrodla, False), pochodzenie.po_ludzku(zrodla, True))
-    if skad:
-        zdanie = dwa("To stałe zadanie bierze treść {}, a przy jego zakładaniu nie było o tym mowy.", skad)
-    else:
-        zdanie = dwa("Nie wiem, skąd pochodzi cała treść, a to stałe zadanie może zaglądać do prywatnych miejsc.")
-    if any(z.get("klasy") for z in znaczniki):
-        zdanie = polacz(
-            zdanie, " ", dwa("Gdy zgodzisz się na stałe, następnym razem treść z tego źródła pójdzie sama.")
-        )
-    return zdanie
+    return dwa("Część treści pochodzi {}.", skad) if skad else dwa("Nie wiem, skąd pochodzi cała treść.")
 
 
 def z_wyborem(podglad: Podglad, poz: Collection[dict]) -> Podglad:
     if not (zdanie := nota(poz)):
         return podglad
-    podglad = replace(podglad, tekst=polacz(zdanie, "\n\n", podglad.tekst))
+    podglad = dopisz(podglad, zdanie)
     if not any(z.get("klasy") for z in _znaczniki(poz)):
         return podglad
     return replace(podglad, wybory=((ZAWSZE, dwa("Zatwierdź i dalej bez pytania")), (TERAZ, dwa("Zatwierdź"))))
-
-
-def bez_noty(tekst: str, argumenty: dict) -> str:
-    """Podgląd jednego działania bez zdania o źródle: wspólna karta dopisuje je raz, na górze."""
-    zdanie = nota([{"argumenty": argumenty}])
-    for en in (False, True):
-        tekst = tekst.removeprefix(f"{wersja(zdanie, en)}\n\n") if zdanie else tekst
-    return tekst
 
 
 def na_stale(poz: Collection[dict]) -> str:
@@ -289,30 +275,71 @@ def zadanie_ciagu(zl: Zlecenie) -> int | None:
         return w.rutyna_id if w is not None else None
 
 
+def _skad(w: Any) -> frozenset[str] | None:
+    """Źródła zapisane przy zleceniu. None: nic tam nie ma. Zapis, którego nie da się odczytać, to nieznane źródło."""
+    if w is None:
+        return None
+    try:
+        skad = json.loads(w.dane).get("skad")
+    except (ValueError, TypeError, AttributeError):
+        skad = ""
+    if skad is None or (isinstance(skad, list) and all(isinstance(x, str) for x in skad)):
+        return None if skad is None else frozenset(skad)
+    log.warning("zlecenie %s: nieczytelny zapis źródeł", w.id)
+    return frozenset({pochodzenie.INNE})
+
+
+def _odczytane(p: Praca) -> frozenset[str] | None:
+    with sesja() as s:
+        return _skad(_wiersz(s, p.zlecenie))
+
+
 def dotychczas(p: Praca) -> frozenset[str]:
     """Źródła, które wczytała wcześniejsza część tego uruchomienia."""
     if p.po_rutynie is None:
         return frozenset()
-    with sesja() as s:
-        w = _wiersz(s, p.zlecenie)
-        skad = json.loads(w.dane).get("skad") if w is not None else None
-    return frozenset(skad if skad is not None else {pochodzenie.INNE})
+    skad = _odczytane(p)
+    return frozenset({pochodzenie.INNE}) if skad is None else skad
+
+
+def z_wczesniejszej_proby(p: Praca, *, przerwa: bool = True) -> frozenset[str] | None:
+    """Co wczytało to samo uruchomienie przed przerwą. None: nic o tym nie zapisało. `przerwa` False: pracę przejął
+    specjalista, więc nikt niczego po drodze nie zapomniał."""
+    if p.rutyna is None or (skad := _odczytane(p)) is None:
+        return None
+    return skad | {pochodzenie.PRZERWA} if przerwa else skad
+
+
+def zapamietaj_nowe(p: Praca) -> None:
+    """Po każdym kroku, gdy przybyło źródło albo poprzedni zapis się nie udał."""
+    p = _prowadzacy(p)
+    if p.zapisane_zrodla is None or p.zapisane_zrodla != p.pochodzenie:
+        zapamietaj(p)
+
+
+def _prowadzacy(p: Praca) -> Praca:
+    """Pomocnik nie ma własnego zlecenia, a zbiór źródeł ma wspólny z tym, kto go wysłał."""
+    while p.rodzic is not None:
+        p = p.rodzic
+    return p
 
 
 def zapamietaj(p: Praca) -> None:
-    """Po pracy: karta z niej może wrócić do Kamila za tydzień, a on dalej będzie znał tę treść."""
+    """Na starcie, po każdym nowym źródle i po pracy: karta może wrócić do Kamila za tydzień, a przerwana praca po
+    restarcie, i dalej będzie wiadomo, skąd jest treść."""
+    p = _prowadzacy(p)
     if zadanie(p) is None:
         return
     try:
+        teraz = frozenset(p.pochodzenie)
         with sesja() as s:
             if (w := _wiersz(s, p.zlecenie)) is not None:
                 dane = json.loads(w.dane)
-                w.dane = json.dumps(
-                    {**dane, "skad": sorted({*(dane.get("skad") or ()), *p.pochodzenie})}, ensure_ascii=False
-                )
+                w.dane = json.dumps({**dane, "skad": sorted({*(_skad(w) or ()), *teraz})}, ensure_ascii=False)
+        p.zapisane_zrodla = teraz
     except Exception:  # noqa: BLE001  (bez zapisu dalszy ciąg liczy treść jako z nieznanego źródła)
         log.warning("źródła zlecenia %s", p.zlecenie, exc_info=True)
 
 
-__all__ = ["KLUCZ", "Zatrzymane", "bez_noty", "cale_zadanie", "dotychczas", "na_stale", "nota", "po_kliknieciu", "sprawdz", "z_wyborem",
-           "zadanie_ciagu", "zapamietaj", "zapis"]  # fmt: skip
+__all__ = ["KLUCZ", "Zatrzymane", "cale_zadanie", "dotychczas", "na_stale", "nota", "po_kliknieciu", "sprawdz", "z_wczesniejszej_proby", "z_wyborem",
+           "zadanie_ciagu", "zapamietaj", "zapamietaj_nowe", "zapis"]  # fmt: skip

@@ -160,7 +160,7 @@ def test_tak_wysyla_od_razu_i_tylko_raz(zespol, pytanie, odpowiedz, monkeypatch)
     ("pytanie", "odpowiedz", "tresc", "kanal"),
     [
         (*TAK_PL, Z_PESEL, C),  # o numerach nie było mowy
-        (*TAK_PL, f"{PREMIE} Oferta: stolik za 450 zł netto.", C),  # ani o ofercie
+        (*TAK_PL, f"{PREMIE} Przyjmujemy ofertę na 450 zł.", C),  # ani o zobowiązaniu
         (*TAK_EN, f"{BONUSES} We guarantee delivery by Friday.", C),
         (*TAK_PL, PREMIE, "C0INNY0001"),  # inne miejsce
         (TAK_PL[0], "Tak, ale bez kwot", PREMIE, C),

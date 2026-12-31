@@ -241,7 +241,10 @@ def _do_pracy_w_toku(rozmowa: Rozmowa, o: _Oddana, wlasne: str = "") -> tuple[in
     if id_ is None:
         return None
     odp = k.dopisz(id_, Zmiana(oddaj.polecenie(o.en, o.autor, o.tresc, wlasne=wlasne), slowa=wlasne))
-    return (id_, odp) if odp is not None else None
+    if odp is None:
+        return None
+    k.oznacz(id_, rozmowa, o.miejsce, o.wiadomosc)
+    return id_, odp
 
 
 # --- emotka -------------------------------------------------------------------------------------------------------------------
@@ -267,6 +270,8 @@ def reakcja(rozmowa: Rozmowa, event: dict, zespol: str, *, dodana: bool) -> None
 
 def _powiedz(rozmowa: Rozmowa, m: Miejsce, osoba: str, tekst: str, en: bool | None = None, watek: str = "") -> None:
     """Tylko dla tej osoby. W wątku tylko wtedy, gdy ten już istnieje: inaczej Slack nic by nie pokazał."""
+    if not tekst:
+        return
     jezyk = None if en is None else slowa_kart.Lista(en)
     slack._tylko_dla(rozmowa.kanal.client, m.rozmowa, f"{KANAL}:{m.zespol}:{osoba}", watek or None, tekst, jezyk)
 

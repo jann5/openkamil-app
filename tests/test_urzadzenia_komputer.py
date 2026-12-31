@@ -3,8 +3,10 @@
 import json
 import os
 import time
+from datetime import UTC, datetime, timedelta
 
 import pytest
+from cryptography.exceptions import InvalidTag
 
 from openkamil import telefon
 from openkamil.telefon import Telefony, odszyfruj
@@ -80,8 +82,8 @@ class Swiat:
         klucz = telefon._z_b64(dostep["klucz"])
         m = {"id": os.urandom(6).hex(), "czas": teraz_ms(), **tresc}
         od_telefonu(self.t, dostep["pokoj"], dostep["urz"], klucz, m)
-        koniec = time.time() + 5
-        while time.time() < koniec:
+        start = time.time()
+        while time.time() < start + (5 if self.t.wpis(dostep["urz"]) else 0.3):  # bez dostępu odpowiedzi nie będzie
             for w in self.t._ws.wyslane[ile:]:
                 if w["do"] == dostep["urz"]:
                     o = odszyfruj(klucz, dostep["pokoj"], dostep["urz"], "k2t", w["dane"])
@@ -96,9 +98,9 @@ class Swiat:
 class Urzadzenie:
     """Druga strona: to, co robi przeglądarka."""
 
-    def __init__(self, nazwa="iPhone Ani", konto="urz_tel"):
+    def __init__(self, nazwa="iPhone Ani", konto="urz_tel", podpis=None):
         self.konto_id, self.nazwa = konto, nazwa
-        self.podpis = p.nowy_klucz()
+        self.podpis = podpis or p.nowy_klucz()
         self.nasz = p.nowy_klucz()
         self.gosc = p.Gosc(p.publiczny(self.nasz), p.publiczny(self.podpis), nazwa)
         self.urz, self.nr, self.los = os.urandom(8).hex(), os.urandom(16).hex(), os.urandom(32)
@@ -181,15 +183,15 @@ def sw(tmp_path, monkeypatch):
     return Swiat(tmp_path)
 
 
-def z_kodu(sw, nazwa="Telefon z kodu"):
-    u = Urzadzenie(nazwa)
+def z_kodu(sw, nazwa="Telefon z kodu", podpis=None):
+    u = Urzadzenie(nazwa, podpis=podpis)
     d = u.odbierz_kod(sw.k.kody.przyjmij(u.powitanie(sw.k.kod()["adres"])))
     assert sw.pilot(d, {"typ": "ping"})["typ"] == "pong"
     return u, d
 
 
-def z_cyfr(sw, konto="urz_tel", nazwa="iPhone Ani"):
-    u = Urzadzenie(nazwa, konto)
+def z_cyfr(sw, konto="urz_tel", nazwa="iPhone Ani", podpis=None):
+    u = Urzadzenie(nazwa, konto, podpis)
     assert sw.k.wpusc(u.nr, u.do_cyfr(sw))["ok"]
     return u, u.dostep(sw)
 
@@ -504,30 +506,145 @@ def test_pelna_lista_nie_psuje_prosby_ani_powrotu(sw):
     assert sw.k.wznow(ktory) and len(sw.t.lista()) == telefon.MAX_URZADZEN + 1
 
 
-def test_powrot_cyframi_zabiera_dostep_staremu_kluczowi(sw):
+# --- jedno urządzenie, jeden wpis -------------------------------------------------------------------------
+def z_linku(sw, podpis=None):
+    """Stary link z „Połącz telefon”: urządzenie mówi, kim jest, dopiero po połączeniu."""
+    d = dict(zip(("pokoj", "urz", "klucz"), sw.t.paruj("Telefon")["adres"].split("#para=")[1].split("."), strict=True))
+    return d, (zglos_klucz(sw, d, podpis) if podpis else None)
+
+
+def zglos_klucz(sw, d, podpis):
+    return sw.pilot(d, {"typ": "urzadzenia", "co": "klucz", "klucz": p.b64(p.publiczny(podpis))})
+
+
+def ma_dostep(sw, d):
+    try:
+        return (sw.pilot(d, {"typ": "ping"}) or {}).get("typ") == "pong"
+    except InvalidTag:  # podpisane „odłączono”, zaszyfrowane kluczem odłączenia
+        return False
+
+
+def od_wczoraj(sw):
+    """Wpisy i wstrzymania sprzed doby (zapis ma dokładność do sekundy)."""
+    wczoraj = (datetime.now(UTC) - timedelta(days=1)).isoformat(timespec="seconds")
+    for lista in ("urzadzenia", "wstrzymane"):
+        for w in sw.t._dane.get(lista, {}).values():
+            w |= {k: wczoraj for k in ("dodano", "wstrzymano") if k in w}
+
+
+@pytest.mark.parametrize("drugi", [z_kodu, z_cyfr])
+@pytest.mark.parametrize("pierwszy", [z_kodu, z_cyfr])
+@pytest.mark.parametrize("nazwa", ["MacBook Ani", "iPhone Ani", "Chrome Ani"])
+def test_drugie_polaczenie_zastepuje_wpis_i_stary_klucz_nie_dziala(sw, nazwa, pierwszy, drugi):
+    u, stary = pierwszy(sw, nazwa=nazwa)
+    _, nowy = drugi(sw, nazwa="Inna nazwa", podpis=u.podpis)
+    sw.uruchom()  # także po ponownym uruchomieniu programu
+    assert not ma_dostep(sw, stary) and ma_dostep(sw, nowy)
+    assert [(x["id"], x["wstrzymane"]) for x in sw.k.lista()] == [(nowy["urz"], False)]
+
+
+def test_powrot_cyframi_z_nowym_kluczem_podpisu_poznajemy_po_numerze_na_koncie(sw):
     _, stary = z_cyfr(sw)
-    _, nowy = z_cyfr(sw)  # to samo urządzenie na koncie, nowy klucz
-    assert (sw.pilot(stary, {"typ": "ping"}) or {}).get("typ") != "pong"
-    assert {x["id"]: (x["wstrzymane"], x["konto"]) for x in sw.k.lista()} == {
-        nowy["urz"]: (False, "urz_tel"),
-        stary["urz"]: (True, None),
-    }
+    _, nowy = z_cyfr(sw)
+    assert not ma_dostep(sw, stary) and [x["id"] for x in sw.k.lista()] == [nowy["urz"]]
     sw.konto.odlacz("urz_tel")
     sw.k.sprawdz_konto()
-    assert not sw.t.wpis(nowy["urz"]) and not sw.t.wpis(stary["urz"])
+    assert not ma_dostep(sw, nowy)
 
 
-def test_pelna_lista_zostawia_stary_wpis_bez_zmian(sw):
-    _, stary = z_cyfr(sw)
+@pytest.mark.parametrize("jak", [z_kodu, z_cyfr])
+def test_dwa_urzadzenia_o_tej_samej_nazwie_to_dwa_wpisy(sw, jak):
+    _, a = z_cyfr(sw, "urz_a", "MacBook Air")
+    b = jak(sw, nazwa="MacBook Air")[1]
+    assert ma_dostep(sw, a) and ma_dostep(sw, b) and len(sw.k.lista()) == 2
+
+
+def test_wstrzymane_nie_odzyska_dostepu_kodem_tylko_zgoda_przy_komputerze(sw):
+    inny, di = z_kodu(sw, "Laptop")
+    u, stary = z_cyfr(sw)
+    sw.k.wstrzymaj(stary["urz"])
+    sw.k._wpust = "wejscie"
+    d = stary
+    for _ in range(3):  # próbuje w kółko, także po ponownym uruchomieniu programu
+        nowe = Urzadzenie("Zupełnie nowy telefon", podpis=u.podpis)
+        d = nowe.odbierz_kod(sw.k.kody.przyjmij(nowe.powitanie(sw.k.kod()["adres"])))
+        assert "wpust" not in d and not ma_dostep(sw, stary) and not ma_dostep(sw, d)
+        assert decyzja(sw, nowe, d, "wznow", d["urz"]) is None
+        wpis = next(x for x in sw.k.lista() if x["id"] == d["urz"])
+        assert wpis["wstrzymane"] and wpis["prosi"] and wpis["konto"] == "urz_tel" and len(sw.k.lista()) == 2
+        sw.uruchom()
+    od_wczoraj(sw)
+    assert decyzja(sw, inny, di, "wznow", d["urz"])["ok"]
+    assert ma_dostep(sw, d) and not ma_dostep(sw, stary)
+
+
+def test_cyfry_wpisane_przy_komputerze_przywracaja_wstrzymane_w_jednym_wpisie(sw):
+    u, stary = z_cyfr(sw)
+    sw.k.wstrzymaj(stary["urz"])
+    _, nowy = z_cyfr(sw, podpis=u.podpis)
+    assert ma_dostep(sw, nowy) and not ma_dostep(sw, stary) and len(sw.k.lista()) == 1
+
+
+def test_wstrzymane_nie_wroci_z_nowym_kluczem_podpisu_ani_starym_linkiem(sw):
+    u, stary = z_cyfr(sw)
+    sw.k.wstrzymaj(stary["urz"])
+    od_wczoraj(sw)
+    _, d = z_kodu(sw)  # klucz podpisu zniknął z przeglądarki, więc zdradza je dopiero numer na koncie
+    sw.pilot(d, {"typ": "urzadzenia", "co": "konto", "konto": "urz_tel"})
+    assert not ma_dostep(sw, d) and [(x["id"], x["prosi"]) for x in sw.k.lista()] == [(d["urz"], True)]
+    assert sw.k.wznow(d["urz"]) and ma_dostep(sw, d)
+    assert sw.pilot(d, {"typ": "urzadzenia", "co": "konto", "konto": "urz_tel"})["ok"] and ma_dostep(sw, d)
+
+    d, _ = z_linku(sw, u.podpis)
+    sw.k.wstrzymaj(d["urz"])
+    od_wczoraj(sw)
+    e, _ = z_linku(sw, u.podpis)
+    assert not ma_dostep(sw, e) and not ma_dostep(sw, d)
+    f = Urzadzenie(podpis=u.podpis)
+    f = f.odbierz_kod(sw.k.kody.przyjmij(f.powitanie(sw.k.kod()["adres"])))
+    assert not ma_dostep(sw, f) and sum(x["wstrzymane"] for x in sw.k.lista()) == 1
+
+
+def test_podwojne_wpisy_sprzed_tej_zmiany_znikaja_a_dzialajace_urzadzenie_zostaje(sw):
+    u, d = z_kodu(sw)
+    dawny = {**sw.t.wpis(d["urz"]), "konto_id": "urz_tel"}
+    sw.t._dane["urzadzenia"]["a" * 16] = dict(dawny)
+    sw.t._dane["wstrzymane"] = {"b" * 16: {**dawny, "wstrzymano": dawny["dodano"]}}
+    assert zglos_klucz(sw, d, u.podpis)["zaufane"]
+    assert sw.pilot(d, {"typ": "urzadzenia", "co": "konto", "konto": "urz_tel"})["ok"]
+    assert ma_dostep(sw, d) and [x["id"] for x in sw.k.lista()] == [d["urz"]]
+
+
+def test_klamiace_konto_nie_usuwa_dzialajacego_urzadzenia(sw):
+    _, a = z_cyfr(sw)
+    _, b = z_kodu(sw)
+    assert sw.pilot(b, {"typ": "urzadzenia", "co": "konto", "konto": "urz_tel"})["kod"] == "zajete"
+    assert ma_dostep(sw, a) and ma_dostep(sw, b)
+
+
+def test_pelna_lista_wpuszcza_urzadzenie_ktore_na_niej_jest(sw):
+    u, stary = z_cyfr(sw)
     for i in range(telefon.MAX_URZADZEN - 1):
         sw.t.paruj(f"t{i}")
+    _, nowy = z_cyfr(sw, podpis=u.podpis)
+    assert ma_dostep(sw, nowy) and not ma_dostep(sw, stary) and len(sw.t.lista()) == telefon.MAX_URZADZEN
+
+
+@pytest.mark.parametrize("wstrzymane", [True, False])
+def test_brak_miejsca_zostawia_stary_wpis_bez_zmian(sw, wstrzymane):
+    _, stary = z_cyfr(sw)
+    sw.k.wstrzymaj(stary["urz"])
+    for i in range(telefon.MAX_URZADZEN):
+        sw.t.paruj(f"t{i}")
+    if not wstrzymane:
+        sw.k.wznow(stary["urz"])
     sw.konto.odlacz("urz_tel")
     u = Urzadzenie()
     cyfry = u.do_cyfr(sw)
     sw.k.prosby._prosby[u.nr].konto["odlaczone"] = sw.konto.odlaczone[0]["kiedy"]
-    przed = sw.t.wpis(stary["urz"])
+    przed = sw.t.wpisy(wstrzymane=wstrzymane)[stary["urz"]]
     assert sw.k.wpusc(u.nr, cyfry)["kod"] == "pelno"
-    assert sw.t.wpis(stary["urz"]) == przed and not sw.k.sejf.dane["obsluzone"]
+    assert sw.t.wpisy(wstrzymane=wstrzymane)[stary["urz"]] == przed and not sw.k.sejf.dane["obsluzone"]
 
 
 def test_to_nie_ja_konczy_prosbe_i_sesje_na_koncie_a_zaufanych_nie_rusza(sw):

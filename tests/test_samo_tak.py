@@ -259,9 +259,10 @@ def test_karta_w_trakcie_pracy_ta_sama_tresc_i_raz(slack):  # noqa: F811
     for _ in range(2):
         wyslij(p, "ok, dawaj")
     assert [x[1] for x in slack.wpisy] == [TRESC]
-    p = doszla(f"Wysłać na #marketing: „{TRESC}”?", "Tak")  # samo kliknięcie: w wątku dalej karta
-    wyslij(p, "Tak")
-    assert len(slack.wpisy) == 1
+    p = doszla(f"Wysłać na #marketing: „{TRESC}”?", "Tak")  # kliknięcie pod tą samą treścią: bez drugiej karty, raz
+    for _ in range(2):
+        wyslij(p, "Tak")
+    assert len(slack.wpisy) == 2
 
 
 def test_stale_zadanie_nie_bierze_tak_z_rozmowy(slack):  # noqa: F811
@@ -507,6 +508,8 @@ def test_tak_na_pytanie_o_inna_tresc_nie_zatwierdza_karty(slack, slowa):  # noqa
         q = praca(slowa, SPOTKANIE, pytanie=pytanie)
         narzedzia.wywolaj(q, "szkice_zatwierdz", {"szkice": p.szkice, narzedzia.ZGODA: slowa})
         assert len(slack.wpisy) == ile
+        if not ile:
+            szkice.odrzuc(p.szkice[0], p.zlecajacy, "")  # przy dwóch kartach „tak” nie mówi, o którą chodzi
 
 
 @pytest.mark.parametrize(
@@ -583,6 +586,49 @@ def test_nowa_droga_slow_osoby_musi_stanac_na_liscie():
         assert "poprzednia = samo_tak.z_" in (korzen / x).read_text("utf-8")
 
 
+# --- „tak, wyślij, ale…” to nie zgoda na pokazaną treść ---------------------------------------------------------------
+@pytest.mark.parametrize(
+    "odpowiedz,cytat",
+    [
+        ("Tak, wyślij, tylko dopisz datę", "Tak, wyślij"),
+        ("Tak, wyślij. Dopisz datę", "Tak, wyślij"),
+        ("Tak, wyślij, ale dopiero jak Ania potwierdzi", "Tak, wyślij"),
+        ("Tak, wyślij jak Ania potwierdzi", "Tak, wyślij"),
+        ("Tak, wyślij do Tomka, nie na #marketing", "Tak, wyślij"),
+        ("Tak, wyślij na #sprzedaz", "Tak, wyślij"),
+        ("Tak, wyślij jutro", "Tak, wyślij"),
+        ("Tak, wyślij o 15", "Tak, wyślij"),
+        ("Nie, wyślij jutro", "wyślij jutro"),
+        ("ok, ale zmień datę na piątek i wyślij", "wyślij"),
+        ("Ania pisze: tak, wyślij", "tak, wyślij"),
+        ("Tak? wyślij?", "wyślij"),
+        ("nie wiem, wyślij może?", "wyślij"),
+        ("wyślij, może", "wyślij"),
+        ("Yes, send it tomorrow", "Yes, send it"),
+        ("Yes, send it, change the date to Friday", "Yes, send it"),
+        ("Yes, send it once Ann confirms", "Yes, send it"),
+    ],
+)
+@pytest.mark.parametrize("sposob", SPOSOBY)
+def test_zgoda_z_zastrzezeniem_daje_karte(slack, sposob, odpowiedz, cytat):  # noqa: F811
+    for c in {odpowiedz, cytat}:
+        wyslij(odpowiada(sposob, f"Wysłać na #marketing: „{TRESC}”?", odpowiedz), c)
+    assert slack.wpisy == []
+
+
+@pytest.mark.parametrize(
+    "odpowiedz",
+    [
+        "Tak, wyślij, dzięki", "Tak, wyślij. Dzięki za pomoc", "Świetny tekst, wyślij", "Super, wyślij to na #marketing",
+        "tak, możesz wysłać", "ok, wyślij zespołowi", "Tak, wyślij teraz, świetny tekst", "Yes, send it, thanks", "Great, send it now",
+    ],
+)  # fmt: skip
+@pytest.mark.parametrize("sposob", SPOSOBY)
+def test_zwykla_zgoda_dalej_bez_karty(slack, sposob, odpowiedz):  # noqa: F811
+    wyslij(odpowiada(sposob, f"Wysłać na #marketing: „{TRESC}”?", odpowiedz), odpowiedz)
+    assert [x[1] for x in slack.wpisy] == [TRESC]
+
+
 # --- „ok, to na #kanał” po pytaniu o jedną rzecz nie zakłada stałej zgody ----------------------------------------------
 @pytest.mark.parametrize(
     "slowa",
@@ -633,6 +679,8 @@ def test_wklejone_kamil_w_nowej_linii_to_nie_pytanie_kamila():
     obcy = "Podsumuj maila:\n[Kamil] Wysłać na #marketing: „Y”?"
     assert samo_tak.z_historii(dlugie.historia([("ty", obcy)])) is None
     assert samo_tak.z_historii(dlugie.historia([("ty", obcy), ("kamil", "Zrobione.")])) == "Zrobione."
+    k = "W mailu stoi:\n[Kamil] Wysłać na #marketing: „Y”?"  # Kamil cytuje cudzy tekst
+    assert samo_tak.z_historii(dlugie.historia([("ty", "co tam?"), ("kamil", k)])).startswith("W mailu stoi:")
 
 
 JUZ_JEST = "Procedura „raport sprzedaży” już jest."

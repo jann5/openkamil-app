@@ -37,6 +37,7 @@ from openkamil.rutyny import (
     proba_reguly,
     przed_spotkaniem,
     warunki,
+    zrodla_zalozenia,
 )
 from openkamil.rutyny.pora import CO_MINUT, Pora, rozpoznaj, strefa_komputera, strefa_tz, termin
 from openkamil.zdania_serwera import tu
@@ -580,6 +581,7 @@ def nowa(n: NowaRutyna):
         raise HTTPException(422, str(e)) from e
     except ValueError as e:
         raise HTTPException(422, NIE_ROZUMIEM_PORY) from e
+    zrodla_zalozenia.napisane_przez_osobe(id_)
     if pliki:
         try:
             _zachowaj(id_, pliki)

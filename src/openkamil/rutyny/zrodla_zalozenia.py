@@ -25,7 +25,7 @@ from openkamil.db import sesja
 from openkamil.db.modele import Meta, Rutyna, Szkic
 from openkamil.jezyk_okna import dwa, z_przekladem
 from openkamil.pamiec import BladPamieci
-from openkamil.rutyny import aplikacja, pliki_zadania, pochodzenie
+from openkamil.rutyny import aplikacja, obca_tresc, pliki_zadania, pochodzenie
 from openkamil.rutyny.pochodzenie import APLIKACJA, INNE, KOMPUTER, NAZWY, ROZMOWA, rodzaj
 from openkamil.rutyny.zrodla_zgody import PRYWATNE, Nazwane, _nazwa_w_tekscie, _wyrazy, nienazwane, zaweza
 from openkamil.szkice import Podglad
@@ -36,6 +36,8 @@ if TYPE_CHECKING:
 NAZWA = "zadanie_zrodla"
 META = "rutyna_zrodla:"
 MAX_META = 512  # tyle mieści kolumna
+CUDZA = "cudza"  # przy zakładaniu Kamil czytał cudzą treść (obca_tresc.py)
+ZAPAS = 20  # miejsce na ten jeden wpis
 _NUMER, _ZRODLA, _KIEDY, _ZASTAPIONA = "numer", "zrodla", "_zalozone", "_zastapiona"
 _JAWNE = ("strona", "dane")  # publiczny internet i to, co dała sama osoba: nigdy o nie nie pytamy
 _RODZAJE = (*sorted(PRYWATNE - {INNE, APLIKACJA}), *_JAWNE)
@@ -44,15 +46,15 @@ _KANAL = re.compile(r"^<#[^|>]*\|([^>]+)>$")
 POLE = (
     {"type": "array", "items": {"type": "string"}},
     False,
-    "skąd przy uruchomieniach weźmiesz treść i listę odbiorców. Prywatne miejsca: poczta, kalendarz, kontakty, "
-    "komputer:<pełna ścieżka pliku albo folderu>, wiedza, prywatne (notatki i pamięć osoby), rozmowa:<kanał>, odpowiedzi "
-    "(prywatne odpowiedzi ludzi), baza, aplikacja:<nazwa>, np. aplikacja:google_drive. Publiczne: strona; pliki i dane "
-    "od osoby z tej rozmowy: dane. Podaj tylko to, co naprawdę będzie potrzebne. To nie jest zgoda: o prywatne źródło, "
-    "którego osoba nie nazwała, OpenKamil sam zapyta ją teraz, raz",
+    "skąd przy uruchomieniach weźmiesz treść i listę odbiorców. Osobiste miejsca: poczta, kalendarz, kontakty, wiedza, "
+    "prywatne (notatki i pamięć osoby), rozmowa:<kanał>, odpowiedzi (prywatne odpowiedzi ludzi). Reszta: strona, dane "
+    "(to, co osoba dała w tej rozmowie), komputer:<pełna ścieżka pliku albo folderu>, baza, aplikacja:<nazwa>, np. "
+    "aplikacja:google_drive; skrypt i program na komputerze to komputer. Podaj wszystko, co będzie potrzebne, i nic "
+    "więcej. To nie jest zgoda: o osobiste miejsce, którego osoba nie nazwała, OpenKamil sam zapyta ją teraz, raz",
 )
 PODAJ = (
-    " Gdy treść albo odbiorców weźmiesz z prywatnego miejsca (poczta, plik na komputerze, kalendarz, notatki, "
-    "aplikacja), podaj to teraz: rutyna_zmien z akcja=zmien, numer={nr} i samym polem zrodla. Bez tego osoba dostanie "
+    " Gdy treść albo odbiorców weźmiesz z osobistego miejsca (poczta, kalendarz, kontakty, notatki, inna rozmowa), "
+    "podaj to teraz: rutyna_zmien z akcja=zmien, numer={nr} i samym polem zrodla. Bez tego osoba dostanie "
     "pytanie dopiero przy pierwszym uruchomieniu."
 )
 
@@ -122,13 +124,41 @@ def zapamietaj(nr: int, zrodla: tuple[str, ...] | None, droga: str | None = None
     if droga is not None:
         d["droga"] = droga
     tekst = json.dumps(d, ensure_ascii=False)
-    if len(tekst) > MAX_META:  # długie ścieżki: zdanie powie wtedy o plikach na komputerze ogólnie
+    if len(tekst) > MAX_META - ZAPAS:  # długie ścieżki: zdanie powie wtedy o plikach na komputerze ogólnie
         d["zrodla"] = list(_najszersze(KOMPUTER if rodzaj(x) == KOMPUTER else x for x in d.get("zrodla") or ()))
         tekst = json.dumps(d, ensure_ascii=False)
-    if len(tekst) > MAX_META:
+    if len(tekst) > MAX_META - ZAPAS:
         raise BladPamieci("zrodla: za dużo naraz. Podaj same rodzaje, np. poczta, komputer, rozmowa")
     with sesja() as s:
         s.merge(Meta(klucz=f"{META}{nr}", wartosc=tekst))
+
+
+def _zapisz_cudza(p: Praca, nr: int) -> None:
+    """„Nie było nic cudzego” zapisuje tylko praca, która założyła zadanie: o starszym już się tego nie dowiemy."""
+    d = _zapisane(nr)
+    cudza = obca_tresc.przy_zakladaniu(p, pliki_zadania.zrodla(nr))
+    if (d[CUDZA] or not cudza) if CUDZA in d else nr not in p.zalozone:
+        return
+    _wpisz_cudza(nr, d, cudza)
+
+
+def _wpisz_cudza(nr: int, d: dict, cudza: bool) -> None:
+    with sesja() as s:
+        s.merge(Meta(klucz=f"{META}{nr}", wartosc=json.dumps({**d, CUDZA: cudza}, ensure_ascii=False)))
+
+
+def napisane_przez_osobe(nr: int) -> None:
+    """Nowe zadanie, które osoba sama wpisała w aplikacji: nic go nie podsunęło."""
+    _wpisz_cudza(nr, _zapisane(nr), False)
+
+
+def po_cudzej_tresci(nr: int) -> bool:
+    """Czy w rozmowie, w której osoba zakładała albo zmieniała to zadanie, Kamil czytał cudzą treść. Raz tak: zostaje.
+    Bez zapisu, czyli w zadaniu sprzed tej wersji, i gdy zapisu nie da się odczytać: tak."""
+    try:
+        return _zapisane(nr).get(CUDZA) is not False
+    except (ValueError, AttributeError):
+        return True
 
 
 def slowa_osoby(nr: int) -> list[str]:
@@ -222,14 +252,16 @@ def _drogi(r: Rutyna, kto: str, narzedzie: str) -> set[str]:
 
 def _nienazwane(p: Praca, r: Rutyna, zrodla: Collection[str], drogi: set[str]) -> frozenset[str]:
     """Źródła, o które zapytałoby pierwsze uruchomienie. Liczą się tylko słowa, które będą liczyć się wtedy."""
-    slowa = slowa_osoby(r.id)
+    slowa, praca = slowa_osoby(r.id), {*zrodla, *({pochodzenie.OBCA} if po_cudzej_tresci(r.id) else ())}
     if KOMPUTER in zrodla and any(Nazwane(t, p.zlecajacy).szuka_pliku() for t in slowa):
         zrodla = set(zrodla) - {KOMPUTER}  # osoba wskazała plik: o inny zapytamy, gdy Kamil naprawdę go weźmie
     if p.miejsce is not None and p.miejsce.rozmowa == r.rozmowa:
         zrodla = {
             x for x in zrodla if not (x.startswith(f"{ROZMOWA}:") and pochodzenie._ta_rozmowa(p, {"kanal": x[8:]}))
         }
-    return frozenset(x for x in zrodla if any(nienazwane({x}, slowa, p.zlecajacy, dzialanie=d) for d in drogi))
+    return frozenset(
+        x for x in zrodla if any(nienazwane({x}, slowa, p.zlecajacy, dzialanie=d, praca=praca) for d in drogi)
+    )
 
 
 def _karty(kto: str, r: Rutyna) -> list[szkice.WidokSzkicu]:
@@ -265,6 +297,7 @@ def po_zapisie(
 
     droga = str(wysylka.get("narzedzie") or "") if isinstance(wysylka, dict) else None
     zapamietaj(nr, zrodla, droga or None)
+    _zapisz_cudza(p, nr)
     if not jest_czlowiek(p) or (r := _moje(p, nr)) is None:
         return Dopisek()
     zapis = _zapisane(nr)
@@ -337,11 +370,7 @@ def po_ludzku(zrodla: Collection[str]) -> str:
 def _podglad(nazwa: str, zrodla: Collection[str]) -> Podglad:
     return Podglad(
         dwa("Skąd „{}” weźmie treść?", nazwa),
-        dwa(
-            "To zadanie weźmie treść {} i użyje jej w tym, co wysyła. Gdy się zgodzisz, nie zapytam o to przy "
-            "uruchomieniach. Bez zgody zapytam przy pierwszej wysyłce.",
-            po_ludzku(zrodla),
-        ),
+        dwa("To zadanie weźmie treść {} i użyje jej w tym, co wysyła.", po_ludzku(zrodla)),
     )
 
 

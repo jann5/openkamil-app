@@ -89,7 +89,13 @@ def test_dzialanie_aplikacji_mailem_czeka_na_odpowiedz(e, atrapa, krok):  # noqa
     e.odebrano(tekst="Przejrzyj zgłoszenia o drukarkach.")
     karta = e.wyslane[-1].get_body().get_content()
     assert f"Dokumenty: {nazwa}" in karta and widac in karta and not zmiany(atrapa)
-    assert odpowiedz_na(e, str(e.wyslane[-1]["Message-ID"]), "ZATWIERDZAM") == "zgoda"
+    nr = str(e.wyslane[-1]["Message-ID"])
+    if krok is USUWA:  # usunięcia nie zatwierdza samo „tak”: odpowiedź nazywa rzecz tak, jak podaje karta
+        assert "odpisz: „usuń Drukarka nie działa”" in karta
+        assert odpowiedz_na(e, nr, "ZATWIERDZAM") == "nazwij_rzecz" and not zmiany(atrapa)
+        assert odpowiedz_na(e, nr, "usuń Drukarka nie działa") == "zgoda"
+    else:
+        assert odpowiedz_na(e, nr, "ZATWIERDZAM") == "zgoda"
     assert len(zmiany(atrapa)) == 1
 
 

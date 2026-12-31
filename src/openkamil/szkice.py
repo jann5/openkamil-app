@@ -81,6 +81,12 @@ class Podglad:
     odmowa: str = ""
     # Tekst wzięty z zapisanej karty: jest tylko w jej języku, więc cała nowa karta też zostaje w tym jednym.
     jeden_jezyk: bool = False
+    dopisek: str = ""  # zdanie programu pod treścią, przy przyciskach
+
+
+def dopisz(podglad: Podglad, zdanie: str) -> Podglad:
+    """Kolejne zdanie programu pod treścią karty."""
+    return replace(podglad, dopisek=polacz(podglad.dopisek, zdanie, sep="\n") if podglad.dopisek else zdanie)
 
 
 def w_obu(zbuduj: Callable[[bool], Podglad]) -> Podglad:
@@ -92,7 +98,7 @@ def w_obu(zbuduj: Callable[[bool], Podglad]) -> Podglad:
             return tuple((k, z_przekladem(n, m)) for (k, n), (_, m) in zip(a, b, strict=True))
         return z_przekladem(a, b) if a and isinstance(a, str) else a
 
-    pola = ("tytul", "tekst", "komu", "dokad", "calosc", "wybory", "odmowa")
+    pola = ("tytul", "tekst", "komu", "dokad", "calosc", "wybory", "odmowa", "dopisek")
     return replace(pl, **{k: razem(getattr(pl, k), getattr(en, k)) for k in pola})
 
 
@@ -120,7 +126,7 @@ class WidokSzkicu:
     odmowa: str = ""
     uwaga: str | None = None  # przy odrzuconym: co człowiek chciał poprawić
     en: bool = False  # karta po angielsku: język osoby, która zlecała, ustalony przy tworzeniu szkicu
-    dopisek: str = ""  # co program dopisał nad podglądem czekającej karty (zakres_karta.py); jest już w `podglad`
+    dopisek: str = ""  # co program dopisał pod treścią czekającej karty; jest już w `podglad`
     wycofana: str = ""  # przy odrzuconym: dlaczego karta zniknęła bez kliknięcia (`wycofaj`)
     druga: dict | None = None  # ta sama karta w drugim języku (`w_jezyku`); None: zapisana tylko w jednym
     krag: dict | None = None  # kto czyta rozmowę, w której karta powstała (`krag`); None: stara karta, nie wiadomo
@@ -149,7 +155,7 @@ class WidokSzkicu:
     @property
     def samo_dzialanie(self) -> str:
         """Podgląd bez dopisku programu: tyle przechodzi na wspólną kartę."""
-        return self.podglad.removeprefix(self.dopisek).lstrip("\n") if self.dopisek else self.podglad
+        return self.podglad.removesuffix(self.dopisek).rstrip("\n") if self.dopisek else self.podglad
 
 
 @dataclass(frozen=True)
@@ -215,6 +221,11 @@ def z_kregu(osoba: str, zespol: str | None, k: dict | None) -> Gdzie:
 _PASEK = "_pasek"
 
 
+def _z_dopiskiem(tekst: str, dopisek: str) -> str:
+    """Najpierw to, na co człowiek się zgadza, a pod spodem słowo programu."""
+    return f"{tekst}\n\n{dopisek}".lstrip("\n") if dopisek else tekst
+
+
 def _widok(s: Szkic) -> WidokSzkicu:
     argumenty = json.loads(s.argumenty)
     na_karcie = argumenty.pop(_NA_KARCIE, None) or {}
@@ -229,7 +240,7 @@ def _widok(s: Szkic) -> WidokSzkicu:
         s.narzedzie,
         argumenty,
         s.tytul,
-        f"{dopisek}\n\n{s.podglad}" if dopisek else s.podglad,
+        _z_dopiskiem(s.podglad, dopisek),
         s.plik,
         s.stan,
         s.kanal,
@@ -286,6 +297,7 @@ def _w_drugim(podglad: Podglad, argumenty: dict, en: bool) -> dict:
         "dokad": (wersja(dokad, not en), wersja(dokad, en)),
         "wybory": tuple([[k, _przycisk(n, e)] for k, n in podglad.wybory] for e in (not en, en)),
         "odmowa": (_przycisk(podglad.odmowa, not en), _przycisk(podglad.odmowa, en)),
+        "dopisek": (wersja(podglad.dopisek, not en), wersja(podglad.dopisek, en)),
     }
     # Zwykłe napisy: zapis karty wybiera wersję każdego tekstu, który zna dwie, a ta ma zostać tą drugą.
     return json.loads(json.dumps({k: nowe for k, (stare, nowe) in pola.items() if nowe != stare}))
@@ -312,7 +324,7 @@ def w_jezyku(sz: WidokSzkicu, en: bool | None) -> WidokSzkicu:
         sz,
         en=en,
         tytul=d.get("tytul", sz.tytul),
-        podglad=f"{dopisek}\n\n{tekst}" if dopisek else tekst,
+        podglad=_z_dopiskiem(tekst, dopisek),
         dopisek=dopisek,
         komu=d.get("komu", sz.komu),
         dokad=d.get("dokad", sz.dokad),
@@ -334,7 +346,7 @@ def zapisz(
     en: bool = False,
 ) -> WidokSzkicu:
     """Nowy szkic w stanie "czeka". Woła go serwer narzędzi, nie warstwa rozmowy. `en`: zlecający pisze po angielsku."""
-    pola = ("komu", "dokad", "wybory", "odmowa")
+    pola = ("komu", "dokad", "wybory", "odmowa", "dopisek")
     na_karcie = {k: v for k in pola if (v := getattr(podglad, k))} | ({"en": True} if en else {})
     if not podglad.jeden_jezyk:
         na_karcie[_DRUGA] = _w_drugim(podglad, argumenty, not en)
@@ -397,7 +409,9 @@ def zastap(stare: list[int], argumenty: dict, podglad: Podglad) -> WidokSzkicu |
         if wzor is None or ile != len(stare):
             return None
         en = bool((json.loads(wzor.argumenty).get(_NA_KARCIE) or {}).get("en"))  # język karty zostaje ten sam
-        na_karcie = {k: v for k in ("wybory", "odmowa") if (v := getattr(podglad, k))} | ({"en": True} if en else {})
+        na_karcie = {k: v for k in ("wybory", "odmowa", "dopisek") if (v := getattr(podglad, k))} | (
+            {"en": True} if en else {}
+        )
         if na_karcie:
             argumenty = w_wersji({**argumenty, _NA_KARCIE: na_karcie}, en)
         karty = [(i, w) for i in stare if (w := s.get(Szkic, i)) is not None]

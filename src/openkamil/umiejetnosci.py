@@ -418,6 +418,7 @@ def zapisz(
     przeglad: bool = False,
     nowe: dict[str, bytes] | None = None,
     usun: Iterable[str] = (),
+    wlasna: bool = False,
 ) -> str:
     """Zapis procedury z plikami. Poprawka gotowej umiejętności przejmuje jej opis i pliki, więc nic nie ginie."""
     nazwa = pamiec.czysta_nazwa(nazwa)
@@ -446,6 +447,7 @@ def zapisz(
         przeglad=przeglad,
         pliki=sprawdz_pliki(dodaj, obecne),
         usun_pliki=usun,
+        wlasna=wlasna,
     )
 
 

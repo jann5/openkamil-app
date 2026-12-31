@@ -35,6 +35,7 @@ from openkamil import (
     kontakt_z_plikow,
     listy,
     nastepny_krok,
+    pamiec_wlasne,
     panele,
     pierwsze_zadanie,
     przypomnienia_listy,
@@ -164,6 +165,7 @@ def _usun_baze(kto: Ja, u: Usuniete) -> None:
         ids = s.scalars(select(Fakt.id).where(Fakt.zakres == "osoba", Fakt.klucz.in_(osoby))).all()
         for model in (WersjaFaktu, ZrodloFaktu, FaktEncja, DostepFaktu):
             s.execute(delete(model).where(model.fakt.in_(ids)))
+        pamiec_wlasne.usun(s, pamiec_wlasne.FAKT, ids)
         # Stare wersje faktów, które ktoś potem udostępnił zespołowi: prywatny tekst sprzed udostępnienia też znika.
         s.execute(delete(WersjaFaktu).where(WersjaFaktu.zakres == "osoba", WersjaFaktu.klucz.in_(osoby)))
         s.execute(delete(DostepFaktu).where(DostepFaktu.osoba.in_(osoby)))
@@ -172,6 +174,7 @@ def _usun_baze(kto: Ja, u: Usuniete) -> None:
         pids = s.scalars(select(Procedura.id).where(Procedura.zakres == "osoba", Procedura.klucz.in_(osoby))).all()
         s.execute(delete(WersjaProcedury).where(WersjaProcedury.procedura.in_(pids)))
         s.execute(delete(PlikProcedury).where(PlikProcedury.procedura.in_(pids)))
+        pamiec_wlasne.usun(s, pamiec_wlasne.PROCEDURA, pids)
         u.instrukcje = int(s.execute(delete(Procedura).where(Procedura.id.in_(pids))).rowcount or 0)
 
         u.listy = listy.usun_osoby(s, osoby)
@@ -276,6 +279,7 @@ def _usun_pliki(u: Usuniete) -> None:
     from openkamil import (
         historia_pracy,
         karty_po_restarcie,
+        odebrane_zdarzenia,
         pliki_foldery,
         pliki_usuniete,
         pliki_zachowane,
@@ -287,6 +291,7 @@ def _usun_pliki(u: Usuniete) -> None:
 
     pamiec_plikow.zapomnij_wszystko()
     slack_odebrane.zapomnij()
+    odebrane_zdarzenia.zapomnij()
     przeczytane.zapomnij()
     historia_pracy.zapomnij()
     karty_po_restarcie.zapomnij_okno()

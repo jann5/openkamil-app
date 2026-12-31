@@ -19,8 +19,13 @@ PS, CMD, SH = "powershell", "cmd", "sh"
 MAKS_WARSTW = 40
 
 # Cudzysłów w środku napisu (`" "" '') dostaje na czas czytania własny znak, żeby nie kończył napisu.
-_ZNAKI = {"\ue000": '"', "\ue001": '""', "\ue002": "''", "\ue003": "'"}
-_W_SRODKU = str.maketrans({"\ue000": '"', "\ue001": '"', "\ue002": "'", "\ue003": "'"})
+# Tak samo „`$”, które w napisie jest zwykłym znakiem, a nie początkiem zmiennej albo `$(polecenia)`.
+_ZNAKI = {"\ue000": '"', "\ue001": '""', "\ue002": "''", "\ue003": "'", "\ue004": "$", "\ue005": "`"}
+_W_SRODKU = str.maketrans(_ZNAKI | {"\ue001": '"', "\ue002": "'"})
+_WSTAWKA = str.maketrans({'"': "\ue000", "'": "\ue003", "`": "\ue005"})
+_ZE_WSTAWKI = str.maketrans({"\ue000": '"', "\ue003": "'", "\ue005": "`"})
+_NAPIS = re.compile(r"'[^']*'|\"([^\"]*)\"")
+_SAMA_WARTOSC = re.compile(r"\s*\$[\w.:]*\s*")
 _BLOK_TEKSTU = re.compile(r"@(['\"])[ \t]*\r?\n(.*?)\n\1@", re.S)
 _KOMENTARZ = re.compile(r"<#.*?(?:#>|$)|#[^\n]*", re.S)
 
@@ -52,8 +57,17 @@ _TYLKO_PISZE = re.compile(
     r"(?:write|out|add|set|select)-(?:\w*(?:host|output|content|file|string|verbose|warning))|echo|sls", re.I
 )
 
-_URUCHAMIA = re.compile(r"(?:start-process|saps|start)", re.I)
+_URUCHAMIA = re.compile(r"(?:[\w.]+\\)?(?:start-process|saps|start)", re.I)
 _ZADANIE = re.compile(r"new-scheduledtaskaction", re.I)
+# To samo dalej w poleceniu: `$p = Start-Process …`, `[void](saps …)`, `@{ a=Start-Process … }`. Samo „start” bywa też słowem
+# innego programu (`npm start`), więc liczy się tylko tam, gdzie polecenie naprawdę się zaczyna.
+_URUCHAMIA_DALEJ = re.compile(r"(?:[^\s=]*=)?(?:[\w.]+\\)?(?:start-process|saps|new-scheduledtaskaction)", re.I)
+_PRZED_STARTEM = re.compile(
+    r"[$\[].*|[-+*/%?]{0,2}=|return|throw|exit|if|elseif|while|until|switch|in|foreach|!|-not|@|\.", re.I
+)
+_O_PROCESIE = re.compile(
+    r"\.(?:id|exitcode|hasexited|handle|waitforexit|kill)", re.I
+)  # `(Start-Process … -PassThru).Id`
 _SAME_SLOWA = re.compile(r"-(?:wai|pas|p|n|no|l|u|whatif|as|debug|verb(?=ose))[a-z]*", re.I)
 
 _JESLI = re.compile(
@@ -79,6 +93,9 @@ class Warstwa:
     tekst: str
     polecenia: list[str] = field(default_factory=list)
     z_pliku: bool = False
+    z_napisu: bool = (
+        False  # `$( … )` ze środka napisu: jego otoczenie (np. `$f = { … }`) stoi w tekście, z którego pochodzi
+    )
 
 
 @dataclass(frozen=True)
@@ -89,8 +106,74 @@ class _Slowo:
     surowe: str = ""  # w cmd: słowo razem z cudzysłowami
 
 
+def _koniec_wstawki(s: str, i: int) -> int:
+    """Gdzie kończy się `$( … )` zaczynające się w `i`. W środku mogą stać napisy, a w nich następne wstawki. -1: nigdzie."""
+    otwarte, i = [")"], i + 2
+    while i < len(s):
+        z, teraz = s[i], otwarte[-1]
+        if teraz == "'":
+            if z == "'":
+                otwarte.pop()  # dwa apostrofy obok siebie otworzą napis z powrotem
+        elif z == "`":
+            i += 1
+        elif teraz == '"':
+            if z == '"':
+                otwarte.pop()
+            elif s.startswith("$(", i):
+                otwarte.append(")")
+                i += 1
+        elif z in "\"'":
+            if m := _BLOK_TEKSTU.match(s, i - 1):
+                i = m.end()
+                continue
+            otwarte.append(z)
+        elif z == "(":
+            otwarte.append(")")
+        elif z == ")":
+            otwarte.pop()
+            if not otwarte:
+                return i + 1
+        elif (z == "#" and s[i - 1] in " \t\n;(){}|") or s.startswith("<#", i):
+            i = _KOMENTARZ.match(s, i).end()
+            continue
+        i += 1
+    return -1
+
+
+def _tekst_w_tekscie(s: str) -> str:
+    """Treść bloku `@" … "@`: cudzysłowy niczego w nim nie kończą, a `$( … )` działa jak w zwykłym napisie."""
+    wynik, i, calosc = [], 0, True
+    while i < len(s):
+        if s[i] == "`" and s[i + 1 : i + 2] in ("$", "`"):
+            wynik.append("\ue004" if s[i + 1] == "$" else "\ue005")
+            i += 2
+        elif calosc and s.startswith("$(", i):
+            k = _koniec_wstawki(s, i)
+            calosc = k > 0
+            wynik.append(s[i:k].translate(_WSTAWKA) if calosc else "$(")
+            i = k if calosc else i + 2
+        else:
+            wynik.append({'"': "\ue000", "'": "\ue003"}.get(s[i], s[i]))
+            i += 1
+    return "".join(wynik)
+
+
+def wstawki(t: str) -> str:
+    """Polecenia z `$( … )` w środku napisów, każde w swoim wierszu. PowerShell wykonuje je, gdy składa napis; w pojedynczym
+    cudzysłowie to zwykły tekst. `t` przychodzi po `zaznacz` bez komentarzy."""
+    wynik = []
+    for m in _NAPIS.finditer(t):
+        x, i = (m[1] or "").translate(_ZE_WSTAWKI), 0
+        while (i := x.find("$(", i)) >= 0 and (k := _koniec_wstawki(x, i)) > 0:
+            if not _SAMA_WARTOSC.fullmatch(x, i + 2, k - 1):
+                wynik.append(x[i + 2 : k - 1])
+            i = k
+    return "\n".join(wynik)
+
+
 def zaznacz(s: str, komentarze: bool = True) -> str:
     """Cudzysłowy ze środka napisów zamienia na znaki, które go nie kończą."""
+    calosc = True  # jedna niedomknięta wstawka i dalej czytamy po prostu od cudzysłowu do cudzysłowu
     wynik, i, napis = [], 0, ""
     while i < len(s):
         z = s[i]
@@ -99,6 +182,16 @@ def zaznacz(s: str, komentarze: bool = True) -> str:
                 wynik.append("\ue000")
                 i += 2
                 continue
+            if z == "`" and napis == '"' and s[i + 1 : i + 2] in ("$", "`"):
+                wynik.append("\ue004" if s[i + 1] == "$" else "\ue005")
+                i += 2
+                continue
+            if calosc and napis == '"' and s.startswith("$(", i):
+                if (k := _koniec_wstawki(s, i)) > 0:
+                    wynik.append(s[i:k].translate(_WSTAWKA))
+                    i = k
+                    continue
+                calosc = False
             if z == napis:
                 if s[i + 1 : i + 2] == napis:
                     wynik.append("\ue001" if napis == '"' else "\ue002")
@@ -106,7 +199,8 @@ def zaznacz(s: str, komentarze: bool = True) -> str:
                     continue
                 napis = ""
         elif m := _BLOK_TEKSTU.match(s, i):
-            wynik.append(s[i : m.start(2)] + m[2].replace('"', "\ue000").replace("'", "\ue003") + s[m.end(2) : m.end()])
+            srodek = _tekst_w_tekscie(m[2]) if m[1] == '"' else m[2].replace('"', "\ue000").replace("'", "\ue003")
+            wynik.append(s[i : m.start(2)] + srodek + s[m.end(2) : m.end()])
             i = m.end()
             continue
         elif (z == "#" and (not i or s[i - 1] in " \t\n;(){}|")) or s.startswith("<#", i):
@@ -270,6 +364,8 @@ def _program_i_argumenty(sl: list[_Slowo]) -> tuple[str, list[str]]:
     program, args = "", []
     kolejne, cel = 0, None
     for x in sl[1:]:
+        if not x.napis and _O_PROCESIE.fullmatch(x.t):
+            break
         if x.dalej:
             if cel == "args":
                 args.append(x.t)
@@ -392,6 +488,22 @@ def _z_pliku(sciezka: str) -> Warstwa | None:
     return Warstwa(CMD, re.sub(r"(?im)^[ \t@]*(?:rem\b|::|:\w).*$", "", tekst), z_pliku=True)
 
 
+def _od_uruchomienia(sl: list[_Slowo]) -> list[_Slowo]:
+    """Słowa od `Start-Process`, gdy nie stoi na początku: `$p = Start-Process git …`, `return (saps git …)`."""
+    for i, x in enumerate(sl):
+        if x.napis:
+            continue
+        if _POWLOKA.fullmatch(x.t):
+            break
+        if _URUCHAMIA_DALEJ.fullmatch(x.t):
+            return [_Slowo(x.t.rpartition("=")[2], False, False), *sl[i + 1 :]]
+        if x.t.casefold() == "start" and all(
+            _PRZED_STARTEM.fullmatch(y.t) or [n.t for n in sl[j + 1 : j + 2]] == ["="] for j, y in enumerate(sl[:i])
+        ):
+            return sl[i:]
+    return []
+
+
 def _wlozone(znak: str, sl: list[_Slowo], przed: list[_Slowo], doslownie: bool) -> tuple[list[tuple[str, str]], bool]:
     """Teksty, które jedno polecenie poda powłoce, i czy czegoś z nich nie widać."""
     pisze = bool(_TYLKO_PISZE.fullmatch(sl[0].t))
@@ -405,7 +517,7 @@ def _wlozone(znak: str, sl: list[_Slowo], przed: list[_Slowo], doslownie: bool) 
         if m := _SAME_ARGUMENTY.match(" ".join(args)):  # nie wiadomo, jaki to program, ale argumenty są dla powłoki
             return [(CMD if m["cmd"] else PS, " ".join(args)[m.end() :])], False
         if _SKRYPT.fullmatch(prog):
-            return [(PS, f"& '{prog}'")], False
+            return [(PS, "& " + " ".join("'{}'".format(x.replace("'", "''")) for x in (prog, *args)))], False
         if not prog or _ZADANIE.fullmatch(sl[0].t):
             return [], False
         # zwykły program (msiexec, winget, reg, git…): to samo polecenie, tylko podane w częściach
@@ -413,6 +525,8 @@ def _wlozone(znak: str, sl: list[_Slowo], przed: list[_Slowo], doslownie: bool) 
     if _IEX.fullmatch(sl[0].t) and all(x.napis for x in sl[1:]):
         return [(PS, " ".join(x.t for x in sl[1:]))], False
     if not pisze:
+        if (dalej := _od_uruchomienia(sl)) and any(co := _wlozone(znak, dalej, przed, doslownie)):
+            return co
         for i, x in enumerate(sl):
             if x.napis and i:
                 continue
@@ -458,7 +572,10 @@ def warstwy(polecenie: str, prosty: Callable[[str], str], jezyk: str = PS) -> tu
         if w is not wierzch or jezyk != PS:
             wynik.append(w)
         if w.jezyk == PS:
-            polecenia = _slowa(prosty(zaznacz(w.tekst)))
+            t = prosty(zaznacz(w.tekst, komentarze=False))
+            polecenia = _slowa(t)
+            if (x := wstawki(t)).strip():
+                kolejka.append(Warstwa(PS, x, z_pliku=w.z_pliku, z_napisu=True))
         elif w.jezyk == CMD:
             t = re.sub(r"\^(\r?\n)?(.?)", r"\2", w.tekst)
             pary = [(z, k) for z, k in _polecenia_cmd(t) if k]

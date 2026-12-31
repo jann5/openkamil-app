@@ -113,8 +113,12 @@ def _zlec(p: Praca, nazwa: str, klucz: str, kolej: threading.Lock, zadanie: Zada
     return w
 
 
-def _poczekaj(w: _WTle, nazwa: str, narzedzie: str, *, film_nowy: bool = True) -> Wynik:
-    if not w.koniec.wait(nagrania.CZEKA_NARZEDZIE_S):
+def _poczekaj(p: Praca, w: _WTle, nazwa: str, narzedzie: str, *, film_nowy: bool = True) -> Wynik:
+    dopisala = getattr(p.bramka, "obudz", None)  # nowa wiadomość osoby: model czyta ją od razu, film liczy się dalej
+    do = time.monotonic() + nagrania.CZEKA_NARZEDZIE_S
+    while not w.koniec.wait(max(0.0, min(1.0, do - time.monotonic()))):
+        if time.monotonic() < do and not (dopisala is not None and dopisala()):
+            continue
         czesc, trwa = w.postep.czesc, time.monotonic() - (w.start or time.monotonic())
         ile = f" Gotowe {round(czesc * 100)}%." if czesc else ""
         if czesc > 0.12 and trwa > 5:
@@ -316,7 +320,7 @@ def _film_zloz(p: Praca, a: dict) -> Wynik:
             raise BladPamieci(f"„{cel.name}” to jedno z ujęć tego filmu: nadaj nowemu inną nazwę")
         zadanie = _podglad(z) if a.get("tylko_podglad") is True else _zloz(z, cel)
         w = _zlec(p, cel.name, _klucz(a, z.pliki), film.KOLEJ, zadanie)
-    wynik = _poczekaj(w, cel.name, "film_zloz")
+    wynik = _poczekaj(p, w, cel.name, "film_zloz")
     if w.koniec.is_set() and cel.is_file() and not isinstance(wynik, str) and wynik[0].startswith("Gotowe"):
         _oddaj(p, cel)
     return wynik
@@ -475,7 +479,7 @@ def _lektor_nagraj(p: Praca, a: dict) -> Wynik:
             )
 
         w = _zlec(p, cel.name, _klucz(a, []), lektor.KOLEJ, zrob)
-    wynik = _poczekaj(w, cel.name, "lektor_nagraj")
+    wynik = _poczekaj(p, w, cel.name, "lektor_nagraj")
     if w.koniec.is_set() and cel.is_file():
         _oddaj(p, cel)
     return wynik
@@ -514,7 +518,7 @@ def _film_obejrzyj(p: Praca, a: dict) -> Wynik:
     nazwa = plik.name if plik else skad[:120]
     # Osobny klucz: oglądanie gotowego filmu nie może zatrzymać ani podmienić jego składania.
     w = _zlec(p, f"oglądanie {nazwa}", _klucz(a, [plik] if plik else []), _OGLADANIE, zrob)
-    return _poczekaj(w, nazwa, "film_obejrzyj", film_nowy=False)
+    return _poczekaj(p, w, nazwa, "film_obejrzyj", film_nowy=False)
 
 
 @contextlib.contextmanager

@@ -10,7 +10,7 @@ export const odpowiedzi: Slownik['odpowiedzi'] = {
   zapasowe: 'Use a backup account',
   tytulSlack: 'How Kamil replies in Slack',
   tytulTeams: 'How Kamil replies in Teams',
-  opisTeams: 'You can set this up now. Teams doesn’t take tasks yet.',
+  opisTeams: 'This applies to tasks from Teams.',
   tytulTelegram: 'How Kamil replies in Telegram',
   opisTelegram: 'This applies to tasks from Telegram.',
   tytulDiscord: 'How Kamil replies on Discord',

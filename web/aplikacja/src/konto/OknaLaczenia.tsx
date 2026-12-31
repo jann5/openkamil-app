@@ -11,6 +11,8 @@ import { NadAplikacja } from '../onboarding/ramaKontekst';
 import { pilot, zapomnijParowanie, type StanPilota } from '../onboarding/telefon';
 import { toUrzadzenie } from './dane';
 import { wOknie } from '../onboarding/apiAi';
+import { innyKomputer } from '../onboarding/gdzie';
+import { otworzOkno } from '../onboarding/okno';
 import { odswiez, pokazLogowanie, pokazProsbe, useLaczenie, useOdpytywanie } from './laczenie';
 import LogowanieKonta, { drogaOkna, drogaPrzegladarki } from './LogowanieKonta';
 import { OknoProsby } from './ProsbaODostep';
@@ -157,12 +159,13 @@ function Wstrzymany() {
           type="button"
           className="ok-later"
           onClick={() => {
+            if (innyKomputer) return otworzOkno('tutaj');
             if (!window.confirm(T.telefon.pilot.odlaczPytanie)) return;
             zapomnijParowanie();
             location.reload();
           }}
         >
-          {T.telefon.pilot.odlaczTen}
+          {innyKomputer ? T.kontoKamila.gdzie.tenKomputer : T.telefon.pilot.odlaczTen}
         </button>
         {stan !== 'poszlo' && (
           <button type="button" className="ok-save" disabled={stan === 'wysyla'} onClick={() => void popros()}>

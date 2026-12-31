@@ -71,7 +71,7 @@ def strona():
 def _aplikacja(dane: Path, monkeypatch):
     """Jedno uruchomienie aplikacji na tych danych. Koniec tak jak przy zamknięciu aplikacji; dane zostają."""
     if ELECTRON is None:
-        brak_okna("okno aplikacji: brak Electrona")
+        brak_okna("okno aplikacji: brak Electrona (w desktop/: npm ci i npx --no install-electron)")
     dane.mkdir(parents=True, exist_ok=True)
     (dane / "jezyk.json").write_text('{"jezyk":"pl"}', "utf-8")  # niezależnie od języka systemu
     with okno_aplikacji(ELECTRON, dane) as most:
@@ -247,7 +247,7 @@ def test_bez_aplikacji_usun_moje_dane_czysci_wszystkie(uruchom, strona, tmp_path
 def test_przelacznik_w_pasku_dodawanie_zmiana_i_usuwanie(tmp_path, strona):
     """Człowiek sam dodaje, wybiera, zmienia i usuwa przeglądarkę w pasku okna (tests/pasek_przegladarek.js)."""
     if ELECTRON is None:
-        brak_okna("okno aplikacji: brak Electrona")
+        brak_okna("okno aplikacji: brak Electrona (w desktop/: npm ci i npx --no install-electron)")
     zrzuty = os.environ.get("OPENKAMIL_ZRZUTY_PASKA")  # katalog: przy okazji zapisz obrazki okna (pokazuje okno)
     r = subprocess.run(  # noqa: S603 - Electron z testu i nasz skrypt
         [

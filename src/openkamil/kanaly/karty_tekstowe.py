@@ -124,15 +124,15 @@ def karta_zgody(sz: WidokSzkicu, limit: int = MAX_KARTA, uwaga: str = "") -> Kar
     `uwaga`: czemu po kliknięciu karta dalej czeka."""
     o, j = opis(sz), w_jezyku(sz)
     pola = [(j("Co"), _linia(o.co)), (j("Komu"), _linia(o.komu or "")), (j("Gdzie"), _linia(o.gdzie or ""))]
-    podglad = sz.podglad.strip()
-    wyzej = j(CALOSC_WYZEJ)
+    podglad = slowa_kart.bez_gwiazdek(sz, sz.samo_dzialanie.strip())
+    wyzej, dol = j(CALOSC_WYZEJ), "".join(f"{_linia(x)}\n" for x in sz.dopisek.splitlines())
 
     def tresc(pola: list[tuple[str, str]], podglad: str) -> str:
         return "\n".join([*(f"**{n}:** {w}" for n, w in pola if w), *([_blok(podglad)] if podglad else [])])
 
     def karta(srodek: str) -> str:
         glowa = f"✋ **{j('Czeka na Twoją zgodę')}**\n" + (f"⚠️ {_przytnij(uwaga, 600)}\n" if uwaga else "")
-        return f"{glowa}{srodek}\n{slowa_kart.podpis(sz)}"
+        return f"{glowa}{srodek}\n{dol}{slowa_kart.podpis(sz)}"
 
     przed, tekst = "", karta(tresc(pola, podglad))
     if dlugosc(tekst) > limit:

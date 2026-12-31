@@ -2115,12 +2115,14 @@ def _w_tle(p: Praca, b: OknoAplikacji | OknoSerwera) -> bool:
         return False
 
 
-def _czekaj(b: OknoAplikacji | OknoSerwera, id_: str, sekundy: float) -> str:
-    """Czeka na koniec przejęcia bez trzymania okna (inne zlecenia mogą w tym czasie pracować na swoich kartach)."""
+def _czekaj(p: Praca, b: OknoAplikacji | OknoSerwera, id_: str, sekundy: float) -> str:
+    """Czeka na koniec przejęcia bez trzymania okna (inne zlecenia mogą w tym czasie pracować na swoich kartach).
+    Przerywa, gdy osoba coś dopisała: model ma to przeczytać od razu, a nie po tym czekaniu."""
+    dopisala = getattr(p.bramka, "obudz", None)
     koniec = time.monotonic() + max(1.0, min(float(sekundy), CZEKAJ_S))
     while True:
         stan = b.stan_przejecia(id_)
-        if stan != uwaga.CZEKA or time.monotonic() >= koniec:
+        if stan != uwaga.CZEKA or time.monotonic() >= koniec or (dopisala is not None and dopisala()):
             return stan
         time.sleep(1.0)
 
@@ -2317,7 +2319,7 @@ def _pokaz_czlowiekowi(p: Praca, a: dict) -> str:
             "tego czasu nie klikasz. Nie pisz człowiekowi, żeby szukał okna Kamila: wystarczy ten przycisk.",
             p.en,
         )
-    stan = _czekaj(b, r["id"], CZEKAJ_S)
+    stan = _czekaj(p, b, r["id"], CZEKAJ_S)
     wstep = (
         f"Pokazałem człowiekowi okno Kamila na tej karcie; pasek okna mówi mu: „{co_robi}”"
         + (f" ({opis})" if opis else "")
@@ -2337,7 +2339,7 @@ def _czekaj_na_czlowieka(p: Praca, a: dict) -> str:
             "(przegladarka_odczyt)"
         )
     b = _okno_prosby(p, id_)
-    return _po_czekaniu(p, b, id_, _czekaj(b, id_, a.get("sekundy") or CZEKAJ_S))
+    return _po_czekaniu(p, b, id_, _czekaj(p, b, id_, a.get("sekundy") or CZEKAJ_S))
 
 
 def _wycofaj(p: Praca, id_: str) -> str:

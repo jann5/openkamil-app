@@ -24,8 +24,15 @@ test('kółko limitu ma liczbę w środku i pełny tor, więc nie wygląda jak �
   assert.doesNotMatch(zrodlo('../src/app/app.css'), /\.ka-ring[^{]*\{[^}]*animation/);
 });
 
-test('Teams w aplikacji jest oznaczony jako „wkrótce”, dopóki nie przyjmuje zleceń', () => {
-  assert.match(zrodlo('../src/onboarding/data.ts'), /export const TEAMS_GOTOWY = false;/);
+test('Teams przyjmuje zlecenia: można go dodać i nic nie mówi, że jeszcze nie działa', () => {
+  assert.match(zrodlo('../src/onboarding/data.ts'), /export const TEAMS_GOTOWY = true;/);
+  assert.match(zrodlo('../src/i18n/pl/odpowiedzi.ts'), /opisTeams: 'Wybór dotyczy zleceń z Teams\.'/);
+  assert.match(zrodlo('../src/i18n/en/odpowiedzi.ts'), /opisTeams: 'This applies to tasks from Teams\.'/);
+  // W Teams aplikacja nazywa się „Kamil”, więc nikt nie ma tam szukać „OpenKamil”.
+  for (const j of ['pl', 'en']) assert.doesNotMatch(zrodlo(`../src/i18n/${j}/komunikatory.ts`), /(wybierz|choose|Dodaj aplikację|Add the) OpenKamil/);
+});
+
+test('po wyłączeniu Teams aplikacja pokazuje „wkrótce”', () => {
   assert.match(zrodlo('../src/app/Komunikatory.tsx'), /opis=\{t\.teams\.wkrotce\}/);
   assert.match(zrodlo('../src/i18n/pl/komunikatory.ts'), /wkrotce: 'Teams wkrótce\.'/);
   assert.match(zrodlo('../src/i18n/en/komunikatory.ts'), /wkrotce: 'Teams is coming soon\.'/);

@@ -1,23 +1,30 @@
 """Paczka aplikacji Kamil dla Microsoft Teams (manifest.json i dwie ikony w jednym pliku .zip).
 
-Paczkę wgrywa się w Teams Developer Portal albo w centrum administracyjnym Teams (aplikacje organizacji). Bot musi
-być wcześniej zarejestrowany w Azure (Azure Bot), a jego identyfikator aplikacji wpisany tutaj i w zmiennej centrali
-TEAMS_APP_ID. Adres wiadomości bota to `<centrala>/teams/api/messages`.
+Bota zakłada się za darmo w Teams Developer Portal (Tools → Bot management): bez konta i subskrypcji Azure, a działa też
+w innych organizacjach. Jego identyfikator aplikacji wpisuje się tutaj i w zmiennej centrali TEAMS_APP_ID, a adres
+wiadomości bota to `<centrala>/teams/api/messages`. Paczkę wgrywa się w Teams Developer Portal albo w centrum
+administracyjnym Teams (Zarządzaj aplikacjami → Działania → Przekaż nową aplikację).
 
 Użycie: `python -m openkamil.kanaly.teams_manifest --app-id <GUID> --wyjscie kamil-teams.zip`
+
+Centrala daje tę samą paczkę firmom, w których Kamila jeszcze nie ma (/teams/firma). Po każdej zmianie manifestu albo ikon:
+`python -m openkamil.kanaly.teams_manifest --app-id <GUID> --wersja <nowa> --wyjscie deploy/przekaznik/teams_paczka.js`
 """
 
 from __future__ import annotations
 
 import argparse
+import base64
 import io
 import json
 import re
 import zipfile
 from pathlib import Path
 
-WERSJA_MANIFESTU = "1.17"
+WERSJA_MANIFESTU = "1.25"
 SCHEMAT = f"https://developer.microsoft.com/en-us/json-schemas/teams/v{WERSJA_MANIFESTU}/MicrosoftTeams.schema.json"
+PRYWATNOSC = "https://openkamil.com/pl/prywatnosc/"
+REGULAMIN = "https://openkamil.com/pl/regulamin/"
 IKONY = Path(__file__).with_name("teams_ikony")
 _GUID = re.compile(r"^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$")
 _WERSJA = re.compile(r"^\d{1,3}\.\d{1,3}\.\d{1,3}$")
@@ -43,13 +50,15 @@ def manifest(
     *,
     wersja: str = "1.0.0",
     strona: str = "https://openkamil.com",
-    prywatnosc: str = "https://openkamil.com/prywatnosc",
-    regulamin: str = "https://openkamil.com/regulamin",
+    prywatnosc: str = PRYWATNOSC,
+    regulamin: str = REGULAMIN,
     rsc: bool = True,
 ) -> dict:
-    """manifest.json aplikacji Kamil. `app_id`: identyfikator aplikacji bota z Azure (ten sam co TEAMS_APP_ID)."""
+    """manifest.json aplikacji Kamil. `app_id`: identyfikator aplikacji bota (ten sam co TEAMS_APP_ID)."""
     if not _GUID.match(app_id):
-        raise ValueError("Identyfikator aplikacji bota to GUID z Azure, np. 11111111-2222-3333-4444-555555555555.")
+        raise ValueError(
+            "Identyfikator aplikacji bota to GUID z Teams Developer Portal, np. 11111111-2222-3333-4444-555555555555."
+        )
     if not _WERSJA.match(wersja):
         raise ValueError("Wersja paczki ma postać 1.0.0.")
     for adres in (strona, prywatnosc, regulamin):
@@ -95,6 +104,7 @@ def manifest(
         ],
         "permissions": ["identity", "messageTeamMembers"],
         "validDomains": [],
+        "supportsChannelFeatures": "tier1",  # od manifestu 1.25 Teams wymaga tego pola od aplikacji działającej w zespole
     }
     if rsc:
         m["webApplicationInfo"] = {"id": app_id.lower(), "resource": f"api://botid-{app_id.lower()}"}
@@ -112,31 +122,43 @@ def paczka(app_id: str, **opcje) -> bytes:
     return bufor.getvalue()
 
 
+def modul(app_id: str, **opcje) -> str:
+    """Ta sama paczka jako moduł centrali (deploy/przekaznik/teams_paczka.js)."""
+    tresc = base64.b64encode(paczka(app_id, **opcje)).decode()
+    return (
+        "// Paczka aplikacji Kamil dla Teams (/teams/kamil-teams.zip). Plik tworzy src/openkamil/kanaly/teams_manifest.py:\n"
+        "// nie zmieniaj go ręcznie. Zgodności pilnuje tests/test_teams_manifest.py.\n"
+        f"export const APP_ID = '{app_id.lower()}';\n"
+        f"export const PACZKA = '{tresc}';\n"
+    )
+
+
 def main(argv: list[str] | None = None) -> None:
     p = argparse.ArgumentParser(prog="python -m openkamil.kanaly.teams_manifest", description=__doc__.splitlines()[0])
-    p.add_argument("--app-id", required=True, help="identyfikator aplikacji bota z Azure (GUID)")
+    p.add_argument("--app-id", required=True, help="identyfikator aplikacji bota z Teams Developer Portal (GUID)")
     p.add_argument("--wersja", default="1.0.0", help="wersja paczki; przy każdej zmianie w Teams podnieś ją")
     p.add_argument("--strona", default="https://openkamil.com")
-    p.add_argument("--prywatnosc", default="https://openkamil.com/prywatnosc")
-    p.add_argument("--regulamin", default="https://openkamil.com/regulamin")
+    p.add_argument("--prywatnosc", default=PRYWATNOSC)
+    p.add_argument("--regulamin", default=REGULAMIN)
     p.add_argument("--bez-rsc", action="store_true", help="na kanałach Kamil widzi tylko wiadomości z @Kamil")
     p.add_argument("--wyjscie", type=Path, default=Path("kamil-teams.zip"))
     a = p.parse_args(argv)
     try:
-        dane = paczka(
-            a.app_id,
-            wersja=a.wersja,
-            strona=a.strona,
-            prywatnosc=a.prywatnosc,
-            regulamin=a.regulamin,
-            rsc=not a.bez_rsc,
-        )
+        opcje = {
+            "wersja": a.wersja,
+            "strona": a.strona,
+            "prywatnosc": a.prywatnosc,
+            "regulamin": a.regulamin,
+            "rsc": not a.bez_rsc,
+        }
+        dane = modul(a.app_id, **opcje).encode() if a.wyjscie.suffix == ".js" else paczka(a.app_id, **opcje)
     except ValueError as e:
         raise SystemExit(str(e)) from e
     a.wyjscie.write_bytes(dane)
-    print(
-        f"Zapisano {a.wyjscie} ({len(dane) // 1024} KB). Wgraj go w Teams Developer Portal albo w centrum administracyjnym Teams."
-    )  # noqa: T201
+    dalej = (
+        "" if a.wyjscie.suffix == ".js" else " Wgraj go w Teams Developer Portal albo w centrum administracyjnym Teams."
+    )
+    print(f"Zapisano {a.wyjscie} ({len(dane) // 1024} KB).{dalej}")  # noqa: T201
 
 
 if __name__ == "__main__":

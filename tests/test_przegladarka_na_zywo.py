@@ -3,18 +3,20 @@
 Dwa okna, ten sam scenariusz:
 - „chrome”: osobne okno Chrome, Edge, Brave albo Chromium (macOS i Windows, `kamil serwer` bez aplikacji);
 - „aplikacja”: ukryte okno aplikacji OpenKamil (desktop/przegladarka.js w Electronie, sam, bez reszty aplikacji).
-Każde jest pomijane, gdy go tu nie ma (Electron: desktop/node_modules albo OPENKAMIL_ELECTRON=ścieżka do binarki), i gdy
+Każde jest pomijane, gdy go tu nie ma (Electron: desktop/node_modules po npx --no install-electron albo OPENKAMIL_ELECTRON), i gdy
 ustawiono OPENKAMIL_BEZ_PRZEGLADARKI=1. Strona działa na 127.0.0.1 na losowym porcie; nic nie idzie do internetu. Po
 teście okno jest zamykane, a profil usuwany. OPENKAMIL_DOWOD_ZRZUTU=ścieżka.png zapisuje zrzut okna jako dowód.
 """
 
 import base64
+import contextlib
 import hashlib
 import hmac
 import json
 import os
 import re
 import shutil
+import signal
 import subprocess
 import sys
 import threading
@@ -397,7 +399,9 @@ def _serwer(tmp_path, monkeypatch):
 
 def _aplikacja(tmp_path, monkeypatch, flagi=(), przed=None):
     if ELECTRON is None:
-        brak_okna("okno aplikacji: brak Electrona (npm ci w desktop/ albo OPENKAMIL_ELECTRON)")
+        brak_okna(
+            "okno aplikacji: brak Electrona (w desktop/: npm ci i npx --no install-electron, albo OPENKAMIL_ELECTRON)"
+        )
     dane = tmp_path / "aplikacja-dane"
     dane.mkdir(parents=True, exist_ok=True)
     (dane / "jezyk.json").write_text('{"jezyk":"pl"}', "utf-8")  # niezależnie od języka systemu
@@ -944,7 +948,7 @@ def test_okno_aplikacji_ukryte_i_zamkniete(okno, strona):
     # Strona sprawdza wersję na trzy sposoby (nagłówek, marki, funkcje silnika). Każdy mówi to samo i prawdę: silnik,
     # który naprawdę działa, a nie numer podniesiony w nagłówku. Serwisy odrzucają silnik sprzed około pół roku.
     wersja = int(re.search(r"Chrome/(\d+)", Serwer.agenci[-1]).group(1))
-    assert wersja >= 142, f"silnik przeglądarki jest za stary dla części stron: {wersja}"
+    assert wersja >= 150, f"silnik przeglądarki jest za stary dla części stron: {wersja}"
     assert {m["version"] for m in marki if m["brand"] in ("Chromium", "Google Chrome")} == {str(wersja)}, marki
     assert re.findall(r'"([^"]+)";v="(\d+)"', Serwer.marki[-1]) == [(m["brand"], m["version"]) for m in marki]
     silnik = subprocess.run(  # noqa: S603 - Electron z testu
@@ -1570,3 +1574,48 @@ def test_przy_malej_pamieci_zasypiaja_karty_ktore_kamil_tylko_przeczytal(ciasna,
     assert all(_czekaj_az_spi(b, karty[i]) for i in (3, 4, 5, 6))
     time.sleep(1)
     assert spi(1, 2) == [] and js(karty[1], "document.querySelector('input').value") == "ania@example.com"
+
+
+def _procesy_stron(dane: Path) -> set[int]:
+    """Procesy stron w oknie aplikacji uruchomionym na tych danych (razem z paskiem okna)."""
+    wiersze = subprocess.run(["/bin/ps", "-axo", "pid=,ppid=,command="], capture_output=True, text=True).stdout  # noqa: S603
+    procesy = [w.split(None, 2) for w in wiersze.splitlines() if w.count(" ") > 1]
+    glowne = {p for p, _, c in procesy if f"--dane={dane}" in c and "--type=" not in c}
+    return {int(p) for p, rodzic, c in procesy if rodzic in glowne and "--type=renderer" in c}
+
+
+def _zdjecia(b, karta: str, ile: int, wynik: list) -> None:
+    for _ in range(ile):
+        with contextlib.suppress(Exception):  # strona znika w trakcie: błąd jest w porządku, ważna jest aplikacja
+            wynik.append(b.zrzut(karta))
+
+
+@pytest.fixture
+def okno_z_danymi(tmp_path, monkeypatch):
+    monkeypatch.setattr(npz, "_okno", None)
+    config.ustawienia.cache_clear()
+    migruj()
+    yield from _aplikacja(tmp_path, monkeypatch)
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="procesy z ps")
+def test_strona_ktora_padla_w_trakcie_zrzutu_nie_zamyka_aplikacji_na_zywo(okno_z_danymi, strona, tmp_path):
+    """Silnik przeglądarki pada razem z całą aplikacją, gdy strona zniknie w trakcie zrzutu z DevTools."""
+    b, dane = okno_z_danymi, tmp_path / "aplikacja-dane"
+    pasek = _procesy_stron(dane)
+    obrazy = 0
+    for i in range(14):
+        karta = b.nowa_karta(strona + f"?strona={i}")
+        assert b.zrzut(karta)[:4] == b"\x89PNG"
+        wynik = []
+        zdjecia = threading.Thread(target=_zdjecia, args=(b, karta, 3, wynik))
+        zdjecia.start()
+        time.sleep(i % 7 * 0.01)
+        for pid in _procesy_stron(dane) - pasek:
+            with contextlib.suppress(ProcessLookupError):
+                os.kill(pid, signal.SIGKILL)
+        zdjecia.join(30)
+        obrazy += len(wynik)
+        assert any(k["id"] == karta for k in b._stan()["karty"]), f"aplikacja zamknęła się razem ze stroną {i}"
+        b.zamknij_karte(karta)
+    assert obrazy

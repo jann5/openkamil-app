@@ -11,9 +11,10 @@ import { Check, X } from '../ui/ikony';
 import { minuty } from './typy';
 import './konto.css';
 
-/** `qrSvg` null: kod jeszcze się robi. `zostalo`: ile sekund działa, 0 = wygasł. `polaczony`: nazwa telefonu, który właśnie wszedł. */
-export function OknoDodajTelefon({ qrSvg, zostalo, polaczony, bezKonta, blad, onNowyKod, onClose }: { qrSvg: string | null; zostalo: number; polaczony?: string | null; /** Komputer nie jest na koncie, więc kod daje sam dostęp do Kamila. */ bezKonta?: boolean; blad?: string | null; onNowyKod: () => void; onClose: () => void }) {
+/** `qrSvg` null: kod jeszcze się robi. `zostalo`: ile sekund działa, 0 = wygasł. `polaczony`: nazwa telefonu, który właśnie wszedł. `wstrzymany`: wrócił kodem telefon, któremu wstrzymano dostęp. */
+export function OknoDodajTelefon({ qrSvg, zostalo, polaczony, wstrzymany, pracuje, bezKonta, blad, onNowyKod, onPrzywroc, onClose }: { qrSvg: string | null; zostalo: number; polaczony?: string | null; wstrzymany?: string | null; pracuje?: boolean; /** Komputer nie jest na koncie, więc kod daje sam dostęp do Kamila. */ bezKonta?: boolean; blad?: string | null; onNowyKod: () => void; onPrzywroc: () => void; onClose: () => void }) {
   const P = T.kontoKamila.telefon;
+  const U = T.kontoKamila.ustawienia;
   const okno = useOkno(onClose);
   return (
     <div className="ka-modal" {...tloZamyka(onClose)}>
@@ -32,6 +33,19 @@ export function OknoDodajTelefon({ qrSvg, zostalo, polaczony, bezKonta, blad, on
             <b>{P.polaczony(polaczony)}</b>
             <button type="button" className="ka-pill" onClick={onClose}>
               {T.wspolne.gotowe}
+            </button>
+          </div>
+        ) : wstrzymany ? (
+          <div className="kt-kod kn-udalo" role="status">
+            <b>{wstrzymany}</b>
+            <p className="kn-skutek">{U.prosi}</p>
+            {blad && (
+              <p className="kn-pomylka" role="alert">
+                {blad}
+              </p>
+            )}
+            <button type="button" className="ka-pill" disabled={pracuje} onClick={onPrzywroc}>
+              {U.wznow}
             </button>
           </div>
         ) : blad ? (

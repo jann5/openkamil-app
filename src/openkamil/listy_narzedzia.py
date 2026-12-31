@@ -12,6 +12,7 @@ from openkamil import (
     listy_slowa,
     odswiezanie_stan,
     pamiec,
+    pamiec_wlasne,
     podglad_plikow,
     pytania,
     seria,
@@ -106,6 +107,8 @@ def _zaloz(p: Praca, a: dict) -> str:
             klucz=a.get("klucz") or [],
             podane=podane,
         )
+    if pamiec_wlasne.z_pracy(p) and plik is None:  # kolumny z pliku mógł nazwać ktoś inny
+        pamiec_wlasne.zapisz_liste(p, w)
     t = f"Lista założona. {w.naglowek()}" + (f" Zapisane: {wynik}." if wynik else "")
     # „Lista premii dla zespołu”: lista o zespole czy dla jego oczu? Rozstrzyga osoba, nie model.
     pyta = a.get("zakres") == "zespol" or any(map(dla_zespolu.niejasne, pamiec._obowiazujace(slowa)))
@@ -242,6 +245,7 @@ def _zmien(p: Praca, a: dict) -> str:
     pyta = bool(a.get("dla_zespolu")) and w.zakres != "zespol" and not _wolno_zespolowi(p, w.nazwa)
     if pyta and not any(a.get(k) is not None for k in _INNE_ZMIANY):
         return karta_listy.zapytaj(p, w)
+    moja = not pamiec_wlasne.cudze_listy(p.gdzie, [w]) and pamiec_wlasne.z_pracy(p)
     co = listy.zmien(
         p.gdzie,
         w,
@@ -255,6 +259,8 @@ def _zmien(p: Praca, a: dict) -> str:
         zajete=[x.nazwa for x in listy.moje(p.gdzie, p.miejsce) if x.id != w.id],
         slowa=listy_slowa.slowa(p),
     )
+    if moja and (nowa := next((x for x in listy.moje(p.gdzie, p.miejsce) if x.id == w.id), None)) is not None:
+        pamiec_wlasne.zapisz_liste(p, nowa)
     if a.get("dla_zespolu") and not pyta:
         karta_slowem.juz_zrobione(p, karta_listy.NAZWA, "lista", w.id, karta_listy.ZESPOL)
     t = f"„{w.nazwa}”: {co}.{_kto_widzi(p, w)}{_tablica(w.id)} {_COFANIE}"

@@ -153,6 +153,9 @@ jobs:
           node-version: 22
       - run: npm ci --no-audit --no-fund
         working-directory: desktop
+      # Od wersji 42 Electron nie pobiera się przy npm ci, a próby okna sprawdzają, czy już jest na dysku.
+      - run: npx --no install-electron
+        working-directory: desktop
       - run: uv sync --locked --managed-python
       - name: Przeglądarka na żywo (${{ matrix.nazwa }})
         run: uv run --no-sync pytest -v -rs --tb=long -p no:cacheprovider -o faulthandler_timeout=300 ${{ matrix.testy }}

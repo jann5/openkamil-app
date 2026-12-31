@@ -33,7 +33,7 @@ Kolejność ma znaczenie: `wydanie.json` idzie prawie na końcu, bo od tej chwil
 3. **Pliki**: `wydanie.py spakuj WERSJA ghcr.io/jann5/openkamil-serwer@sha256:… ROZMIAR klucz-publiczny KATALOG`.
 4. **Podpis** na osobnym komputerze, na którym nic się nie buduje: `wydanie.py podpisz KATALOG KLUCZ_PRYWATNY`.
 5. **Znacznik `latest`** w rejestrze na ten sam skrót. Korzysta z niego tylko Compose i bez niego nie pobierze obrazu,
-   dlatego ma być przed wgraniem `compose.yml`.
+   dlatego ma być przed wgraniem `compose.yml`. Robi to ręcznie uruchamiany `serwer-latest.yml` w publicznym repozytorium.
 6. **Wgranie** do magazynu pod `serwer/`: najpierw `narzedzia-NUMER.pyz`, `seccomp.json`, `compose.yml`, potem
    `wydanie.json.sig` i zaraz po nim `wydanie.json`.
 7. Za pierwszym razem: `serwer.sh` do magazynu, potem wydanie aplikacji z oknem i poradnik na stronie.
@@ -109,7 +109,7 @@ Kamil, więc działa też w Compose i przy innych powodach (np. `user.max_user_n
 
 ## Próba
 
-Obie próby mają ten sam scenariusz: instalacja jednym poleceniem, połączenie telefonu, kopia i przywrócenie, aktualizacja,
+Dwie pierwsze próby mają ten sam scenariusz: instalacja jednym poleceniem, połączenie telefonu, kopia i przywrócenie, aktualizacja,
 powrót po zepsutej aktualizacji, obce i podmienione wydania, druga instalacja i odinstalowanie. Udają openkamil.com
 (`proba/openkamil_com.mjs`) i rejestr obrazów (`proba/rejestr.mjs`), nic nie wychodzi na zewnątrz poza paczkami systemu.
 
@@ -126,7 +126,22 @@ o nazwie `openkamil`, nie rusza.
     sudo env PATH="$PATH" MASZYNA_NA_PROBE=1 python deploy/wlasny/proba/proba_ubuntu.py obraz.tar
 
 Dochodzi w niej to, czego nie widać w kontenerze: instalacja Dockera przez nasze polecenie, profil AppArmor, prawa kontenera,
-programy, dokumenty i strony w piaskownicach oraz start Kamila razem z systemem.
+programy, dokumenty i strony w piaskownicach oraz start Kamila razem z systemem. Człowiek zleca też pracę z telefonu: z tabeli
+i kursu na stronie Kamil robi plik i go odsyła. Udawany jest tylko model (`proba/udawane_ai.py`), narzędzia są prawdziwe. To samo
+zadanie wraca po restarcie usług, po aktualizacji i po powrocie danych z kopii. W kopii nie ma połączonych urządzeń ani logowań
+do AI, więc po jej powrocie próba robi to, co człowiek: łączy telefon nowym linkiem i podłącza AI jeszcze raz. Stary link ma już
+nie działać.
 
-Czego żadna z nich nie pokazuje: prawdziwego restartu komputera (druga gasi Dockera, wyrzuca profil i wstaje w kolejności
-startu), prawdziwego homelabu (Unraid, Synology, Proxmox), pobierania obrazu z internetu i rozmowy z prawdziwym modelem.
+Drugi argument, `stary.tar`, to obraz poprzedniego wydania. Wtedy próba instaluje je od zera, pracuje na nim i aktualizuje do
+nowego. Narzędzie `openkamil` jest przy tym w obu wydaniach to samo, bieżące.
+
+**Restart całego komputera**, w maszynie wirtualnej (qemu z KVM, tylko amd64):
+
+    sudo env PATH="$PATH" MASZYNA_NA_PROBE=1 python deploy/wlasny/proba/proba_restart.py obraz.tar ubuntu.img
+
+Obie próby na Ubuntu puszcza `.github/workflows/serwer-proba.yml`, bez sekretów i kont. Restart rusza także wtedy, gdy pierwsza
+z nich padnie, ale do publikacji potrzebny jest cały zielony przebieg. Klucz podpisu powstaje w przebiegu
+i ginie razem z nim.
+
+Czego żadna z nich nie pokazuje: restartu fizycznego komputera i restartu na arm64, prawdziwego homelabu (Unraid, Synology,
+Proxmox), pobierania obrazu z internetu na maszynie człowieka i rozmowy z prawdziwym modelem.

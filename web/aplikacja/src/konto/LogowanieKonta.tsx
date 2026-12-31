@@ -5,6 +5,7 @@ import { apiAi } from '../onboarding/apiAi';
 import { wejdzKodemZMaila, wyslijKod } from '../onboarding/kontoUrzadzenia';
 import { bladLogowania, toUrzadzenie } from './dane';
 import { EkranKodu, EkranMaila } from './Logowanie';
+import { zostawione } from './poZmianieJezyka';
 import type { BladLogowania } from './typy';
 
 export type DrogaKonta = { wyslij: (mail: string) => Promise<{ nowy_za_s: number }>; wejdz: (kod: string) => Promise<unknown> };
@@ -30,8 +31,8 @@ export function drogaPrzegladarki(): DrogaKonta {
   };
 }
 
-export default function LogowanieKonta({ droga, telefon, onGotowe, onPozniej, onWstecz }: { droga: DrogaKonta; telefon?: boolean; onGotowe: () => void; /** Tylko pierwszy start: wyjście na wypadek awarii. */ onPozniej?: () => void; onWstecz?: () => void }) {
-  const [mail, setMail] = useState('');
+export default function LogowanieKonta({ droga, telefon, intro, onGotowe, onPozniej, onTutaj, onWstecz }: { droga: DrogaKonta; telefon?: boolean; intro?: string; onGotowe: () => void; /** Tylko pierwszy start: wyjście na wypadek awarii. */ onPozniej?: () => void; /** Okno innego komputera: droga do własnych rozmów. */ onTutaj?: () => void; onWstecz?: () => void }) {
+  const [mail, setMail] = useState(zostawione?.mail ?? '');
   const [krok, setKrok] = useState<'mail' | 'kod'>('mail');
   const [pracuje, setPracuje] = useState(false);
   const [blad, setBlad] = useState<BladLogowania | null>(null);
@@ -72,7 +73,7 @@ export default function LogowanieKonta({ droga, telefon, onGotowe, onPozniej, on
     setPracuje(false);
   };
 
-  if (krok === 'mail') return <EkranMaila poczatkowy={mail} wysyla={pracuje} blad={blad} telefon={telefon} onWyslij={(m) => void wyslij(m)} onPozniej={onPozniej} onWstecz={onWstecz} />;
+  if (krok === 'mail') return <EkranMaila poczatkowy={mail} intro={intro} wysyla={pracuje} blad={blad} telefon={telefon} onWyslij={(m) => void wyslij(m)} onPozniej={onPozniej} onTutaj={onTutaj} onWstecz={onWstecz} />;
   return (
     <EkranKodu
       key={ktory}
@@ -85,6 +86,7 @@ export default function LogowanieKonta({ droga, telefon, onGotowe, onPozniej, on
       onNowy={() => void wyslij(mail)}
       onInnyMail={() => (setBlad(null), setKrok('mail'))}
       onPozniej={onPozniej}
+      onTutaj={onTutaj}
     />
   );
 }

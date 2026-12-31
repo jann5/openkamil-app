@@ -36,9 +36,8 @@ esac
 # Podpis rozstrzyga się na samym początku: brak certyfikatu ma zatrzymać budowę, zanim skasuje poprzednią.
 RODZAJ_PODPISU="$(node podpis-mac.js wybierz "$@")"
 
-# Za stary silnik przeglądarki: strony (np. Slack) piszą wtedy, że przeglądarka jest nieobsługiwana. Nowszy Electron wchodzi
-# osobno, w następnym wydaniu; do tego czasu budowanie tylko ostrzega.
-OPENKAMIL_STARY_SILNIK=1 node silnik.js
+# Za stary silnik przeglądarki zatrzymuje budowanie: strony (np. Slack) piszą wtedy, że przeglądarka jest nieobsługiwana.
+node silnik.js
 
 rm -rf build dist
 mkdir -p build

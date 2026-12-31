@@ -313,9 +313,11 @@ def test_kolejka_druga_wiadomosc_z_watku_dolacza_do_pracy(z_kolejka):
     s.wyslij(emotka())
     czekaj_az(lambda: len(s.zlecenia) == 1)
     s.wyslij(emotka(ts="50.0", nr="101.1", autor=ANIA))
-    czekaj_az(lambda: len(dla_osoby(s)) == 1)
+    znaki = lambda: [a["timestamp"] for m, a in s.klient.wywolania if m == "reactions.add"]  # noqa: E731
+    czekaj_az(lambda: znaki().count("50.0") == 1)  # przyjęte: znak pracy zamiast gotowego zdania
+    assert dla_osoby(s) == []
     s.wyslij(emotka(ts="50.0", nr="101.5", autor=ANIA, dodana=False))
-    czekaj_az(lambda: dla_osoby(s)[1:] == [slack_oddaj.JUZ_DOPISANE])
+    czekaj_az(lambda: dla_osoby(s) == [slack_oddaj.JUZ_DOPISANE])
     assert w_kolejce() == ["pracuje"]
     koniec.set()
     czekaj_az(lambda: "pracuje" not in w_kolejce())

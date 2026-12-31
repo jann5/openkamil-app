@@ -17,6 +17,8 @@ Jak to działa:
   (rozmowa/spoznienie.py).
 - O usunięciach i edycjach w Slacku z czasu, gdy komputer był wyłączony, przekaźnik daje znać zaraz po połączeniu
   (`slack_zmiany`: same numery wiadomości, bez treści). Trzyma je, aż komputer potwierdzi, że je przerobił.
+- Tak samo zdarzenia: przekaźnik trzyma każde, aż komputer zapisze je u siebie i odpisze `odebrane`
+  (odebrane_zdarzenia.py). Dzięki temu kliknięcie z chwili, gdy połączenie padło, dochodzi po powrocie, i to raz.
 """
 
 from __future__ import annotations
@@ -39,6 +41,7 @@ from openkamil.config import Ustawienia
 from openkamil.czuwanie import Czuwanie, czekaj, przerwa_po
 from openkamil.jezyk_okna import dwa
 from openkamil.kanaly import slack_odebrane, slack_uprawnienia
+from openkamil.odebrane_zdarzenia import UMIE, ZAPISANA, Odebrane
 from openkamil.rozmowa import spoznienie
 from openkamil.rozmowa.obsluga import Rozmowa, Wykonawca, wykonawca_tymczasowy
 from openkamil.zespol import PROSBY_WAZNE_S
@@ -90,6 +93,9 @@ class SlackPrzezCentrale:
         self._katalogi: dict[str, tuple[threading.Event, list]] = {}  # zapytania o katalog Kamili zespołu
         self._stop = threading.Event()
         self._innych_sprawdzono = 0.0
+        # Osobno Slack i Teams: odłączenie Slacka kasuje tylko jego niedokończone zdarzenia.
+        self._odebrane = Odebrane(u.katalog_danych, "slack", self._wyslij_ws)
+        self._odebrane_teams = Odebrane(u.katalog_danych, "teams", self._wyslij_ws)
         self._zna_zmiany = False  # czy ten przekaźnik mówi, co usunięto i zmieniono w Slacku przy wyłączonym komputerze
         # Inne kanały na tym samym połączeniu (Teams): przekaźnik przyjmuje jedno połączenie komputera na pokój.
         self._dolaczone: dict[str, tuple[Callable[[dict], None], Callable[[], bool]]] = {}
@@ -198,6 +204,7 @@ class SlackPrzezCentrale:
             self._zapisz()
         slack_odebrane.zapomnij()
         przeczytane.zapomnij_slacka()
+        self._odebrane.porzuc()
         self._wyslij_ws({"typ": "slack_token", "dane": ""})  # przekaźnik zapomina token bota tego komputera
         self._kamile(None)
         if not self._potrzebne_innym():
@@ -282,8 +289,8 @@ class SlackPrzezCentrale:
         przerwa = 1.0
         while not self._stop.is_set():
             adres = f"{self.przekaznik}/{self._dane['pokoj']}?rola=komputer&token={self._dane['token']}"
-            # Zna `/kamil`, menu i skrót oraz znaczniki zmian w Slacku (starsza ich nie dostaje).
-            adres += "&umie=polecenia,zmiany"
+            # Zna `/kamil`, menu i skrót, znaczniki zmian w Slacku i potwierdza odbiór (starsza ich nie dostaje).
+            adres += f"&umie=polecenia,zmiany,{UMIE}"
             if not spoznienie.na_komputerze():
                 adres += "&serwer=1"  # przekaźnik radzi wtedy, kogo zawiadomić, zamiast co zrobić na komputerze
             try:
@@ -296,6 +303,8 @@ class SlackPrzezCentrale:
                     threading.Thread(target=self.oglos_pule, daemon=True).start()
                     # Ping co 15 s; po uśpieniu komputera albo zmianie sieci martwe połączenie zrywa i łączy od nowa.
                     with Czuwanie(ws, "slack-centrala", **self._czuwanie) as czuwanie:
+                        with czuwanie.praca():
+                            self._dokoncz()
                         for wiadomosc in ws:
                             with czuwanie.praca():
                                 self._slychac()
@@ -413,6 +422,22 @@ class SlackPrzezCentrale:
             self._zapisz()
         slack_odebrane.zapomnij()
         przeczytane.zapomnij_slacka()
+        self._odebrane.porzuc()
+
+    def _zapis(self, m: dict) -> Odebrane:
+        return self._odebrane_teams if m.get("od") == "teams" else self._odebrane
+
+    def zrobione(self, m: dict) -> None:
+        """Kanał na tym połączeniu przerobił wiadomość: jej treść może zniknąć z dysku."""
+        self._zapis(m).koniec(m)
+
+    def _dokoncz(self) -> None:
+        """Zdarzenia zapisane przed zamknięciem aplikacji, których nikt nie zaczął. Kanał, który nie wstał, zostawia je
+        na następne połączenie."""
+        gotowe = ((self._odebrane, self._app is not None), (self._odebrane_teams, "teams" in self._dolaczone))
+        for zapis, dziala in gotowe:
+            for m in zapis.do_wznowienia() if dziala else ():
+                self._przekaz(m)
 
     # --- wiadomości z centrali ----------------------------------------------------------------------
     def _odbierz(self, surowa: str) -> None:
@@ -424,8 +449,8 @@ class SlackPrzezCentrale:
             if m.get("typ") == "slack_zmiany":
                 self._zmiany_przyszly(m)
                 return
-            nazwa = m.get("od") if m.get("typ") == "wiadomosc" else str(m.get("typ") or "").split("_")[0]
-            if isinstance(nazwa, str) and nazwa in self._dolaczone:
+            nazwa = str(m.get("typ") or "").split("_")[0]
+            if nazwa in self._dolaczone:
                 self._dolaczone[nazwa][0](m)
                 return
             if m.get("typ") == "katalog":
@@ -433,22 +458,49 @@ class SlackPrzezCentrale:
                 return
             if m.get("typ") != "wiadomosc" or not isinstance(m.get("dane"), str):
                 return
-            if m.get("od") == "kamil":
-                self._od_kamila(json.loads(m["dane"]))
-                return
-            if m.get("od") != "slack":
-                return
-            d = json.loads(m["dane"])
         except (ValueError, AttributeError):
             return
-        if not isinstance(d, dict):
+        self._wiadomosc(m)
+
+    def _wiadomosc(self, m: dict) -> None:
+        d = _tresc(m)
+        if m.get("od") == "slack" and d.get("typ") == "instalacja":
+            # Niesie token bota, więc nie zostawia kopii: najpierw instalacja (kod jest jednorazowy), potem sam numer.
+            try:
+                self._przyjmij_instalacje(d)
+            finally:
+                self._odebrane.przyjmij(m, tresc=False)
+        elif not self._ma_komu(m.get("od"), d):
+            log.warning("slack-centrala: kanał jeszcze nie działa, zdarzenie czeka w przekaźniku")
+        elif self._zapis(m).przyjmij(m, powtarzalne=_powtarzalne(m, d)):
+            self._przekaz(m)
+
+    def _ma_komu(self, od: object, d: dict) -> bool:
+        """Nie: Teams jeszcze nie wstało albo Slack jest podłączony, a jego bot nie. Koniec zgody przyjmujemy i tak."""
+        if od == "teams":
+            return od in self._dolaczone
+        i = self._instalacja()
+        if od != "slack" or self._app is not None or i is None or d.get("typ") != "zdarzenie":
+            return True
+        return _koniec_zgody(_zdarzenie_slacka(d), str(i.get("bot") or ""))
+
+    def _przekaz(self, m: dict) -> None:
+        """Do kanału. Kto kończy pracę w tle, sam mówi, że zdarzenie jest zrobione."""
+        od, d = m.get("od"), _tresc(m)
+        if isinstance(od, str) and od in self._dolaczone:
+            self._dolaczone[od][0](m)
             return
-        if d.get("typ") == "instalacja":
-            self._przyjmij_instalacje(d)
-        elif d.get("typ") == "instalacja_przerwana":
-            self._przyjmij_przerwanie(d)
-        elif d.get("typ") == "zdarzenie":
-            self._zdarzenie(d, m.get("wylaczony_od"), bool(m.get("z_kolejki")))
+        w_tle = False
+        try:
+            if od == "kamil":
+                w_tle = self._od_kamila(d, m)
+            elif od == "slack" and d.get("typ") == "instalacja_przerwana":
+                self._przyjmij_przerwanie(d)
+            elif od == "slack" and d.get("typ") == "zdarzenie":
+                w_tle = self._zdarzenie(d, m.get("wylaczony_od"), bool(m.get("z_kolejki")), m)
+        finally:
+            if not w_tle:
+                self.zrobione(m)
 
     def _przyjmij_przerwanie(self, d: dict) -> None:
         """Tylko do instalacji zaczętej ostatnim kliknięciem na tym komputerze (stara karta nic tu nie zmienia)."""
@@ -679,20 +731,30 @@ class SlackPrzezCentrale:
                 self._zapisz()
         return nazwa
 
-    def _od_kamila(self, d: dict) -> None:
+    def _od_kamila(self, d: dict, m: dict) -> bool:
+        """True: obsługa ruszyła w tle i sama powie, że skończyła."""
         from openkamil import kamile
 
         k, ja = kamile.biezace(), self._ja()
-        if k is None or ja is None or not isinstance(d, dict) or d.get("od_zespol") != ja[0]:
-            return
+        if k is None or ja is None or d.get("od_zespol") != ja[0]:
+            return False
         try:
             dane = json.loads(d.get("dane") or "")
         except (TypeError, ValueError):
-            return
+            return False
         od = _id(d.get("od_osoba"))
-        if od and od != ja[1]:
-            # Obsługa w tle: odpowiedź na pytanie albo przyjęcie pliku nie może wstrzymać odbioru kolejnych wiadomości.
-            threading.Thread(target=k.odbierz, args=(od, dane), daemon=True, name="kamil-kamil").start()
+        if not od or od == ja[1]:
+            return False
+
+        def obsluga() -> None:
+            try:
+                k.odbierz(od, dane)
+            finally:
+                self.zrobione(m)
+
+        # Obsługa w tle: odpowiedź na pytanie albo przyjęcie pliku nie może wstrzymać odbioru kolejnych wiadomości.
+        threading.Thread(target=obsluga, daemon=True, name="kamil-kamil").start()
+        return True
 
     def _kamile(self, i: dict | None) -> None:
         from openkamil import kamile
@@ -804,43 +866,48 @@ class SlackPrzezCentrale:
             slowa=str(k.get("slowa") or ""),  # dane od drugiego Kamila to nie słowa osoby, która zleca
         )
 
-    def _zdarzenie(self, d: dict, wylaczony_od: object = None, z_kolejki: bool = False) -> None:
+    def _zdarzenie(self, d: dict, wylaczony_od: object = None, z_kolejki: bool = False, m: dict | None = None) -> bool:
         """`wylaczony_od`: ostatni znak życia komputera (ms), gdy zdarzenie czekało w kolejce przekaźnika.
-        `z_kolejki`: prośba czekała w przekaźniku (do 30 dni): nie jest „stara”, Kamil odpisuje z dopiskiem o spóźnieniu."""
+        `z_kolejki`: prośba czekała w przekaźniku (do 30 dni): nie jest „stara”, Kamil odpisuje z dopiskiem o spóźnieniu.
+        True: to wiadomość, którą Bolt obsłuży w tle, a `m` jest zrobiona, gdy trafi do dziennika rozmowy (slack.py)."""
         from slack_bolt.request import BoltRequest
 
         app, i = self._app, self._instalacja()
         kontekst: dict = {}
         cialo, typ = d.get("cialo"), str(d.get("typ_tresci") or "application/json")
         if i is None or not isinstance(cialo, str):
-            return
+            return False
         if typ.startswith("application/json"):
             try:
                 body = json.loads(cialo)
             except ValueError:
-                return
+                return False
             if body.get("team_id") and body.get("team_id") != i["zespol"]:
-                return
+                return False
             czas = body.get("event_time")
             if isinstance(czas, int) and not z_kolejki and time.time() - czas > STARE_ZDARZENIE_S:
-                return
+                return False
             if od := spoznienie.spoznione_od(_czas_zdarzenia(body), wylaczony_od):
                 kontekst[spoznienie.KONTEKST] = od  # slack.py dokłada to do wiadomości (dopisek w odpowiedzi)
             if _koniec_zgody(body.get("event"), str(i.get("bot") or "")):
                 self._zgoda_cofnieta(i)
-                return
+                return False
             if app is None:  # bot nie wstał; cofniętą zgodę i tak trzeba było przyjąć
-                return
+                return False
             if isinstance(body.get("event"), dict):
                 if slack_odebrane.wyszedl(i["zespol"], body["event"], str(i.get("bot") or "")):
-                    return
+                    return False
                 slack_odebrane.zdarzenie(i["zespol"], body["event"], str(i.get("bot") or ""))
         if app is None:
-            return
+            return False
+        w_tle = m is not None and _powtarzalne(m, d)
+        if w_tle:
+            kontekst[ZAPISANA] = lambda: self.zrobione(m)
         try:
             app.dispatch(BoltRequest(body=cialo, headers={"content-type": [typ]}, context=kontekst))
         except Exception:  # noqa: BLE001
             log.exception("slack-centrala: błąd obsługi zdarzenia")
+        return w_tle
 
 
 class _Lacze:
@@ -854,6 +921,37 @@ class _Lacze:
 
     def katalog(self, czas: float = 5.0) -> list[dict] | None:
         return self.c.katalog(czas)
+
+
+def _tresc(m: dict) -> dict:
+    try:
+        d = json.loads(m["dane"])
+    except (KeyError, TypeError, ValueError):
+        return {}
+    return d if isinstance(d, dict) else {}
+
+
+def _zdarzenie_slacka(d: dict) -> dict:
+    """`event` z Events API; puste dla kliknięć, formularzy i poleceń."""
+    if not str(d.get("typ_tresci") or "application/json").startswith("application/json"):
+        return {}
+    try:
+        e = json.loads(d.get("cialo") or "").get("event")
+    except (TypeError, ValueError, AttributeError):
+        return {}
+    return e if isinstance(e, dict) else {}
+
+
+def _powtarzalne(m: dict, d: dict) -> bool:
+    """Nowa wiadomość osoby: dziennik rozmowy zna jej numer, więc po nagłym zamknięciu aplikacji można ją podać drugi raz.
+    Kliknięcia, formularze i polecenia nie: mogły już coś wysłać albo zapłacić."""
+    if m.get("od") == "teams":
+        a = d.get("aktywnosc")
+        return d.get("typ") == "aktywnosc" and not m.get("id") and isinstance(a, dict) and a.get("type") == "message"
+    e = _zdarzenie_slacka(d) if m.get("od") == "slack" else {}
+    if e.get("type") != "message" or e.get("bot_id"):
+        return False
+    return e.get("subtype") in (None, "file_share", "thread_broadcast")
 
 
 def _koniec_zgody(event: object, bot: str) -> bool:

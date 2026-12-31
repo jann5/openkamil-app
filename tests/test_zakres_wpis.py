@@ -95,7 +95,8 @@ def test_zgoda_ze_slow_dalej_pyta_o_oferte_i_dane_osobowe(zespol):  # noqa: F811
     id_ = zadanie(zgoda=False)
     odpowiedz = zgodz(rozmowa(PL[1]), PL[1], id_)
     assert "ofertę lub cenę" in odpowiedz and "dane osobowe" in odpowiedz
-    assert not wpis(id_, "Oferta: 1200 zł.").sam and not wpis(id_, "PESEL klienta: 44051401458").sam
+    assert wpis(id_, "Oferta: 1200 zł.").sam  # sama wzmianka o cenie
+    assert not wpis(id_, "Zamawiamy 10 sztuk.").sam and not wpis(id_, "PESEL klienta: 44051401458").sam
     zespol.gra(czytaj("poczta_szukaj", "PESEL klienta: 44051401458"))
     dzien(zespol)
     assert na_kanale(zespol) == [] and len(zespol.karty) == 1

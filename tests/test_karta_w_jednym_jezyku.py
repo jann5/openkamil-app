@@ -129,8 +129,8 @@ def test_dopisek_i_przyciski_dolozone_pozniej_sa_w_obu(okno):
     wybory = (("a", z_przekladem("Na zawsze", "Always")), ("b", z_przekladem("Raz", "Once")))
     szkice.na_karcie(id_, {"wybory": wybory, "dopisek": z_przekladem("Uwaga", "Note")})
     en, pl = okno(id_, "en"), okno(id_, "pl")
-    assert (en["podglad"], [w["nazwa"] for w in en["wybory"]]) == ("Note\n\nText", ["Always", "Once"])
-    assert (pl["podglad"], [w["nazwa"] for w in pl["wybory"]]) == ("Uwaga\n\nTreść", ["Na zawsze", "Raz"])
+    assert (en["podglad"], [w["nazwa"] for w in en["wybory"]]) == ("Text\n\nNote", ["Always", "Once"])
+    assert (pl["podglad"], [w["nazwa"] for w in pl["wybory"]]) == ("Treść\n\nUwaga", ["Na zawsze", "Raz"])
 
 
 def test_nieprzetlumaczony_blad_zostawia_cala_karte_w_jej_jezyku(okno, monkeypatch):

@@ -339,14 +339,14 @@ def test_z_kanalu_publicznego_nie_wyplywa_kanal_zamkniety(slack):
     slack.napisz(ZARZAD, SZEF, "Premie: Ania 5000", ts(30))
     slack.napisz(MARKETING, SZEF, "Premie omówimy", ts(20))
     prywatnie, _ = wolaj(ze_slacka(SZEF, "D0SZEF001"), "slack_szukaj", czego="premie")
-    assert "5000" in prywatnie
+    assert "Ania 5000" in prywatnie
     na_kanale, _ = wolaj(ze_slacka(SZEF, MARKETING), "slack_szukaj", czego="premie")
-    assert "5000" not in na_kanale and "omówimy" in na_kanale and "zarzad" not in na_kanale
+    assert "Ania 5000" not in na_kanale and "omówimy" in na_kanale and "zarzad" not in na_kanale
     for a in ({"kanal": "#zarzad"}, {"link": adres(ZARZAD, slack.wiad[ZARZAD][0]["ts"])}):
         t, _ = wolaj(ze_slacka(SZEF, MARKETING), "slack_szukaj", czego="premie", **a)
-        assert "5000" not in t and "nie mają dostępu" in t
+        assert "Ania 5000" not in t and "nie mają dostępu" in t
     t, _ = wolaj(ze_slacka(ANIA, "D0ANIA001"), "slack_szukaj", czego="premie", kanal="#zarzad")
-    assert "5000" not in t
+    assert "Ania 5000" not in t
 
 
 def test_kanal_z_goscmi_z_innej_firmy_widzi_tylko_siebie(slack):

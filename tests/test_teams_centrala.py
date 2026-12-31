@@ -13,8 +13,11 @@ from urllib.parse import parse_qs, urlsplit
 
 import pytest
 
+from openkamil import kolejka as kol
 from openkamil.__main__ import migruj
 from openkamil.config import ustawienia
+from openkamil.db import sesja
+from openkamil.db.modele import ZlecenieWKolejce
 from openkamil.kanaly.teams import BladTeams, BrakLacza
 from openkamil.siec import moglo_dojsc
 from tests.system import tylko_wlasciciel
@@ -444,3 +447,95 @@ def test_wiadomosc_ktora_czekala_w_przekazniku_dostaje_dopisek_o_spoznieniu(cent
     # Na czas (sekundy): bez dopisku.
     p.kolejka.append(od_teams({"typ": "aktywnosc", "aktywnosc": aktywnosc("3002", "A teraz?")}))
     assert czekaj(lambda: p.teksty()[-1] == "Zrobione.")
+
+
+def test_zdarzenia_z_teams_sa_potwierdzone_i_dzialaja_raz(centrala):
+    zrob, zlecenia = centrala
+    _, _, p = polaczony(zrob)
+
+    def z_numerem(surowa: str, nr: str) -> str:
+        return json.dumps({**json.loads(surowa), "nr": nr})
+
+    m = z_numerem(od_teams({"typ": "aktywnosc", "aktywnosc": aktywnosc("m1", "policz")}), "t1")
+    p.kolejka += [m, m]
+    assert czekaj(lambda: [x["nr"] for x in p.wyslane if x["typ"] == "odebrane"] == ["t1", "t1"])
+    assert czekaj(lambda: "Zrobione." in p.teksty())
+    assert zlecenia == ["policz"]
+
+
+def test_teams_ktore_jeszcze_nie_wstalo_zostawia_zdarzenie_w_przekazniku(centrala):
+    from openkamil.kanaly.slack_centrala import SlackPrzezCentrale
+
+    s, wyslane = SlackPrzezCentrale(ustawienia()), []
+    s._wyslij_ws = s._odebrane_teams._wyslij = wyslane.append
+    m = json.loads(od_teams({"typ": "aktywnosc", "aktywnosc": aktywnosc("m1", "policz")}))
+    s._odbierz(json.dumps({**m, "nr": "t1"}))
+    assert wyslane == []
+
+
+@pytest.fixture
+def kolejka():
+    utworzone = []
+
+    def nowa():
+        k = kol.KolejkaZlecen(naraz=2)
+        kol._ustaw(k)
+        utworzone.append(k)
+        return k
+
+    yield nowa
+    for k in utworzone:
+        k.zatrzymaj()
+        czekaj(lambda k=k: not k.w_toku(), 5.0)
+    kol._ustaw(None)
+
+
+def w_kolejce(zrodlo: str, tekst: str, nr: str, **pola) -> int:
+    """Zlecenie z Teams zapisane w bazie, którego nikt w tym procesie jeszcze nie przyjął."""
+    with sesja() as s:
+        w = ZlecenieWKolejce(
+            stan="czeka",
+            zrodlo=zrodlo,
+            kanal="teams",
+            zespol=TENANT,
+            rozmowa=DM,
+            watek=nr,
+            wiadomosc=nr,
+            zlecajacy=ANIA,
+            dane=json.dumps({"wiadomosc": nr, "tekst": tekst, "prywatna": True, **pola}),
+            proby=0,
+        )
+        s.add(w)
+        s.flush()
+        return w.id
+
+
+def stan_zlecenia(id_: int) -> str:
+    with sesja() as s:
+        return s.get(ZlecenieWKolejce, id_).stan
+
+
+def test_dalszy_ciag_po_zatwierdzeniu_karty_rusza_w_teams(centrala, kolejka):
+    zrob, zlecenia = centrala
+    kolejka().start()
+    _, _, p = polaczony(zrob)
+    id_ = w_kolejce("karta", "Wyczyść folder i sprawdź", "4001", nota="Człowiek kliknął „Zatwierdź”.")
+    assert czekaj(lambda: stan_zlecenia(id_) == "gotowe", 10.0), stan_zlecenia(id_)
+    assert zlecenia == ["Wyczyść folder i sprawdź"] and "Zrobione." in p.teksty()
+
+
+def test_zlecenie_z_teams_sprzed_restartu_rusza_po_nim(centrala, kolejka):
+    zrob, zlecenia = centrala
+    s, _, p = polaczony(zrob)
+    p.close()
+    s.zamknij()
+    id_ = w_kolejce("rozmowa", "Policz faktury", "4002")
+
+    # Nowy proces: ta sama baza i to samo połączenie z Teams, nikt jeszcze nic nie napisał.
+    kolejka().start()
+    p2 = Przekaznik()
+    _, t2 = zrob(p2)
+    assert t2.start() is True
+    assert czekaj(lambda: stan_zlecenia(id_) == "gotowe", 10.0), stan_zlecenia(id_)
+    assert zlecenia == ["Policz faktury"]
+    assert czekaj(lambda: any(x.endswith("Zrobione.") for x in p2.teksty())), p2.teksty()

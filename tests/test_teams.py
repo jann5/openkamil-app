@@ -268,6 +268,20 @@ def test_format_teams():
     assert na_teams("**Suma:** 120 zł") == "**Suma:** 120 zł"
     assert na_teams("<at>Szef</at> <script>") == "&lt;at&gt;Szef&lt;/at&gt; &lt;script&gt;"
     assert na_teams("```\na<b\nc\n```") == "```\na<b\nc\n```"
+    cytat = "Treść maila:\n> Do: ewa@firma.example\n> Temat: Oferta\n>\n> Dzień dobry,\nSprawdź, czy 3 > 2."
+    assert na_teams(cytat) == (
+        "Treść maila:\n\n> Do: ewa@firma.example\n>\n> Temat: Oferta\n>\n> Dzień dobry,\n\nSprawdź, czy 3 &gt; 2."
+    )
+    tabela = "| Faktura | Kwota |\n|---|---|\n| 1 | 20 zł |"
+    assert na_teams(f"Do zapłaty:\n{tabela}\nRazem 20 zł") == f"Do zapłaty:\n\n{tabela}\n\nRazem 20 zł"
+    assert na_teams("><at>x</at>") == "&gt;&lt;at&gt;x&lt;/at&gt;"
+
+
+def test_wzmianka_nie_psuje_cytatu_ani_tabeli(t):
+    t.kanal.nazwa_osoby = lambda osoba: "Ania"
+    for blok in ("> cytat", "| a | b |", "- punkt", "## Tytuł"):
+        assert t.kanal.wiadomosc(blok, ANIA)["text"] == f"<at>Ania</at>\n\n{blok}"
+    assert t.kanal.wiadomosc("Gotowe.", ANIA)["text"] == "<at>Ania</at> Gotowe."
 
 
 def test_tekst_postepu():

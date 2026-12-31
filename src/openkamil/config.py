@@ -99,9 +99,9 @@ class Ustawienia(BaseSettings):
     # Zadanie z laptopa wykonane przez Kamila na komputerze w domu (drugi_komputer/). Wyłączone do sprawdzenia na dwóch
     # prawdziwych komputerach.
     drugi_komputer: bool = False
-    # Nowe urządzenie dostaje dostęp kodem QR albo mailem i czterema cyframi (urzadzenia/). Wyłączone do zgody na
-    # konto OpenKamil i do przeglądu; działa tylko na Macu z oknem aplikacji.
-    laczenie_urzadzen: bool = False
+    # Nowe urządzenie dostaje dostęp kodem QR albo mailem i czterema cyframi (urzadzenia/). Działa tylko na Macu z
+    # oknem aplikacji.
+    laczenie_urzadzen: bool = True
     konto_url: str = "https://openkamil.com/konto/"
     # Link „Zaproś zespół”: strona startowa, która prowadzi kolegę przez jego konto AI i „Dodaj do Slacka” w trybie osoby.
     strona_zaproszenia: str = "https://openkamil.com/start/"

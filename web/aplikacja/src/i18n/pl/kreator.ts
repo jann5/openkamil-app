@@ -127,17 +127,13 @@ export const kreator = {
   teams: {
     kodWygasl: 'Kod wygasł. Wróć i kliknij „Dodaj do Teams” jeszcze raz.',
     otworzyla: 'W przeglądarce otworzyła się strona Kamila dla Teams.',
-    dodajTam: 'Dodaj tam aplikację OpenKamil, kliknij „Napisz do Kamila” i wyślij gotową wiadomość z kodem.',
+    dodajTam: 'Dodaj tam Kamila, kliknij „Napisz do Kamila” i wyślij gotową wiadomość z kodem.',
     nieWidzisz: 'Nie widzisz strony? Otwórz jeszcze raz',
   },
   ai: {
     tytulDwa: 'Połącz swoje konto Claude albo ChatGPT',
     tytulAplikacja: 'Połącz swoje konto AI',
     tytul: 'Na jakim koncie AI ma pracować?',
-    subGemini: 'Potrzebne konto Google z Gemini.',
-    subCopilot: 'Potrzebne konto GitHub z Copilotem.',
-    subCursor: 'Potrzebne konto Cursor.',
-    subGrok: 'Potrzebne konto Grok.',
     kontoAi: 'Konto AI',
   },
   gotowe: {
@@ -149,8 +145,6 @@ export const kreator = {
   },
   /** Pierwsze konto AI w aplikacji (onboarding/PierwszeKonto.tsx). */
   pierwsze: {
-    subClaude: 'Potrzebny plan Pro, Max albo Team.',
-    subChatgpt: 'Potrzebny plan Plus, Pro albo Business.',
     polacz: (ai: string) => `Połącz ${ai}`,
     bezLogowania: (kto: string | null) => (kto ? `${kto}, bez logowania` : 'Konto z tego komputera, bez logowania'),
     inneKonto: (ai: string) => `Zaloguj się innym kontem ${ai}`,

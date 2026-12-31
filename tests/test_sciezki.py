@@ -1,6 +1,7 @@
 """Ścieżki plików na Windowsie i na Macu: ta sama prośba ma znaczyć to samo. Windows jest tu podstawiony (ntpath)."""
 
 import ntpath
+from types import SimpleNamespace
 
 import pytest
 
@@ -16,7 +17,8 @@ from openkamil import (
 )
 from openkamil import pliki as pl
 from openkamil.pamiec import BladPamieci
-from openkamil.rutyny import pliki_zadania, zrodla_zalozenia
+from openkamil.rutyny import obca_tresc, pliki_zadania, zrodla_zalozenia
+from openkamil.rutyny.pochodzenie import OBCA
 from openkamil.rutyny.zrodla_zgody import Nazwane, nienazwane
 
 DOM = r"C:\Users\Żaneta Łoś"
@@ -112,10 +114,11 @@ def test_osoba_wskazala_plik_pelna_sciezka(win, podana):
     slowa = f"codziennie o 9 wyślij streszczenie z {podana}"
     pelna = sciezki.prawdziwa(podana)
     assert Nazwane(slowa).szuka_pliku()
-    assert nienazwane({f"komputer:{pelna}"}, slowa) == frozenset()
-    # Plik o tej samej nazwie z innego folderu to inny plik.
+    ten = f"komputer:{pelna}"
+    assert nienazwane({ten}, slowa, praca={ten, "strona"}) == frozenset()
+    # Plik o tej samej nazwie z innego folderu to inny plik: mogła go podsunąć przeczytana strona.
     inny = rf"C:\Inne\{sciezki.nazwa(podana)}"
-    assert nienazwane({f"komputer:{inny}"}, slowa) == {"komputer"}
+    assert nienazwane({f"komputer:{inny}"}, slowa, praca={f"komputer:{inny}", "strona"}) == {"komputer"}
 
 
 def test_osoba_wskazala_plik_na_serwerze_firmy(win):
@@ -191,3 +194,17 @@ def test_folder_na_serwerze_obejmuje_pliki_takze_z_ukosnikiem_na_koncu(win_zgody
 
 def test_na_macu_sciezka_windowsa_to_zwykly_tekst(mac):
     assert zakres_gdzie._sciezka_w(rf"pliki w {FAKTURY}") == "" and not zakres_gdzie._na_dysku(FAKTURY)
+
+
+def test_ten_sam_plik_w_sladach_pracy_mimo_innego_zapisu(win):
+    """Plik czytany drugi raz nie może wyglądać na drugi plik, który podsunęła treść pierwszego."""
+    a, b = rf"komputer:{FAKTURY}\maj.pdf", f"komputer:{FAKTURY}/MAJ.pdf".replace("\\", "/")
+    p = SimpleNamespace(pochodzenie={a}, wczesniej_z_dysku=frozenset({a}))
+    assert not obca_tresc.po_pliku(p, [b])
+    assert obca_tresc.po_pliku(p, [rf"komputer:{FAKTURY}\lipiec.pdf"]) == {OBCA}
+
+
+def test_cudzy_plik_z_dysku_dla_kogos_z_zewnatrz_na_windowsie(win):
+    skad = {rf"komputer:{FAKTURY}\maj.pdf"}
+    assert nienazwane(skad, "wysyłaj raport") == frozenset()
+    assert nienazwane(skad, "wysyłaj raport", obcym={"maj.pdf"}) == skad

@@ -10,6 +10,7 @@ from dataclasses import replace
 from typing import TYPE_CHECKING, Any
 
 from openkamil.jezyk_okna import dwa, polacz, wersja, z_przekladem
+from openkamil.szkice import dopisz
 
 if TYPE_CHECKING:
     from openkamil.szkice import Podglad, WidokSzkicu
@@ -72,7 +73,7 @@ def nota(poz: Collection[dict]) -> str:
 def z_wyborem(podglad: Podglad, poz: Collection[dict]) -> Podglad:
     if not (znaki := _znaki(poz)):
         return podglad
-    podglad = replace(podglad, tekst=polacz(nota(poz), "\n\n", podglad.tekst))
+    podglad = dopisz(podglad, nota(poz))
     if podglad.wybory:
         return podglad
     if all(z["przywroc"] for z in znaki):
@@ -80,14 +81,6 @@ def z_wyborem(podglad: Podglad, poz: Collection[dict]) -> Podglad:
     else:
         dalej = (KONIEC, dwa("Zatwierdź i zakończ tę prośbę"))
     return replace(podglad, wybory=(dalej, (TERAZ, dwa("Zatwierdź"))))
-
-
-def bez_noty(tekst: str, argumenty: dict) -> str:
-    """Podgląd jednego działania bez zdania o prośbie: wspólna karta dopisuje je raz, na górze."""
-    if zdanie := nota([{"argumenty": argumenty}]):
-        for en in (False, True):
-            tekst = tekst.removeprefix(f"{wersja(zdanie, en)}\n\n")
-    return tekst
 
 
 def po_kliknieciu(sz: WidokSzkicu) -> str:
@@ -117,7 +110,6 @@ __all__ = [
     "KONIEC",
     "PRZYWROC",
     "TERAZ",
-    "bez_noty",
     "nota",
     "oznacz",
     "po_kliknieciu",

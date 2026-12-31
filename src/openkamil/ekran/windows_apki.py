@@ -30,7 +30,7 @@ from typing import TYPE_CHECKING, Any
 from openkamil import dysk
 from openkamil.config import ustawienia
 from openkamil.dwa_teksty import BladDzialania
-from openkamil.ekran import karta_polecenia, mac_apki, odczyt_windows, skutek_windows, windows_skrypty
+from openkamil.ekran import karta_polecenia, mac_apki, odczyt_windows, skrypt_z_pliku, skutek_windows, windows_skrypty
 from openkamil.ekran import narzedzia_ekranu as ne
 from openkamil.jezyk_okna import dwa, polacz
 from openkamil.pamiec import BladPamieci
@@ -313,8 +313,10 @@ def _podglad(p: Praca, a: dict) -> Podglad:
     """Ta sama karta co na Macu: pytanie o skutek. Całe polecenie jest na niej tylko wtedy, gdy skutku nie widać z treści."""
     polecenie = (a.get("polecenie") or "").strip()
     _sprawdz(polecenie)
+    z = skutek_windows.przejrzyj(polecenie, p.start)
+    a["_skrypty"] = dict(z.skrypty)
     k = karta_polecenia.z_oceny(
-        skutek_windows.przejrzyj(polecenie, p.start),
+        z,
         a.get("co") or "",
         "Zmiana na Twoim komputerze",
         "Zrobić to na Twoim komputerze?",
@@ -550,6 +552,7 @@ def polecenie(_p: Praca, a: dict) -> str:
     się stało, a model także, co dalej."""
     skrypt, limit = (a.get("polecenie") or "").strip(), ne._limit(a)  # noqa: SLF001
     _sprawdz(skrypt)
+    skrypt_z_pliku.pilnuj(a.get("_skrypty"))
     w = uruchom(skrypt, sekundy=limit, czytanie=tylko_czyta(a))
     wyjscie, uwagi = _czyste(w.wyjscie) or "(puste)", _uwagi(w)
     # Przyczyna mówi śladowi pracy, że polecenie ruszyło i mogło coś zmienić (narzedzia._od_razu).

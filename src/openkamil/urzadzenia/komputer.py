@@ -5,7 +5,10 @@ podpisu), a usuwa dopiero okno na tym komputerze albo decyzja podpisana przez za
 zmienia nic.
 
 Zaufane jest urządzenie, które wpuszczono kodem QR albo cyframi, i starszy telefon, którego klucz podpisu potwierdził
-człowiek w oknie albo inne zaufane urządzenie. Starszy telefon bez tego działa jak dotąd, tylko o innych nie decyduje."""
+człowiek w oknie albo inne zaufane urządzenie. Starszy telefon bez tego działa jak dotąd, tylko o innych nie decyduje.
+
+Jedno urządzenie ma jeden wpis. Połączone drugi raz poznajemy po jego kluczu podpisu albo po numerze na koncie, nigdy po
+nazwie. Dawny wpis znika, a wstrzymane urządzenie po samym połączeniu dalej jest wstrzymane."""
 
 from __future__ import annotations
 
@@ -163,33 +166,58 @@ class Komputer:
         self._pokoj_prosb.wyslij(urz, dane)
 
     def _dodaj(self, gosc: p.Gosc, konto: dict | None) -> dict:
-        pola: dict = {"podpis": p.b64(gosc.podpis), "uprawnione": True, "odebrac": True}
+        """Jeden wpis na urządzenie: to, które wraca, dostaje nowy klucz, a jego dawny wpis znika razem ze starym.
+
+        Kod QR działa dla każdego, kto go zeskanuje, więc wstrzymanemu nie oddaje dostępu: nowy wpis też jest wstrzymany i
+        prosi o powrót. Cyfry wpisuje człowiek przy konkretnym urządzeniu, więc są zgodą także na powrót."""
+        from openkamil.telefon import MAX_URZADZEN  # telefon.py sam sięga do tego pakietu
+
+        podpis = p.b64(gosc.podpis)
+        pola: dict = {"podpis": podpis, "uprawnione": True, "odebrac": True}
         with self._lock:
             if konto is not None:
                 pola.update(konto_id=str(konto["id"]), z_konta=True)
+            z_dostepem, bez_dostepu = (
+                {
+                    u: w
+                    for u, w in self.telefony.wpisy(wstrzymane=wstrzymane).items()
+                    if podpis in _podpisy(w) or (konto is not None and w.get("konto_id") == str(konto["id"]))
+                }
+                for wstrzymane in (False, True)
+            )
+            if z_dostepem and len(self.telefony.wpisy()) - len(z_dostepem) >= MAX_URZADZEN:
+                raise wpuszczanie.Pelno  # po przywracaniu bywa ich więcej, niż wolno dodać
+            for u in z_dostepem:  # przed dodaniem, bo na pełnej liście to jego miejsce
+                self.odlacz(u)
             try:
                 nazwa = p.czysta_nazwa((konto or {}).get("nazwa")) or p.czysta_nazwa(gosc.nazwa)
                 w = self.telefony.dodaj(nazwa, **pola)
             except ValueError:
                 raise wpuszczanie.Pelno from None
+            wstrzymany = konto is None and bool(bez_dostepu) and not z_dostepem
+            if wstrzymany:
+                self._zostaw_wstrzymany(w["urz"], list(bez_dostepu.values())[-1])
+            for u in bez_dostepu:
+                self.odlacz(u)
             if konto is not None:
-                self._zastap_stary(konto, w["urz"])
-            self.telefony.powiadom_o_nowym(w["urz"])
+                self._obsluzone(konto)  # dawne odłączenie na koncie nowego wpisu nie dotyczy
+            if not wstrzymany:
+                self.telefony.powiadom_o_nowym(w["urz"])
         wynik = {**w, "komputer": self.sejf.komputer, "nazwa": self._nazwa()}
-        if konto is None and self._wpust:
-            wynik["wpust"], self._wpust = self._wpust, ""
+        if konto is None:
+            if self._wpust and not wstrzymany:
+                wynik["wpust"] = self._wpust
+            self._wpust = ""
         return wynik
 
-    def _zastap_stary(self, konto: dict, nowy: str) -> None:
-        """Urządzenie wróciło cyframi z tym samym numerem na koncie. Stary wpis traci dostęp razem z numerem: „Odłącz” na
-        koncie trafia już tylko w nowy, więc stary klucz nie może dalej działać. Dawne odłączenie nowego nie dotyczy."""
-        for wstrzymane in (False, True):
-            for u, w in self.telefony.wpisy(wstrzymane=wstrzymane).items():
-                if u != nowy and w.get("konto_id") == str(konto["id"]):
-                    if not wstrzymane:
-                        self.wstrzymaj(u)
-                    self.telefony.ustaw(u, konto_id=None)
-        self._obsluzone(konto)
+    def _zostaw_wstrzymany(self, urz: str, dawny: dict) -> None:
+        """`urz` to urządzenie, któremu wstrzymano dostęp (`dawny`): o powrót prosi człowieka przy tym komputerze."""
+        w = self.telefony.wpis(urz) or {}
+        self.wstrzymaj(urz)
+        zostaje = {k: w.get(k) or dawny.get(k) for k in ("konto_id", "z_konta", "ostatnio")}
+        # Bez `odebrac`, bo po przywróceniu wpis zniknąłby jako nieodebrany na czas.
+        self.telefony.ustaw(urz, odebrac=None, **zostaje)
+        self.od_wstrzymanego(urz, {"typ": "popros"})
 
     def _sprawdz_prosbe(self, nr: str) -> dict | None:
         try:
@@ -308,6 +336,13 @@ class Komputer:
             p.z_publicznego(p.z_b64(klucz, p.DL_KLUCZA))
         except p.Zle:
             return {"kod": "klucz"}
+        with self._lock:
+            dawne = self._inne_wpisy(urz, lambda x: klucz in _podpisy(x))
+            if self._omija_wstrzymanie(urz, dawne):
+                self.telefony.ustaw(urz, podpis_czeka=None if w.get("podpis") == klucz else klucz)
+                return {"kod": "wstrzymany"}
+            for u in dawne:
+                self.odlacz(u)
         if w.get("uprawnione") and w.get("podpis") == klucz:
             return {"ok": True, "zaufane": True}
         self.telefony.ustaw(urz, podpis_czeka=klucz)
@@ -327,14 +362,33 @@ class Komputer:
         except BladKonta:
             return {"kod": "siec"}
         with self._lock:
-            wszystkie = {**self.telefony.wpisy(), **self.telefony.wpisy(wstrzymane=True)}
-            if any(x.get("konto_id") == id_konta for x in wszystkie.values()):
+            inne = self._inne_wpisy(urz, lambda x: x.get("konto_id") == id_konta)
+            if self._omija_wstrzymanie(urz, inne):
+                return {"kod": "wstrzymany"}
+            if inne:
                 return {"kod": "zajete"}
             for x in odlaczone:  # odłączenie sprzed połączenia tego telefonu już go nie dotyczy
                 if isinstance(x, dict) and x.get("id") == id_konta:
                     self._obsluzone({"id": id_konta, "odlaczone": x.get("kiedy"), "podpis": x.get("podpis")})
             self.telefony.ustaw(urz, konto_id=id_konta)
         return {"ok": True}
+
+    def _inne_wpisy(self, urz: str, czyj: Callable[[dict], bool]) -> dict[str, dict]:
+        wszystkie = {**self.telefony.wpisy(), **self.telefony.wpisy(wstrzymane=True)}
+        return {u: x for u, x in wszystkie.items() if u != urz and czyj(x)}
+
+    def _omija_wstrzymanie(self, urz: str, dawne: dict[str, dict]) -> bool:
+        """Połączyło się kodem albo linkiem, a dopiero teraz widać, że to urządzenie, któremu wstrzymano dostęp. Wraca na
+        listę jako wstrzymane. Konto, które kłamie, też najwyżej kogoś tak wstrzyma: usuwane wpisy nie miały dostępu."""
+        w = self.telefony.wpis(urz)
+        if w is None or w.get("z_konta") or not dawne or not all(x.get("wstrzymano") for x in dawne.values()):
+            return False
+        if not any(w["dodano"] > x["wstrzymano"] for x in dawne.values()):
+            return False  # człowiek wstrzymał tylko dawny wpis, gdy ten już działał
+        self._zostaw_wstrzymany(urz, list(dawne.values())[-1])
+        for u in dawne:
+            self.odlacz(u)
+        return True
 
     def od_wstrzymanego(self, urz: str, t: dict) -> dict | None:
         """Wstrzymany telefon może tylko poprosić o powrót. None: niedawno już to usłyszał."""
@@ -774,6 +828,11 @@ class Komputer:
             "usuniecia": self.zalozone.usuniecia,
             "zalozone": self.zalozone.wylogowane(),
         }
+
+
+def _podpisy(wpis: dict) -> set[str]:
+    """Po kluczu podpisu poznajemy urządzenie, bo ma go od pierwszego otwarcia Kamila. Nazwa się powtarza."""
+    return {k for k in (wpis.get("podpis"), wpis.get("podpis_czeka")) if k}
 
 
 def _znak(kiedy: object, podpis: object) -> str:

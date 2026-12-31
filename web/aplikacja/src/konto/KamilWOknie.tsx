@@ -33,7 +33,9 @@ export default function KamilWOknie({ co }: { co: EkranOkna | 'bezPary' }) {
       okno={{
         // Bez połączenia lista ma też tamten komputer, żeby dało się wrócić do niego nowymi cyframi.
         bez: co === 'zmien' && para() ? innyKomputer?.id : undefined,
-        intro: co === 'bezPary' ? O.bezPary(innyKomputer?.nazwa ?? '') : O.intro,
+        intro: O.intro,
+        bezDostepu: co === 'bezPary' ? O.bezPary(innyKomputer?.nazwa ?? '') : undefined,
+        zInnego: innyKomputer !== null,
         tutaj: innyKomputer ? O.tutajWroc : O.tutajZostan,
         onTen: () => otworzOkno(innyKomputer ? 'tutaj' : null),
         onWstecz: co === 'zmien' ? () => otworzOkno(null) : undefined,

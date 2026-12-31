@@ -50,14 +50,15 @@ def test_poprawiona_wiadomosc_dochodzi_do_zlecenia(kolejka):  # noqa: F811
     assert pierwsza == "termin płatności 7 dni"
     assert "Było: „termin płatności 7 dni”" in druga and "obowiązuje: „termin płatności 14 dni”" in druga
     assert druga.slowa == "termin płatności 14 dni" and druga.cofa == "termin płatności 7 dni"
-    assert kanal.teksty("1.1")[:2] == [kol.DOPISANE, kol.DOPISANE]
+    assert kanal.znak("1.2")[0] is True
+    assert kanal.teksty("1.1") == ["Gotowe."]  # ani przyjęcie, ani poprawka nie dostają gotowego zdania
 
 
 def test_usunieta_wiadomosc_dochodzi_a_usuniete_zlecenie_staje(kolejka):  # noqa: F811
     kanal, wynik = Kanal(), {}
     r, dalej = uruchom(kolejka(), kanal, wynik)
     r.przyjmij(w_watku("1.1", "1.2", "U_ANIA", "dodaj karę umowną"))
-    czekaj_az(lambda: kanal.teksty("1.1") == [kol.DOPISANE])
+    czekaj_az(lambda: kanal.znak("1.2") == [True])
     r.przyjmij(zmiana(Rodzaj.USUNIECIE, "1.2"))  # model jeszcze nie widział dopisku: znika
     dalej.set()
     czekaj_az(lambda: list(stany().values()) == ["gotowe"])
@@ -133,7 +134,7 @@ def test_doslany_plik_ktorego_nie_da_sie_pobrac_nie_udaje_ze_jest(kolejka):  # n
     czekaj_az(lambda: list(stany().values()) == ["gotowe"])
     (dopisek,) = wynik["zmiany"]
     assert uwaga in dopisek and "powiedz, jeśli któregoś brakuje" in dopisek
-    assert f"{kol.DOPISANE} {uwaga}" in kanal.teksty("1.1")  # osoba od razu wie, czemu pliku nie ma
+    assert kanal.teksty("1.1") == [uwaga, "Gotowe."]  # o braku pliku osoba wie od razu, bez „przyjąłem”
 
 
 def test_dopisek_przezywa_restart_w_trakcie(kolejka):  # noqa: F811

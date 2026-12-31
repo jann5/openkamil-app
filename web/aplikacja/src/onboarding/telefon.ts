@@ -54,6 +54,9 @@ const KLUCZ_ODLACZONE = 'ok-telefon-odlaczone';
 export const KLUCZ_ZLECEN_TELEFONU = 'ok-telefon-zlecenia';
 /** Komputer odłączył ten telefon (podpisana wiadomość `odlaczony`): ekran „Zeskanuj nowy kod QR” zamiast startu strony. */
 const KLUCZ_ODLACZONY_NA_KOMPUTERZE = 'ok-telefon-odlaczony-na-komputerze';
+/** Para, której dostęp jest wstrzymany. Komputer mówi o tym najwyżej raz na 10 s, więc po szybkim ponownym otwarciu
+ *  milczałby, a ekran wyglądałby na działający. Kasuje ją dopiero `pong`. */
+const KLUCZ_WSTRZYMANY = 'ok-telefon-wstrzymany';
 
 /** Co tyle cykli stanu pytamy też sam komputer (odpowiedź mówi, czy konto AI jest nadal zalogowane). */
 const PING_CO_CYKLI = 9;
@@ -135,6 +138,10 @@ export function zapiszDostepOkna(d: { pokoj: string; urz: string; klucz: string 
 }
 
 export const para = () => czytaj<Para | null>(KLUCZ_PARY, null);
+function wstrzymanaPara(): boolean {
+  const p = para();
+  return !!p && czytaj<string | null>(KLUCZ_WSTRZYMANY, null) === idPary(p);
+}
 
 /** Ta strona jest pilotem sparowanym z Kamilem na komputerze (a nie oknem samej aplikacji). */
 export const pilotAktywny = () => !wAplikacji() && para() !== null;
@@ -238,7 +245,7 @@ class Pilot {
     wybor: null,
     umie: null,
     slack: false,
-    wstrzymany: false,
+    wstrzymany: wstrzymanaPara(),
   };
   /** Ostatnia epoka wspólnych rozmów (synchronizacjaRozmow.ts). */
   epoka = '';
@@ -471,6 +478,7 @@ class Pilot {
     const mid = String(t.id ?? '');
     if (this.stan.komputer !== 'online') this.ustaw({ komputer: 'online' });
     if (t.typ === 'pong') {
+      localStorage.removeItem(KLUCZ_WSTRZYMANY);
       const w = t.wybor as WyborNaKomputerze | null | undefined;
       this.ustaw({ konta: Array.isArray(t.konta) ? (t.konta as KontoNaKomputerze[]) : [], wybor: w && w.dostawca ? w : null, umie: Array.isArray(t.umie) ? t.umie.map(String) : [], slack: t.slack === true, wstrzymany: false });
       if (this.stan.umie?.includes('urzadzenia')) void import('./kontoUrzadzenia').then((m) => m.zglosSie());
@@ -479,6 +487,7 @@ class Pilot {
       // `koniec`: ktoś właśnie przywrócił dostęp. Ekran zmieni dopiero `pong`, bo to on mówi, co komputer umie.
       if (t.koniec === true) return void this.wyslij({ id: noweId(), czas: Date.now(), typ: 'ping' });
       this.nasluch.rozlaczony();
+      zapisz(KLUCZ_WSTRZYMANY, idPary(p));
       this.ustaw({ wstrzymany: true, umie: null });
     } else if (this.nasluch.odbierz(t)) {
       return;
