@@ -17,8 +17,8 @@ konta AI w przeglądarce okno aplikacji wraca na wierzch.
 
 Na razie podpis ad hoc. Żeby aplikacja otwierała się bez ostrzeżenia macOS, potrzebny jest certyfikat Developer ID i notaryzacja Apple.
 
-Windows: instalator `OpenKamil-windows.exe` (dla bieżącego użytkownika, bez uprawnień administratora) jest w przygotowaniu
-i nie nadaje się jeszcze do codziennej pracy. `desktop/sprawdz_aplikacje.py` sprawdza zbudowaną wersję na czystej maszynie: start Kamila, rozmowa ze stroną
+Windows: instalator `OpenKamil-windows.exe` (dla bieżącego użytkownika, bez uprawnień administratora) działa na 64-bitowym
+Windowsie 10 i nowszym. `desktop/sprawdz_aplikacje.py` sprawdza zbudowaną wersję na czystej maszynie: start Kamila, rozmowa ze stroną
 konfiguracji, pobranie programów dostawców i logowanie lokalne bez kodu, uruchomienie przez `openkamil://`. Bez podpisu
 kodu Windows przy pierwszym uruchomieniu pokazuje ostrzeżenie SmartScreen („Więcej informacji” → „Uruchom mimo to”).
 

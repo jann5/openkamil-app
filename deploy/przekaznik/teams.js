@@ -21,14 +21,23 @@
 //
 // 8. Plik z rozmowy prywatnej i wklejony obraz, których Microsoft nie da bez tokenu: /teams/plik (teams_plik.js).
 //
-// Zmienne Workera: TEAMS_APP_ID (identyfikator aplikacji bota), TEAMS_TENANT (dla bota jednej organizacji; domyślnie
-// botframework.com), TEAMS_LINK_APLIKACJI (opcjonalnie: link do aplikacji w sklepie Teams). Sekrety: TEAMS_APP_PASSWORD
-// i, do plików, TEAMS_CERT z TEAMS_CERT_KLUCZ.
+// 9. Aplikację z katalogu naszej organizacji zainstaluje tylko nasza organizacja. Innej firmie strona z przyciskami daje
+//    /teams/firma: paczkę (/teams/kamil-teams.zip) i kroki dla administratora Teams, a potem to samo „Połącz KOD”.
+//
+// 10. Każda nieudana wysyłka zostawia w logu (wrangler tail) sam kod: {teams_wysylka, kod} albo {teams_token, kod, blad}.
+//     Bez treści, adresów, organizacji i osób.
+//
+// Bota zakłada się za darmo w Teams Developer Portal, bez Azure. Zmienne Workera: TEAMS_APP_ID (identyfikator aplikacji
+// bota), TEAMS_TENANT (identyfikator organizacji, w której bot jest założony: tylko ona daje mu token, także do odpowiedzi
+// w innych organizacjach; z „botframework.com” Teams odrzuca odpowiedzi kodem 401), TEAMS_LINK_APLIKACJI (link instalacji
+// z katalogu Teams: identyfikator aplikacji z katalogu, nie TEAMS_APP_ID). Sekrety: TEAMS_APP_PASSWORD i, do plików,
+// TEAMS_CERT z TEAMS_CERT_KLUCZ.
 import { DurableObject } from 'cloudflare:workers';
 import { adresIp, policz, zaIle } from './limity.js';
 import { jezykTeams, wJezyku } from './odpowiedzi.js';
+import { APP_ID, PACZKA } from './teams_paczka.js';
 import { plikDoTeams, plikZTeams, zPrzepustkami, zPrzepustkaWysylki } from './teams_plik.js';
-import { stronaBez, stronaKroki, zlyKod } from './teams_strony.js';
+import { stronaBez, stronaFirmy, stronaKroki, zlyKod } from './teams_strony.js';
 import { przeniesRejestr, stary, tabele, wUe } from './ue.js';
 
 const POKOJ = /^[0-9a-f]{32}$/;
@@ -55,7 +64,7 @@ export const MAX_KODOW = 10000;
 const enc = new TextEncoder();
 
 export function skonfigurowany(env) {
-  return Boolean(env.TEAMS_APP_ID && env.TEAMS_APP_PASSWORD && env.TEAMS_REJESTR && env.PRZEKAZNIK);
+  return Boolean(env.TEAMS_APP_ID && env.TEAMS_APP_PASSWORD && env.TEAMS_TENANT && env.TEAMS_REJESTR && env.PRZEKAZNIK);
 }
 
 export function rejestrTeams(env) {
@@ -153,10 +162,30 @@ export async function sprawdzToken(naglowek, env, aktywnosc, pobierz = fetch) {
 // --- token bota (centrala → Teams) ------------------------------------------------------------------------------------
 let tokenBota = { wartosc: '', do_: 0 };
 
+/** Ślad nieudanej wysyłki: co i kod HTTP (0: brak odpowiedzi). Nic o treści, rozmowie, organizacji ani osobie. */
+function nieudane(co, kod) {
+  if (kod === 401) wyczyscTokenBota(); // Teams nie uznał tokenu: następna wysyłka weźmie świeży
+  console.log(JSON.stringify({ teams_wysylka: co, kod }));
+}
+
+/** `fetch`, po którym zostaje ślad także wtedy, gdy Microsoft w ogóle nie odpowiedział. */
+async function zapytaj(co, pobierz, adres, opcje) {
+  let r;
+  try {
+    r = await pobierz(adres, opcje);
+  } catch (e) {
+    nieudane(co, 0);
+    throw e;
+  }
+  if (!r.ok) nieudane(co, r.status);
+  return r;
+}
+
 export async function tokenTeams(env, pobierz = fetch) {
   if (tokenBota.wartosc && tokenBota.do_ - 300 > Date.now() / 1000) return tokenBota.wartosc;
-  const tenant = encodeURIComponent(env.TEAMS_TENANT || 'botframework.com');
-  const r = await pobierz(`https://login.microsoftonline.com/${tenant}/oauth2/v2.0/token`, {
+  if (!env.TEAMS_TENANT) throw new Error('brak TEAMS_TENANT');
+  const adres = `https://login.microsoftonline.com/${encodeURIComponent(env.TEAMS_TENANT)}/oauth2/v2.0/token`;
+  const r = await pobierz(adres, {
     method: 'POST',
     headers: { 'content-type': 'application/x-www-form-urlencoded' },
     body: new URLSearchParams({
@@ -167,7 +196,11 @@ export async function tokenTeams(env, pobierz = fetch) {
     }),
   });
   const d = await r.json().catch(() => ({}));
-  if (!d.access_token) throw new Error('Microsoft nie dał tokenu bota');
+  if (!d.access_token) {
+    // Numer błędu Microsoftu (AADSTS…) mówi, co poprawić; opisu nie zapisujemy, bo bywają w nim identyfikatory.
+    console.log(JSON.stringify({ teams_token: 'odmowa', kod: r.status, blad: Number(d.error_codes?.[0]) || 0 }));
+    throw new Error('Microsoft nie dał tokenu bota');
+  }
   tokenBota = { wartosc: d.access_token, do_: Date.now() / 1000 + Number(d.expires_in || 3600) };
   return tokenBota.wartosc;
 }
@@ -181,9 +214,10 @@ export async function doTeams(env, serviceUrl, rozmowa, metoda, aktywnosc, id = 
   if (!adresTeamsDozwolony(serviceUrl)) throw new Error('adres spoza Teams');
   let sciezka = `/v3/conversations/${encodeURIComponent(rozmowa)}/activities`;
   if (metoda === 'PUT') sciezka += `/${encodeURIComponent(id || '')}`;
-  const r = await pobierz(serviceUrl.replace(/\/$/, '') + sciezka, {
+  const token = await tokenTeams(env, pobierz);
+  const r = await zapytaj(metoda === 'PUT' ? 'zmiana' : 'wiadomosc', pobierz, serviceUrl.replace(/\/$/, '') + sciezka, {
     method: metoda,
-    headers: { 'content-type': 'application/json; charset=utf-8', authorization: `Bearer ${await tokenTeams(env, pobierz)}` },
+    headers: { 'content-type': 'application/json; charset=utf-8', authorization: `Bearer ${token}` },
     body: JSON.stringify(metoda === 'PUT' ? { ...aktywnosc, id } : aktywnosc),
   });
   const d = await r.json().catch(() => ({}));
@@ -197,7 +231,8 @@ export async function obcyWTeams(env, serviceUrl, rozmowa, tenant, pobierz = fet
   const adres = `${serviceUrl.replace(/\/$/, '')}/v3/conversations/${encodeURIComponent(rozmowa)}/pagedmembers?pageSize=500`;
   let dalej = '';
   for (let i = 0; i < 20; i++) {
-    const r = await pobierz(adres + dalej, { headers: { authorization: `Bearer ${await tokenTeams(env, pobierz)}` } });
+    const token = await tokenTeams(env, pobierz);
+    const r = await zapytaj('osoby', pobierz, adres + dalej, { headers: { authorization: `Bearer ${token}` } });
     const d = await r.json().catch(() => ({}));
     if (!r.ok || !Array.isArray(d.members) || (!d.members.length && !dalej)) return true;
     const obcy = (o) =>
@@ -252,7 +287,7 @@ async function odpiszWprost(env, a, tekst) {
   try {
     await doTeams(env, a.serviceUrl, a.conversation.id, 'POST', { type: 'message', text: tekst });
   } catch {
-    /* odpowiedź jest grzecznością; aktywność przyjęta */
+    /* odpowiedź jest grzecznością, a aktywność jest przyjęta; kod błędu zapisało `doTeams` */
   }
 }
 
@@ -266,6 +301,9 @@ export async function teams(req, env) {
   if (sciezka === '/plik' && req.method === 'POST') return plikZTeams(req, env, tokenTeams);
   if (sciezka === '/plik' && req.method === 'PUT') return plikDoTeams(req, env);
   if (!['GET', 'HEAD'].includes(req.method)) return new Response('Niedozwolona metoda.', { status: 405 });
+  const nasz = String(env.TEAMS_APP_ID || '').toLowerCase() === APP_ID; // paczka jest dla naszego bota, nie dla cudzej centrali
+  if (nasz && sciezka === '/firma') return stronaFirmy(req, { paczka: '/teams/kamil-teams.zip', adres: `${url.origin}/teams/firma` });
+  if (nasz && sciezka === '/kamil-teams.zip') return paczkaTeams();
   if (sciezka !== '/dodaj') return new Response('Nie znaleziono.', { status: 404 });
   if (!skonfigurowany(env)) return stronaBez(req, 'uruchamiane');
   const pokoj = url.searchParams.get('pokoj') || '';
@@ -273,8 +311,21 @@ export async function teams(req, env) {
   if (!POKOJ.test(pokoj) || !POKOJ.test(jednorazowy)) return stronaBez(req, 'z_aplikacji');
   const { kod, czekaj } = await rejestrTeams(env).nowyKod(pokoj, jednorazowy, Math.floor(Date.now() / 1000) + WAZNOSC_KODU_S, adresIp(req));
   if (!kod) return stronaBez(req, 'za_duzo', { ile: zaIle(czekaj), naglowki: { 'retry-after': String(czekaj) } });
-  const instaluj = env.TEAMS_LINK_APLIKACJI || `https://teams.microsoft.com/l/app/${encodeURIComponent(env.TEAMS_APP_ID)}`;
-  return stronaKroki(req, { kod, instaluj, bot: `28:${env.TEAMS_APP_ID}` });
+  // Link z identyfikatorem bota działa tylko dla aplikacji ze Sklepu, więc bez linku z katalogu prowadzimy do instrukcji.
+  const firma = nasz ? '/teams/firma' : '';
+  const instaluj = env.TEAMS_LINK_APLIKACJI || firma || `https://teams.microsoft.com/l/app/${encodeURIComponent(env.TEAMS_APP_ID)}`;
+  return stronaKroki(req, { kod, instaluj, bot: `28:${env.TEAMS_APP_ID}`, firma });
+}
+
+function paczkaTeams() {
+  return new Response(Uint8Array.from(atob(PACZKA), (c) => c.charCodeAt(0)), {
+    headers: {
+      'content-type': 'application/zip',
+      'content-disposition': 'attachment; filename="kamil-teams.zip"',
+      'cache-control': 'no-cache',
+      'x-robots-tag': 'noindex',
+    },
+  });
 }
 
 async function aktywnosc(req, env) {

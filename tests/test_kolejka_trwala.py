@@ -656,3 +656,17 @@ def test_zatrzymaj_wszystko_w_watku_tylko_tej_osoby(kolejka, tmp_path):
     assert stany()[obcy] == "czeka" and po_tle.W_TLE not in stany().values()
     _skoncz(wroc, tmp_path, 2)  # zatrzymany program nic już nie oddaje
     assert len(widzial) == 1
+
+
+def test_inne_watki_tej_osoby_w_tej_rozmowie(kolejka, tmp_path):
+    k, kanal, r, widzial, wroc = _trzy_programy(kolejka, "35.1")
+    m = widzial[0].miejsce
+    czeka = kolejka(start=False)
+    czeka.dodaj(r, Zlecenie(replace(m, watek="35.2"), "U_ANIA", "raport", [], True), "35.2")
+    czeka.dodaj(r, Zlecenie(replace(m, watek="35.3"), "U_OLA", "cudze", [], True), "35.3")
+    czeka.dodaj(r, Zlecenie(replace(m, watek="35.4", rozmowa="C_INNA"), "U_ANIA", "gdzie indziej", [], True), "35.4")
+    assert k.inne_watki(m, "U_ANIA") == [("35.2", "raport")]
+    obok = k.inne_watki(replace(m, watek="35.9"), "U_ANIA")
+    assert [w for w, _ in obok] == ["35.1", "35.2"]  # także program w tle zakończonego zlecenia
+    assert k.zatrzymaj_w_watku(replace(m, watek="35.2"), "U_ANIA") == ["zlecenie „raport”"]
+    assert k.inne_watki(m, "U_ANIA") == []

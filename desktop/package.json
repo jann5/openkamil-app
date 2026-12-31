@@ -53,6 +53,7 @@
       "podpowiedz_preload.js",
       "pobrania.js",
       "miedzy-stronami.js",
+      "zrzuty.js",
       "pliki-z-zewnatrz.js",
       "kawalek-ekranu.js",
       "render_sceny.js",

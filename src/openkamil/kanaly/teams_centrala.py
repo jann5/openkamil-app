@@ -28,7 +28,7 @@ from datetime import datetime
 from functools import partial
 from pathlib import Path
 
-from openkamil import klucz_serwera
+from openkamil import klucz_serwera, kolejka
 from openkamil.config import Ustawienia
 from openkamil.jezyk_okna import wersja, z_przekladem
 from openkamil.kanaly import pamiec_plikow, teams_jezyk
@@ -182,6 +182,9 @@ class TeamsPrzezCentrale:
                 kanal = TeamsKanal(_LaczeCentrali(self))
                 self._rozmowa = (Rozmowa(kanal, self.wykonawca), kanal)
                 zarejestruj_kanal(kanal)  # decyzja w aplikacji zdejmuje przyciski z karty w Teams
+                # Bez tego kolejka nie ma komu oddać dalszego ciągu po „Zatwierdź”, stałego zadania ani pracy sprzed
+                # restartu: takie zlecenie stałoby w niej bez końca i bez słowa do osoby.
+                kolejka.kolejka().zarejestruj(self._rozmowa[0])
             return self._rozmowa
 
     # --- wysyłka do Teams przez przekaźnik ---------------------------------------------------------------

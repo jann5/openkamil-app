@@ -94,6 +94,8 @@ _AT = re.compile(r"<at[^>]*>(.*?)</at>", re.S | re.I)
 _TAG = re.compile(r"<[^>]+>")
 _NOWA_LINIA_HTML = re.compile(r"<\s*(br\s*/?|/p|/div|/li)\s*>", re.I)
 _PUNKT = re.compile(r"^\s*(?:[-*+]|\d+[.)])\s+")
+_WIERSZ_TABELI = re.compile(r"^\s*\|.*\|\s*$")
+_CYTAT_ZABEZPIECZONY = re.compile(r"^&gt;(?=\s|$)", re.M)
 _BLOK_KODU = re.compile(r"```.*?```", re.S)
 # Hosty Bot Connectora Microsoftu (publiczna chmura i regiony). Na inne adresy nie wysyłamy tokenu.
 _HOSTY_MICROSOFTU = ("smba.trafficmanager.net", ".botframework.com", ".teams.microsoft.com")
@@ -579,7 +581,7 @@ def na_teams(tekst: str) -> str:
 
     Teams pokazuje Markdown, ale pojedynczy znak nowej linii zlewa wiersze w jeden akapit. Zwykłe wiersze rozdzielamy
     więc pustą linią; listy i bloki kodu zostają, jak są. Znaki < i > zabezpieczamy, żeby tekst od modelu nie stał się
-    znacznikiem (<at>, HTML)."""
+    znacznikiem (<at>, HTML); „>” na początku wiersza zostaje, bo to cytat (np. treść maila do sprawdzenia)."""
     kody: list[str] = []
 
     def schowaj(m: re.Match) -> str:
@@ -587,7 +589,7 @@ def na_teams(tekst: str) -> str:
         return f"\x00{len(kody) - 1}\x00"
 
     t = _BLOK_KODU.sub(schowaj, tekst or "")
-    t = t.replace("<", "&lt;").replace(">", "&gt;")
+    t = _CYTAT_ZABEZPIECZONY.sub(">", t.replace("<", "&lt;").replace(">", "&gt;"))
     wiersze = t.split("\n")
     wynik: list[str] = []
     for i, w in enumerate(wiersze):
@@ -595,7 +597,11 @@ def na_teams(tekst: str) -> str:
         nast = wiersze[i + 1] if i + 1 < len(wiersze) else None
         if nast is None or not w.strip() or not nast.strip():
             continue
-        if _PUNKT.match(w) and _PUNKT.match(nast):
+        if (_PUNKT.match(w) and _PUNKT.match(nast)) or (_WIERSZ_TABELI.match(w) and _WIERSZ_TABELI.match(nast)):
+            continue
+        if w.startswith(">") and nast.startswith(">"):  # akapity jednego cytatu zostają razem
+            if w.strip() != ">" and nast.strip() != ">":
+                wynik.append(">")
             continue
         wynik.append("")
     t = "\n".join(wynik)
@@ -1031,7 +1037,9 @@ class TeamsKanal:
         a: dict = {"type": "message", "textFormat": "markdown", "text": tresc}
         if wzmianka and (imie := self.nazwa_osoby(wzmianka)):
             znacznik = f"<at>{html.escape(imie)}</at>"
-            a["text"] = f"{znacznik} {tresc}"
+            # cytat, lista, tabela, nagłówek i kod działają tylko od początku wiersza
+            blok = _PUNKT.match(tresc) or tresc.lstrip().startswith((">", "|", "#", "```"))
+            a["text"] = f"{znacznik}\n\n{tresc}" if blok else f"{znacznik} {tresc}"
             a["entities"] = [{"type": "mention", "text": znacznik, "mentioned": {"id": wzmianka, "name": imie}}]
         return a
 

@@ -4,7 +4,7 @@ import os
 import re
 import shutil
 import time
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 
 import pytest
 
@@ -215,7 +215,9 @@ def test_gdy_nic_sie_nie_udalo_karta_mowi_o_bledzie(monkeypatch):
 
 # --- która rzecz ------------------------------------------------------------------------------------------------------
 def test_ta_sama_nazwa_w_dwoch_rozmowach_nie_zgaduje():
-    a = plik("z1", "raport.xlsx", m=Miejsce("telegram", "B1", "11", "1"), wiek_s=90000)
+    # wczorajsze południe, bo „teraz minus 25 godzin” zaraz po północy to już przedwczoraj
+    poludnie = datetime.now().replace(hour=12, minute=0, second=0, microsecond=0) - timedelta(days=1)
+    a = plik("z1", "raport.xlsx", m=Miejsce("telegram", "B1", "11", "1"), wiek_s=time.time() - poludnie.timestamp())
     b = plik("z2", "raport.xlsx", m=Miejsce("telegram", "B1", "22", "2"))
     t, blad = wolaj(mowi("usuń plik raport.xlsx"), "zrobione_usun", co=["raport.xlsx"])
     assert blad and "pasuje kilka" in t and a.exists() and b.exists()

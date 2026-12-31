@@ -206,8 +206,9 @@ class Sterowanie:
         self.przyjmij_pliki: Callable[[tuple[Path, ...]], None] | None = None  # pliki programu, który skończył
         self.odpisz_pod: Callable[[str], None] | None = None  # odpowiedź pod pytaniem zadanym w trakcie pracy
         self.juz_oddane: Callable[[], bool] | None = None  # to zadanie dało już osobie jakiś wynik
-        # „Zatrzymaj” dla wszystkiego innego tej osoby w tym wątku; oddaje, co zatrzymał.
-        self.zatrzymaj_w_watku: Callable[[], list[str]] | None = None
+        # „Zatrzymaj” dla wszystkiego innego tej osoby w tym wątku (albo w podanym); oddaje, co zatrzymał.
+        self.zatrzymaj_w_watku: Callable[..., list[str]] | None = None
+        self.inne_watki: Callable[[], list[tuple[str, str]]] | None = None  # jej prace w innych wątkach tej rozmowy
         self.przy_dopisku: Callable[[list[str]], str | None] | None = None  # słowa osoby do zgody wprost (Praca.slowa)
         self.dopiski: list[Zmiana] = []  # wszystkie zmiany tego zlecenia, w kolejności
         self.przy_zmianie: Callable[[list[dict]], None] | None = None  # trwały zapis przy zleceniu (kolejka)

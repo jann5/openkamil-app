@@ -154,7 +154,7 @@ const pokoj = (i) => i.toString(16).padStart(32, '0');
 const TOKEN = 't'.repeat(40);
 
 function centrala() {
-  const env = { TEAMS_APP_ID: 'app', TEAMS_APP_PASSWORD: 'haslo', SLACK_CLIENT_ID: '1.2', SLACK_CLIENT_SECRET: 's', SLACK_SIGNING_SECRET: 'p' };
+  const env = { TEAMS_APP_ID: 'app', TEAMS_APP_PASSWORD: 'haslo', TEAMS_TENANT: 'nasza', SLACK_CLIENT_ID: '1.2', SLACK_CLIENT_SECRET: 's', SLACK_SIGNING_SECRET: 'p' };
   env.PRZEKAZNIK = przestrzen(P.Przekaznik, env);
   env.SLACK_REJESTR = przestrzen(S.SlackRejestr, env);
   env.TEAMS_REJESTR = przestrzen(T.TeamsRejestr, env);

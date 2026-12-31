@@ -146,13 +146,15 @@ test('bez certyfikatu 503, odmowa Microsoftu 403, chwilowy kłopot 502', async (
   const d = { adres: ADRES, przepustka: await przepustka() };
   assert.equal((await prosba(d, siecZ(() => new Response('x')), { ...env, TEAMS_CERT: '' })).status, 503);
   assert.equal(siec.length, 0);
-  for (const [ms, my] of [[401, 403], [404, 403], [410, 403], [429, 502], [500, 502]])
-    assert.equal((await prosba(d, siecZ(() => new Response('', { status: ms })))).status, my);
-  wyczyscTokenyPlikow();
   const zapisy = [];
   const log = console.log;
   console.log = (x) => zapisy.push(x);
   try {
+    for (const [ms, my] of [[401, 403], [404, 403], [410, 403], [429, 502], [500, 502]]) {
+      assert.equal((await prosba(d, siecZ(() => new Response('', { status: ms })))).status, my);
+      assert.equal(zapisy.pop(), `{"teams_plik":${ms}}`); // sam kod
+    }
+    wyczyscTokenyPlikow();
     assert.equal((await prosba(d, siecZ(() => new Response('x'), () => Response.json({ error: 'x' }, { status: 401 })))).status, 502);
   } finally {
     console.log = log;

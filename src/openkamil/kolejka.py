@@ -1467,6 +1467,29 @@ class KolejkaZlecen:
                 zatrzymane.append(f"zlecenie „{co(d)}”")
         return zatrzymane
 
+    def inne_watki(self, miejsce: Miejsce, zlecajacy: str) -> list[tuple[str, str]]:
+        """To, co ta osoba ma w toku w innych wątkach tej samej rozmowy, od najstarszego: (wątek, jej prośba). W rozmowie
+        prywatnej każda wiadomość zaczyna nowy wątek, więc „stop, już nie trzeba” zwykle dotyczy czegoś stąd."""
+        with sesja() as s:
+            q = (
+                select(ZlecenieWKolejce.watek, ZlecenieWKolejce.dane)
+                .where(
+                    ZlecenieWKolejce.kanal == miejsce.kanal,
+                    ZlecenieWKolejce.zespol == miejsce.zespol,
+                    ZlecenieWKolejce.rozmowa == miejsce.rozmowa,
+                    ZlecenieWKolejce.zlecajacy == zlecajacy,
+                    ZlecenieWKolejce.rutyna_id.is_(None),
+                    ZlecenieWKolejce.watek.not_in(("", miejsce.watek or "")),
+                    ZlecenieWKolejce.stan.in_((CZEKA, PRACUJE, po_tle.W_TLE)),
+                )
+                .order_by(ZlecenieWKolejce.id)
+            )
+            watki: dict[str, str] = {}
+            for watek, dane in s.execute(q):
+                d = json.loads(dane)
+                watki.setdefault(watek, _skrot(d.get("opis") or d.get("zadanie") or d.get("tekst"), 200))
+        return list(watki.items())
+
     def zatrzymaj_program(self, program: str) -> None:
         """„Zatrzymaj” przy jednym programie na liście w oknie: inne programy tego wątku działają dalej. Gdy zlecenie,
         które go uruchomiło, już się skończyło, mówimy w wątku, że Kamil po wynik nie wróci."""
@@ -1951,7 +1974,10 @@ class KolejkaZlecen:
             st.przy_zatrzymaniu = lambda: zapisz_zatrzymanie(id_)
             st.odpisz_pod = lambda tekst: self._napisz(rozmowa, zl, tekst, None)
             st.juz_oddane = lambda: _oddane_w_ciagu(id_)
-            st.zatrzymaj_w_watku = lambda: self.zatrzymaj_w_watku(zl.miejsce, zl.zlecajacy, bez=id_)
+            st.zatrzymaj_w_watku = lambda watek=None: self.zatrzymaj_w_watku(
+                zl.miejsce if watek is None else replace(zl.miejsce, watek=watek), zl.zlecajacy, bez=id_
+            )
+            st.inne_watki = lambda: self.inne_watki(zl.miejsce, zl.zlecajacy)
             st.wczytaj(d.get("zmiany") or [])
             for nr in d.get(ZNAKI) or ():  # po restarcie i po czekaniu na limit
                 _znak(rozmowa, zl.miejsce, nr, True)

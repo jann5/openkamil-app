@@ -153,6 +153,12 @@ async function tokenPliku(env, org, host, pobierz) {
 // --- plik -------------------------------------------------------------------------------------------------------------
 const odpowiedz = (status, tekst) => new Response(tekst, { status, headers: { 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'no-store' } });
 
+/** Microsoft nie dał albo nie przyjął pliku. W logu sam kod, bez adresu pliku, organizacji i osoby. */
+function odmowa(co, kod) {
+  console.log(JSON.stringify({ [co]: kod }));
+  return [401, 403, 404, 410].includes(kod) ? odpowiedz(403, `Microsoft odmówił (${kod}).`) : odpowiedz(502, `Microsoft odpowiedział ${kod}.`);
+}
+
 /** POST /teams/plik {adres, przepustka}: treść pliku. 4xx i 503: tego pliku tędy nie będzie; 502: można ponowić. */
 export async function plikZTeams(req, env, tokenBota, pobierz = fetch, surowo = pobierzSurowo) {
   const cialo = await req.text();
@@ -181,11 +187,13 @@ export async function plikZTeams(req, env, tokenBota, pobierz = fetch, surowo = 
       if (r.status >= 300 && r.status < 400) {
         const dokad = r.headers.get('location') || '';
         cel = /^https:\/\//i.test(dokad) ? dokad : new URL(dokad, cel).href;
-        if (!dozwolony(cel)) return odpowiedz(403, 'Przekierowanie poza pliki Microsoftu.'); // zwykle strona logowania
+        if (!dozwolony(cel)) {
+          console.log(JSON.stringify({ teams_plik: 'przekierowanie', kod: r.status }));
+          return odpowiedz(403, 'Przekierowanie poza pliki Microsoftu.'); // zwykle strona logowania
+        }
         continue;
       }
-      if ([401, 403, 404, 410].includes(r.status)) return odpowiedz(403, `Microsoft odmówił (${r.status}).`);
-      if (!r.ok) return odpowiedz(502, `Microsoft odpowiedział ${r.status}.`);
+      if (!r.ok) return odmowa('teams_plik', r.status);
       const naglowki = { 'content-type': r.headers.get('content-type') || 'application/octet-stream', 'cache-control': 'no-store' };
       return new Response(r.body, { headers: naglowki });
     }
@@ -212,8 +220,7 @@ export async function plikDoTeams(req, env, pobierz = fetch, surowo = pobierzSur
     const naglowki = { authorization: `Bearer ${token}`, 'content-length': n, 'content-range': `bytes 0-${n - 1}/${n}` };
     const r = await surowo(adres, naglowki, undefined, req.body);
     await r.body?.cancel();
-    if (r.ok) return odpowiedz(200, 'Wysłane.');
-    return [401, 403, 404, 410].includes(r.status) ? odpowiedz(403, `Microsoft odmówił (${r.status}).`) : odpowiedz(502, `Microsoft odpowiedział ${r.status}.`);
+    return r.ok ? odpowiedz(200, 'Wysłane.') : odmowa('teams_plik_wysylka', r.status);
   } catch (e) {
     console.log(JSON.stringify({ teams_plik_wysylka: String(e?.message || e).slice(0, 80).replace(/https?:\S+/g, '') })); // bez adresu
     return odpowiedz(502, 'Nie udało się wysłać pliku.');
