@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="docs/obrazy/kamil-w-slacku-pl.gif" width="850" alt="Ania pyta Kamila na Slacku o finanse z tego tygodnia. Kamil czyta faktury, oddaje raport z wykresem i pisze cztery przypomnienia. Wysyła je, gdy Ania kliknie „Zatwierdź i wyślij”. Pokaz na przykładowych danych.">
+  <img src="docs/obrazy/kamil-w-slacku-pl.gif" width="850" alt="Janek wysyła Kamilowi na Slacku trzy pliki i prosi o raport za listopad dla zarządu. Kamil je czyta, odpisuje, ile firma zarobiła, i dołącza gotowy PDF. Prawdziwe nagranie na przykładowych danych.">
 </p>
 
 <h1 align="center">OpenKamil</h1>
@@ -39,7 +39,7 @@
   <a href="#pierwsze-kroki">Pierwsze kroki</a> · <a href="docs/konfiguracja.md">Konfiguracja</a> · <a href="CHANGELOG.md">Historia zmian</a> · <a href="README.md">English</a>
 </p>
 
-<p align="center"><sub>Na pokazie i na zrzutach są przykładowe dane.</sub></p>
+<p align="center"><sub>Prawdziwe nagranie i zrzuty, zrobione na przykładowych danych.</sub></p>
 
 Oznacz Kamila na kanale w Slacku tak, jak oznaczasz kogoś z zespołu. Przeczyta rozmowę, otworzy potrzebne pliki i narzędzia, a gotowy arkusz, dokument albo szkic wrzuci pod Twoją wiadomością. Gdy uzna, że trzeba zrobić coś, o co nie było wprost prośby, na przykład wysłać mail albo zmienić dane w innej aplikacji, najpierw Ci to pokaże.
 
@@ -51,11 +51,11 @@ Oznacz Kamila na kanale w Slacku tak, jak oznaczasz kogoś z zespołu. Przeczyta
 
 <table>
   <tr>
-    <td width="50%"><img src="docs/obrazy/oferta-pl.png" alt="Kanał sprzedaż na Slacku: Ania prosi Kamila o ofertę, a Kamil odpowiada tam dokumentem Word"></td>
+    <td width="50%"><img src="docs/obrazy/raport-w-slacku-pl.png" alt="Slack: prośba Janka z trzema plikami, a w wątku odpowiedź Kamila z gotowym raportem w PDF"></td>
     <td width="50%"><img src="docs/obrazy/faktury-pl.png" alt="Kamil znalazł trzy zaległe faktury, dołączył arkusz i pyta, komu przypomnieć"></td>
   </tr>
   <tr>
-    <td>Ktoś prosi na Slacku, a plik wraca w to samo miejsce.</td>
+    <td>Wysyłasz na Slacku trzy pliki, w tym samym wątku wraca gotowy raport.</td>
     <td>Gdy trzeba coś wybrać, Kamil pyta i zapamiętuje odpowiedź.</td>
   </tr>
   <tr>
@@ -80,8 +80,8 @@ Oznacz Kamila na kanale w Slacku tak, jak oznaczasz kogoś z zespołu. Przeczyta
 
 | | OpenKamil | Viktor | Agenci w chmurze (Lindy, Dust) |
 | --- | --- | --- | --- |
-| **Cena** | **0 zł**, także dla firm | Od 100 USD miesięcznie, po darmowych kredytach na start | Lindy od 49,99 USD, Dust od 24 EUR, za osobę miesięcznie |
-| **Co zużywa zadanie** | Limity Twojego planu Claude lub ChatGPT. Bez kupowania kredytów | Kredyty: 500–2000 za większe zadanie, 40 000 miesięcznie w planie za 100 USD | Kredyty: 5000 (Lindy) lub 8000 (Dust) miesięcznie na osobę w planach powyżej |
+| **Cena** | **0 zł**, także dla firm | Od 50 USD miesięcznie za cały zespół, po darmowych kredytach na start | Lindy od 49,99 USD, Dust od 24 EUR, za osobę miesięcznie |
+| **Co zużywa zadanie** | Limity Twojego planu Claude lub ChatGPT. Bez kupowania kredytów | Kredyty: 500–2000 za większe zadanie; 20 000 miesięcznie kosztuje 50 USD, 40 000 kosztuje 100 USD | Kredyty: 5000 (Lindy) lub 8000 (Dust) miesięcznie na osobę w planach powyżej |
 | **Raport w każdy poniedziałek** | Bez opłaty za uruchomienie, wlicza się w limity Twojego planu | Każde uruchomienie zużywa kredyty | Każde uruchomienie zużywa kredyty |
 | **Gdzie są Twoje dane** | Zadania, pamięć i połączenia zostają w aplikacji na Twoim komputerze | Na serwerach Viktora, domyślnie w USA | Na serwerach dostawcy. W Dust wybierasz UE albo USA |
 

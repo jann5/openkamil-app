@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="docs/obrazy/kamil-w-slacku-en.gif" width="850" alt="Anna asks Kamil in Slack for this week's finances. Kamil reads the invoices, returns a report with a chart and drafts four reminders. He sends them after Anna clicks Approve and send. Demo with sample data.">
+  <img src="docs/obrazy/kamil-w-slacku-en.gif" width="850" alt="Janek sends Kamil three files in Slack and asks for a November report for the board. Kamil reads them, replies with the profit and attaches a finished PDF. Real recording with sample data.">
 </p>
 
 <h1 align="center">OpenKamil</h1>
@@ -39,7 +39,7 @@
   <a href="#get-started">Get started</a> · <a href="docs/setup.md">Setup notes</a> · <a href="CHANGELOG.md">Changelog</a> · <a href="README.pl.md">Polski</a>
 </p>
 
-<p align="center"><sub>The demo and all screenshots show sample data.</sub></p>
+<p align="center"><sub>Real recording and screenshots, made with sample data.</sub></p>
 
 Mention Kamil in a Slack channel the way you would mention a colleague. He reads the conversation, opens the files and tools the job needs, and posts the finished spreadsheet, document or draft under your message. Anything you didn’t ask for outright, such as sending an email or changing data in another app, he shows you first.
 
@@ -51,11 +51,11 @@ Mention Kamil in a Slack channel the way you would mention a colleague. He reads
 
 <table>
   <tr>
-    <td width="50%"><img src="docs/obrazy/oferta-en.png" alt="Slack channel sales: Anna asks Kamil for a quote and Kamil replies there with a Word document"></td>
+    <td width="50%"><img src="docs/obrazy/raport-w-slacku-en.png" alt="Slack: Janek’s request with three files, and in the thread Kamil’s answer with the November profit and a finished PDF report"></td>
     <td width="50%"><img src="docs/obrazy/faktury-en.png" alt="Kamil found three overdue invoices, attached a spreadsheet and asks who should get a reminder"></td>
   </tr>
   <tr>
-    <td>Someone asks in Slack, the file comes back in the same place.</td>
+    <td>Three files go in on Slack, a finished report comes back in the same thread.</td>
     <td>When there is a choice to make, Kamil asks and remembers the answer.</td>
   </tr>
   <tr>
@@ -80,8 +80,8 @@ Mention Kamil in a Slack channel the way you would mention a colleague. He reads
 
 | | OpenKamil | Viktor | Cloud agents (Lindy, Dust) |
 | --- | --- | --- | --- |
-| **Price** | **$0**, also for companies | From $100 a month, after free starting credits | Lindy from $49.99, Dust from €24, per person a month |
-| **What a task uses** | The limits of your own Claude or ChatGPT plan. No credits to buy | Credits: 500 to 2,000 for a bigger task, 40,000 a month in the $100 plan | Credits: 5,000 (Lindy) or 8,000 (Dust) a month per person in the plans above |
+| **Price** | **$0**, also for companies | From $50 a month for the whole team, after free starting credits | Lindy from $49.99, Dust from €24, per person a month |
+| **What a task uses** | The limits of your own Claude or ChatGPT plan. No credits to buy | Credits: 500 to 2,000 for a bigger task; 20,000 a month cost $50, 40,000 cost $100 | Credits: 5,000 (Lindy) or 8,000 (Dust) a month per person in the plans above |
 | **A report every Monday** | No charge per run, it counts toward your plan’s limits | Every run uses credits | Every run uses credits |
 | **Where your data is kept** | Tasks, memory and connections stay in the app on your computer | On Viktor’s servers, in the US by default | On the provider’s servers. Dust lets you choose the EU or the US |
 
