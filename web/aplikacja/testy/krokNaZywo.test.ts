@@ -26,3 +26,14 @@ test('komputer, który nie zna numeru wiadomości, dopisuje krok do trwającej p
   const po = zKrokiem([ty, praca, { id: 3, kto: 'ty', tekst: 'I jeszcze luty' }], { wiadomosc: null, tekst: 'Liczę sumy' });
   assert.equal(po![1].tekst, 'Liczę sumy');
 });
+
+test('stan planu to jedna linia na dole, a zdania idą nad nią', () => {
+  const po = (m: typeof praca, tekst: string) => zKrokiem([ty, m], { wiadomosc: 2, tekst })![1] as typeof praca & { kroki: string[] };
+  const raz = po(praca, '📋 Zrobione 0 z 2. Teraz: Kraków');
+  const zdanie = po(raz, 'Sprawdzam Kraków.');
+  assert.deepEqual(zdanie.kroki, ['Sprawdzam Kraków.', '📋 Zrobione 0 z 2. Teraz: Kraków']);
+  assert.equal(zdanie.tekst, '📋 Zrobione 0 z 2. Teraz: Kraków');
+  assert.deepEqual(po(zdanie, '📋 Zrobione 1 z 2. Teraz: Łódź').kroki, ['Sprawdzam Kraków.', '📋 Zrobione 1 z 2. Teraz: Łódź']);
+  assert.equal(zKrokiem([ty, zdanie], { wiadomosc: 2, tekst: 'Sprawdzam Kraków.' }), null);
+  assert.deepEqual(po(po(zdanie, '📋 Zrobione 2 z 2.'), 'Składam całość.').kroki, ['Sprawdzam Kraków.', 'Składam całość.']);
+});

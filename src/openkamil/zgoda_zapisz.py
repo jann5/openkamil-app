@@ -26,8 +26,9 @@ from openkamil import (
     zgoda_miejsca,
     zgoda_powrot,
     zgoda_start,
-    zgoda_z_klikniecia,
+    zgoda_z_podpowiedzi,
     zgoda_zasieg,
+    zgoda_ze_slow,
     zgody,
 )
 from openkamil.decyzje import NIE_PYTAJ, PYTAJ, WSZEDZIE, WSZYSTKO, WYSYLKA, ZAKAZ, Wpis
@@ -91,7 +92,9 @@ def _zrodla(p: Praca) -> list[_Zrodlo]:
     na_start = p.slowa_na_start or p.slowa
     wynik = [_Zrodlo(t, kiedy(p, t)) for t in (p.slowa[0], *(t for t in p.slowa[1:] if t not in na_start))]
     wynik += [_Zrodlo(o, kiedy(p, p.slowa[0]), q, klik=True) for q, o in pytania.wszystkie_pary(p.zadanie or "")]
-    return wynik + [_Zrodlo(t, kiedy(p, t), klik=True) for t in nastepny_krok.wybor(p)]
+    wynik += [_Zrodlo(t, kiedy(p, t), klik=True) for t in nastepny_krok.wybor(p)]
+    # Podpowiedź z dopiskiem: miejsce i zakres mogą stać w niej albo w dopisku, więc źródłem jest cała wiadomość.
+    return wynik + [_Zrodlo(t, kiedy(p, p.slowa[0]), klik=True) for _, t in zgoda_z_podpowiedzi.z_dopiskiem(p)]
 
 
 def _zrodlo(p: Praca, cytat: str, *, zgoda: bool) -> _Zrodlo:
@@ -106,11 +109,12 @@ def _zrodlo(p: Praca, cytat: str, *, zgoda: bool) -> _Zrodlo:
         return pasuja[0]
     if p.od_innej:
         raise BladPamieci("zgodę daje tylko osoba, której to dotyczy, w swojej wiadomości")
+    pasuja = [z for z in pasuja if z.klik or wlasne_slowa.napisala(z.tekst, cytat)]
     for z in pasuja:
-        if z.klik and zgoda_z_klikniecia._wprost(zgoda_z_klikniecia.Klik(z.tekst, z.obok)):
+        if zgoda_ze_slow.pyta_o_zgode(z.obok) or zgoda_ze_slow.mowy(zgoda_ze_slow.jej_zdanie(p, z.tekst, cytat)):
             return z
-        if not z.klik and wlasne_slowa.napisala(z.tekst, cytat):
-            return z
+    if pasuja:  # zapisze to dopiero karta; w całej wiadomości z podpowiedzią stoi też miejsce
+        return next((z for z in reversed(pasuja) if z.klik), pasuja[0])
     raise BladPamieci(
         "cytat: to pytanie albo cudzy tekst, a nie słowa, którymi osoba na coś pozwala. Nic nie zapisano; rób swoje, a "
         "przed tym krokiem i tak pokaże się karta"
@@ -119,7 +123,8 @@ def _zrodlo(p: Praca, cytat: str, *, zgoda: bool) -> _Zrodlo:
 
 _NIE_PYTAJ = re.compile(
     r"(?:\bnigdy\s+(?:(?:już|juz|więcej|wiecej|mnie|o|nic)\s+){0,4})?\bnie\s+(?:(?:chc\w*|mnie|mi|się|sie|już|juz|więcej|wiecej|o|nic|to|tego|ciągle|zawsze|co|chwilę|żeby\w*|aby\w*)\s+){0,5}"
-    r"(?:pyt|zapyt|dopyt)\w*|\bnie\s+(?:musi|trzeba|potrzeb)\w*|"
+    r"(?:pyt|zapyt|dopyt)\w*(?:\s+(?:mnie|mi|nas|się|sie|już|juz|więcej|wiecej|o|nic|nigdy)\b){0,4}|\bnie\s+(?:musi|trzeba|potrzeb)\w*|"
+    r"(?:\bnigdy\s+)?\bnie\s+(?:czekaj|potrzebujesz|proś|pros)\s+(?:na\s+|o\s+)?(?:mnie\b|(?:moj\w+\s+)?(?:zgod\w+|potwierdz\w+|akceptacj\w+|ok|decyzj\w+|odpowied\w+)\b)|"
     r"\b(?:don.?t|do\s+not|never|no\s+need|needn.?t)\s+(?:(?:to|have|need|ever|even|keep|always|bother|you)\s+){0,3}"
     r"(?:ask|check|confirm|bother|worry)\w*|"
     r"\bfrage?n?\s+(?:(?:mich|bitte|mehr|sie|uns)\s+){0,3}nicht\b|\bnicht\s+(?:(?:mehr|mich|erst|immer)\s+){0,3}(?:nach)?frag\w*",
@@ -165,13 +170,13 @@ def _nowe(p: Praca, x: Any) -> list[_Nowa]:
     zgoda = co == NIE_PYTAJ
     cytat = " ".join(str(x.get("cytat") or "").split())
     z = _zrodlo(p, cytat, zgoda=zgoda or co == KONIEC_ZAKAZU)
-    if zgoda and wlasne_slowa.zakazuje(_bez_zakazu(cytat)):
+    if zgoda and wlasne_slowa.zakazuje(_bez_zakazu(cytat)) and not zgoda_ze_slow.tylko_nie_pytac(cytat):
         raise BladPamieci(
             "cytat: w tych słowach osoba czegoś zabrania, a zakaz nigdy nie jest zgodą. Zakaz zapisz osobno "
             f"(decyzja={ZAKAZ}), a przy zgodzie zacytuj tylko słowa, które na coś pozwalają"
         )
     miejsca = [zgoda_miejsca.ustal(p, m, z.cale, co) for m in x.get("gdzie") or ()] or [zgoda_miejsca.WSZEDZIE]
-    if zgoda and (inne := zgoda_miejsca.pominiete(cytat, miejsca)):
+    if zgoda and (inne := zgoda_miejsca.pominiete(z.cale if z.klik else cytat, miejsca)):
         raise BladPamieci(
             f"gdzie: osoba mówi o miejscu ({', '.join(i.rpartition(':')[2] for i in inne)}), a zgoda miałaby działać "
             "szerzej. Podaj to miejsce w gdzie"
@@ -181,14 +186,16 @@ def _nowe(p: Praca, x: Any) -> list[_Nowa]:
     granice: dict[str, Any] = {}
     stale = co == PYTAJ and x.get("jak_dlugo") != TO_ZADANIE
     if zgoda and x.get("jak_dlugo") == NA_STALE:
-        stale = bool(_fragment(x.get("slowa_na_stale"), cytat))
+        # Bez wątku nie ma „tylko w tym zadaniu”: zostaje „na stałe”, a czy bez karty, rozstrzygają słowa osoby.
+        stale = bool(_fragment(x.get("slowa_na_stale"), cytat)) or not watek
         if not stale:
             uwagi.append(
                 "W tych słowach nie widać „na stałe”, więc zgoda działa tylko w tym zadaniu. Powiedz osobie, że żeby "
                 "działała zawsze, wystarczy napisać „od teraz zawsze”"
             )
     if zgoda:
-        wszedzie = miejsca == [zgoda_miejsca.WSZEDZIE] and bool(_fragment(x.get("wszedzie"), z.tekst))
+        wszedzie = miejsca == [zgoda_miejsca.WSZEDZIE] and bool(w := _fragment(x.get("wszedzie"), z.tekst))
+        wszedzie = wszedzie and zgoda_ze_slow.o_wszystkim(w)  # inaczej jej węższe prośby „pytaj” zostają
         if wszedzie:
             granice[decyzje.WPROST] = True
         elif skutek in (WYSYLKA, WSZYSTKO) and zgody.nie_pytaj(cytat) is None:
@@ -226,10 +233,14 @@ def _kolejnosc(n: _Nowa) -> tuple:
 def _wyjatek(n: _Nowa) -> str:
     """Kawałek wiadomości, w którym osoba coś ze zgody wyłącza („oprócz umów”, „ale na #b pytaj”)."""
     tekst = wlasne_slowa.wlasne(n.zrodlo.tekst)
-    if w := zgoda_zasieg.wyjatki(tekst):
-        return " ".join(w[0].split())
-    z = zgody.zastrzezenie(tekst, zgoda_jest=True)
-    if z is not None and (z.rodzaje or z.rzecz):
+    # „Wysyłaj od razu, nie czekaj na mnie” niczego nie wyłącza: to samo „nie pytaj” nie jest wyjątkiem od siebie.
+    gole = _bez_zakazu(tekst)
+    znalezione = zgoda_zasieg.wyjatki(tekst)
+    wylaczone = [x for x in znalezione if not zgoda_ze_slow.mowy(x)] if zgoda_zasieg.wyjatki(gole) else []
+    if wylaczone:
+        return " ".join(wylaczone[0].split())
+    z = zgody.zastrzezenie(tekst, zgoda_jest=True) if not znalezione else None
+    if z is not None and (z.rodzaje or z.rzecz) and zgody.zastrzezenie(gole, zgoda_jest=True):
         return " ".join((*sorted(z.rodzaje), *z.rzecz))
     w = _MOZE_WYJATEK.search(tekst)
     return " ".join(w[0].split()) if w else ""
@@ -272,16 +283,19 @@ def _zapisz(p: Praca, a: dict[str, Any]) -> str:
     if not cofane and not any(n.wpis.decyzja in (PYTAJ, ZAKAZ) for n in nowe):
         _pominieta_prosba(p, z_wyjatkiem)
     byly = {w.id for w in decyzje.czynne(zasada_pytania.klucze(kto))}
-    fakty = [_cofnij(p, x) for x in cofane]
-    for n in nowe:
-        fakty.append(_jedna(p, kto, n))
+    with zgoda_z_podpowiedzi.jedna(p) as karta:
+        fakty = [_cofnij(p, x) for x in cofane]
+        for n in nowe:
+            fakty.append(_jedna(p, kto, n))
+    fakty = [t for t in fakty if t]
     p.pytaj_teraz = False
     zgoda_start.zapisano(p)
     uwagi = dict.fromkeys(u for n in nowe for u in n.uwagi)
     nowsze = [w for w in decyzje.czynne(zasada_pytania.klucze(kto)) if w.id not in byly]
     czekaja = zgoda_a_czekajace.nota(p, zgoda_a_czekajace.czekajace_decyzji(kto, nowsze)).strip()
-    koniec = "Powiedz osobie jednym zdaniem, co teraz obowiązuje i gdzie."
-    return "\n".join((*fakty, *(f"{u}." for u in uwagi), koniec, *([czekaja] if czekaja else [])))
+    koniec = "Powiedz osobie jednym zdaniem, co teraz obowiązuje i gdzie." if fakty else ""
+    wynik = (*fakty, *(f"{u}." for u in uwagi), koniec, karta.odpowiedz)
+    return "\n".join((*(t for t in wynik if t), *([czekaja] if czekaja else [])))
 
 
 def _pominieta_prosba(p: Praca, z_wyjatkiem: Sequence[str] = ()) -> str:
@@ -309,7 +323,9 @@ def _nic(p: Praca) -> str:
 def _jedna(p: Praca, kto: str, n: _Nowa) -> str:
     w = n.wpis
     if w.decyzja == KONIEC_ZAKAZU:
-        return _koniec_zakazu(p, kto, w)
+        return _koniec_zakazu(p, kto, n)
+    if w.decyzja == NIE_PYTAJ and not zgoda_ze_slow.bez_karty(p, n.zrodlo.tekst, n.zrodlo.obok, w):
+        return zgoda_z_podpowiedzi.zapisz(p, w)
     with zgoda_powrot.zapamietaj(p, kto, n.zrodlo.tekst):
         try:
             zapisana = decyzje.zapisz(w)
@@ -359,16 +375,18 @@ def _dalej_pytam(kto: str, zgoda: Wpis) -> str:
     )
 
 
-def _koniec_zakazu(p: Praca, kto: str, w: Wpis) -> str:
+def _koniec_zakazu(p: Praca, kto: str, n: _Nowa) -> str:
+    w = n.wpis
     klucze, watek = zasada_pytania.klucze(kto), zgody.watek_pracy(p) or ""
     zakazy = [x for x in decyzje.czynne(klucze) if x.decyzja == ZAKAZ and x.zadanie == watek]
     if w.miejsce != WSZEDZIE or w.skutek != WSZYSTKO:
         zakazy = [x for x in zakazy if decyzje._styka(x, w)]
-    zdjete = [
-        x
-        for x in zakazy
-        if x.utworzono <= w.utworzono and decyzje.cofnij(x.id, kto, decyzje.ODWOLANIE, w.cytat, kiedy=w.utworzono)
-    ]
+    zakazy = [x for x in zakazy if x.utworzono <= w.utworzono]
+    jej = zgoda_ze_slow.jej_zdanie(p, n.zrodlo.tekst, w.cytat)
+    if zakazy and not all(zgoda_ze_slow.konczy_zakaz(jej, x.skutek) for x in zakazy):
+        numery = [x.id for x in zakazy]
+        return zgoda_z_podpowiedzi.na_karte(p, "koniec", numery=numery, powod=decyzje.ODWOLANIE, cytat=w.cytat)
+    zdjete = [x for x in zakazy if decyzje.cofnij(x.id, kto, decyzje.ODWOLANIE, w.cytat, kiedy=w.utworzono)]
     if not zdjete:
         return "Nie ma tu zakazu, który ta osoba by teraz zdejmowała."
     return f"Zakaz już nie obowiązuje: {'; '.join(str(decyzje_opis.opis(x)) for x in zdjete)}. To nie jest zgoda na przyszłość."
@@ -391,6 +409,10 @@ def _cofnij(p: Praca, x: Any) -> str:
             return zgoda_cofnij._cofnij_teraz(p, {"numery": [int(m[1])], "cytat": cytat}, s, z.tekst)
     if powod == PRZYWROC:
         return _przywroc(p, int(m[1]), cytat, z)
+    w = zgoda_z_podpowiedzi._czynna(p.zlecajacy, int(m[1]))
+    poszerza = w is not None and (w.decyzja != NIE_PYTAJ or powod == decyzje.POMYLKA)
+    if poszerza and zgoda_z_podpowiedzi.ulozone(p, z.tekst, cytat):
+        return zgoda_z_podpowiedzi.na_karte(p, "koniec", numery=[int(m[1])], powod=powod, cytat=cytat[:300])
     wynik = decyzje.cofnij(int(m[1]), p.zlecajacy, powod, cytat[:300], kiedy=z.kiedy)
     if wynik is None:
         raise BladPamieci(f"cofnij: ta osoba nie ma czynnej decyzji {nr}. Listę daje zgody_lista")
@@ -404,8 +426,11 @@ def _cofnij(p: Praca, x: Any) -> str:
 
 
 def _przywroc(p: Praca, nr: int, cytat: str, z: _Zrodlo) -> str:
-    if p.od_innej or z.klik or not zgoda_powrot.sprawdz_prosbe(p, cytat):
+    karta = zgoda_z_podpowiedzi.ulozone(p, z.tekst, cytat)
+    if p.od_innej or (z.klik and not karta) or not zgoda_powrot.sprawdz_prosbe(p, cytat):
         raise BladPamieci("cytat: w tych słowach osoba nie prosi o powrót do poprzednich zgód")
+    if karta and (w := decyzje.jedna(nr)) is not None and decyzje.do_przywrocenia(w, p.zlecajacy):
+        return zgoda_z_podpowiedzi.na_karte(p, "przywroc", nr=nr)
     try:
         w = decyzje.przywroc(nr, p.zlecajacy, z.kiedy)
     except decyzje.Nieaktualna as e:

@@ -69,6 +69,7 @@ log = logging.getLogger(__name__)
 
 KANAL = "slack"
 ZNAK_PRACY = "hourglass_flowing_sand"  # ⏳
+NIE_DO_ZMIANY = ("message_not_found", "cant_update_message", "channel_not_found", "is_archived")
 # Przycisk z adresem: Slack otwiera stronę w przeglądarce i dodatkowo zgłasza kliknięcie, które tylko potwierdzamy.
 AKCJA_PRZYCISKU = "kamil_przycisk"
 AKCJA_DOKONCZ = "kamil_dokoncz"  # „Dokończ” pod komunikatem o przerwanym zleceniu; wartość to numer zlecenia
@@ -335,6 +336,9 @@ class SlackKanal:
 
         return slack_nadawca.wyslij_tekst(self.client, miejsce, tekst, wyslij)
 
+    def zdejmij_przycisk(self, miejsce: Miejsce, nr: str, tekst: str, wzmianka: str | None) -> None:
+        self.schowaj_kroki(miejsce, nr, tekst, wzmianka)  # ta sama treść, bez bloku z przyciskami
+
     def pokaz_kroki(
         self, miejsce: Miejsce, nr: str, tekst: str, wzmianka: str | None, osoba: str, kroki: list[str]
     ) -> bool:
@@ -524,7 +528,9 @@ class SlackKanal:
         try:
             self.client.chat_update(channel=miejsce.rozmowa, ts=nr, **tresc)
         except SlackApiError as e:
-            log.warning("wiadomość o postępie w Slacku: %s", e.response.get("error"))
+            # Nieudana zmiana idzie wyżej (zostałoby „pracuje”), chyba że tej wiadomości nie ma albo nie da się ruszyć.
+            if e.response.get("error") not in NIE_DO_ZMIANY:
+                raise
         return nr
 
     def usun_postep(self, miejsce: Miejsce, nr: str) -> None:
@@ -903,7 +909,7 @@ def bloki_postepu(w: Widok) -> list[dict]:
     j = slowa_kart.w_jezyku(w)
     bloki: list[dict] = []
     zrobione, biezace = list(w.linie), None
-    if zrobione and w.stan in (Stan.PRACUJE, Stan.PRZERWANE):
+    if zrobione and w.stan in (Stan.PRACUJE, Stan.PRZERWANE, Stan.WSTRZYMANE):  # ▸: ten krok nie jest skończony
         biezace = zrobione.pop()
     if zrobione and w.stan in (
         Stan.ODPOWIEDZ,
@@ -913,8 +919,10 @@ def bloki_postepu(w: Widok) -> list[dict]:
         tekst = "\n".join(f"✓  {na_slacka(t)}" for t in slowa_kart.kroki_po_pracy(zrobione, j))
         bloki.append({"type": "context", "elements": [{"type": "mrkdwn", "text": tekst[-3000:]}]})
     elif zrobione:
-        tekst = "\n".join(f"✓  {na_slacka(t)}" for t in zrobione)
-        bloki.append({"type": "section", "text": {"type": "mrkdwn", "text": tekst[-3000:]}})
+        linie = [f"✓  {na_slacka(t)}" for t in zrobione]
+        while len(linie) > 1 and len("\n".join(linie)) > 3000:  # po długiej pracy odpadają całe najstarsze zdania
+            linie.pop(0)
+        bloki.append({"type": "section", "text": {"type": "mrkdwn", "text": "\n".join(linie)[-3000:]}})
     if biezace is not None:
         bloki.append({"type": "section", "text": {"type": "mrkdwn", "text": f"▸  {na_slacka(biezace)}"[:3000]}})
     if w.stan is Stan.ODPOWIEDZ:

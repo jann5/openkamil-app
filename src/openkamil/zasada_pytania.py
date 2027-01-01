@@ -201,9 +201,12 @@ _CZLONY = re.compile(r"[,;]\s*|\b(?:i|oraz|albo|lub|ani|and|or|nor)\b", re.I)
 def zasady(tekst: str) -> list[Zasada]:
     """Każda rzecz z jednego zdania osobno: „przed wpisem na #social i każdym mailem” to jeden kanał, ale wszystkie
     maile."""
+    from openkamil import zgoda_ze_slow
     from openkamil.zgoda_dopelnienie import bez_dopowiedzen
 
     caly, tekst = tekst, bez_dopowiedzen(tekst)
+    if zgoda_ze_slow.tylko_nie_pytac(tekst):
+        return []  # „don't ask me before sending to #social” to zgoda, a nie prośba o pytanie
     if (x := zasada_pytania(tekst)) is None:
         return []
     cytat = " ".join(caly.split())[:300]
@@ -464,6 +467,12 @@ def _z_wiadomosci(s: Any, kto: str, numery: Collection[int] | None, skrot: str, 
         return [z for z in czynne if z.id in numery]
     od = kiedy - timedelta(minutes=1)
     return [z for z in czynne if zgody._utc(z.utworzono) >= od and _skrot(z.cytat or "") == skrot]
+
+
+def z_wiadomosci(kto: str, numery: Collection[int] | None, skrot: str, kiedy: datetime) -> list[str]:
+    """Opisy próśb, które zdjęłoby `zdejmij_z_wiadomosci`."""
+    with sesja() as s:
+        return [str(z.opis) for z in _z_wiadomosci(s, kto, numery, skrot, kiedy)]
 
 
 def zdejmij_z_wiadomosci(kto: str, numery: Collection[int] | None, skrot: str, kiedy: datetime) -> list[str]:

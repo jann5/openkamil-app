@@ -17,53 +17,29 @@ const ZGODY_KAMILA = {
   zaproszenia: null,
   automatyzacja: null,
   pliki: null,
-  dysk: null,
+  dysk: 'dysk',
 };
-const WSZYSTKIE = Object.keys(ZGODY_KAMILA);
-const BYLA = 'byla'; // działała przed aktualizacją
-const MOZE = 'moze'; // nie wiadomo
+const BYLA = 'byla'; // na pewno działała przed aktualizacją; bez dowodu nie mówimy, że coś przepadło
 
-// Dziennik zapisuje nazwy użytych narzędzi od tego wydania (numer to czas budowy). Kto pierwszy raz uruchomił aplikację
-// wcześniej, mógł używać ekranu bez śladu.
-const NARZEDZIA_W_DZIENNIKU = 1797953399;
 const MAX_DZIENNIKA = 64 * 1024 * 1024;
 const PO_ODCZYCIE = ['ekran_kliknij', 'ekran_wpisz', 'ekran_wybierz_plik']; // działają na oknie z udanego ekran_drzewo
 
-/** Zgody, których narzędzie mogło dotknąć. O plikach, dysku i automatyzacji nie da się tego powiedzieć z nazwy. */
-function dotyka(narzedzie) {
-  if (narzedzie === 'mac_polecenie' || narzedzie === 'ekran_popros_o_zgode') return WSZYSTKIE;
-  const zgody = ['pliki', 'dysk', 'automatyzacja'];
-  if (narzedzie.startsWith('ekran_')) zgody.push('dostepnosc');
-  if (narzedzie === 'ekran_zrzut' || narzedzie === 'ekran_nagraj') zgody.push('nagrywanie');
-  if (/kalendarz|spotkani|wolna_pora/.test(narzedzie)) zgody.push('kalendarz', 'zaproszenia');
-  if (narzedzie === 'mac_kontakty') zgody.push('kontakty');
-  return zgody;
-}
-
-/** Narzędzia z każdego zlecenia w dzienniku. null: dziennik nie obejmuje całej historii tej aplikacji. */
+/** Narzędzia z każdego zlecenia w dzienniku. */
 function zlecenia(katalog) {
-  const wynik = { pelne: true, lista: [] };
-  try {
-    const plik = path.join(katalog, 'kamil.log');
-    const od = Date.parse(fs.readFileSync(path.join(katalog, 'pierwsze-uruchomienie'), 'utf8').trim()) / 1000;
-    wynik.pelne = od >= NARZEDZIA_W_DZIENNIKU && !fs.existsSync(`${plik}.1`) && fs.statSync(plik).size <= MAX_DZIENNIKA;
-  } catch {
-    wynik.pelne = false;
-  }
+  const lista = [];
   for (const nazwa of ['kamil.log.1', 'kamil.log']) {
     const plik = path.join(katalog, nazwa);
     try {
       if (fs.statSync(plik).size > MAX_DZIENNIKA) continue;
       for (const l of fs.readFileSync(plik, 'utf8').split('\n')) {
-        if (/ INFO openkamil\.pomocnicy: pomocnik \d+: /.test(l)) wynik.pelne = false; // ich narzędzi dziennik nie podaje
         const m = / INFO openkamil\.\w+: zlecenie na [^:]+: narzędzia (.+)$/.exec(l);
-        if (m && m[1] !== 'żadne') wynik.lista.push(m[1].split(', ').map((n) => n.replace(/×\d+$/, '').trim()));
+        if (m && m[1] !== 'żadne') lista.push(m[1].split(', ').map((n) => n.replace(/×\d+$/, '').trim()));
       }
     } catch {
-      // brak starszego dziennika to zwykła sprawa, a brak bieżącego wyszedł już wyżej
+      // bez dziennika nie ma śladów
     }
   }
-  return wynik;
+  return lista;
 }
 
 /** Działania wykonane po „Zatwierdź”: ostatni krok na ekranie i zmiana w kalendarzu udają się tylko ze zgodą macOS. */
@@ -76,22 +52,19 @@ function wykonane(katalog) {
     baza = new DatabaseSync(plik, { readOnly: true });
     return baza.prepare("SELECT DISTINCT narzedzie FROM szkice WHERE stan = 'wykonany'").all().map((w) => String(w.narzedzie));
   } catch {
-    return null;
+    return []; // nie da się odczytać: brak dowodu
   } finally {
     baza?.close();
   }
 }
 
-/** Zgoda Kamila → „byla” albo „moze”, ze śladów wersji, która sama tego nie zapisywała. Bez wpisu: nie była używana. */
+/** Zgoda Kamila → „byla”, tylko z pewnych śladów wersji, która sama tego nie zapisywała. Użycie narzędzia to nie dowód. */
 function zeSladow(katalog) {
-  const z = zlecenia(katalog);
   const kroki = wykonane(katalog);
   const wynik = {};
-  if (!z.pelne || !kroki) for (const id of WSZYSTKIE) wynik[id] = MOZE;
-  for (const lista of z.lista) for (const n of lista) for (const id of dotyka(n)) wynik[id] = MOZE;
-  const klikal = z.lista.some((l) => l.includes('ekran_drzewo') && l.some((n) => PO_ODCZYCIE.includes(n)));
-  if (klikal || kroki?.some((n) => n.startsWith('ekran_zatwierdz_'))) wynik.dostepnosc = BYLA;
-  if (kroki?.includes('mac_kalendarz_zmien')) wynik.kalendarz = BYLA;
+  const klikal = zlecenia(katalog).some((l) => l.includes('ekran_drzewo') && l.some((n) => PO_ODCZYCIE.includes(n)));
+  if (klikal || kroki.some((n) => n.startsWith('ekran_zatwierdz_'))) wynik.dostepnosc = BYLA;
+  if (kroki.includes('mac_kalendarz_zmien')) wynik.kalendarz = BYLA;
   // Folder na zrzuty powstaje dopiero po sprawdzeniu, że zgoda jest.
   if (fs.existsSync(path.join(katalog, 'dane', 'ekran'))) wynik.nagrywanie = BYLA;
   return wynik;
@@ -112,18 +85,15 @@ function przejscie({ zapis, dawniej = {}, wydanie, aktualizacja, podpisStaly, sl
   const nowy = { ...zapis, wydanie, staly };
   const znany = Boolean(zapis.wydanie || zapis.mial);
   if (!znany && !aktualizacja) return { zapis: nowy, kamil: null };
-  let zgody = { ...dawniej.zgody };
+  let zgody = Object.fromEntries(Object.entries(dawniej.zgody || {}).filter(([, s]) => s === BYLA));
   const bezZmian = znany && zapis.staly && staly;
   if (!znany) {
     zgody = slady();
     // 0: działała w wersji, która nie zapisywała numeru.
-    const mial = Object.entries(zgody).filter(([id, s]) => s === BYLA && ZGODY_KAMILA[id]);
+    const mial = Object.entries(zgody).filter(([id]) => ZGODY_KAMILA[id]);
     nowy.mial = Object.fromEntries(mial.map(([id]) => [ZGODY_KAMILA[id], 0]));
   } else if (!bezZmian) {
-    for (const id of WSZYSTKIE) {
-      if (!ZGODY_KAMILA[id]) zgody[id] ??= MOZE;
-      else if (zapis.mial?.[ZGODY_KAMILA[id]] !== undefined) zgody[id] = BYLA;
-    }
+    for (const [id, swoja] of Object.entries(ZGODY_KAMILA)) if (zapis.mial?.[swoja] !== undefined) zgody[id] = BYLA;
   }
   return { zapis: nowy, kamil: { zgody, staly, od: (bezZmian && dawniej.od) || teraz } };
 }

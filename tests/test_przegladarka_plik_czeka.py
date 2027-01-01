@@ -240,7 +240,8 @@ def test_blad_po_kliknieciu_to_nie_zrobione_na_zywo(okno, formularz, tmp_path, j
     assert "Najpierw sprawdź" in r.dla_modelu
     # Chrome sam ponawia prośbę, gdy serwer zerwał połączenie otwarte na zapas (na Windowsie zdarza się to prawie zawsze).
     # Drugie kliknięcie dałoby nowy znacznik formularza, a ponowienie ma te same bajty.
-    assert len(set(Formularz.dostane)) == 1 and (len(Formularz.dostane) == 1 or jak == "zerwij")
+    # „skrypt” wysyła swoją prośbę na ten sam zrywany adres, więc Chrome ponawia ją tak samo.
+    assert len(set(Formularz.dostane)) == 1 and (len(Formularz.dostane) == 1 or jak in ("zerwij", "skrypt"))
 
 
 def test_plik_ktory_zniknal_mimo_wszystko_na_zywo(okno, formularz, tmp_path, monkeypatch):  # noqa: F811

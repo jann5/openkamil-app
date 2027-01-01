@@ -203,6 +203,8 @@ class KontoAi(BaseModel):
     z_komputera: bool  # konto korzysta z logowania człowieka na tym komputerze (np. własny Claude Code)
     # Aplikacja na komputer: program dostawcy jeszcze niepobrany ("potrzebna"), pobiera się ("trwa") albo się nie udało.
     instalacja: str | None = None
+    pobrano: int | None = Field(None, description="gdy program się pobiera: ile bajtów już jest")
+    rozmiar: int | None = Field(None, description="rozmiar całości w bajtach; None: dostawca go nie podał")
     # Ostatnio znane zużycie limitów subskrypcji (bez pytania dostawcy). Odświeża GET /ai/limity.
     limit: LimitKonta | None = None
     wskazowka: str | None = Field(None, description="konto jest, ale teraz nie może pracować: co się stało i co zrobić")
@@ -301,6 +303,9 @@ class NoweZlecenie(BaseModel):
     # odpowiedź nie ginie po zamknięciu okna i widać ją od razu na telefonie. `uwagi`: dopisek pod odpowiedzią.
     odpowiedz: int | None = Field(default=None, ge=0)
     uwagi: str = Field(default="", max_length=8000)
+    # Numer tej wiadomości w rozmowie i to, co w niej wpisała osoba, gdy resztę ułożył program (slowa_rozmow.py).
+    wiadomosc: int | None = Field(default=None, ge=0)
+    wlasne: str | None = Field(default=None, max_length=dlugie.MAX_WIADOMOSC)
     # Prośba czekała na konto AI i rusza sama po jego połączeniu: od kiedy czekała (WynikZlecenia.czeka_na_konto).
     od: float | None = Field(default=None, ge=0)
 
@@ -624,26 +629,39 @@ class _PracaOkna:
         self.kroki: list[str] = []
         self.czynnosci: deque[Czynnosc] = deque(maxlen=30)
         self.sterowanie.przy_czynnosci.append(self.czynnosc)
+        if zid:
+            self.sterowanie.odpisz_pod = self.odpisz_pod
         self.start = time.monotonic()
 
+    def odpisz_pod(self, tekst: str, pliki: tuple = ()) -> str | None:
+        """Jak w wątku komunikatora: odpowiedź w trakcie pracy z plikami. None: doszło; tekst: czemu pliki nie."""
+        from openkamil import formularze_okna, rozmowy_aplikacji
+
+        jest, z_plikami = rozmowy_aplikacji.odpowiedz_w_trakcie(self.zid, formularze_okna._numer(), tekst, pliki)
+        if not jest:
+            self.postep(tekst)  # rozmowy nie ma jeszcze na komputerze: zdanie nie może przepaść
+        return None if not pliki or (jest and z_plikami) else tu("nie da się tu jeszcze pokazać tego pliku")
+
     def postep(self, tekst: str) -> None:
+        from openkamil.rozmowa.postep import PLAN, dopisz_linie
+
         t = str(tekst).strip()[:500]
-        if t and (not self.kroki or self.kroki[-1] != t):
-            self.kroki.append(t)
-            self._na_zywo()
+        if t and [x for x in self.kroki if x.startswith(PLAN) == t.startswith(PLAN)][-1:] != [t]:
+            self.kroki = dopisz_linie(self.kroki, t)
+            self._na_zywo(t)
 
     def czynnosc(self, c: Czynnosc) -> None:
         if not self.czynnosci or self.czynnosci[-1] != c:
             self.czynnosci.append(c)
             self._na_zywo()
 
-    def _na_zywo(self) -> None:
+    def _na_zywo(self, nowe: str = "") -> None:
         """To samo, o co okno i telefon pytają co kilka sekund, a telefon z otwartą rozmową dostaje od razu."""
         from openkamil.zmiany_rozmow import Pisze, zmiany
 
         if self.zid and _PRACE_OKNA.get(self.zid) is self:
             teraz = self.czynnosci[-1].zapis() if self.czynnosci else None
-            zmiany.pisze(Pisze(self.zid, self.odpowiedz, self.kroki[-1] if self.kroki else "", teraz))
+            zmiany.pisze(Pisze(self.zid, self.odpowiedz, nowe or (self.kroki[-1] if self.kroki else ""), teraz))
 
     @property
     def teraz(self) -> CzynnoscApi | None:
@@ -726,7 +744,7 @@ def rozmowy_w_toku() -> list[str]:
 async def zlecenie(z: NoweZlecenie, u: Usluga):
     """Zlecenie z okna aplikacji OpenKamil: Kamil robi je na połączonym koncie AI i oddaje wynik. Bez modelu
     Kamil pracuje na domyślnym modelu konta (nie na najmocniejszym z planu)."""
-    from openkamil import formularze_okna, pliki_zlecen, zlecenia_okna
+    from openkamil import formularze_okna, pliki_zlecen, slowa_rozmow, zlecenia_okna
     from openkamil.rozmowa.spoznienie import po_przerwie
     from openkamil.telefon import wczytaj_wybor
     from openkamil.usuniete_wiadomosci import bez_usunietych, skasowane
@@ -741,9 +759,10 @@ async def zlecenie(z: NoweZlecenie, u: Usluga):
     nota = po_przerwie(z.od) if z.od else ""
     katalog = ustawienia().katalog_danych / "praca"
     skad = tu("okno aplikacji OpenKamil")
+    wczesniej = [(w.id, w.tekst) for w in reversed(z.historia) if w.kto != "kamil"][: slowa_rozmow.Z_HISTORII]
     slowa = (
-        polecenia.slowa_czlowieka(z.tekst),
-        *[polecenia.slowa_czlowieka(w.tekst) for w in reversed(z.historia) if w.kto != "kamil"][:20],
+        await run_in_threadpool(slowa_rozmow.przyjmij, z.zlecenie, z.wiadomosc, z.tekst, z.wlasne),
+        *await run_in_threadpool(slowa_rozmow.z_historii, z.zlecenie, wczesniej),
     )
     polecenie, wznowienie = z.tekst, None
     if slowa[0] and (f := await run_in_threadpool(formularze_okna.odpowiedz_zdaniem, z.zlecenie, z.tekst)):
@@ -820,11 +839,15 @@ def czeka_na_konto(w) -> float | None:
 
 def wynik_pracy(w, u: LogowanieAi, praca: _PracaOkna, zadanie: str, wybor: dict) -> WynikZlecenia:
     """Wynik pracy Kamila w kształcie dla aplikacji (ten sam w oknie i na telefonie)."""
-    from openkamil import formularze_okna, historia_pracy, pliki_zlecen
+    from openkamil import formularze_okna, historia_pracy, pliki_zlecen, slowa_rozmow
     from openkamil.projekty import pokaz
+    from openkamil.rozmowa.postep import po_skonczeniu
 
     # Ten sam wybór co w wykonawcy: bez modelu domyślny, potem sprawdzenie z katalogiem.
     konto, model, wysilek = wybor.get("konto"), wybor.get("model"), wybor.get("wysilek")
+    kroki = po_skonczeniu(praca.kroki)
+    if not kroki and (not w.ok or praca.sterowanie.czy_zatrzymane):
+        kroki = praca.kroki  # przerwana bez żadnego zdania: widać, gdzie stanęła
     if not w.ok:
         historia_pracy.powod(praca.sterowanie.slad, w.przerwanie.dlaczego() if w.przerwanie else w.tekst)
     if w.dostawca and not model:
@@ -835,14 +858,14 @@ def wynik_pracy(w, u: LogowanieAi, praca: _PracaOkna, zadanie: str, wybor: dict)
         None
         if not w.dostawca
         else Przebieg(
-            kroki=praca.kroki[-30:],
+            kroki=kroki[-30:],
             czynnosci=[CzynnoscApi(**c.zapis()) for c in list(praca.czynnosci)],
             sekundy=praca.sekundy,
             model=opisy.nazwa_modelu(w.model) if w.model else u.nazwa_modelu(w.dostawca, konto, slug),
             wysilek=wysilek,
         )
     )
-    polacz = w.ok and not w.prosby and _polacz_poczte(polecenia.slowa_czlowieka(zadanie), w.tekst)
+    polacz = w.ok and not w.prosby and _polacz_poczte(slowa_rozmow.z_rozmowy(praca.zid, zadanie), w.tekst)
     return WynikZlecenia(
         przebieg=przebieg,
         zatrzymane=praca.sterowanie.czy_zatrzymane,
@@ -864,6 +887,8 @@ def wynik_pracy(w, u: LogowanieAi, praca: _PracaOkna, zadanie: str, wybor: dict)
 
 class Dopisek(BaseModel):
     tekst: str = Field(min_length=1, max_length=dlugie.MAX_WIADOMOSC)
+    wiadomosc: int | None = Field(default=None, ge=0, description="numer tej wiadomości w rozmowie")
+    wlasne: str | None = Field(default=None, max_length=dlugie.MAX_WIADOMOSC, description="co wpisała sama osoba")
 
 
 class DopisekPrzyjety(BaseModel):
@@ -873,14 +898,25 @@ class DopisekPrzyjety(BaseModel):
 @router.post("/zlecenia/{zid}/dopisek", response_model=DopisekPrzyjety)
 async def dopisek(zid: Annotated[str, Path(max_length=64, pattern=r"^[A-Za-z0-9_-]+$")], d: Dopisek):
     """Wiadomość w wątku aplikacji, w którym Kamil pracuje: trafia do zlecenia w toku przy najbliższym kroku."""
-    from openkamil import formularze_okna, zlecenia_okna
+    from openkamil import formularze_okna, slowa_rozmow, zlecenia_okna
+    from openkamil.rozmowa import slowa_stop
 
-    if await run_in_threadpool(formularze_okna.do_trwajacej, zid, d.tekst):
+    p = _PRACE_OKNA.get(zid)
+    pauza = slowa_stop.pauza(d.tekst)
+    stop = p is not None and (pauza or slowa_stop.cala_wiadomosc(d.tekst))
+    if stop and not p.sterowanie.czy_zatrzymane:  # od razu, zanim cokolwiek trafi do bazy
+        p.sterowanie.wstrzymane = pauza
+        _zatrzymaj_w_tle(p, zid)
+    zmiana = await run_in_threadpool(slowa_rozmow.zmiana, zid, d.wiadomosc, d.tekst, d.wlasne)
+    if stop:  # przed formularzem: to nie odpowiedź
+        return DopisekPrzyjety(ok=True)
+    # Kliknięta podpowiedź nie jest odpowiedzią na formularz: te odpowiedzi czyta się jak słowa osoby.
+    if zmiana.slowa and await run_in_threadpool(formularze_okna.do_trwajacej, zid, d.tekst):
         return DopisekPrzyjety(ok=True)
     p = _PRACE_OKNA.get(zid)
     if p is not None:
-        return DopisekPrzyjety(ok=p.sterowanie.dopisz(d.tekst))
-    return DopisekPrzyjety(ok=await run_in_threadpool(zlecenia_okna.dopisz, zid, d.tekst))
+        return DopisekPrzyjety(ok=p.sterowanie.dopisz(zmiana))
+    return DopisekPrzyjety(ok=await run_in_threadpool(zlecenia_okna.dopisz, zid, zmiana))
 
 
 class OCoDalej(BaseModel):
@@ -902,7 +938,7 @@ class CoDalej(BaseModel):
 def co_dalej(o: OCoDalej, u: Usluga):
     """Następne kroki pod gotową odpowiedzią. Człowiek klika, poprawia i sam wysyła."""
     from openkamil import co_dalej as cd
-    from openkamil import krok_a_wynik
+    from openkamil import krok_a_wynik, slowa_rozmow
     from openkamil.wykonawca import zapytaj_obok
 
     def model(system: str, tresc: str) -> str:
@@ -913,7 +949,8 @@ def co_dalej(o: OCoDalej, u: Usluga):
         oddane = krok_a_wynik.z_pracy(pliki, czynnosci)
     else:  # po restarcie albo gdy w rozmowie jest już nowsza odpowiedź: same nazwy z okna
         oddane = krok_a_wynik.Oddane(tuple((n, "") for n in o.pliki))
-    return CoDalej(propozycje=cd.podpowiedz(model, o.prosba, o.odpowiedz, oddane))
+    propozycje = cd.podpowiedz(model, o.prosba, o.odpowiedz, oddane)
+    return CoDalej(propozycje=slowa_rozmow.zapisz_podpowiedzi(o.zlecenie, propozycje))
 
 
 class PlikZlecenia(BaseModel):
@@ -961,9 +998,9 @@ def _logowania(usluga: str) -> list[LogowanieUslugi]:
 
 
 def _wznowienie(p) -> str:  # noqa: ANN001
-    from openkamil import uwaga
+    from openkamil import slowa_rozmow, uwaga
 
-    slowa = polecenia.slowa_czlowieka(p.zadanie) if p.slowa is None else p.slowa
+    slowa = slowa_rozmow.z_rozmowy(p.rozmowa, p.zadanie) if p.slowa is None else p.slowa
     return polecenia.zapamietaj(uwaga.polecenie_wznowienia(p), slowa)
 
 
@@ -1181,6 +1218,9 @@ async def slack_polacz(t: TokenySlacka):
 class StanTeams(BaseModel):
     polaczony: bool
     czeka: bool = Field(False, description="otwarto „Dodaj do Teams”, czekamy na „Połącz KOD” w Teams")
+    laczenie: Literal["trwa", "gotowe", "odmowa", "wygaslo"] | None = Field(
+        None, description="co z łączeniem zaczętym tu ostatnio; stare połączenie nie robi z niego „gotowe”"
+    )
     nazwa: str | None = Field(None, description="kto połączył (imię z Teams)")
     tryb: Literal["zespol", "osoba"] | None = None
     link_rozmowy: str | None = None
@@ -1200,12 +1240,62 @@ def teams_stan():
     return teams_centrala().stan()
 
 
+class DodanieTeams(BaseModel):
+    kod: bool = Field(
+        True, description="łączenie wiadomością „Połącz KOD”; false: przyciskiem z Teams, który otwiera aplikację"
+    )
+
+
 @router.post("/teams/dodaj", response_model=AdresDodania, dependencies=[Depends(_teams_u_siebie)])
-def teams_dodaj():
-    """Adres strony „Dodaj do Teams” w centrali: instalacja aplikacji i jedna wiadomość „Połącz KOD” w Teams."""
+def teams_dodaj(d: DodanieTeams | None = None):
+    """Adres strony „Dodaj do Teams” w centrali: instalacja aplikacji i połączenie jej z tym komputerem."""
     from openkamil.kanaly.teams_centrala import teams_centrala
 
-    return {"adres": teams_centrala().dodaj()}
+    return {"adres": teams_centrala().dodaj(kod=d.kod if d else True)}
+
+
+class LinkTeams(BaseModel):
+    z: str = Field(max_length=64, description="jednorazowy link z przycisku „Połącz z tym komputerem” w Teams")
+    zaczynam: bool = Field(False, description="człowiek potwierdził, że sam zaczyna łączenie z Teams")
+
+
+class LaczenieTeams(BaseModel):
+    """Rozmowa z oknem: „zacznij” (nikt tu nie zaczął dodawania), „kto” (pytanie), „laczy” albo „odmowa” z powodem."""
+
+    etap: Literal["zacznij", "kto", "laczy", "odmowa"]
+    nazwa: str | None = None
+    login: str | None = Field(None, description="pełny login z Teams, tylko do pokazania w pytaniu")
+    od_linku: bool = Field(False, description="dodawanie zaczęło się od linku, nie od „Dodaj do Teams” w aplikacji")
+    zastapi: bool = Field(False, description="na tym komputerze jest teraz połączona inna osoba")
+    obecnie: str | None = Field(None, description="kto jest połączony teraz, gdy to inna osoba i znamy jej imię")
+    potwierdz: bool = Field(False, description="osoba musi jeszcze potwierdzić zmianę komputera w Teams")
+    powod: Literal["link", "za_duzo", "teams", "inna_osoba", "siec", "gosc"] | None = None
+
+
+@router.post("/teams/polacz/kto", response_model=LaczenieTeams, dependencies=[Depends(_teams_u_siebie)])
+def teams_polacz_kto(d: LinkTeams):
+    """Z kim łączy link z Teams. Niczego nie łączy. Telefon tego nie woła: link należy do tego komputera."""
+    from openkamil.kanaly.teams_centrala import teams_centrala
+
+    return teams_centrala().link.kto(d.z, d.zaczynam)
+
+
+@router.post("/teams/polacz", response_model=LaczenieTeams, dependencies=[Depends(_teams_u_siebie)])
+def teams_polacz(d: LinkTeams):
+    """„Połącz” w pytaniu: tylko osoba, którą okno właśnie pokazało."""
+    from openkamil.kanaly.teams_centrala import teams_centrala
+
+    return teams_centrala().link.polacz(d.z)
+
+
+@router.delete("/teams/polacz", response_model=StanTeams, dependencies=[Depends(_teams_u_siebie)])
+def teams_polacz_nie():
+    """„To nie ja”: koniec tego łączenia, obecne połączenie z Teams zostaje."""
+    from openkamil.kanaly.teams_centrala import teams_centrala
+
+    t = teams_centrala()
+    t.link.nie()
+    return t.stan()
 
 
 @router.delete("/teams", response_model=StanTeams, dependencies=[Depends(_teams_u_siebie)])
@@ -1401,8 +1491,6 @@ def zadanie_samo(id_: int):
 )
 def zatrzymaj_zlecenie_okna(zid: ZidOkna):
     """„Zatrzymaj” w oknie aplikacji: praca kończy się w kilka sekund, a Kamil oddaje to, co zdążył zrobić."""
-    import threading
-
     from openkamil import zlecenia_okna
 
     p = _PRACE_OKNA.get(zid)
@@ -1410,9 +1498,15 @@ def zatrzymaj_zlecenie_okna(zid: ZidOkna):
         return WynikZatrzymania(ok=True, tekst=tu(zlecenia_okna.ZATRZYMANE))
     if p is None or p.sterowanie.czy_zatrzymane:
         return WynikZatrzymania(ok=p is not None, tekst=ZA_POZNO if p is None else ZATRZYMUJE_OKNO)
-    # Kończenie programu AI trwa do 2 s na proces: w tle, żeby przycisk odpowiedział od razu.
-    threading.Thread(target=p.sterowanie.zatrzymaj, name=f"zatrzymaj-okno-{zid}", daemon=True).start()
+    _zatrzymaj_w_tle(p, zid)
     return WynikZatrzymania(ok=True, tekst=ZATRZYMUJE_OKNO)
+
+
+def _zatrzymaj_w_tle(p: _PracaOkna, zid: str) -> None:
+    """Kończenie programu AI trwa do 2 s na proces: w tle, żeby okno dostało odpowiedź od razu."""
+    import threading
+
+    threading.Thread(target=p.sterowanie.zatrzymaj, name=f"zatrzymaj-okno-{zid}", daemon=True).start()
 
 
 ZATRZYMUJE_OKNO = "Zatrzymuję. Za kilka sekund Kamil przestanie pracować i napisze, co zdążył zrobić."
@@ -2148,6 +2242,9 @@ class Rozstrzygniecie(BaseModel):
 
 class Poprawka(BaseModel):
     uwaga: str = Field(min_length=1, max_length=2000)
+    # Rozmowa z okna i numer wiadomości z tą uwagą: w jej historii liczy się potem sama uwaga (slowa_rozmow.py).
+    zlecenie: str | None = Field(default=None, max_length=64, pattern=r"^[A-Za-z0-9_-]+$")
+    wiadomosc: int | None = Field(default=None, ge=0)
 
 
 class WynikPoprawki(BaseModel):
@@ -2287,7 +2384,7 @@ async def szkic_odrzuc(id_: int):
 async def szkic_popraw(id_: int, p: Poprawka, u: Usluga):
     """„Popraw”: szkic odrzucony z uwagą, a uwaga to nowe zadanie (w aplikacji od razu, przy szkicu ze Slacka
     w tamtym wątku)."""
-    from openkamil import szkice, zgoda
+    from openkamil import slowa_rozmow, szkice, zgoda
     from openkamil.pamiec import WLASCICIEL
 
     r = await run_in_threadpool(szkice.odrzuc, id_, WLASCICIEL, p.uwaga)
@@ -2295,6 +2392,8 @@ async def szkic_popraw(id_: int, p: Poprawka, u: Usluga):
     if not r.ok or r.szkic is None:
         return wynik
     sz = r.szkic
+    if p.zlecenie:
+        await run_in_threadpool(slowa_rozmow.oznacz, p.zlecenie, p.wiadomosc, p.uwaga, p.uwaga.strip())
     await run_in_threadpool(_po_kliknieciu, id_, r, p.uwaga)
     polecenie = zgoda.polecenie_poprawki(sz, p.uwaga)
     if sz.kanal == "slack" and sz.rozmowa and sz.watek:

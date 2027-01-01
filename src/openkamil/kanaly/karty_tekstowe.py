@@ -271,7 +271,7 @@ def karta_postepu(w: Widok, limit: int = 3500) -> Karta:
     """Zdania Kamila (zrobione ✓, bieżące ▸), pod nimi stan i minuty; „Zatrzymaj”, póki Kamil pracuje."""
     j = w_jezyku(w)
     zrobione, biezace = list(w.linie), None
-    if zrobione and w.stan in (Stan.PRACUJE, Stan.PRZERWANE):
+    if zrobione and w.stan in (Stan.PRACUJE, Stan.PRZERWANE, Stan.WSTRZYMANE):  # ▸: ten krok nie jest skończony
         biezace = zrobione.pop()
     linie = [f"✓ {t}" for t in zrobione]
     if biezace is not None:

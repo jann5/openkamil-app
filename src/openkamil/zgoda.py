@@ -147,3 +147,13 @@ def polecenie_poprawki(sz: WidokSzkicu, uwaga: str) -> str:
         f"Uwaga: {uwaga.strip()}\n"
         f"Poprzedni szkic ({sz.narzedzie}):\n{sz.podglad}"
     )
+
+
+def jest_uwaga(polecenie: str, uwaga: str) -> bool:
+    """Czy to polecenie z `polecenie_poprawki` z taką uwagą. Liczy się pierwsze miejsce: dalej stoi już treść szkicu."""
+    _, jest, reszta = polecenie.partition("\nUwaga: ")
+    return (
+        bool(jest and uwaga)
+        and polecenie.startswith("Popraw szkic „")
+        and reszta.startswith(f"{uwaga}\nPoprzedni szkic (")
+    )

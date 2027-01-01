@@ -69,6 +69,14 @@ from openkamil.zdania_serwera import tu
 log = logging.getLogger(__name__)
 
 KANAL = "teams"
+# Podpis „Wygenerowane przez AI” przy wiadomości. Wymaga go sklep Teams.
+OD_AI = {
+    "type": "https://schema.org/Message",
+    "@type": "Message",
+    "@context": "https://schema.org",
+    "@id": "",
+    "additionalType": ["AIGeneratedContent"],
+}
 POWITANIE = z_przekladem(
     "Cześć, jestem Kamil, pracownik AI Waszego zespołu. Napisz mi tutaj, co mam zrobić, na przykład: "
     "„Zrób listę faktur z tego miesiąca, które nie są jeszcze opłacone”.\n"
@@ -613,7 +621,7 @@ def tekst_postepu(w: Widok) -> str:
     """Żywa wiadomość „Kamil pracuje…”: zdania (zrobione ✓, bieżące ▸), a pod nimi stan i minuty."""
     j = slowa_kart.w_jezyku(w)
     zrobione, biezace = list(w.linie), None
-    if zrobione and w.stan in (Stan.PRACUJE, Stan.PRZERWANE):
+    if zrobione and w.stan in (Stan.PRACUJE, Stan.PRZERWANE, Stan.WSTRZYMANE):  # ▸: ten krok nie jest skończony
         biezace = zrobione.pop()
     if w.stan in (Stan.ODPOWIEDZ, Stan.GOTOWE, Stan.PYTA):  # praca skończona: teraz liczy się wynik pod spodem
         zrobione = slowa_kart.kroki_po_pracy(zrobione, j)
@@ -1034,13 +1042,13 @@ class TeamsKanal:
 
     def wiadomosc(self, tekst: str, wzmianka: str | None = None) -> dict:
         tresc = na_teams(tekst)
-        a: dict = {"type": "message", "textFormat": "markdown", "text": tresc}
+        a: dict = {"type": "message", "textFormat": "markdown", "text": tresc, "entities": [OD_AI]}
         if wzmianka and (imie := self.nazwa_osoby(wzmianka)):
             znacznik = f"<at>{html.escape(imie)}</at>"
             # cytat, lista, tabela, nagłówek i kod działają tylko od początku wiersza
             blok = _PUNKT.match(tresc) or tresc.lstrip().startswith((">", "|", "#", "```"))
             a["text"] = f"{znacznik}\n\n{tresc}" if blok else f"{znacznik} {tresc}"
-            a["entities"] = [{"type": "mention", "text": znacznik, "mentioned": {"id": wzmianka, "name": imie}}]
+            a["entities"].append({"type": "mention", "text": znacznik, "mentioned": {"id": wzmianka, "name": imie}})
         return a
 
     def znak_pracy(self, miejsce: Miejsce, wiadomosc: str, wlacz: bool) -> None:
@@ -1059,6 +1067,10 @@ class TeamsKanal:
         if przycisk is not None:
             a["attachments"] = [karta_z_przyciskiem(przycisk)]
         return self._wyslij(miejsce, a)
+
+    def zdejmij_przycisk(self, miejsce: Miejsce, nr: str, tekst: str, wzmianka: str | None) -> None:
+        a = self.wiadomosc(tekst, wzmianka)  # bez załącznika z przyciskiem
+        self.lacze.zmien(self.adres(miejsce.rozmowa), self._rozmowa_watku(miejsce), nr, a)
 
     def napisz(self, rozmowa: str, tekst: str, przycisk: Przycisk | None = None) -> str | None:
         a = self.wiadomosc(tekst)
@@ -1511,10 +1523,7 @@ class TeamsKanal:
         a = {"type": "message", "textFormat": "markdown", "text": tekst_postepu(w)}
         if nr is None:
             return self._wyslij(miejsce, a)
-        try:
-            self.lacze.zmien(self.adres(miejsce.rozmowa), self._rozmowa_watku(miejsce), nr, a)
-        except Exception as e:  # noqa: BLE001  (postęp jest pomocniczy)
-            log.warning("wiadomość o postępie w Teams: %s", e)
+        self.lacze.zmien(self.adres(miejsce.rozmowa), self._rozmowa_watku(miejsce), nr, a)
         return nr
 
 
@@ -1774,9 +1783,12 @@ def _dodano_kamila(a: dict) -> bool:
     return False
 
 
-def obsluz(a: dict, rozmowa: Rozmowa, kanal: TeamsKanal, spoznione_od: float | None = None) -> str:
+def obsluz(
+    a: dict, rozmowa: Rozmowa, kanal: TeamsKanal, spoznione_od: float | None = None, nota: str | None = None
+) -> str:
     """Jedna aktywność z Teams. Zwraca, co z nią zrobiono (do logu i testów).
-    `spoznione_od`: czekała w przekaźniku, bo komputer był wyłączony od tej chwili (odpowiedź dostaje dopisek)."""
+    `spoznione_od`: czekała w przekaźniku, bo komputer był wyłączony od tej chwili (odpowiedź dostaje dopisek).
+    `nota`: co o tej prośbie wie program, np. że czekała na połączenie komputera."""
     if not isinstance(a, dict):
         return "pomin"
     kanal.zapamietaj(a)
@@ -1793,6 +1805,8 @@ def obsluz(a: dict, rozmowa: Rozmowa, kanal: TeamsKanal, spoznione_od: float | N
         return "pomin"
     if spoznione_od:
         z = replace(z, spoznione_od=spoznione_od)
+    if nota:
+        z = replace(z, nota=nota)
     if z.rodzaj is Rodzaj.WIADOMOSC and z.autor and (imie := kanal.nazwa_osoby(z.autor)):
         try:
             from openkamil.zespol import zespol

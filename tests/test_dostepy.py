@@ -46,8 +46,8 @@ def _nowa(jest, otwarte=None):
         nazwa=z_przekladem("Kamera", "Camera"),
         po_co=z_przekladem("zeskanować dokument", "scan a document"),
         sprawdz=lambda: jest["v"],
-        otworz=lambda naprawa: (otwarte if otwarte is not None else []).append(naprawa),
-        gdzie=lambda _o: z_przekladem("Ustawienia › Kamera: włącz OpenKamil", "Settings › Camera: turn on OpenKamil"),
+        otworz=lambda _zgody, naprawa, _ktos: (otwarte if otwarte is not None else []).append(naprawa),
+        gdzie=z_przekladem("Ustawienia › Kamera: włącz OpenKamil", "Settings › Camera: turn on OpenKamil"),
         odnow=lambda _o: z_przekladem("Usuń stary wpis i dodaj nowy.", "Remove the old entry and add a new one."),
     )
 
@@ -80,7 +80,7 @@ def test_przelacznik_wlaczony_po_odmowie_to_dziala():
     assert dostepy.stan(d) is Stan.DZIALA
 
 
-def test_nowa_zgoda_ma_cala_droge_z_jednego_wpisu():
+def test_nowa_zgoda_ma_cala_droge_z_jednego_wpisu(monkeypatch):
     jest, otwarte, wyslane = {"v": False}, [], []
     d = _nowa(jest, otwarte)
 
@@ -91,13 +91,17 @@ def test_nowa_zgoda_ma_cala_droge_z_jednego_wpisu():
     assert len(wyslane) == 1 and "Ustawienia › Kamera" in wyslane[0] and otwarte == [False]
     for _ in range(5):  # kolejne zlecenia: cisza, a praca idzie dalej
         t = popros()
-        assert "Nie powtarzaj jej" in t and "Zrób teraz wszystko, co się da bez tej zgody" in t
+        assert "nie powtarzaj prośby" in t and "Zrób teraz wszystko, co się da bez tej zgody" in t
     assert len(wyslane) == 1 and otwarte == [False]
-    popros(wlaczona=True)  # „przecież jest włączona”: od razu inna droga, też raz
-    assert len(wyslane) == 2 and "Usuń stary wpis" in wyslane[1] and otwarte == [False, True]
+    popros(wlaczona=True)  # „przecież jest włączona”: najpierw przełącznik i ponowne uruchomienie, bez domysłów
+    popros(wlaczona=True)
+    assert len(wyslane) == 2 and "otwórz ponownie" in wyslane[1] and "stary wpis" not in wyslane[1]
+    monkeypatch.setattr(dostepy, "_START", dostepy.time.time())  # zrobił to, a system dalej odmawia
+    popros(wlaczona=True)
+    assert len(wyslane) == 3 and "Usuń stary wpis" in wyslane[2] and otwarte == [False, True]
     popros(wlaczona=True)
     popros()
-    assert len(wyslane) == 2
+    assert len(wyslane) == 3
     jest["v"] = True
     assert "już jest" in popros(wlaczona=True)
 
@@ -108,16 +112,8 @@ def test_naprawa_nie_wraca_w_kolko_gdy_przelacznik_klamie():
     for _ in range(4):
         dostepy.zapisz_odmowe(d)
         dostepy.popros(_praca(postep=wyslane.append), d, wlaczona=True, sekundy=0)
-    assert len(wyslane) == 1 and "Usuń stary wpis" in wyslane[0]
-
-
-def test_dostep_ktory_wrocil_i_znow_zginal_to_nowa_sprawa():
-    jest, wyslane = {"v": False}, []
-    d = _nowa(jest)
-    dostepy.popros(_praca(postep=wyslane.append), d, sekundy=0)
-    dostepy.dziala(d.id)
-    dostepy.popros(_praca(postep=wyslane.append), d, sekundy=0)
-    assert len(wyslane) == 2
+        dostepy.popros(_praca(postep=wyslane.append), d, wlaczona=True, sekundy=0)
+    assert len(wyslane) == 1 and "otwórz ponownie" in wyslane[0]
 
 
 # --- odmowa w trakcie pracy ------------------------------------------------------------------------------------------
@@ -248,11 +244,10 @@ def narzedzie(monkeypatch):
 def test_odmowa_windowsa_w_dowolnym_narzedziu_ma_droge(windows, narzedzie):
     blad = _odmowa_windows(r"C:\Users\ola\Documents\oferta.docx")
     t, zle = narzedzie(blad, _praca())
-    assert zle and "Kontrolowany dostęp do folderu" in t and "Zabezpieczenia Windows" in t and "Zrób resztę" in t
+    assert zle and "Kontrolowany dostęp do folderu" in t and "zgoda=foldery" in t
+    dostepy.pierwszy_raz(dostepy_windows.FOLDERY, dostepy.PROSBA)
     t, _ = narzedzie(blad, _praca(pozniej=1))
-    assert "usuń OpenKamil i dodaj go od nowa" in t  # był proszony, a dalej odmawia
-    t, _ = narzedzie(blad, _praca(pozniej=2))
-    assert "nie powtarzaj instrukcji" in t and "Zabezpieczenia Windows" not in t
+    assert "nie prosi drugi raz" in t and "Zabezpieczenia Windows" not in t
 
 
 def test_kolega_z_firmy_nie_slyszy_o_zgodach_cudzego_komputera(windows, narzedzie):
@@ -403,6 +398,9 @@ def brak(mac, monkeypatch):
     monkeypatch.setattr(zm, "stan", lambda _z: False)
     monkeypatch.setattr(zm, "popros_systemowo", lambda _z: None)
     monkeypatch.setattr(zm, "otworz_ustawienia", lambda *_a: None)
+    monkeypatch.setattr(zm, "ustawienia_na_ekranie", lambda: False)
+    monkeypatch.setattr(zm, "odmowiono", lambda _z: False)
+    monkeypatch.setattr(dostepy_mac, "_programy", {})
 
 
 def _pros(zgoda, wyslane, **kw):
@@ -418,30 +416,17 @@ def test_uzywal_zgody_przed_aktualizacja_slyszy_prawde_raz(brak, zgoda):
     wyslane = []
     _pros(zgoda, wyslane)
     assert len(wyslane) == 1 and wyslane[0].startswith(fakt)
-    assert "wpis po poprzedniej wersji" in wyslane[0] and dostepy_mac._STARA not in wyslane[0]
     dostepy._odmowy.clear()  # ponowne uruchomienie: zostaje tylko to, co na dysku
-    assert "Nie powtarzaj jej" in _pros(zgoda, wyslane) and len(wyslane) == 1
-    en = dostepy.prosba(dostepy_mac.dostep(zgoda)).en
-    assert (
-        en.startswith("After this OpenKamil update the Mac needs this permission once more")
-        and "previous version" in en
-    )
+    assert "nie powtarzaj prośby" in _pros(zgoda, wyslane) and len(wyslane) == 1
+    en = dostepy.bez_niej(dostepy_mac.dostep(zgoda)).en
+    assert en.startswith("After this OpenKamil update the Mac needs this permission once more")
 
 
-@pytest.mark.parametrize("zgoda", MACA)
-def test_nie_wiadomo_czy_uzywal_prosba_od_razu_mowi_o_aktualizacji(brak, zgoda):
-    _po_aktualizacji({zgoda: "moze"})
-    fakt = "Jeśli OpenKamil miał już tę zgodę, to po aktualizacji Mac potrzebuje jej jeszcze raz"
-    assert fakt in str(ne.brak_zgody(zgoda))
-    wyslane = []
-    _pros(zgoda, wyslane)
-    _pros(zgoda, wyslane)
-    assert len(wyslane) == 1 and wyslane[0].startswith(fakt) and "choć była już dana" not in wyslane[0]
-
-
-@pytest.mark.parametrize("zgoda", MACA)
-def test_nie_uzywal_wiec_prosba_jest_zwykla(brak, zgoda):
-    _po_aktualizacji({})
+@pytest.mark.parametrize("slad", [None, "moze"])
+@pytest.mark.parametrize("zgoda", [z for z in MACA if z != zm.AUTOMATYZACJA])
+def test_bez_pewnego_sladu_o_aktualizacji_ani_slowa(brak, zgoda, slad):
+    """Kto nigdy tej zgody nie dał, nie może przeczytać, że zabrała ją aktualizacja. „moze” zapisywały starsze wersje."""
+    _po_aktualizacji({zgoda: slad} if slad else {})
     wyslane = []
     _pros(zgoda, wyslane)
     assert wyslane[0].startswith("Żeby ") and "aktualizac" not in wyslane[0] + str(ne.brak_zgody(zgoda))
@@ -449,20 +434,16 @@ def test_nie_uzywal_wiec_prosba_jest_zwykla(brak, zgoda):
 
 
 def test_bez_stalego_podpisu_kamil_nie_obiecuje_ze_to_ostatni_raz(brak):
-    _po_aktualizacji({zm.NAGRYWANIE: "byla", zm.KALENDARZ: "moze"}, staly=False)
-    for zgoda in (zm.NAGRYWANIE, zm.KALENDARZ):
-        t = dostepy.prosba(dostepy_mac.dostep(zgoda))
-        assert "jeszcze raz" in t and "przy następnych" not in t and "later ones" not in t.en
+    _po_aktualizacji({zm.NAGRYWANIE: "byla"}, staly=False)
+    t = dostepy.bez_niej(dostepy_mac.dostep(zm.NAGRYWANIE))
+    assert "jeszcze raz" in t and "przy następnych" not in t and "later ones" not in t.en
 
 
 def test_prosba_sprzed_aktualizacji_nie_ucisza_nowej_a_inne_zgody_bez_zmian(brak):
     wyslane = []
     _pros(zm.NAGRYWANIE, wyslane)
     _pros(zm.KONTAKTY, wyslane)
-    _po_aktualizacji({zm.NAGRYWANIE: "byla"}, od=datetime.now(UTC).timestamp() + 0.001)
-    dostepy.time.sleep(0)
-    while datetime.now(UTC).timestamp() <= dostepy._aktualizacja()["od"]:
-        pass
+    _po_aktualizacji({zm.NAGRYWANIE: "byla"})
     for zgoda in (zm.NAGRYWANIE, zm.KONTAKTY, zm.NAGRYWANIE):
         _pros(zgoda, wyslane)
     assert len(wyslane) == 3 and wyslane[2].startswith("Po tej aktualizacji")
@@ -470,12 +451,12 @@ def test_prosba_sprzed_aktualizacji_nie_ucisza_nowej_a_inne_zgody_bez_zmian(brak
 
 @pytest.mark.skipif(sys.platform == "win32", reason="zgody macOS po aktualizacji; na Windowsie ich nie ma")
 def test_zgoda_ktora_dziala_konczy_sprawe_aktualizacji(brak, monkeypatch):
-    _po_aktualizacji({zm.NAGRYWANIE: "byla", zm.KALENDARZ: "byla", zm.PLIKI: "moze", zm.DYSK: "moze"})
+    _po_aktualizacji({zm.NAGRYWANIE: "byla", zm.KALENDARZ: "byla", zm.PLIKI: "byla", zm.DYSK: "byla"})
     monkeypatch.setattr(zm, "stan", lambda z: z == zm.NAGRYWANIE)
     ne._wymagaj(zm.NAGRYWANIE)
     monkeypatch.setattr(mac_apki.zm, "jxa", lambda *_a, **_kw: "{}")
     mac_apki._uruchom("", {}, zm.KALENDARZ)
-    assert dostepy._aktualizacja()["zgody"] == {zm.PLIKI: "moze", zm.DYSK: "moze"}
+    assert dostepy._aktualizacja()["zgody"] == {zm.PLIKI: "byla", zm.DYSK: "byla"}
     assert dostepy._aktualizacja()["staly"] is True
     monkeypatch.setattr(zm, "stan", lambda _z: False)
     assert "aktualizac" not in str(ne.brak_zgody(zm.NAGRYWANIE))  # wyłączona później: to już nowa sprawa
@@ -483,16 +464,16 @@ def test_zgoda_ktora_dziala_konczy_sprawe_aktualizacji(brak, monkeypatch):
 
 @pytest.mark.skipif(sys.platform == "win32", reason="zgody macOS po aktualizacji; na Windowsie ich nie ma")
 def test_foldery_po_aktualizacji(brak, monkeypatch, tmp_path):
-    _po_aktualizacji({zm.PLIKI: "moze"})
+    _po_aktualizacji({zm.PLIKI: "byla"})
     for n in dysk.CHRONIONE:
         (tmp_path / n).mkdir()
     monkeypatch.setattr(dysk.Path, "home", lambda: tmp_path)
     monkeypatch.setattr(dysk, "_bez_zgody", lambda k: k.name == "Desktop")
-    assert "po aktualizacji Mac potrzebuje jej jeszcze raz" in dysk.opis_zgody(dysk.zablokowane([tmp_path]))
+    assert "Po tej aktualizacji OpenKamil Mac potrzebuje tej zgody" in dysk.opis_zgody(dysk.zablokowane([tmp_path]))
     monkeypatch.setattr(dysk, "_bez_zgody", lambda _k: False)
     dysk.zablokowane([tmp_path / "nic"])  # nic nie sprawdzono, więc nic nie wiadomo
-    assert dostepy.po_aktualizacji(zm.PLIKI) == "moze"
-    assert dysk.zablokowane([tmp_path]) == [] and dostepy.po_aktualizacji(zm.PLIKI) is None
+    assert dostepy.po_aktualizacji(zm.PLIKI)
+    assert dysk.zablokowane([tmp_path]) == [] and not dostepy.po_aktualizacji(zm.PLIKI)
 
 
 def test_odmowa_u_pomocnika_i_bez_ekranu_tez_mowi_o_aktualizacji(brak, monkeypatch):

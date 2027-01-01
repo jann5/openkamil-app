@@ -256,8 +256,7 @@ def test_restart_w_trakcie_zaczyna_jeszcze_raz(kolejka):
     k2.zarejestruj(Rozmowa(kanal, wykonawca))
     k2.start()
     czekaj_az(lambda: stany()[id_] == "gotowe")
-    assert kanal.teksty("5.1")[0] == kol.PO_RESTARCIE
-    assert "Policzone: 12 faktur." in kanal.teksty("5.1")
+    assert kanal.teksty("5.1") == ["Policzone: 12 faktur."]  # sam wynik, bez słowa o uruchomieniu
     z = widzial[0]
     assert z.tekst == "policz faktury"  # słowa osoby bez dopisku (zgoda liczy się tylko z nich)
     assert z.nota == kol.NOTA_PO_RESTARCIE
@@ -277,7 +276,7 @@ class KanalZPostepem(Kanal):
             return nr
 
 
-def test_po_restarcie_stara_linia_postepu_jest_zamknieta_a_czas_liczy_sie_dalej(kolejka):
+def test_po_restarcie_dalszy_ciag_pisze_w_tej_samej_wiadomosci_o_pracy(kolejka):
     k1 = kolejka(naraz=2, start=False)
     kanal = KanalZPostepem()
     r1 = Rozmowa(kanal, lambda z: "nie dojdzie")
@@ -297,12 +296,64 @@ def test_po_restarcie_stara_linia_postepu_jest_zamknieta_a_czas_liczy_sie_dalej(
     k2.zarejestruj(Rozmowa(kanal, wykonawca))
     k2.start()
     czekaj_az(lambda: stany()[id_] == "gotowe")
-    stara = [w for nr, w in kanal.postepy if nr == "500.1"]
-    assert [(w.stan, w.zatrzymaj, w.linie) for w in stara] == [(Stan.KROK, None, ("Zbieram dane.",))]
-    nowe = [w for nr, w in kanal.postepy if nr != "500.1"]
-    assert nowe[-1].minuty == 21  # od początku zlecenia, nie od restartu
-    assert w_trakcie[0]["zywa"] is True and w_trakcie[0]["nr"] != "500.1"
+    assert {nr for nr, _ in kanal.postepy} == {"500.1"}  # żadnej drugiej wiadomości obok
+    koniec = kanal.postepy[-1][1]
+    assert (koniec.stan, koniec.zatrzymaj, koniec.linie) == (Stan.ODPOWIEDZ, None, ("Zbieram dane.", "Dokańczam."))
+    assert koniec.minuty == 21  # od początku zlecenia, nie od restartu
+    assert w_trakcie[0]["zywa"] is True and w_trakcie[0]["nr"] == "500.1"
     assert kol.postep_zapisany(id_)["zywa"] is False
+
+
+def test_zlecenie_po_innej_pracy_czeka_na_nia_takze_po_restarcie(kolejka):
+    """Program zniknął w chwili oddawania wyniku: tamta praca wraca od nowa, a wiadomość, która na nią czekała, nie
+    rusza obok niej."""
+    k1 = kolejka(naraz=2, start=False)
+    kanal = Kanal()
+    r1 = Rozmowa(kanal, lambda z: "nie dojdzie")
+    pierwsze = k1.dodaj(r1, Zlecenie(kanal_miejsce("5.1", "D1"), "U_ANIA", "zrób cennik", [], True), "5.1")
+    assert k1._zajmij(pierwsze)
+    drugie = k1.dodaj(r1, Zlecenie(kanal_miejsce("5.2", "D1"), "U_ANIA", "?", [], True), "5.2", po=[pierwsze])
+    puscic, ruszyly = threading.Event(), []
+
+    def wykonawca(z: Zlecenie) -> str:
+        ruszyly.append(z.tekst)
+        if z.tekst == "zrób cennik":
+            assert puscic.wait(10)
+        return "Gotowe."
+
+    k2 = kolejka(naraz=2, start=False)
+    k2.zarejestruj(Rozmowa(kanal, wykonawca))
+    k2.start()
+    czekaj_az(lambda: ruszyly)
+    time.sleep(2 * kol.TIK + 0.2)
+    assert ruszyly == ["zrób cennik"]
+    puscic.set()
+    czekaj_az(lambda: stany()[drugie] == "gotowe")
+    assert ruszyly == ["zrób cennik", "?"]
+
+
+def test_dopisek_w_chwili_puszczania_po_innej_pracy_nie_ginie(kolejka, monkeypatch):
+    k = kolejka(naraz=2, start=False)
+    r = Rozmowa(Kanal(), lambda z: "nie dojdzie")
+    id_ = k.dodaj(r, Zlecenie(kanal_miejsce("5.3", "D1"), "U_ANIA", "zrób cennik", [], True), "5.3", po=[999])
+    zmien, dopisane = k._zmien_czekajace, []
+
+    def z_dopiskiem(nr, zmiana, **pola):
+        def po_odczycie(d):
+            if not dopisane:  # osoba pisze między odczytem a zapisem
+                dopisane.append(k.dopisz(nr, "z VAT"))
+            zmiana(d)
+
+        return zmien(nr, po_odczycie, **pola)
+
+    monkeypatch.setattr(k, "_zmien_czekajace", z_dopiskiem)
+    k._pusc_po_pracach()  # przegrywa z dopiskiem
+    k._pusc_po_pracach()
+    with sesja() as s:
+        w = s.get(ZlecenieWKolejce, id_)
+        d = json.loads(w.dane)
+        assert w.nie_przed is None and kol.PO_PRACACH not in d
+    assert dopisane == [""] and "z VAT" in d["tekst"]
 
 
 def test_restart_po_przygotowaniu_szkicu_nie_powtarza(kolejka):
@@ -625,7 +676,7 @@ def test_restart_z_trzema_zakonczonymi_programami(kolejka, tmp_path):
         czekaj_az(lambda: list(stany().values()) == ["gotowe"])
         assert len(widzial) == 2 and sorted(kanal.pliki) == ["czesc1.csv", "czesc2.csv", "czesc3.csv"]
         assert all(f"„część {i}” skończony" in widzial[1].nota for i in (1, 2, 3))
-        assert kanal.teksty("32.1").count(kol.PO_RESTARCIE) == 1
+        assert not [t for t in kanal.teksty("32.1") if "uruchomi" in t]
     finally:
         trzymaj.set()
 
@@ -650,7 +701,9 @@ def test_restart_po_zleceniu_dwa_skonczone_i_trzeci_przerwany_to_jedno_zlecenie(
 def test_zatrzymaj_wszystko_w_watku_tylko_tej_osoby(kolejka, tmp_path):
     k, kanal, r, widzial, wroc = _trzy_programy(kolejka, "34.1")
     _skoncz(wroc, tmp_path, 1)
-    obcy = kolejka(start=False).dodaj(r, Zlecenie(kanal_miejsce("34.1", "D1"), "U_OLA", "moje", [], True), "34.1")
+    obcy = kolejka(start=False).dodaj(
+        r, Zlecenie(kanal_miejsce("34.1", "D1"), "U_OLA", "moje", [], True), "34.1", wstrzymane_na=60
+    )
     zatrzymane = k.zatrzymaj_w_watku(widzial[0].miejsce, "U_ANIA")
     assert len(zatrzymane) == 3 and all("program w tle" in x for x in zatrzymane)
     assert stany()[obcy] == "czeka" and po_tle.W_TLE not in stany().values()
@@ -662,9 +715,14 @@ def test_inne_watki_tej_osoby_w_tej_rozmowie(kolejka, tmp_path):
     k, kanal, r, widzial, wroc = _trzy_programy(kolejka, "35.1")
     m = widzial[0].miejsce
     czeka = kolejka(start=False)
-    czeka.dodaj(r, Zlecenie(replace(m, watek="35.2"), "U_ANIA", "raport", [], True), "35.2")
-    czeka.dodaj(r, Zlecenie(replace(m, watek="35.3"), "U_OLA", "cudze", [], True), "35.3")
-    czeka.dodaj(r, Zlecenie(replace(m, watek="35.4", rozmowa="C_INNA"), "U_ANIA", "gdzie indziej", [], True), "35.4")
+    czeka.dodaj(r, Zlecenie(replace(m, watek="35.2"), "U_ANIA", "raport", [], True), "35.2", wstrzymane_na=60)
+    czeka.dodaj(r, Zlecenie(replace(m, watek="35.3"), "U_OLA", "cudze", [], True), "35.3", wstrzymane_na=60)
+    czeka.dodaj(
+        r,
+        Zlecenie(replace(m, watek="35.4", rozmowa="C_INNA"), "U_ANIA", "gdzie indziej", [], True),
+        "35.4",
+        wstrzymane_na=60,
+    )
     assert k.inne_watki(m, "U_ANIA") == [("35.2", "raport")]
     obok = k.inne_watki(replace(m, watek="35.9"), "U_ANIA")
     assert [w for w, _ in obok] == ["35.1", "35.2"]  # także program w tle zakończonego zlecenia

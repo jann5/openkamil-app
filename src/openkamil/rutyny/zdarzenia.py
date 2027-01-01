@@ -41,12 +41,6 @@ NIE_MA_FOLDERU = tu("nie ma folderu {folder} na tym komputerze, więc plik się 
 PODAJ_PORE = "przy tylko_czas podaj w polu kiedy, do której pory czekać"
 NIEZNANA_PORA = "nie rozumiem pory z pola kiedy; podaj datę i godzinę jako „RRRR-MM-DD GG:MM” albo np. „za 2 godziny”"
 
-JEST = {
-    PLIK: "Jest plik, na który czekałem. Wracam do sprawy.",
-    STRONA: "Strona, na którą czekałem, się zmieniła. Wracam do sprawy.",
-    SYGNAL: "Przyszedł sygnał, na który czekałem. Wracam do sprawy.",
-    CZAS: "Minął czas, na który czekałem. Wracam do sprawy.",
-}
 NOTY = {
     PLIK: "plik albo folder {sciezka}, na który czekałeś, pojawił się albo zmienił. Przeczytaj go z dysku.",
     STRONA: (

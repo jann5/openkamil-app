@@ -2,14 +2,26 @@
 <html lang="pl">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; media-src 'self'">
 <title>OpenKamil</title>
 <!--
   Ekran startu OpenKamil: zasłona nad oknem aplikacji, dopóki Kamil i ekran aplikacji się nie wczytają. Bez słów.
-  Jedna myśl: ikona Kamila pojawia się na środku, a na koniec siada na swoim miejscu w aplikacji (kafel w lewym górnym rogu).
+  Rączki (?film=): pluszowe dłonie Kamila wychodzą z brzegów okna, machają i chowają się, a spod nich wychodzi aplikacja.
+    pelny  pierwszy raz danego dnia: cały film (zasoby/raczki.webm, 3,9 s). Gdy aplikacja jeszcze nie jest gotowa, wraca sama
+           niebieska dłoń i spokojnie macha, aż będzie.
+    krotki kolejne razy: sama niebieska dłoń (zasoby/raczka.webm), ok. 1 s albo tyle, ile wstaje Kamil.
+  Kliknięcie albo klawisz (window.pomin) kończy film od razu. Dłonie to gotowe filmy z przezroczystym tłem i własnym cieniem,
+  więc pasują do jasnego i ciemnego okna, a odsłania się prawdziwa aplikacja.
 
-  Płynność: ruszają się tylko transform i opacity gotowych warstw, więc animacja idzie poza głównym wątkiem i nie staje, gdy
-  Kamil akurat się uruchamia. Nie dokładaj tu masek, rozmycia ani cieni: liczyłyby się co klatkę.
+  Wolny komputer: gdy film gubi klatki (NADAZA), dłonie zastygają, gasną, a na środku zostaje nieruchoma ikona i schodzi od
+  razu, gdy aplikacja jest gotowa. main.js zapamiętuje to (window.nieNadaza) i następnym razem podaje ?film=ikona: wtedy film
+  w ogóle się nie wczytuje.
+
+  Ikona: spokojna wersja przy ograniczonym ruchu w systemie, bez ?film i gdyby film się nie odtworzył. Ikona Kamila pojawia
+  się na środku, a na koniec siada na swoim miejscu w aplikacji (kafel w lewym górnym rogu).
+
+  Płynność: film i ruch warstw (tylko transform i opacity) idą poza głównym wątkiem, więc nic nie staje, gdy Kamil akurat się
+  uruchamia. Nie dokładaj tu masek, rozmycia ani cieni: liczyłyby się co klatkę.
 
   main.js podaje kolor tła (?tlo=rrggbb), a gdy aplikacja jest gotowa, woła window.koniec(cel). Obietnica spełnia się po animacji.
   Bez sieci i bez danych z zewnątrz.
@@ -21,6 +33,18 @@
   body { overflow: hidden; user-select: none; -webkit-user-select: none; cursor: default; }
 
   .tlo { position: fixed; inset: 0; background: var(--tlo); will-change: opacity; }
+
+  /* Kadr 16:10 zawsze pokrywa całe okno (jak „cover”), więc dłonie wychodzą z jego brzegów, a nie z powietrza. */
+  .dlonie {
+    position: fixed;
+    left: 50%;
+    top: 50%;
+    width: max(100vw, 160vh);
+    height: max(62.5vw, 100vh);
+    translate: -50% -50%;
+    pointer-events: none;
+  }
+  .dlonie video { position: absolute; inset: 0; width: 100%; height: 100%; visibility: hidden; will-change: transform, opacity; }
 
   /* Zakrywa kafel aplikacji, dopóki ikona do niego nie doleci: Kamil nigdy nie jest w dwóch miejscach naraz. */
   .latka { position: fixed; display: none; }
@@ -54,6 +78,10 @@
 <body>
   <div class="latka"></div>
   <div class="tlo"></div>
+  <div class="dlonie" aria-hidden="true">
+    <video class="wszystkie" muted playsinline disablepictureinpicture disableremoteplayback></video>
+    <video class="jedna" muted playsinline disablepictureinpicture disableremoteplayback></video>
+  </div>
   <div class="poziomo" aria-hidden="true"><div class="pionowo"><div class="ikona">
     <svg class="znak" viewBox="124 129.5 734 734"></svg>
     <div class="kafel"></div>
@@ -74,11 +102,192 @@
   const widac = () =>
     document.hidden ? new Promise((r) => document.addEventListener('visibilitychange', r, { once: true })) : Promise.resolve();
 
+  const czekaj = (ms) => new Promise((r) => setTimeout(r, ms));
+  const film = spokojnie || !['pelny', 'krotki'].includes(adres.get('film')) ? null : adres.get('film');
+  let nieruchoma = !spokojnie && adres.get('film') === 'ikona';
+
+  // --- rączki ---------------------------------------------------------------------------------------------------------
+  // Sekundy filmów, te same co w scenie, z której powstały.
+  const ODSLONIECIE = 3.32; // raczki.webm: dłonie zaczynają się chować, a spod nich wychodzi aplikacja
+  const PETLA = 2.4; // raczka.webm: odtąd do końca spokojne machanie; ostatnia i ta klatka to ta sama poza
+  const NAJKROCEJ = 0.75; // raczka.webm: tyle dłoń jest w oknie, nawet gdy aplikacja jest gotowa od razu
+  const CHWILA_MS = 350; // tyle po całym filmie czekamy na aplikację, zanim wróci niebieska dłoń
+  const BEZ_RUCHU_MS = 1500; // film, który tyle nie ruszył albo stoi: komputer nie daje rady
+  // Film ma 60 klatek na sekundę. Z pomiaru: sprawny komputer pokazuje w każdym takim odcinku co najmniej 50, trzy razy
+  // wolniejszy najwyżej 15, a ekran albo tryb oszczędzania z 30 klatkami nadal wygląda płynnie. Odcinek jest na tyle długi,
+  // że jedno zacięcie do 0,4 s przy wczytywaniu aplikacji niczego nie zmienia.
+  const NADAZA = { odcinekMs: 600, klatekNaSekunde: 20 };
+
+  const sygnal = () => {
+    const s = { jest: false };
+    s.obietnica = new Promise((r) => (s.daj = () => ((s.jest = true), r())));
+    return s;
+  };
+  const gotowa = sygnal(); // aplikacja pod spodem jest gotowa
+  const pominiete = sygnal(); // człowiek nie chce czekać na film
+  const wolno = sygnal(); // komputer nie nadąża z filmem
+  window.pomin = pominiete.daj;
+  window.nieNadaza = wolno.obietnica.then(() => true);
+  addEventListener('pointerdown', () => pominiete.daj());
+  addEventListener('keydown', (e) => {
+    if (!e.metaKey && !e.ctrlKey && !e.altKey && !['Shift', 'Meta', 'Control', 'Alt', 'CapsLock'].includes(e.key)) pominiete.daj();
+  });
+
+  const wczytajFilm = (klasa, plik) => {
+    const v = el(klasa);
+    if (!v.src) v.src = plik;
+    return v;
+  };
+
+  /** Rusza film i pokazuje go od pierwszej narysowanej klatki. `zepsuty` odrzuca się, gdy film ma błąd, stanął albo się tnie. */
+  async function graj(v) {
+    let puls;
+    let pokazane = 0; // ile klatek naprawdę trafiło na ekran
+    const policz = () => v.requestVideoFrameCallback((_, k) => (pokazane = k.presentedFrames));
+    const zepsuty = new Promise((_, nie) => {
+      const zle = (powod) => {
+        clearInterval(puls);
+        nie(new Error(powod));
+      };
+      const zaWolno = () => {
+        wolno.daj();
+        zle('wolno');
+      };
+      let [bylo, kiedy] = [-1, performance.now()];
+      let odcinek = []; // [kiedy, ile klatek było wtedy pokazanych]
+      puls = setInterval(() => {
+        const teraz = performance.now();
+        // Schowane okno i koniec filmu zatrzymują obraz: to nie awaria.
+        if (document.hidden || v.ended) {
+          [bylo, kiedy, odcinek] = [v.currentTime, teraz, []];
+          return;
+        }
+        if (v.currentTime !== bylo) [bylo, kiedy] = [v.currentTime, teraz];
+        // Bez ani jednego odczytanego kawałka winny jest plik, nie komputer: teraz ikona, ale następnym razem znów film.
+        else if (teraz - kiedy > BEZ_RUCHU_MS) return v.readyState === HTMLMediaElement.HAVE_NOTHING ? zle('film') : zaWolno();
+        if (!pokazane) return;
+        policz();
+        odcinek.push([teraz, pokazane]);
+        while (odcinek.length > 1 && teraz - odcinek[1][0] >= NADAZA.odcinekMs) odcinek.shift();
+        const [od, ile] = odcinek[0];
+        if (teraz - od >= NADAZA.odcinekMs && ((pokazane - ile) * 1000) / (teraz - od) < NADAZA.klatekNaSekunde) zaWolno();
+      }, 100);
+      // Po puszczeniu zegara, żeby zły plik go zatrzymał, a nie uchodził potem za wolny komputer.
+      v.addEventListener('error', () => zle('film'));
+      if (v.error) zle('film');
+    });
+    zepsuty.catch(() => {});
+    const klatkaFilmu = new Promise((r) => v.requestVideoFrameCallback((_, k) => r((pokazane = k.presentedFrames))));
+    v.play().catch(() => {}); // odmowa kończy się w `zepsuty`
+    await Promise.race([klatkaFilmu, zepsuty]);
+    v.style.visibility = 'visible';
+    const stop = () => {
+      clearInterval(puls);
+      v.pause();
+      v.style.visibility = 'hidden';
+    };
+    /** Czeka, aż film dojdzie do tej sekundy (albo się skończy). */
+    const doSekundy = async (s) => {
+      while (v.currentTime < s && !v.ended) await czekaj(Math.max(8, (s - v.currentTime) * 1000));
+    };
+    return { stop, doSekundy, zepsuty };
+  }
+
+  const odslon = (czas = 440) => ruch('tlo', { opacity: [1, 0] }, { duration: czas, easing: 'ease-in-out' }).finished;
+
+  /** Cały film. true: aplikacja już widoczna, false: film się skończył (albo go pominięto), a na aplikację trzeba poczekać. */
+  async function wszystkieDlonie() {
+    const v = wczytajFilm('wszystkie', 'zasoby/raczki.webm');
+    const { stop, doSekundy, zepsuty } = await graj(v);
+    const koniecFilmu = new Promise((r) => v.addEventListener('ended', r, { once: true }));
+    await Promise.race([doSekundy(ODSLONIECIE), pominiete.obietnica, zepsuty]);
+    if (!pominiete.jest) await Promise.race([gotowa.obietnica, koniecFilmu, pominiete.obietnica, zepsuty]);
+    if (pominiete.jest) {
+      const znikaja = ruch('wszystkie', { opacity: [1, 0] }, { duration: 180 }).finished;
+      await Promise.all([znikaja, gotowa.jest && odslon(240)]);
+    } else if (gotowa.jest) {
+      const doKonca = Promise.race([koniecFilmu, zepsuty.catch(() => ruch('wszystkie', { opacity: [1, 0] }, { duration: 180 }).finished)]);
+      await Promise.all([odslon(), doKonca]);
+    }
+    stop();
+    if (getComputedStyle(el('tlo')).opacity === '0') return true;
+    // Aplikacja często jest gotowa tuż po filmie: wtedy dłoń nie wraca na mgnienie.
+    await Promise.race([gotowa.obietnica, czekaj(CHWILA_MS)]);
+    if (!gotowa.jest) return false;
+    await odslon();
+    return true;
+  }
+
+  /** Sama niebieska dłoń: macha, dopóki aplikacja nie jest gotowa, i chowa się w rogu, z którego wyszła. */
+  async function jednaDlon() {
+    const v = wczytajFilm('jedna', 'zasoby/raczka.webm');
+    v.addEventListener('ended', () => {
+      v.currentTime = PETLA;
+      v.play().catch(() => {});
+    });
+    const { stop, doSekundy, zepsuty } = await graj(v);
+    await Promise.race([gotowa.obietnica, zepsuty]);
+    if (!pominiete.jest) await Promise.race([doSekundy(NAJKROCEJ), czekaj(NAJKROCEJ * 1000 + 250), pominiete.obietnica, zepsuty]);
+    // Film macha dalej, a cała warstwa zjeżdża za róg: dzięki temu dłoń może zejść w każdej chwili, bez czekania na koniec ruchu.
+    v.style.transformOrigin = '100% 100%';
+    const schodzi = ruch('jedna', { transform: ['none', 'translate(46%, 70%) rotate(14deg)'] }, { duration: 460, easing: 'cubic-bezier(0.5, 0, 0.85, 0.45)' });
+    await Promise.all([schodzi.finished, odslon()]);
+    stop();
+  }
+
+  /** Komputer nie nadąża: dłonie zastygają i gasną. true: razem z zasłoną, bo aplikacja już czeka, false: zostaje ikona. */
+  async function zastygnij() {
+    const filmy = document.querySelectorAll('video');
+    for (const v of filmy) v.pause();
+    const gasna = ruch('dlonie', { opacity: [1, 0] }, { duration: 240 }).finished.then(() => {
+      for (const v of filmy) {
+        v.removeAttribute('src');
+        v.load(); // oddaje pamięć i procesor zajęte przez film
+      }
+    });
+    if (gotowa.jest) {
+      await Promise.all([gasna, odslon(240)]);
+      return true;
+    }
+    nieruchoma = true;
+    return false;
+  }
+
+  /** true, gdy rączki zrobiły wszystko; false: film nie działa albo się tnie, resztę robi ikona. */
+  const raczki = (async () => {
+    if (!film) return false;
+    try {
+      if (document.readyState !== 'complete') await new Promise((r) => addEventListener('load', r, { once: true }));
+      // Pierwszy film wczytuje się, zanim widać okno; drugi dopiero wtedy, gdy pierwszy już spokojnie gra.
+      if (film === 'pelny') wczytajFilm('wszystkie', 'zasoby/raczki.webm');
+      else wczytajFilm('jedna', 'zasoby/raczka.webm');
+      await widac();
+      if (film === 'pelny') {
+        setTimeout(() => !wolno.jest && wczytajFilm('jedna', 'zasoby/raczka.webm'), 1200);
+        if (await wszystkieDlonie()) return true;
+      }
+      await jednaDlon();
+      return true;
+    } catch {
+      if (wolno.jest) return zastygnij();
+      el('dlonie').style.display = 'none';
+      return false;
+    }
+  })();
+
+  // --- ikona ----------------------------------------------------------------------------------------------------------
   let oddech = null;
 
   // Wejście: ikona się pojawia, a znak jednym spokojnym obrotem o płatek ustawia się dłonią do góry.
   // Rusza dopiero, gdy okno naprawdę widać, inaczej początek przepadłby pod niepokazanym oknem.
   const wejscie = (async () => {
+    if (await raczki) return;
+    if (nieruchoma) {
+      // Po filmie wchodzi, gdy dłonie gasną; bez filmu jest na miejscu od pierwszej klatki okna.
+      if (film) await ruch('ikona', { opacity: [0, 1] }, { duration: 240 }).finished;
+      else el('ikona').style.opacity = 1;
+      return;
+    }
     await widac();
     // Rozgrzewka: przy pierwszym rysowaniu Mac przygotowuje program karty graficznej, co po aktualizacji potrafi zająć ponad
     // 100 ms. Dlatego kilka klatek tych samych warstw rysuje się najpierw niewidocznie (krycie poniżej jednego stopnia barwy).
@@ -102,7 +311,15 @@
    */
   window.koniec = async (cel) => {
     if (document.hidden) return;
+    gotowa.daj();
+    const poRaczkach = await raczki;
+    if (poRaczkach) return;
     await wejscie;
+    if (nieruchoma) {
+      ruch('ikona', { opacity: [1, 0] }, { duration: 140 });
+      await ruch('tlo', { opacity: [1, 0] }, { duration: 200, delay: 60 }).finished;
+      return;
+    }
     const jasnosc = getComputedStyle(el('oddech')).opacity;
     oddech.cancel();
     if (jasnosc < 1) ruch('oddech', { opacity: [jasnosc, 1] }, { duration: 200 });

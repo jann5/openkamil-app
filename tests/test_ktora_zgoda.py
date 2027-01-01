@@ -157,6 +157,20 @@ def test_odpowiedz_przywraca_te_sama_zgode(zgody4, odpowiedz):
     assert "wroca (" not in wiadomosc("co słychać?").nota_zgod  # odpowiedź już padła
 
 
+@pytest.mark.parametrize(
+    "slowa",
+    [
+        "dzięki", "zrób tabelę o parkingu", "usuń stare pliki", "możesz zrobić tabelę", "the table is fine",
+        "remove the old file", "parking jest płatny", "chodziło mi tylko o tabelę",
+    ],
+)  # fmt: skip
+def test_slowa_o_czyms_innym_nie_przywracaja_zgody_bez_karty(zgody4, slowa):
+    """Numer podaje model, więc o tym, że zgoda wraca, mają mówić słowa osoby."""
+    wiadomosc("Cofam zgodę")
+    wynik = cofnij(wiadomosc(slowa), cytat=slowa, wroca=[zgody4["parking"][1]])
+    assert "stoi karta" in wynik and aktywne() == set()
+
+
 def test_zadanie_na_samych_slowach_staje_i_wraca(zgody4):
     nr, z = zgody4["kawa"]
     with sesja() as s:

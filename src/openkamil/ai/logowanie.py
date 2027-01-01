@@ -35,10 +35,13 @@ import os
 import re
 import secrets
 import shutil
+import socket
+import ssl
 import sys
 import tempfile
 import threading
 import time
+import urllib.error
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
@@ -265,8 +268,14 @@ NIE_URUCHOMIL_WINDOWS = (
 )
 
 
+BRAK_SIECI, NIEZNANY = "sieć", "nieznany"  # powody, które mają własne zdanie w _zapewnij_program
+PRZERWANE = "Logowanie zostało przerwane. Zacznij od początku."
+_BLEDY_SIECI = (errno.ENETUNREACH, errno.ENETDOWN, errno.EHOSTUNREACH)
+
+
 def _powod_bledu_instalacji(e: Exception) -> str:
-    """Zdanie dla człowieka. Pełny dysk i brak praw to nie kłopot z siecią: ponowne pobieranie nic by nie dało."""
+    """Zdanie dla człowieka. Pełny dysk i brak praw to nie kłopot z siecią: ponowne pobieranie nic by nie dało. Winę
+    na internet zrzucamy tylko wtedy, gdy to naprawdę sieć: odmowa serwera (HTTPError) nią nie jest."""
     nr = e.errno if isinstance(e, OSError) else None
     if getattr(e, "winerror", None) in (225, 226, 1260):  # antywirus znalazł „wirusa”, usunął plik albo zasady firmy
         return "Antywirus albo zasady firmy zablokowały ten program. Zezwól na niego i spróbuj jeszcze raz."
@@ -274,7 +283,10 @@ def _powod_bledu_instalacji(e: Exception) -> str:
         return "Na dysku brakuje miejsca. Zwolnij około 1 GB."
     if nr in (errno.EACCES, errno.EPERM, errno.EROFS):
         return "Nie mogę zapisać programu w folderze danych Kamila. Sprawdź prawa do tego folderu."
-    return "Brak połączenia z serwerem dostawcy albo przerwane pobieranie."
+    if isinstance(e, urllib.error.HTTPError):
+        return NIEZNANY
+    siec = isinstance(e, urllib.error.URLError | ConnectionError | TimeoutError | http.client.HTTPException)
+    return BRAK_SIECI if siec or isinstance(e, socket.gaierror | ssl.SSLError) or nr in _BLEDY_SIECI else NIEZNANY
 
 
 def _program_w_katalogu(prov: str, katalog_cli: Path) -> Path | None:
@@ -333,6 +345,7 @@ class LogowanieAi:
             limit_s,
         )
         self._sesje: dict[str, Sesja] = {}  # klucz: "dostawca/konto"
+        self._proba: tuple[str, object] | None = None  # ostatni wybór człowieka: tylko on może otworzyć stronę
         self._bilety: dict[str, str] = {}  # skrót biletu przekaźnika -> klucz sesji
         self._lock = threading.Lock()
         self._lock_limitow = threading.Lock()
@@ -343,6 +356,7 @@ class LogowanieAi:
         self._lock_dodatkow = threading.Lock()
         self._blad_pakietu = -PONOW_PAKIET_S  # czas ostatniej nieudanej próby (monotonic)
         self._bledy_instalacji: dict[str, str] = {}
+        self._postep: dict[str, tuple[int, int | None]] = {}  # pobrane bajty, rozmiar całości
         # Katalog modeli na konto: (czas, modele). CLI pyta dostawcę, więc nie przy każdym otwarciu menu.
         self._modele: dict[str, tuple[float, list[dict]]] = {}
         # Konta, na których dostawca odrzucił logowanie w trakcie zlecenia (token wygasł albo cofnięty), choć pliki
@@ -543,6 +557,7 @@ class LogowanieAi:
         return "blad" if prov in self._bledy_instalacji else "potrzebna"
 
     def _instaluj(self, prov: str) -> None:
+        instalator.POSTEP.set(lambda pobrane, calosc: self._postep.__setitem__(prov, (pobrane, calosc)))
         try:
             sciezka = instalator.zainstaluj(prov, PROGRAMY[prov], self.katalog_instalacji)
             self.adaptery[prov] = KLASY[prov](self.store, executable=[str(sciezka)])
@@ -588,35 +603,70 @@ class LogowanieAi:
         return self.adaptery.get(prov)
 
     def zapewnij_w_tle(self) -> None:
-        """Przy starcie: przeniesienie starego Codexa na pełną paczkę zaczyna się od razu, nie przy pierwszym zleceniu."""
-        if self._stary_codex():
+        """Przy starcie, tylko dla podłączonych kont: brakujący program (np. usunięty albo w nowej wersji) pobiera się od
+        razu, a stary Codex przechodzi na pełną paczkę, żeby pierwsze zlecenie na to nie czekało."""
+        try:
+            podlaczone = {
+                DOSTAWCY[d][0]
+                for d, kid in self._konta_osoby(self.wlasciciel)
+                if self._podlaczone(d, self._konto(d, None, kid, utworz=False)[1])
+                and self._powod_niedostepny(d) is None
+            }
+        except Exception:  # noqa: BLE001  (uszkodzony katalog konta nie może zatrzymać startu Kamila)
+            log.exception("programy podłączonych kont: nie udało się sprawdzić")
+            return
+        for prov in podlaczone:
+            self._zapewnij_program(prov, czekaj=False)
+        if podlaczone & {"codex", LOKALNY} and self._stary_codex():
             threading.Thread(
                 target=self.zapewnij_pelny_program, args=("codex",), daemon=True, name="paczka-codex"
             ).start()
 
+    @staticmethod
+    def _podlaczone(dostawca: str, acct) -> bool:
+        """Człowiek podłączył to konto i go nie wylogował. Wiadomo to bez programu dostawcy, więc także, gdy go brakuje."""
+        return acct is not None and (dostawca == LOKALNY or acct.system or (acct.root / POLACZONE).exists())
+
     def _zapewnij_program(self, prov: str, czekaj: bool = True) -> None:
         """Gdy programu dostawcy brakuje, a wolno go pobrać: zaczyna pobieranie w tle (raz naraz). Z `czekaj` czeka na
-        koniec i zgłasza błąd czytelny dla człowieka. Bez `czekaj` tylko zaczyna (wcześniejsze pobieranie przy wyborze)."""
+        koniec i zgłasza błąd czytelny dla człowieka. Bez `czekaj` tylko zaczyna. Wołamy to wyłącznie dla dostawcy, którego
+        człowiek właśnie wybrał albo ma już podłączonego: to setki MB, więc samo oglądanie listy niczego nie pobiera."""
         nazwa = "Codex" if prov == LOKALNY else next(n for p, n, _ in DOSTAWCY.values() if p == prov)
         prov = "codex" if prov == LOKALNY else prov
         if self.katalog_instalacji is None or self._zainstalowany(self.adaptery[prov]):
             return
         with self._lock:
             t = self._instalacje.get(prov)
-            if t is None or (not t.is_alive() and czekaj and prov in self._bledy_instalacji):
+            if self._zainstalowany(self.adaptery[prov]):  # skończyło się, zanim doszliśmy do blokady
+                return
+            if t is None or (not t.is_alive() and czekaj):
                 self._bledy_instalacji.pop(prov, None)
+                self._postep.pop(prov, None)
                 t = threading.Thread(target=self._instaluj, args=(prov,), daemon=True, name=f"instalacja-{prov}")
                 self._instalacje[prov] = t
                 t.start()
         if not czekaj:
             return
         t.join(timeout=900)
-        if prov in self._bledy_instalacji:
-            raise BladAi(
-                502, f"Nie udało się pobrać programu {nazwa}: {self._bledy_instalacji[prov]} Spróbuj jeszcze raz."
-            )
+        if (powod := self._bledy_instalacji.get(prov)) is not None:
+            if powod == BRAK_SIECI:
+                raise BladAi(502, f"Nie udało się pobrać programu {nazwa}. Sprawdź internet.")
+            if powod == NIEZNANY:
+                raise BladAi(502, f"Nie udało się pobrać programu {nazwa}. Spróbuj jeszcze raz.")
+            raise BladAi(502, f"Nie udało się pobrać programu {nazwa}: {powod}")
         if not self._zainstalowany(self.adaptery[prov]):
             raise BladAi(504, f"Pobieranie programu {nazwa} trwa za długo. Spróbuj jeszcze raz za chwilę.")
+
+    def _pobierz_dla_wyboru(self, prov: str, klucz: str) -> tuple[str, object]:
+        """Pobiera program, gdy go brakuje, i pilnuje, żeby dalej poszedł tylko ostatni wybór człowieka. Pobieranie trwa
+        minutę: kto w tym czasie wybrał co innego, wrócił albo zamknął okno, nie może zobaczyć strony poprzedniego AI."""
+        proba = (klucz, object())
+        with self._lock:
+            self._proba = proba
+        self._zapewnij_program(prov)
+        if self._proba is not proba:
+            raise BladAi(409, PRZERWANE)
+        return proba
 
     def _zakoncz(self, klucz: str, sesja: Sesja | None = None) -> None:
         with self._lock:
@@ -789,18 +839,21 @@ class LogowanieAi:
             "kod_awaryjny": self._kod(dostawca, f"{dostawca}/{aid}")[1],
             "z_komputera": bool(acct is not None and acct.system),
             "instalacja": None,
+            "pobrano": None,
+            "rozmiar": None,
             "limit": uzycie.stan(acct),
             "wskazowka": None,
             "nauka": policy.nauka_na_ekran(DOSTAWCY[dostawca][0]),
         }
-        if dostawca == LOKALNY and acct is None:
-            return out  # nic tu jeszcze nie ma, więc nie pobieramy też programu
         if powod is None and self.katalog_instalacji is not None:
             prov = DOSTAWCY[dostawca][0]
             out["instalacja"] = self._stan_instalacji(prov)
             if out["instalacja"] is not None:
-                self._zapewnij_program(prov, czekaj=False)  # człowiek wybrał dostawcę: pobieramy już teraz
-                out["instalacja"] = self._stan_instalacji(prov)
+                if self._podlaczone(dostawca, acct):  # program zniknął, a konto ma dalej działać
+                    self._zapewnij_program(prov, czekaj=False)
+                    out["instalacja"] = self._stan_instalacji(prov)
+                if out["instalacja"] == "trwa":
+                    out["pobrano"], out["rozmiar"] = self._postep.get("codex" if prov == LOKALNY else prov, (0, None))
                 return out
         if powod is not None or acct is None:
             return out
@@ -1106,8 +1159,8 @@ class LogowanieAi:
         powod = self._powod_niedostepny(dostawca)
         if powod is not None:
             raise BladAi(403 if "warunki" in powod else 503, powod)
-        self._zapewnij_program(prov)
         klucz = f"{dostawca}/{self._id_konta(self.wlasciciel, konto)[0]}"
+        proba = self._pobierz_dla_wyboru(prov, klucz)
         self._zamknij_dokonczone(dostawca)
         if klucz in self._sesje:  # zanim cokolwiek zmienimy w koncie
             raise BladAi(409, "Logowanie tego konta już trwa. Dokończ je albo anuluj.")
@@ -1161,9 +1214,19 @@ class LogowanieAi:
             ):
                 self._przywroc_z_komputera(sesja)
                 raise BladAi(409, "Ktoś właśnie łączy konto ChatGPT. Spróbuj za minutę.")
-            self._sesje[klucz] = sesja
+            nowsza = self._proba
+            if nowsza is proba:
+                self._sesje[klucz] = sesja
+        if nowsza is not proba:
+            if nowsza is None or nowsza[0] != klucz:  # to samo konto zaczęte od nowa należy już do nowszej próby
+                self._sprzatnij_nowe(sesja)
+                self._przywroc_z_komputera(sesja)
+            raise BladAi(409, PRZERWANE)
         try:
             login.start()
+            if self._sesje.get(klucz) is not sesja:  # anulowane, zanim program dostawcy ruszył
+                login.cancel()
+                raise BladAi(409, PRZERWANE)
             sesja.timer = threading.Timer(self.limit_s, self._po_limicie, args=(klucz, sesja))
             sesja.timer.daemon = True
             sesja.timer.start()
@@ -1177,6 +1240,8 @@ class LogowanieAi:
             self._zakoncz(klucz, sesja)
             raise
         if not adres:
+            if self._sesje.get(klucz) is not sesja:
+                raise BladAi(409, PRZERWANE)
             tekst = login.safe_tail()
             self._zakoncz(klucz, sesja)
             raise BladAi(502, f"{nazwa} nie podał adresu logowania. Wyjście programu: {tekst.strip() or '(puste)'}")
@@ -1191,7 +1256,7 @@ class LogowanieAi:
                 bilet = secrets.token_urlsafe(32)
                 with self._lock:
                     if self._sesje.get(klucz) is not sesja:  # sesja zdążyła się skończyć (limit czasu, anulowanie)
-                        raise BladAi(409, "Logowanie zostało przerwane. Zacznij od początku.")
+                        raise BladAi(409, PRZERWANE)
                     sesja.bilet_skrot = hashlib.sha256(bilet.encode()).hexdigest()
                     sesja.bilet_do = time.monotonic() + BILET_ODBIOR_S
                     sesja.stan_oauth, sesja.adres_logowania = stan, adres
@@ -1450,7 +1515,7 @@ class LogowanieAi:
                 raise BladLokalny(SERWERY[serwer].bez_modelu, SERWERY[serwer].pobierz)
         except BladLokalny as e:
             raise BladAi(409, e.zdanie) from None
-        self._zapewnij_program(LOKALNY)
+        self._pobierz_dla_wyboru(LOKALNY, f"{LOKALNY}/{self._id_konta(self.wlasciciel, serwer)[0]}")
         ad, acct, _ = self._konto(LOKALNY, None, serwer)
         ad.zapisz_serwer(acct, serwer)
         self._zapisz_etykiete(acct, SERWERY[serwer].nazwa)
@@ -1513,7 +1578,7 @@ class LogowanieAi:
         powod = self._powod_niedostepny(dostawca)
         if powod is not None:
             raise BladAi(403 if "warunki" in powod else 503, powod)
-        self._zapewnij_program(prov)
+        self._pobierz_dla_wyboru(prov, f"{dostawca}/{self._id_konta(self.wlasciciel, konto)[0]}")
         st = self.adaptery[prov].status_komputera()
         if not st.sprawdzone:
             raise BladAi(
@@ -1543,6 +1608,8 @@ class LogowanieAi:
         self._wpis(dostawca)
         klucz = f"{dostawca}/{self._id_konta(self.wlasciciel, konto)[0]}"
         with self._lock:
+            if self._proba is not None and self._proba[0] == klucz:  # program może się jeszcze pobierać
+                self._proba = None
             s = self._sesje.get(klucz)
         if s is not None:
             self._zakoncz(klucz, s)

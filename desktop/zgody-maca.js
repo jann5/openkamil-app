@@ -1,25 +1,29 @@
 'use strict';
-// Dostęp Kamila do tego Maca w jednym przejściu: Sterowanie (Dostępność), Ekran, Pliki, Kalendarz, Kontakty, Mikrofon.
-// O część zgód macOS pyta zwykłym okienkiem. Dostępność i Nagrywanie ekranu włącza się tylko w Ustawieniach systemowych,
-// więc otwieramy właściwą listę, a obok okienko, które pokazuje, co zrobić (zgody-maca-okno.js). Na listę Dostępności
-// macOS dopisuje OpenKamil na naszą prośbę (JXA_DOPISZ), więc wystarczy przełącznik; na listę ekranu przeciąga się ikonę.
+// Dostęp Kamila do tego Maca, raz i o wszystko naraz: Sterowanie (Dostępność), Dysk, Ekran, Kalendarz, Kontakty, Mikrofon.
+// O część zgód macOS pyta zwykłym okienkiem. Dostępność, dysk i nagrywanie ekranu włącza się tylko w Ustawieniach
+// systemowych, więc otwieramy właściwą listę, a obok okienko, które pokazuje, co zrobić (zgody-maca-okno.js). Na listy
+// Dostępności i dysku macOS dopisuje OpenKamil sam, więc wystarczy przełącznik; na listę ekranu przeciąga się ikonę.
+// Po włączeniu dysku i ekranu macOS chce otworzyć aplikację od nowa: przejście zapisuje, gdzie było, i samo wraca.
 // Bez Electrona: okno, dysk i polecenia systemu podaje wywołujący, żeby przebieg dało się sprawdzić testem.
 
 const PRYWATNOSC = 'x-apple.systempreferences:com.apple.preference.security?Privacy_';
 
-/** Kolejność na ekranie i w przejściu. Najpierw okienka z „Zezwól”, na końcu ekran: po nim macOS potrafi zamknąć aplikację. */
+/** Kolejność przełączników: na końcu dysk i ekran, bo po nich macOS otwiera aplikację od nowa. */
 const ZGODY = {
   sterowanie: { jak: 'przelacznik', adres: `${PRYWATNOSC}Accessibility`, usluga: 'Accessibility' },
+  dysk: { jak: 'przelacznik', adres: `${PRYWATNOSC}AllFiles`, usluga: 'SystemPolicyAllFiles' },
   ekran: { jak: 'przeciagnij', adres: `${PRYWATNOSC}ScreenCapture`, usluga: 'ScreenCapture' },
-  pliki: { jak: 'okienko', adres: `${PRYWATNOSC}FilesAndFolders` },
   kalendarz: { jak: 'okienko', adres: `${PRYWATNOSC}Calendars` },
   kontakty: { jak: 'okienko', adres: `${PRYWATNOSC}Contacts` },
   mikrofon: { jak: 'okienko', adres: `${PRYWATNOSC}Microphone` },
+  // Bez wiersza na ekranie: o zaproszenia pytamy razem z kalendarzem, a pojedyncze foldery zastępuje dysk.
+  zaproszenia: { jak: 'okienko', adres: `${PRYWATNOSC}Automation` },
+  pliki: { jak: 'okienko', adres: `${PRYWATNOSC}FilesAndFolders` },
 };
 const NAZWY = Object.keys(ZGODY);
 const TYLKO_USTAWIENIA = NAZWY.filter((id) => ZGODY[id].jak !== 'okienko');
-// Zgody, które da się sprawdzić po cichu, więc wiemy, w której wersji ostatnio działały. Pliki sprawdza dopiero zajrzenie.
-const PAMIETANE = NAZWY.filter((id) => id !== 'pliki');
+// Zgody, które da się sprawdzić po cichu, więc wiemy, w której wersji ostatnio działały.
+const PAMIETANE = NAZWY.filter((id) => id !== 'pliki' && id !== 'zaproszenia');
 
 // Stan zgód widziany przez świeży proces: w aplikacji, która już działa, macOS trzyma starą odpowiedź o nagrywaniu ekranu.
 // Program uruchomiony przez OpenKamil ma jego zgody, więc osascript odpowiada za aplikację.
@@ -29,7 +33,19 @@ const JXA_STAN = `
 ObjC.import('CoreGraphics'); ObjC.import('EventKit'); ObjC.import('Contacts');
 ObjC.bindFunction('CGPreflightPostEventAccess', ['bool', []]);
 ObjC.bindFunction('CGPreflightScreenCaptureAccess', ['bool', []]);
+function dysk() {
+  try {
+    ObjC.bindFunction('dlopen', ['void *', ['char *', 'int']]);
+    $.dlopen('/System/Library/PrivateFrameworks/TCC.framework/TCC', 1);
+    ObjC.bindFunction('TCCAccessPreflight', ['int', ['id', 'id']]);
+    return $.TCCAccessPreflight($('kTCCServiceSystemPolicyAllFiles'), $()) === 0;
+  } catch (e) {
+    // Ten folder jest chroniony, ale macOS o niego nie pyta: bez zgody po prostu go nie pokazuje.
+    return $.NSFileManager.defaultManager.contentsOfDirectoryAtPathError($('~/Library/Safari').stringByExpandingTildeInPath, $()).js !== undefined;
+  }
+}
 JSON.stringify({
+  dysk: dysk(),
   sterowanie: Boolean($.CGPreflightPostEventAccess()),
   ekran: Boolean($.CGPreflightScreenCaptureAccess()),
   kalendarz: Number($.EKEventStore.authorizationStatusForEntityType(0)),
@@ -51,6 +67,7 @@ const JXA_PROSBA = {
 s.requestFullAccessToEventsWithCompletion(function () { k = true; });${CZEKAJ}`,
   kontakty: `ObjC.import('Contacts'); var s = $.CNContactStore.alloc.init, k = false;
 s.requestAccessForEntityTypeCompletionHandler(0, function () { k = true; });${CZEKAJ}`,
+  zaproszenia: `Application('com.apple.iCal').calendars.length;`,
 };
 
 // Gdzie stoi okno Ustawień: linia JSON po każdej zmianie, null, gdy okna nie ma. Kończy się sam, gdy zniknie aplikacja.
@@ -80,6 +97,7 @@ for (var i = 0; i < 4500 && $.getppid() !== 1; i++) {
 
 /** Kalendarz: 3 pełny dostęp, 4 tylko dodawanie. Kontakty: 3 wszystkie, 4 wybrane osoby. 0 jeszcze nie pytano. */
 const zNumeru = (n, dobre) => (dobre.includes(n) ? 'jest' : n === 0 ? 'pytaj' : 'zablokowane');
+const NIE_WOLNO_STEROWAC = /-1743\b/; // „Nie zezwalaj” na sterowanie programem
 const zMikrofonu = (s) => (s === 'granted' ? 'jest' : s === 'not-determined' ? 'pytaj' : 'zablokowane');
 
 /** Aplikacja uruchomiona prosto z obrazu dysku: zgoda dana takiej kopii przepada, więc najpierw folder Aplikacje. */
@@ -118,15 +136,27 @@ function uklad(ustawienia, obszar, rozmiar) {
  *  foldery()               → foldery systemu, które wymagają zgody, a są udostępnione Kamilowi
  *  zajrzyj(folder)         → true, gdy da się go wylistować (macOS pyta przy pierwszym razie i czeka na odpowiedź)
  *  zapomnij(usluga)        → usuwa stary wpis OpenKamil z listy (tccutil); tylko w zbudowanej aplikacji
- *  otworz(adres)           → Ustawienia systemowe na właściwej liście
+ *  wpiszDysk()             → próba odczytu chronionego folderu: po niej macOS ma OpenKamil na liście dysku
+ *  otworz(adres)           → Ustawienia systemowe na właściwej liście; false, gdy się nie otworzyły
  *  okienko(opis)           → { stan(s), zamknij(), zamkniete: Promise } (zgody-maca-okno.js)
  *  pamiec.czytaj() / .zapisz(dane), wydanie
+ *  przyMacu()              → ktoś teraz używa tego komputera; prośba z zadania czeka, aż wróci
+ *  konczySie()             → aplikacja właśnie się zamyka (macOS otwiera ją od nowa po włączeniu zgody)
+ *  znacznik(stan, zgody)   → dla Kamila: „okno” (człowiek włącza), „czeka” (prośba czeka na człowieka), „koniec”
  *  dziala(id)              → zgoda działa: Kamil nie ma już mówić, że przepadła po aktualizacji (slady-zgod.js)
  */
-function zgodyMaca({ skrypt, mikrofon, foldery, zajrzyj, zapomnij, otworz, okienko, pamiec, wydanie, pakiet, dziala = () => {}, naZmiane = () => {}, naKoniec = () => {}, czekaj, co = 1000, limit = 10 * 60_000, brawo = 1100 }) {
+function zgodyMaca({
+  skrypt, mikrofon, foldery, zajrzyj, zapomnij, wpiszDysk = async () => {}, otworz, okienko, pamiec, wydanie, pakiet,
+  przyMacu = () => true, konczySie = () => false, znacznik = () => {}, dziala = () => {}, naZmiane = () => {}, naKoniec = () => {},
+  czekaj, teraz = Date.now, co = 1000, limit = 10 * 60_000, brawo = 1100, powrot = 15 * 60_000,
+}) {
   let trwa = false;
   let pytam = false;
+  let obsluguje = false;
   let otwarte = null;
+  let pokazane = []; // zgody z ostatniego przejścia: o te, których człowiek nie włączył, nie prosimy zaraz drugi raz
+
+  const zapisz = (zmiany) => pamiec.zapisz({ ...pamiec.czytaj(), ...zmiany });
 
   async function odczyt() {
     try {
@@ -136,12 +166,19 @@ function zgodyMaca({ skrypt, mikrofon, foldery, zajrzyj, zapomnij, otworz, okien
     }
   }
 
-  async function stanPlikow(zapis) {
+  async function stanPlikow() {
     const lista = foldery();
-    if (!lista.length) return null; // człowiek nie udostępnia Kamilowi tych folderów
-    if (zapis.pliki !== wydanie) return 'pytaj'; // samo zajrzenie wywołałoby okienko macOS
+    if (!lista.length || (await odczyt())?.dysk) return 'jest'; // nie ma o co pytać
+    if (pamiec.czytaj().pliki !== wydanie) return 'pytaj'; // samo zajrzenie wywołałoby okienko macOS
     const wyniki = await Promise.all(lista.map(zajrzyj));
     return wyniki.every(Boolean) ? 'jest' : 'zablokowane';
+  }
+
+  /** Po odpowiedzi człowieka macOS już nie pyta, więc próba jest cicha. Przed nią sama wywołałaby okienko. */
+  async function stanZaproszen() {
+    if (pamiec.czytaj().zaproszenia === undefined) return 'pytaj';
+    await popros('zaproszenia');
+    return pamiec.czytaj().zaproszenia ? 'jest' : 'zablokowane';
   }
 
   function zapamietaj(wiersze, zapis) {
@@ -156,12 +193,12 @@ function zgodyMaca({ skrypt, mikrofon, foldery, zajrzyj, zapomnij, otworz, okien
 
   async function wiersze() {
     const zapis = pamiec.czytaj();
-    const [s, pliki] = await Promise.all([odczyt(), stanPlikow(zapis)]);
+    const s = await odczyt();
     const jest = (b) => (b === undefined ? 'nieznane' : b ? 'jest' : 'pytaj');
     const w = [
       { id: 'sterowanie', stan: jest(s?.sterowanie) },
+      { id: 'dysk', stan: jest(s?.dysk) },
       { id: 'ekran', stan: jest(s?.ekran) },
-      ...(pliki ? [{ id: 'pliki', stan: pliki }] : []),
       { id: 'kalendarz', stan: s ? zNumeru(s.kalendarz, [3]) : 'nieznane' },
       { id: 'kontakty', stan: s ? zNumeru(s.kontakty, [3, 4]) : 'nieznane' },
       { id: 'mikrofon', stan: zMikrofonu(mikrofon.stan()) },
@@ -172,39 +209,54 @@ function zgodyMaca({ skrypt, mikrofon, foldery, zajrzyj, zapomnij, otworz, okien
 
   const stan = async () => ({ wiersze: await wiersze(), przenies: doPrzeniesienia(pakiet), trwa });
 
-  const stanZgody = async (id) => (await wiersze()).find((w) => w.id === id)?.stan;
+  const stanZgody = async (id) => {
+    if (id === 'pliki') return stanPlikow();
+    if (id === 'zaproszenia') return stanZaproszen();
+    return (await wiersze()).find((w) => w.id === id)?.stan;
+  };
 
   /** Okienko macOS „Zezwól / Nie zezwalaj”; wraca, gdy człowiek odpowie. */
   async function popros(id) {
     if (id === 'mikrofon') return void (await mikrofon.popros());
     if (id === 'pliki') {
       for (const f of foldery()) await zajrzyj(f); // po kolei, żeby okienka nie nakładały się na siebie
-      pamiec.zapisz({ ...pamiec.czytaj(), pliki: wydanie });
+      zapisz({ pliki: wydanie });
+      return;
+    }
+    if (id === 'zaproszenia') {
+      try {
+        await skrypt(JXA_PROSBA[id], 200_000);
+        zapisz({ zaproszenia: true });
+      } catch (e) {
+        if (NIE_WOLNO_STEROWAC.test(e.message)) zapisz({ zaproszenia: false });
+      }
       return;
     }
     await skrypt(JXA_PROSBA[id], 200_000).catch(() => {});
+    if (id === 'kalendarz' && pamiec.czytaj().zaproszenia === undefined && (await stanZgody(id)) === 'jest') await popros('zaproszenia');
   }
 
   /** Ustawienia i okienko obok, aż zgoda się pojawi. false: człowiek zamknął okienko albo minął czas. `naprawa`: zgoda
    *  jest, a macOS i tak odmawia, więc wpis usuwamy mimo to, a gotowe jest dopiero to, co włączono po usunięciu. */
   async function wUstawieniach(id, nr, ile, naprawa) {
     const z = ZGODY[id];
-    const teraz = await stanZgody(id); // od początku przejścia mogło minąć kilka minut
-    if (teraz === 'jest' && !naprawa) return true;
-    // Wpis po starej wersji wygląda na włączony, a nie działa, więc go usuwamy. Na liście Dostępności OpenKamil ma być
-    // od nowa, wyłączone, zanim otworzą się Ustawienia.
-    if (z.jak !== 'okienko' && (teraz === 'pytaj' || naprawa)) {
+    const przed = await stanZgody(id); // od początku przejścia mogło minąć kilka minut
+    if (przed === 'jest' && !naprawa) return true;
+    // Wpis po starej wersji wygląda na włączony, a nie działa, więc go usuwamy. Na liście z przełącznikiem OpenKamil ma
+    // być od nowa, wyłączone, zanim otworzą się Ustawienia.
+    if (z.jak !== 'okienko' && (przed === 'pytaj' || naprawa)) {
       await zapomnij(z.usluga);
+      if (id === 'dysk') await wpiszDysk();
       if (id === 'sterowanie') await skrypt(JXA_DOPISZ, 15_000).catch(() => {}); // bez tego zostaje przeciągnięcie
     }
     let zniknela = !naprawa || (await stanZgody(id)) === 'pytaj';
-    await otworz(z.adres);
+    const nieOtwarte = (await otworz(z.adres)) === false;
     otwarte ??= okienko();
     const o = otwarte;
-    o.stan({ id, jak: z.jak, nr, ile, adres: z.adres, gotowe: false });
+    o.stan({ id, jak: z.jak, nr, ile, adres: z.adres, nieOtwarte, gotowe: false });
     let zamkniete = false;
     void o.zamkniete.then(() => (zamkniete = true));
-    for (let t = 0; t < limit && !zamkniete; t += co) {
+    for (let t = 0; t < limit && !zamkniete; t += przyMacu() ? co : 0) {
       const s = await stanZgody(id);
       zniknela ||= s === 'pytaj';
       if (s === 'jest' && zniknela) {
@@ -220,48 +272,118 @@ function zgodyMaca({ skrypt, mikrofon, foldery, zajrzyj, zapomnij, otworz, okien
 
   /**
    * Bez listy: wszystko, czego brakuje, poza tym, na co człowiek wcześniej się nie zgodził. Z listą (przycisk przy jednej
-   * zgodzie): także to, wtedy przez Ustawienia, bo drugi raz macOS sam nie zapyta. `naprawa`: także te, które są.
+   * zgodzie albo prośba Kamila): także to, wtedy przez Ustawienia, bo drugi raz macOS sam nie zapyta. `naprawa`: także
+   * te, które są.
    */
   async function zalatw(lista = null, { naprawa = false } = {}) {
     if (trwa) return stan();
     trwa = true;
+    pokazane = [];
     naZmiane();
     try {
       if (doPrzeniesienia(pakiet)) return { ...(await stan()), trwa: false };
-      const brak = (await wiersze()).filter((w) => (lista ? lista.includes(w.id) && (naprawa || ['pytaj', 'zablokowane'].includes(w.stan)) : w.stan === 'pytaj'));
+      const wszystkie = await wiersze();
+      if (lista) for (const id of ['zaproszenia', 'pliki']) if (lista.includes(id)) wszystkie.push({ id, stan: await stanZgody(id) });
+      const brak = wszystkie.filter((w) => (lista ? lista.includes(w.id) && (naprawa || ['pytaj', 'zablokowane'].includes(w.stan)) : w.stan === 'pytaj'));
+      pokazane = brak.map((w) => w.id);
+      if (brak.length) znacznik('okno', pokazane);
       for (const w of brak) {
         if (ZGODY[w.id].jak !== 'okienko' || w.stan === 'zablokowane') continue;
         await popros(w.id);
         naZmiane();
       }
-      const reczne = brak.filter((w) => ZGODY[w.id].jak !== 'okienko' || w.stan === 'zablokowane');
-      for (const [i, w] of reczne.entries()) if (!(await wUstawieniach(w.id, i + 1, reczne.length, naprawa))) break;
+      const reczne = brak.filter((w) => ZGODY[w.id].jak !== 'okienko' || w.stan === 'zablokowane').map((w) => w.id);
+      for (const [i, id] of reczne.entries()) {
+        zapisz({ wToku: { zgody: reczne.slice(i), kiedy: teraz() } });
+        if (!(await wUstawieniach(id, i + 1, reczne.length, naprawa))) break;
+      }
     } finally {
       const pokazywane = Boolean(otwarte);
       otwarte?.zamknij();
       otwarte = null;
       trwa = false;
-      naZmiane();
-      naKoniec(pokazywane);
+      if (!konczySie()) {
+        if (pamiec.czytaj().wToku) zapisz({ wToku: undefined });
+        znacznik('koniec', pokazane);
+        naZmiane();
+        naKoniec(pokazywane);
+      }
     }
     return stan();
   }
 
   /**
-   * Zgoda z listy w Ustawieniach, która według macOS jest, a nie działa. Usunięcie wpisu zabiera ją do czasu ponownego
-   * włączenia, a prosi o to także link, który może otworzyć każda strona, dlatego najpierw `zapytaj()`: kliknięcie
-   * człowieka. Gdy zgody i tak nie ma, nie ma czego zabrać i to zwykłe przejście, bez pytania.
+   * Zgody z listy w Ustawieniach, które według macOS są, a nie działają. Usunięcie wpisu zabiera je do czasu ponownego
+   * włączenia, a prosi o to także link, który może otworzyć każda strona, dlatego najpierw `zapytaj(które)`: kliknięcie
+   * człowieka. Gdy zgód i tak nie ma, nie ma czego zabrać i to zwykłe przejście, bez pytania.
    */
-  async function napraw(id, zapytaj) {
-    if (!TYLKO_USTAWIENIA.includes(id) || trwa || pytam) return stan();
+  async function napraw(lista, zapytaj) {
+    const ids = lista.filter((id) => TYLKO_USTAWIENIA.includes(id));
+    if (!ids.length || trwa || pytam) return stan();
     pytam = true;
     try {
-      const zabiera = !doPrzeniesienia(pakiet) && (await stanZgody(id)) !== 'pytaj';
-      if (zabiera && !(await zapytaj())) return await stan();
+      const w = await wiersze();
+      const zabiera = doPrzeniesienia(pakiet) ? [] : ids.filter((id) => w.find((x) => x.id === id).stan !== 'pytaj');
+      if (zabiera.length) {
+        znacznik('okno', ids);
+        if (!(await zapytaj(zabiera))) {
+          znacznik('koniec', ids);
+          return await stan();
+        }
+      }
     } finally {
       pytam = false;
     }
-    return zalatw([id], { naprawa: true });
+    return zalatw(ids, { naprawa: true });
+  }
+
+  /**
+   * Prośba Kamila z zadania. Gdy przy komputerze nikogo nie ma, czeka na człowieka (także przez ponowne uruchomienie), a
+   * kolejne prośby dołączają do tej samej. Kto właśnie coś włącza, kończy to w spokoju.
+   */
+  async function poproszono(lista, { naprawa = false, zapytaj } = {}) {
+    const { prosba = { zgody: [], naprawa: [] } } = pamiec.czytaj();
+    const gdzie = naprawa ? 'naprawa' : 'zgody';
+    zapisz({ prosba: { ...prosba, [gdzie]: [...new Set([...prosba[gdzie], ...lista])] } });
+    await obsluz(zapytaj);
+  }
+
+  async function obsluz(zapytaj) {
+    if (obsluguje) return;
+    obsluguje = true;
+    try {
+      let wTrakcie = false;
+      for (let p = pamiec.czytaj().prosba; p; p = pamiec.czytaj().prosba) {
+        if (trwa || pytam) {
+          wTrakcie = true;
+          await czekaj(co);
+          continue;
+        }
+        if (!przyMacu()) {
+          znacznik('czeka', [...p.zgody, ...p.naprawa]);
+          await czekaj(co);
+          continue;
+        }
+        zapisz({ prosba: undefined });
+        const nowe = (ids) => (wTrakcie ? ids.filter((id) => !pokazane.includes(id)) : ids);
+        wTrakcie = false;
+        const [zgody, naprawa] = [nowe(p.zgody), nowe(p.naprawa)];
+        if (zgody.length) await zalatw(zgody);
+        if (naprawa.length) await napraw(naprawa, zapytaj);
+      }
+    } finally {
+      obsluguje = false;
+    }
+  }
+
+  /** Start aplikacji: przejście przerwane ponownym otwarciem idzie dalej, a prośba, która czekała na człowieka, czeka. */
+  async function dokoncz(zapytaj) {
+    const { wToku, prosba } = pamiec.czytaj();
+    if (!wToku && !prosba) return false;
+    if (wToku && teraz() - wToku.kiedy < powrot) await zalatw(wToku.zgody);
+    else if (wToku) zapisz({ wToku: undefined });
+    await obsluz(zapytaj);
+    return true;
   }
 
   /** Zgody, które działały w poprzedniej wersji, a po aktualizacji macOS ich nie uznaje. Każdą zgubę zgłaszamy raz: po
@@ -269,8 +391,8 @@ function zgodyMaca({ skrypt, mikrofon, foldery, zajrzyj, zapomnij, otworz, okien
   async function zgubione() {
     const { mial = {}, przypomniane: byly = {} } = pamiec.czytaj(); // byly: zgoda → wersja, w której ostatnio działała, gdy o niej przypomnieliśmy
     if (doPrzeniesienia(pakiet)) return [];
-    const teraz = await wiersze(); // także bez niczego do zgubienia: zapisuje, co działa w tej wersji
-    const lista = PAMIETANE.filter((id) => mial[id] !== undefined && mial[id] !== wydanie && byly[id] !== mial[id] && teraz.find((w) => w.id === id).stan === 'pytaj');
+    const w = await wiersze(); // także bez niczego do zgubienia: zapisuje, co działa w tej wersji
+    const lista = PAMIETANE.filter((id) => mial[id] !== undefined && mial[id] !== wydanie && byly[id] !== mial[id] && w.find((x) => x.id === id).stan === 'pytaj');
     if (lista.length) pamiec.zapisz({ ...pamiec.czytaj(), przypomniane: { ...byly, ...Object.fromEntries(lista.map((id) => [id, mial[id]])) } });
     return lista;
   }
@@ -281,7 +403,7 @@ function zgodyMaca({ skrypt, mikrofon, foldery, zajrzyj, zapomnij, otworz, okien
     return { bezZapisu: lista.some((id) => mial[id] === 0), staly: Boolean(staly), zUstawien: lista.some((id) => TYLKO_USTAWIENIA.includes(id)), zOkienka: lista.some((id) => !TYLKO_USTAWIENIA.includes(id)) };
   }
 
-  return { stan, zalatw, napraw, zgubione, opisZgubionych };
+  return { stan, zalatw, napraw, poproszono, dokoncz, zgubione, opisZgubionych };
 }
 
 module.exports = { zgodyMaca, uklad, doPrzeniesienia, ZGODY, NAZWY, JXA_STAN, JXA_DOPISZ, JXA_OKNO, JXA_PROSBA };

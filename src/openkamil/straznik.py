@@ -84,6 +84,8 @@ def _napisz(linia: str) -> None:
             env={"PATH": "/usr/bin:/bin"},
             cwd="/",
             text=True,
+            encoding="utf-8",
+            errors="replace",
         )
         linia = "".join(f"+ {n}\n" for n in sorted(_pilnowane))
     _proces.stdin.write(linia)

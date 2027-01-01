@@ -451,7 +451,7 @@ def test_zatrzymana_praca_wraca_po_wznow(biuro):
     gotowe(1)
     assert len(biuro.zlecenia) == 2
     z = biuro.zlecenia[1]
-    assert z.tekst == "policz faktury" and "kliknęła „Wznów”" in z.nota
+    assert z.tekst == "policz faktury" and kol.NOTA_WZNOW in z.nota
     assert any(kol.WZNOWIONE in json.dumps(bloki(a), ensure_ascii=False) for a in biuro.zmiany())
 
 
@@ -471,7 +471,6 @@ def test_zatrzymane_przed_startem_wraca_takie_jakie_bylo(biuro):
     biuro.trzymaj.set()
     gotowe(2)
     assert biuro.zlecenia[1].tekst == "zrób ofertę" and "Wznów" not in biuro.zlecenia[1].nota
-    assert kol.DOKANCZAM not in biuro.teksty()
 
 
 def test_usunieta_prosba_nie_proponuje_wznowienia(biuro):

@@ -247,6 +247,8 @@ def _czekaj_na_zgode(sz) -> str:  # noqa: ANN001
         [sys.executable, "-m", "openkamil.ekran.zgoda_okno", sz.tytul, sz.podglad or ""],
         capture_output=True,
         text=True,
+        encoding="utf-8",
+        errors="replace",
         timeout=1800,
     )
     return (r.stdout.strip().splitlines() or ["odrzuc"])[-1]

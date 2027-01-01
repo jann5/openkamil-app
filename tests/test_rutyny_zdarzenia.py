@@ -70,7 +70,7 @@ def test_plik_budzi_dopiero_gdy_sie_pojawi_i_przestanie_sie_zmieniac(zegar, tmp_
     zl = zegar.wykonawca.zlecenia[-1]
     assert str(plik) in zl.nota and ZADANIE in zl.nota
     assert zl.miejsce.watek == "1.1" and zl.ciag.startswith(czekanie.CIAG)
-    assert any(zdarzenia.JEST["plik"] in str(w) for w in zegar.kanal.wyslane)
+    assert not any("wracam do sprawy" in str(w).lower() for w in zegar.kanal.wyslane)
     assert po(zegar, 60) == 0 and rutyny.lista()[0]["zrobione"]
 
 
@@ -133,7 +133,7 @@ def test_sam_czas(zegar):
     ruszyly = zegar.przewin(START + timedelta(hours=5), co=timedelta(minutes=15))
     assert ruszyly == [START + timedelta(hours=2)]
     assert "minął czas" in zegar.wykonawca.zlecenia[-1].nota
-    assert any(zdarzenia.JEST["czas"] in str(w) for w in zegar.kanal.wyslane)
+    assert not any("wracam do sprawy" in str(w).lower() for w in zegar.kanal.wyslane)
 
 
 def test_tylko_czas_bez_pory_i_dwa_zdarzenia_naraz(zegar, tmp_path):

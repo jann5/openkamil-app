@@ -680,7 +680,12 @@ def _zapros(tekst: str, w: dict, adresy: list[str]) -> tuple[str, bool]:
         ), False
     try:
         r = subprocess.run(  # noqa: S603
-            ["/usr/bin/osascript", "-e", _ZAPROS, w["uid"], *adresy], capture_output=True, text=True, timeout=60
+            ["/usr/bin/osascript", "-e", _ZAPROS, w["uid"], *adresy],
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=60,
         )
     except subprocess.TimeoutExpired:
         r = None

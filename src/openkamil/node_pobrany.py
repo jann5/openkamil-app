@@ -134,7 +134,15 @@ def jest() -> bool:
 @lru_cache(maxsize=8)
 def _wersja(node: str, _zmieniony: int) -> int:
     try:
-        w = subprocess.run([node, "--version"], capture_output=True, text=True, timeout=10, check=False).stdout  # noqa: S603
+        w = subprocess.run(  # noqa: S603
+            [node, "--version"],
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=10,
+            check=False,
+        ).stdout
     except (OSError, subprocess.SubprocessError, UnicodeDecodeError):
         return 0
     m = re.match(r"v(\d+)\.", w)

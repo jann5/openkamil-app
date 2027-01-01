@@ -1,9 +1,11 @@
 """Foldery człowieka na Macu (Biurko, Dokumenty, Pobrane) bez wieszania pracy.
 
 Przy pierwszym zajrzeniu do takiego folderu macOS pyta człowieka, a otwarcie folderu nie kończy się, dopóki ktoś nie
-odpowie. Nikt może nie siedzieć przy komputerze, więc `wejdz` sprawdza folder w osobnym wątku i czeka krótko. Potem
-narzędzie kończy się jasnym zdaniem, co kliknąć, a Kamil robi resztę zadania. Jedno okno systemu to jeden wątek, choćby
-Kamil próbował wiele razy i z wielu rozmów. Po odpowiedzi zadanie, które czekało, rusza dalej samo (`Praca.w_tle`).
+odpowie. W aplikacji folder jest częścią jednej prośby o wszystkie zgody (dostepy.py), więc `wejdz` nie otwiera takiego,
+o który macOS jeszcze nie pytał. Poza nią nikt może nie siedzieć przy komputerze, więc `wejdz` sprawdza folder w osobnym
+wątku i czeka krótko. Potem narzędzie kończy się jasnym zdaniem, a Kamil robi resztę zadania. Jedno okno systemu to jeden
+wątek, choćby Kamil próbował wiele razy i z wielu rozmów. Po odpowiedzi zadanie, które czekało, rusza dalej samo: odkłada
+je kolejka (dostepy.zaczekaj), a gdy to nie zlecenie z kolejki, `Praca.w_tle`.
 
 Wołaj `wejdz` przed pierwszym odczytem z folderu człowieka i nigdy pod blokadą, na którą czekają inne rozmowy. Gdy
 folder jest tylko jednym z wielu do przejrzenia, `wpuszcza` mówi, czy go pominąć, a `o_czekaniu`, co wtedy napisać."""
@@ -22,7 +24,10 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from openkamil import z_obrazu_dysku
+from openkamil import dostepy, z_obrazu_dysku
+from openkamil.config import ustawienia
+from openkamil.ekran import dostepy_mac
+from openkamil.ekran import zgody_mac as zm
 from openkamil.jezyk_okna import dwa, wersja, z_przekladem
 from openkamil.pamiec import BladPamieci
 
@@ -60,6 +65,7 @@ class _Proba:
 _lock = threading.Lock()  # tylko na zapisy poniżej, nigdy na czas otwierania folderu
 _trwajace: dict[Path, _Proba] = {}
 _gotowe: list[tuple[Praca, Path]] = []  # zgoda przyszła, zadanie rusza, gdy skończy się jego obecna próba
+_odlozone: list[tuple[Praca, Path]] = []  # zadania, które do folderu ma wznowić kolejka
 _wpuszczone: dict[Path, float] = {}  # kiedy macOS ostatnio wpuścił; przy wielu plikach nie pytamy o każdy z osobna
 _praca: ContextVar[Praca | None] = ContextVar("kamil_czekajaca_praca", default=None)
 
@@ -105,6 +111,8 @@ def wejdz(sciezka: Path, p: Praca | None = None, wstep: str = "", *, odmowa: boo
     if _niedawno(folder):
         _doszlo(folder, p)
         return
+    if _w_jednej_prosbie(folder):
+        raise _bez_pytania(folder, p, wstep)
     proba = _sprawdz(folder)
     if (pierwszy_raz := _zapisz(proba, p)) is not None:
         raise _czeka(folder, p, wstep, pierwszy_raz)
@@ -116,6 +124,8 @@ def wpuszcza(sciezka: Path) -> bool | None:
     """Czy z folderu można czytać. None: macOS jeszcze czeka na odpowiedź człowieka."""
     if (folder := chroniony(sciezka)) is None or _niedawno(folder):
         return True
+    if _w_jednej_prosbie(folder):
+        return False
     proba = _sprawdz(folder)
     return proba.wpuszcza if proba.koniec.is_set() else None
 
@@ -139,6 +149,16 @@ def o_czekaniu(sciezki: list[Path]) -> tuple[str, list[Path]]:
     return " ".join(zdania.values()), czekaja
 
 
+def _w_jednej_prosbie(folder: Path) -> bool:
+    """macOS o ten folder jeszcze nie pytał, a aplikacja umie poprosić o wszystko naraz: osobne okienko niepotrzebne."""
+    if not ustawienia().zgody_w_aplikacji or z_obrazu_dysku.krok() is not None:
+        return False
+    with _lock:
+        if folder in _trwajace:
+            return False
+    return zm.nie_pytano(folder)
+
+
 def _niedawno(folder: Path) -> bool:
     return time.monotonic() - _wpuszczone.get(folder, -PAMIEC_S) < PAMIEC_S
 
@@ -147,6 +167,20 @@ def _doszlo(folder: Path, p: Praca | None) -> None:
     """To zadanie samo doszło do folderu, więc nie wraca do niego drugi raz."""
     with _lock:
         _gotowe[:] = [(x, f) for x, f in _gotowe if x is not p or f != folder]
+        zostaja = [(x, f) for x, f in _odlozone if x is not p or f != folder]
+        odlozone, _odlozone[:] = len(zostaja) < len(_odlozone), zostaja
+    if odlozone and p is not None:
+        dostepy.juz_jest(p, (_rodzaj(folder),))
+
+
+def _rodzaj(folder: Path) -> str:
+    return f"{zm.PLIKI}:{folder.name}"
+
+
+def _odloz(folder: Path, p: Praca) -> None:
+    with _lock:
+        if not any(x is p and f == folder for x, f in _odlozone):
+            _odlozone.append((p, folder))
 
 
 def _sprawdz(folder: Path) -> _Proba:
@@ -160,6 +194,10 @@ def _zapisz(proba: _Proba, p: Praca | None) -> bool | None:
     if proba.koniec.is_set():
         _doszlo(proba.folder, p)
         return None
+    # Bez pewnej odpowiedzi macOS kolejka nie wiedziałaby, kiedy wrócić: wtedy pilnuje tego otwarcie folderu.
+    kolejka = p is not None and zm.nie_pytano(proba.folder) and dostepy.zaczekaj(p, (_rodzaj(proba.folder),))
+    if kolejka and p is not None:
+        _odloz(proba.folder, p)
     with _lock:
         if proba.koniec.is_set():
             return None
@@ -167,7 +205,7 @@ def _zapisz(proba: _Proba, p: Praca | None) -> bool | None:
             return True
         pierwszy_raz = p.zlecajacy not in proba.wiedza
         proba.wiedza.add(p.zlecajacy)
-        if not any(x is p for x in proba.czekaja):
+        if not kolejka and not any(x is p for x in proba.czekaja):
             proba.czekaja.append(p)
         return pierwszy_raz
 
@@ -207,6 +245,7 @@ def koniec_pracy(p: Praca) -> None:
     with _lock:
         foldery = [f for x, f in _gotowe if x is p]
         _gotowe[:] = [(x, f) for x, f in _gotowe if x is not p]
+        _odlozone[:] = [(x, f) for x, f in _odlozone if x is not p]
     if not foldery or p.w_tle is None or (p.bramka is not None and p.bramka.czy_zatrzymane):
         return
     polecenie = PO_ZGODZIE.format(", ".join(f"„{_CHRONIONE[f.name]}”" for f in foldery))
@@ -225,7 +264,9 @@ def _nazwa(folder: Path) -> str:
 
 
 def _czeka(folder: Path, p: Praca | None, wstep: str, pierwszy_raz: bool) -> CzekaNaZgode:
-    if (krok := z_obrazu_dysku.krok()) is not None:
+    if p is not None and not dostepy.komputer_wlasciciela(p):
+        zdanie = dwa("Folder „{}” czeka na zgodę właściciela tego komputera.", _nazwa(folder))
+    elif (krok := z_obrazu_dysku.krok()) is not None:
         # Okno z pytaniem stoi i trzyma zadanie, ale na listę w Ustawieniach nie ma po co wysyłać.
         zdanie = dwa(
             "Czekam na dostęp do folderu „{}”: na Macu z OpenKamil kliknij „Pozwól” w oknie, które o niego pyta. {}",
@@ -234,8 +275,7 @@ def _czeka(folder: Path, p: Praca | None, wstep: str, pierwszy_raz: bool) -> Cze
         )
     else:
         zdanie = dwa(
-            "Czekam na dostęp do folderu „{}”: na Macu z OpenKamil kliknij „Pozwól” w oknie, które o niego pyta, a gdy "
-            "go nie widać, włącz ten folder w Ustawienia systemowe › Prywatność i ochrona › Pliki i foldery › OpenKamil.",
+            "Czekam na dostęp do folderu „{}”: na Macu z OpenKamil kliknij „Pozwól” w oknie, które o niego pyta.",
             _nazwa(folder),
         )
     mow = (
@@ -257,18 +297,49 @@ def _czeka(folder: Path, p: Praca | None, wstep: str, pierwszy_raz: bool) -> Cze
     )
 
 
+def jak_wlaczyc(foldery: list[Path]) -> str:
+    """Zdanie dla modelu o folderach, do których macOS nie wpuszcza: właścicielowi jedna prośba, nikomu innemu żadna."""
+    if (krok := z_obrazu_dysku.krok()) is not None:
+        return str(krok)
+    for f in foldery:
+        if (folder := chroniony(f)) is not None:
+            zm.odmowil(folder)
+    d, p = dostepy_mac.dostep(zm.PLIKI), _praca.get()
+    if p is None:
+        return f"{dostepy.zdanie_aktualizacji(d.id)}Włącza się to tutaj: {d.gdzie}."
+    return _dalej(p, d)
+
+
+def _dalej(p: Praca, d: dostepy.Dostep) -> str:
+    if dostepy.komputer_wlasciciela(p):
+        return dostepy.po_odmowie(p, d)
+    return (
+        "Zgodę może dać tylko właściciel tego komputera, więc nie proś o nią tej osoby i nie dawaj jej instrukcji. Napisz "
+        "jednym zdaniem, czego przez to nie ma, i zrób resztę zadania."
+    )
+
+
+def _bez_pytania(folder: Path, p: Praca | None, wstep: str) -> CzekaNaZgode:
+    zm.odmowil(folder)
+    if p is not None and dostepy.komputer_wlasciciela(p):
+        _odloz(folder, p)
+    zdanie, model = _nie_wpuszcza(folder, p, wstep)
+    return CzekaNaZgode(zdanie, dla_modelu=model, nie_ruszylo=True)
+
+
 def _odmowa(folder: Path, p: Praca | None, wstep: str) -> BladPamieci:
+    zm.odmowil(folder)
+    zdanie, model = _nie_wpuszcza(folder, p, wstep)
+    return BladPamieci(zdanie, dla_modelu=model, nie_ruszylo=True)
+
+
+def _nie_wpuszcza(folder: Path, p: Praca | None, wstep: str) -> tuple[str, str]:
+    d = dostepy_mac.dostep(zm.PLIKI)
     if (krok := z_obrazu_dysku.krok()) is not None:
         zdanie = dwa("macOS nie wpuszcza OpenKamil do folderu „{}”. {}", _nazwa(folder), krok)
     else:
-        zdanie = dwa(
-            "macOS nie wpuszcza OpenKamil do folderu „{}”. Włącz go w Ustawienia systemowe › Prywatność i ochrona › "
-            "Pliki i foldery › OpenKamil.",
-            _nazwa(folder),
-        )
-    return BladPamieci(
-        zdanie,
-        dla_modelu=f"{wstep} {wersja(zdanie, p is not None and p.en)} Powiedz to osobie najwyżej raz w tym zadaniu. Nie próbuj "
-        "ponownie, dopóki nie napisze, że to włączyła, i zrób resztę zadania, która nie wymaga tego folderu.".strip(),
-        nie_ruszylo=True,
-    )
+        zdanie = dwa("macOS nie wpuszcza OpenKamil do folderu „{}”. Włącza się to tutaj: {}.", _nazwa(folder), d.gdzie)
+    if p is None:
+        return zdanie, f"{wstep} {zdanie} Nie próbuj ponownie i zrób resztę zadania.".strip()
+    fakt = f"macOS nie wpuszcza OpenKamil do folderu „{_CHRONIONE[folder.name]}”."
+    return zdanie, f"{wstep} {fakt} {_dalej(p, d)}".strip()

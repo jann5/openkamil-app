@@ -135,12 +135,15 @@ def test_blad_u_jednego_odbiorcy_nie_zatrzymuje_nastepnych_zmian(zbior):
 
 def test_postep_idzie_najwyzej_raz_na_odstep_i_zawsze_konczy_sie_ostatnim(zbior):
     z, s = zbior
+    start = time.monotonic()
     for i in range(40):
         z.pisze(Pisze("z1", 2, f"krok {i}", None))
         time.sleep(0.02)
     _czekaj_na(lambda: s.pisze_ and s.pisze_[-1][1].tekst == "krok 39")
     kiedy = [t for t, _ in s.pisze_]
-    assert len(kiedy) <= 5 and all(b - a >= 0.25 for a, b in zip(kiedy, kiedy[1:], strict=False))
+    # Na zajętej maszynie przerwy w teście się wydłużają, więc liczba wiadomości zależy od tego, ile to naprawdę trwało.
+    assert all(b - a >= 0.25 for a, b in zip(kiedy, kiedy[1:], strict=False))
+    assert len(kiedy) <= 1 + (kiedy[-1] - start) / 0.25 and len(kiedy) < 40
     ile = len(kiedy)
     z.pisze(Pisze("z1", 2, "krok 39", None))  # to samo drugi raz nie idzie
     z.pisze(Pisze("z2", 2, "po pracy", None))

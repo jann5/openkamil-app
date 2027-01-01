@@ -302,3 +302,6 @@ INSERT INTO "panele_wersje" (id, panel, autor, kiedy, opis, przed) VALUES (1, 1,
 
 -- wersja 0025
 INSERT INTO "decyzje_zgody" (id, kto, zespol, skutek, miejsce, nazwa, zadanie, temat, decyzja, razem, zgoda, granice, cytat, zrodlo, udzielil, utworzono, wazna_do, koniec, zakonczyl, poprzednia) VALUES (1, 'slack:T1:UANIA', 'T1', 'wysylka', 'biuro@piekarnia.pl', 'Piekarnia Kłos', 'slack:T1:C1:100.1', '', 'tak', 1, 1, '{}', 'Tak, wysyłaj', 'karta', 'slack:T1:UANIA', '2026-12-11 09:15:00.250000', '2026-12-12 09:15:00.250000', '2026-12-11 10:00:00.000000', 'slack:T1:UANIA', 1);
+
+-- wersja 0026
+INSERT INTO "slowa_rozmow" (id, rozmowa, rodzaj, wiadomosc, odcisk, tekst, utworzono) VALUES (1, 'r1', 'czesc', 12, 'e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855', 'tylko do Ani', '2026-12-11 09:15:00.250000');

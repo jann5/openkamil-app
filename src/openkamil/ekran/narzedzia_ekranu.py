@@ -155,7 +155,7 @@ BEZ_ZGADYWANIA = (
 
 def _dostepy() -> dict[str, dostepy.Dostep]:
     """Zgody systemu, o które prosi ekran_popros_o_zgode."""
-    return dostepy.systemowe() or dostepy_mac.wszystkie()
+    return {k: d for k, d in (dostepy.systemowe() or dostepy_mac.wszystkie()).items() if d.na_stale}
 
 
 def _brakuje(zgoda: str) -> bool:
@@ -164,8 +164,14 @@ def _brakuje(zgoda: str) -> bool:
         return False  # Windows nie ma takich zgód
     jest = zm.stan(zgoda)
     if jest and not dostepy.odmawia(zgoda):
-        dostepy.dziala(zgoda)
+        dostepy.dziala(zgoda, ze_sprawdzenia=True)
     return jest is False
+
+
+def _zadzialala(zgoda: str) -> None:
+    """Coś, co wymaga tej zgody, właśnie się udało: to pewniejsze niż odpowiedź systemu."""
+    if not system.windows():
+        dostepy.dziala(zgoda)
 
 
 def brak_zgody(zgoda: str) -> Dwujezyczny:
@@ -181,7 +187,7 @@ def brak_zgody(zgoda: str) -> Dwujezyczny:
     return z_przekladem(
         f"brak zgody macOS „{d.nazwa}” dla OpenKamil, potrzebnej, żeby {d.po_co}. {dalej}",
         f"OpenKamil doesn’t have the macOS permission “{d.nazwa.en}”, which it needs to {d.po_co.en}. On the Mac where "
-        f"Kamil runs, open {d.gdzie(True).en}. {dalej.en}",
+        f"Kamil runs, open {d.gdzie.en}. {dalej.en}",
     )
 
 
@@ -273,6 +279,7 @@ def _drzewo(p: Praca, a: dict) -> str:
     szukaj = (a.get("szukaj") or "").casefold().strip()
     # Z szukaj czytamy więcej elementów: szukane bywa daleko w dużym oknie, a do wyniku idą tylko pasujące.
     tekst, wezly = mac.drzewo(pid, **({"maks": MAX_WEZLOW_SZUKAJ} if szukaj else {}), **okno)
+    _zadzialala(zm.DOSTEPNOSC)
     with _blokada:
         p.wezly_ekranu = wezly
     linie = tekst.splitlines()
@@ -304,6 +311,7 @@ def _zrzut(p: Praca, a: dict) -> tuple[str, bytes]:
         opis = _opis_zrzutu(mac.ekran_zrzutu()) if system.windows() else "Zrzut całego ekranu (1280 px szerokości)."
         mac.zrzut(sc, SZEROKOSC_ZRZUTU)
         dane = sc.read_bytes()
+        _zadzialala(zm.NAGRYWANIE)
     except (OSError, subprocess.SubprocessError) as e:
         raise BladPamieci(
             f"zrzut ekranu się nie udał ({e}). Pracuj dalej bez niego: ekran_drzewo czyta okno programu (elementy, "
@@ -1353,6 +1361,10 @@ def wynik_polecenia(p: Praca, bieg: PolecenieMaca) -> str:
                 "się dokończyć osobno."
             )
         )
+        argumenty = bieg.proc.args
+        polecenie = argumenty if isinstance(argumenty, str) else " ".join(map(str, argumenty))
+        if dalej and (d := dostepy.przerwane(polecenie)) is not None:
+            dalej = f"\n{dostepy.po_odmowie(p, d)}"
         raise BladPamieci(
             f"Polecenie przerwane {bieg.przerwane}. Wyjście do tej chwili:\n{wyjscie}{dalej}"
         ) from zaczete
@@ -1427,32 +1439,22 @@ def link_zgody(zgoda: str) -> str | None:
     return f"{baza}{SCIEZKA_ZGODY}?{urlencode({'co': zgoda, 'bilet': _BILET})}" if baza else None
 
 
-def _z_linkiem(tekst: Dwujezyczny, zgoda: str, *, otwarte: bool) -> Dwujezyczny:
-    if not (adres := link_zgody(zgoda)):
-        return tekst
-    wzor = (
-        "Gdy okno Ustawień się zamknęło, otworzy je ten link (działa na tym komputerze): {}"
-        if otwarte
-        else "Właściwe miejsce otworzy ten link (działa na tym komputerze): {}"
-    )
-    return polacz(tekst, dwa(wzor, adres), sep=" ")
-
-
 def _popros_o_zgode(p: Praca, a: dict) -> str:
-    """Wspólna droga z dostepy.popros. Okno otwieramy tylko, gdy ktoś jest przy komputerze i sam zlecił pracę: stałe
-    zadanie i człowiek, który od 5 minut niczego nie dotknął, dostają samą wiadomość, bez czekania."""
+    """Wspólna droga z dostepy.popros. Człowiekowi, który od 5 minut niczego nie dotknął, i stałemu zadaniu żadne okno nie
+    wyskakuje: prośba czeka przy komputerze."""
     zgoda, wszystkie = str(a.get("zgoda") or "").strip(), _dostepy()
     if zgoda not in wszystkie:
         raise BladPamieci("zgoda: " + ", ".join(f"{k} ({v.po_co})" for k, v in wszystkie.items()))
-    prywatnie = p.gdzie.tylko_osoba()  # link ma w adresie bilet, więc na wspólny kanał nie idzie
+    bezczynnosc = _programy().bezczynnosc_s() or 0
     return dostepy.popros(
         p,
         wszystkie[zgoda],
         wlaczona=a.get("wlaczona") is True,
-        ktos=p.rutyna is None and not p.pomocnik and (zm.bezczynnosc_s() or 0) < NIEOBECNY_S,
+        odmowa=a.get("odmowa") is True,
+        pokaz=a.get("pokaz") is True,
+        ktos=p.rutyna is None and not p.pomocnik and bezczynnosc < NIEOBECNY_S,
         sekundy=int(a.get("sekundy") or CZEKAJ_NA_ZGODE_S),
-        z_linkiem=(lambda tekst, otwarte: _z_linkiem(tekst, zgoda, otwarte=otwarte)) if prywatnie else None,
-        link=link_zgody(zgoda) if prywatnie else None,
+        link=link_zgody(zgoda) if p.gdzie.tylko_osoba() else None,  # w adresie jest bilet: nie na wspólny kanał
     )
 
 
@@ -1472,23 +1474,15 @@ def otworz_ustawienia_z_linku(request: Request, co: str = "", bilet: str = "") -
     d = _dostepy()[co]
     if d.najpierw is not None:
         return _strona("Najpierw folder Aplikacje", str(d.najpierw), ok=True)
-    naprawa = dostepy.bylo(
-        co, dostepy.NAPRAWA
-    )  # człowiek dostał wskazówkę, jak ją odnowić: link prowadzi do tego samego
+    naprawa = dostepy.bylo(co, dostepy.NAPRAWA)  # człowiek ma już wskazówkę, jak ją odnowić: link prowadzi tam samo
     try:
-        d.otworz(naprawa)
+        okno = d.otworz((co,), naprawa, True)
     except (OSError, subprocess.SubprocessError):
-        return _strona(
-            "Nie udało się otworzyć Ustawień",
-            f"Zrób to ręcznie: {d.gdzie(False)}.",
-            ok=False,
-            kod=503,
-        )
-    return _strona(
-        f"Otworzyłem: {d.nazwa}",
-        f"{d.odnow(True) if naprawa else f'{d.gdzie(True)}.'} Kamil sam sprawdzi zgodę i będzie działał dalej.",
-        ok=True,
-    )
+        okno = ""
+    if okno != dostepy.OKNO:
+        return _strona("Ustawienia się nie otworzyły", f"Otwórz je sam: {d.gdzie}.", ok=False, kod=503)
+    jak = d.odnow(okno) if naprawa else d.wlacz((co,), okno) if d.wlacz is not None else f"{d.gdzie}."
+    return _strona(str(d.nazwa), f"{jak} Kamil sam zauważy zgodę i wróci do pracy.", ok=True)
 
 
 NA_WIERZCH = (
@@ -1546,29 +1540,26 @@ def narzedzia() -> list[Narzedzie]:
         ),
         Narzedzie(
             "ekran_popros_o_zgode",
-            "Poproś właściciela o zgodę systemu, gdy narzędzie albo błąd mówi, że jej brakuje. Prosi raz: otwiera "
-            "właściwe miejsce w ustawieniach, pisze w wątku, co włączyć, i czeka, aż zgoda będzie. Następne wywołania "
-            "tylko sprawdzają, czy już jest. Zgody: "
+            "Zgoda systemu, której brakuje według narzędzia albo błędu. Za pierwszym razem prosi właściciela o wszystkie "
+            "brakujące naraz. Potem już nie prosi, tylko sprawdza, czy zgoda jest, i zapamiętuje, że to zadanie ma samo "
+            "wrócić, gdy będzie. Zgody: "
             + "; ".join(f"{k} ({v.po_co})" for k, v in _dostepy().items())
             + ". "
             + na_ekranie,
             {
                 "zgoda": ({"type": "string", "enum": list(_dostepy())}, True, "nazwa zgody z błędu narzędzia"),
-                "wlaczona": (
-                    {"type": "boolean"},
-                    False,
-                    "true, gdy właściciel mówi, że zgoda jest już włączona: gdy system mimo to odmawia, dostanie raz "
-                    "właściwą drogę",
-                ),
+                "wlaczona": ({"type": "boolean"}, False, "true, gdy właściciel pisze, że już ją włączył"),
+                "odmowa": ({"type": "boolean"}, False, "true, gdy właściciel pisze, że jej nie chce"),
+                "pokaz": ({"type": "boolean"}, False, "true, gdy właściciel sam pyta, jak ją włączyć"),
                 "sekundy": (
                     "integer",
                     False,
-                    f"ile najwyżej czekać na włączenie, do 120 (domyślnie {CZEKAJ_NA_ZGODE_S})",
+                    f"ile najwyżej czekać na miejscu, do 120 (domyślnie {CZEKAJ_NA_ZGODE_S})",
                 ),
             },
             _co_dalej(_popros_o_zgode),
             "Po „włączona” wróć do przerwanego kroku tego samego zadania, a bez zgody zrób resztę zadania.",
-            wlaczone=wlaczone,
+            wlaczone=na_komputerze_czlowieka,
             dla=wlasciciela,
         ),
         Narzedzie(

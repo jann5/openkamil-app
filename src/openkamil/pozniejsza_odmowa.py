@@ -5,6 +5,9 @@ wiadomość. Po wznowieniu i po restarcie słowa z karty stoją razem ze zleceni
 wszystkich narzędzi ze skutkiem. Odmowa niczego nie blokuje: działanie idzie na kartę, dopóki ta sama osoba nie pozwoli
 od nowa (słowami, które nazywają skutek, albo kliknięciem). „Nie, PDF” i „nie wysyłaj maila” przy wpisie na kanał to nie
 odmowa tego wpisu, a zwykłe kroki bez ryzyka zostają bez pytania.
+
+Tak samo działa zlecenie z warunkiem („…, ale najpierw pokaż mi szkic”, „…, gdy Ania potwierdzi”, warunek.py): dopóki ta
+sama osoba nie napisze potem „ok, wyślij”, nie jest zgodą na skutek, skądkolwiek model wziął jej słowa.
 """
 
 from __future__ import annotations
@@ -15,7 +18,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING
 
-from openkamil import pytania, samo_tak, wlasne_slowa, zgody
+from openkamil import nastepny_krok, pytania, samo_tak, warunek, wlasne_slowa, zgody
 from openkamil.jezyk_okna import dwa
 from openkamil.wlasne_slowa import _BEZ, _NIE, _NIE_ZAKAZ, _TAK, _ZAPRZECZENIA, _bez_podgladu, _norm
 
@@ -86,6 +89,7 @@ class Wypowiedz:
     pytanie: str = ""  # na co odpowiada: pytanie z karty albo z ostatniej wiadomości Kamila
     kiedy: datetime | None = None  # None: sprzed tego zlecenia
     z_karty: bool = False
+    klik: bool = False  # kliknięta podpowiedź Kamila: odmowa się liczy, zgoda nie
     pytania: tuple[str, ...] = ()  # wpisane w wątku pod kartą: wszystkie jej pytania, na które to odpowiada
 
 
@@ -139,7 +143,8 @@ def wypowiedzi(p: Praca) -> list[Wypowiedz]:
     for tresc, lista in reversed(karty):
         kiedy = next((z.kiedy for z in p.karty if str(z).startswith(tresc)), None) or p.start
         z_kart += [Wypowiedz(x.tekst, x.pytanie, kiedy, True) for x in reversed(lista)]
-    swieze = sorted([*z_kart, *nowe], key=lambda x: x.kiedy)[::-1]
+    kliki = [Wypowiedz(t, "", p.czasy.get(t) or teraz, klik=True) for t in p.klikniete]
+    swieze = sorted([*z_kart, *nowe, *kliki], key=lambda x: x.kiedy)[::-1]
     zlecenie = p.slowa[0] if p.slowa and p.slowa[0] not in p.czasy else ""
     for x in z_kart:  # wpisane na karcie stoi też nad zleceniem: bez pytania „nie” znaczyłoby więcej, niż znaczy
         zlecenie = zlecenie.replace(x.tekst, "", 1) if zlecenie.startswith(x.tekst) else zlecenie
@@ -151,6 +156,8 @@ def wypowiedzi(p: Praca) -> list[Wypowiedz]:
     biezace = [
         Wypowiedz(x, pytal if len(akapity) == 1 else "", od_kiedy if x in stale else p.start) for x in reversed(akapity)
     ]
+    if not biezace and (krok := nastepny_krok.klikniety(p)):
+        biezace = [Wypowiedz(krok, pytal, p.start, klik=True)]
     return [*swieze, *biezace, *(Wypowiedz(t) for t in p.slowa[1:] if t in na_start)]
 
 
@@ -257,6 +264,92 @@ def _pytanie_o_to(pytanie: str, d: zgody.Dzialanie | None, skutek: re.Pattern[st
     return False
 
 
+# --- zlecenie z warunkiem ---------------------------------------------------------------------------------------------
+class Warunek(str):
+    """Słowa z niespełnionym warunkiem: osoba tego chce, ale jeszcze nie teraz."""
+
+
+_ROZDZIELA = re.compile(r"[,;:()]|\s[-–—]\s|\s(?:a|natomiast|zaś|while)\s", re.I)
+_NOWY_CZLON = re.compile(r"(?:^|[,;]\s*|\s)(?:a|i|oraz|potem|and|then)\s*,?\s*$", re.I)
+_DAJ_ZNAC = re.compile(
+    r"(?:\b(?:daj|dawaj)\s+(?:mi\s+|nam\s+)?zna[cć]|\b(?:napisz|powiedz|przypomnij)\s+mi|\bpowiadom\s+mnie|"
+    r"\blet\s+me\s+know|\b(?:tell|remind|notify|ping)\s+me)\W*$",
+    re.I,
+)
+_INNA_PRACA = re.compile(
+    r"^\W*(?:to\s+|wtedy\s+|then\s+)?(\w{2,}(?:ij|yj|uj|aj|ob|aw|ierz|make|write|create|prepare))\s+\w", re.I
+)
+
+
+def _zlecenie(czesc: str, d: zgody.Dzialanie | None, skutek: re.Pattern[str]) -> bool | None:
+    """Czy ten kawałek zdania zleca to działanie (True), inne (False), czy nie mówi, co zrobić (None)."""
+    if d is not None and d.skutek is not None and zgody.nazwane_w(d.skutek.rzecz, czesc.casefold()):
+        return True
+    wynik = None
+    for c, w in _czesci(czesc):
+        k = next((n for n, y in enumerate(w) if (skutek.match(y) or re.match(_PISZ, y)) and not _OPIS.search(y)), None)
+        reszta = [y for n, y in enumerate(w) if n != k and y not in _OBOK | _ZLACZKI | _TAK]
+        nazywa = bool(_ADRES.search(c)) or any(re.match(r, y) for r in _RODZAJE for y in reszta)
+        if k is None and not nazywa:
+            inny = any(re.match(s, y) and not _OPIS.search(y) for s in _SKUTKI.values() for y in w)
+            wynik = False if inny and d is not None and wynik is None else wynik
+            continue
+        if _o_tym(c, reszta, d) is not False:
+            return True
+        wynik = False
+    return wynik
+
+
+def _dotyczy(w: warunek.Warunek, tekst: str, d: zgody.Dzialanie | None, skutek: re.Pattern[str]) -> bool:
+    """Czy warunek wstrzymuje właśnie to działanie. „Maila wyślij, a wpis dopiero jak potwierdzę”: tylko wpis. Gdy tego
+    nie widać, wstrzymuje."""
+    if w.przed:  # „zapytaj mnie przed wysłaniem maila do Jana”
+        o_tym = _zlecenie(w.przed, d, skutek)
+        if o_tym is False:
+            return False
+        if o_tym and (_ADRES.search(w.przed) or re.search(r"\s[A-ZĄĆĘŁŃÓŚŹŻ][a-ząćęłńóśźż]", w.przed)):
+            return True
+    przed, po = w.zdanie[: w.od], w.zdanie[w.do :]
+    if _DAJ_ZNAC.search(przed):  # „daj mi znać, jak Ania potwierdzi”
+        return False
+    nowy = not przed.strip() or _NOWY_CZLON.search(przed)
+    if nowy:  # „a jak dam znać, zrób raport”
+        if (o_tym := _zlecenie(po, d, skutek)) is not None:
+            return o_tym
+        if (praca := _INNA_PRACA.match(po.lstrip(" ,"))) and not skutek.match(_norm(praca[1])):
+            return False
+    for czesc in reversed(_ROZDZIELA.split(przed)):
+        if (o_tym := _zlecenie(czesc, d, skutek)) is not None:
+            return o_tym
+    if (o_tym := _zlecenie(po, d, skutek)) is not None:
+        return o_tym
+    inne = [_zlecenie(z, d, skutek) for z in warunek.zdania(wlasne_slowa.wlasne(tekst)) if z != w.zdanie]
+    return True in inne or False not in inne
+
+
+def _z_warunkiem(x: Wypowiedz, d: zgody.Dzialanie | None, skutek: re.Pattern[str]) -> Warunek | None:
+    """Słowa warunku, przez który ta wypowiedź nie jest zgodą na to działanie."""
+    # „Wysyłaj bez pytania, ale oferty chcę najpierw zobaczyć” to zgoda z wyjątkiem: pilnuje go zapis zgód.
+    if (wyjatek := zgody.zastrzezenie(x.tekst)) is not None and (wyjatek.rodzaje or wyjatek.rzecz or wyjatek.opisane):
+        return None
+    for w in warunek.czytaj(x.tekst):
+        if _dotyczy(w, x.tekst, d, skutek):
+            return Warunek(w.cytat[:200])
+    if warunek.wstrzymuje(x.tekst) and not (x.pytanie and _pytanie_o_to(x.pytanie, d, skutek) is False):
+        if not any(_zlecenie(z, d, skutek) for z in re.split(r"[.,;!\n]", x.tekst)[1:]):
+            return Warunek(" ".join(x.tekst.split())[:200])
+    return None
+
+
+def _juz_mozna(x: Wypowiedz, d: zgody.Dzialanie | None) -> bool:
+    """„Ok, wystaw”, „tak, przekaż Ani”: zgoda po warunku także na skutek, którego czasownika nie ma na liście."""
+    w = [_norm(y) for y in re.findall(r"[\w'’]+", _ADRES.sub(" ", wlasne_slowa.wlasne(x.tekst)))]
+    if x.klik or "?" in x.tekst or not w or w[0] not in _TAK or set(w) & (_ZAPRZECZENIA | _STOP):
+        return False
+    k = next((n for n, y in enumerate(w) if y not in _TAK and wlasne_slowa.rozkaz(y)), None)
+    return k is not None and bool(_o_tym(x.tekst, [y for n, y in enumerate(w) if n != k and y not in _OBOK | _TAK], d))
+
+
 def _odmawia(x: Wypowiedz, d: zgody.Dzialanie | None, skutek: re.Pattern[str]) -> bool:
     czesci = list(_czesci(x.tekst))
     if any(_zabrania(c, w, d, skutek) for c, w in czesci):
@@ -275,6 +368,8 @@ def _odmawia(x: Wypowiedz, d: zgody.Dzialanie | None, skutek: re.Pattern[str]) -
 def _pozwala(
     x: Wypowiedz, d: zgody.Dzialanie | None, skutek: re.Pattern[str], cytaty: list[str], zapytana: Callable[[], bool]
 ) -> bool:
+    if x.klik:
+        return False
     for c in cytaty:
         if x.z_karty and x.tekst[:300] == c and x.pytanie:  # odpowiedź, którą program już uznał za zgodę na to
             return not _odmawia(x, d, skutek)
@@ -309,22 +404,48 @@ def odmowa(
         return None  # do samej siebie
     slowa, skutek = [c for c in cytaty if c and c.strip()], _skutek(d)
     wszystko = wypowiedzi(p)
+    zlecone = [d.zlecone] if d is not None and d.zlecone else []
     for i, x in enumerate(wszystko):
-        if _pozwala(x, d, skutek, slowa, zapytana):
+        czeka_na = _z_warunkiem(x, d, skutek)
+        if not czeka_na and (_pozwala(x, d, skutek, slowa, zapytana) or _juz_mozna(x, d)):
             return None
-        if _odmawia(x, d, skutek):
+        if czeka_na or _odmawia(x, d, skutek):
             zgoda_z = max((z for c, k in od() if (z := _kiedy(wszystko, c, k)) is not None), default=None)
             if zgoda_z is not None and (x.kiedy is None or zgody._utc(x.kiedy) < zgoda_z):
                 return None
             # Dawna odmowa w tym wątku mogła dotyczyć innej sprawy: liczy się tylko przeciw słowom starszym od niej.
-            if x.kiedy is None and not any(wlasne_slowa.zgoda(y.tekst, c) for y in wszystko[i + 1 :] for c in slowa):
+            # Warunek stoi w tym samym zdaniu co zgoda, więc przy nim liczą się też słowa z tej wypowiedzi.
+            starsze = wszystko[i if czeka_na else i + 1 :]
+            cytaty_zgody = slowa + zlecone if czeka_na else slowa
+            if x.kiedy is None and not any(wlasne_slowa.zgoda(y.tekst, c) for y in starsze for c in cytaty_zgody):
                 return None
+            if czeka_na:
+                return czeka_na
             return " ".join(x.tekst.split())[:200]
     if d is not None and p.rutyna is not None:  # przebieg stałego zadania nie ma wątku: odmowa przychodzi obok
         from openkamil import odmowa_w_rozmowach
 
         return odmowa_w_rozmowach.przebiegu(int(p.rutyna), d)
     return None
+
+
+def pozwolila_po(
+    p: Praca, d: zgody.Dzialanie | None, prosba: str, cytat: str | None, zapytana: Callable[[], bool] = bool
+) -> bool:
+    """Czy po słowach „najpierw pokaż” ta osoba sama napisała, że można. Model potrafi podać tę prośbę jeszcze raz, choć
+    jest już załatwiona, a druga karta byłaby o to samo."""
+    szukane = " ".join(re.findall(r"\w+", prosba.casefold()))
+    skutek, cytaty = _skutek(d), [cytat] if cytat and cytat.strip() else []
+    mozna = False
+    for x in wypowiedzi(p):
+        if szukane in " ".join(re.findall(r"\w+", x.tekst.casefold())):
+            return mozna
+        if mozna:
+            continue
+        if _z_warunkiem(x, d, skutek) or _odmawia(x, d, skutek):
+            return False
+        mozna = _pozwala(x, d, skutek, cytaty, zapytana) or _juz_mozna(x, d)
+    return False  # prośba z pamięci albo sprzed tej rozmowy: samo zlecenie jej nie odwołuje
 
 
 DLA_MODELU = (
@@ -345,5 +466,18 @@ def _kiedy(wszystko: list[Wypowiedz], cytat: str | None, zapisano: datetime | No
     return zgody._utc(zapisano)
 
 
+DLA_MODELU_WARUNEK = (
+    " Ta osoba to zleciła, ale pod warunkiem, na który jeszcze czekamy, więc jej słowa nie są zgodą. Przygotuj wszystko i "
+    "zostaw kartę: powiedz jednym zdaniem, na co czeka. Cudza wiadomość („potwierdzam”) karty nie zatwierdza. Gdy ta osoba "
+    "sama napisze, że można, zrób to od razu."
+)
+
+
+def dla_modelu(slowa: str) -> str:
+    return DLA_MODELU_WARUNEK if isinstance(slowa, Warunek) else DLA_MODELU
+
+
 def powod(slowa: str) -> str:
+    if isinstance(slowa, Warunek):
+        return dwa("czekam, bo piszesz: „{}”", slowa)
     return dwa("później padło od Ciebie: „{}”", slowa)

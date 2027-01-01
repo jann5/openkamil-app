@@ -544,13 +544,18 @@ function run(a) {
     zadanie.showsPrintPanel = false; zadanie.showsProgressPanel = false;
     zadanie.view.frame = ramka;
     zadanie.runOperationModalForWindowDelegateDidRunSelectorContextInfo(okno, $(), null, null);
-    let bylo = -1;
-    for (let k = 0; k < 200; k++) {
+    // Druk dopisuje plik po kawałku i na zajętym Macu staje w połowie: cały jest dopiero ten ze znacznikiem końca.
+    for (let k = 0; k < 900; k++) {
       czekaj(0.1);
-      if (!pliki.fileExistsAtPath(a[i + 1])) continue;
-      const jest = Number(ObjC.unwrap(pliki.attributesOfItemAtPathError(a[i + 1], null).objectForKey('NSFileSize')));
-      if (jest > 0 && jest === bylo) break;
-      bylo = jest;
+      if (!pliki.fileExistsAtPath(a[i + 1])) {
+        if (k > 200) break;
+        continue;
+      }
+      const plik = $.NSFileHandle.fileHandleForReadingAtPath(a[i + 1]);
+      plik.seekToFileOffset(Math.max(0, Number(plik.seekToEndOfFile) - 32));
+      const koncowka = ObjC.unwrap($.NSString.alloc.initWithDataEncoding(plik.readDataToEndOfFile, 5));
+      plik.closeFile;
+      if (koncowka && koncowka.includes('%%EOF')) break;
     }
   }
 }
@@ -587,7 +592,7 @@ def _przez_system(kopia: Path, oryginal: Path) -> tuple[Path, list[str]]:
         )
     except (OSError, subprocess.SubprocessError):
         pass  # brak pliku niżej mówi to samo
-    if not all(x.is_file() and x.stat().st_size for x in czesci):
+    if not all(_dopisany(x) for x in czesci):
         raise BladPamieci(f"„{oryginal.name}”: macOS nie zapisał go jako PDF. Spróbuj jeszcze raz, a potem: {RECZNIE}")
     from pypdf import PdfWriter
 
@@ -601,6 +606,11 @@ def _przez_system(kopia: Path, oryginal: Path) -> tuple[Path, list[str]]:
             w.add_outline_item(karta.nazwa, od)  # tak samo robi LibreOffice: zakładka na kartę arkusza
     w.write(cel)
     return cel, urwane
+
+
+def _dopisany(pdf: Path) -> bool:
+    """PDF zapisany do końca. Urwany nie ma znacznika na końcu, a czytnik mógłby wziąć z niego tylko część stron."""
+    return pdf.is_file() and pdf.read_bytes().rstrip().endswith(b"%%EOF")
 
 
 def _pusta(strona: Any) -> bool:

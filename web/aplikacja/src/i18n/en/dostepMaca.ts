@@ -2,14 +2,15 @@ import type { dostepMaca as pl } from '../pl/dostepMaca.ts';
 
 export const dostepMaca: typeof pl = {
   tytul: 'Give Kamil access to your Mac',
-  intro: 'You turn on OpenKamil on two lists in your Mac’s Settings.',
+  intro: 'You do this once. Turn on OpenKamil on three lists in Settings and click “Allow” in your Mac’s prompts.',
   wiersze: {
     sterowanie: { nazwa: 'Control of this Mac', opis: 'Clicks and types in your apps' },
+    dysk: { nazwa: 'All files', opis: 'No question for each folder' },
     ekran: { nazwa: 'Screen view', opis: 'Sees the window he works in' },
-    pliki: { nazwa: 'Files and folders', opis: 'Desktop, Documents and Downloads' },
     kalendarz: { nazwa: 'Calendar', opis: 'Checks dates and adds meetings' },
     kontakty: { nazwa: 'Contacts', opis: 'Finds people’s addresses and numbers' },
     mikrofon: { nazwa: 'Microphone', opis: 'You can talk instead of typing' },
+    okienka: { nazwa: 'Calendar, contacts and microphone', opis: 'Dates, people’s addresses and dictation' },
   },
   daj: 'Give access',
   trwa: 'Confirm on your Mac',

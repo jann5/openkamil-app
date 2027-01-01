@@ -29,8 +29,27 @@ log = logging.getLogger(__name__)
 ZNAK_ZYCIA_S = 45.0  # po tylu sekundach pracy bez słowa Kamila wiadomość i tak się pojawia
 TIK_S = 60.0  # co tyle odświeżamy licznik minut
 PRZENIES_PO_S = 2.0  # kilka wiadomości naraz to jedno przeniesienie (bez migania i limitów komunikatora)
-PLAN = "📋 "  # linia planu długiego zadania: jedna, każda nowa zastępuje poprzednią
+PLAN = "📋 "  # linia planu długiego zadania: jedna, na samym dole, każda nowa zastępuje poprzednią
 KROK_TERAZ = (" Teraz: ", " Now: ")  # tym zaczyna się w linii planu pierwszy niezrobiony krok
+
+
+def dopisz_linie(linie: list[str], tekst: str) -> list[str]:
+    """Stan planu to jedna bieżąca linia na dole, która się podmienia, a nad nią same zdania Kamila. Plan bez kroku
+    do zrobienia ustępuje nowemu zdaniu."""
+    zdania = [x for x in linie if not x.startswith(PLAN)]
+    if tekst.startswith(PLAN):
+        return [*zdania, tekst]
+    return [*zdania, tekst, *(x for x in linie if x.startswith(PLAN) and _niedokonczony(x))]
+
+
+def po_skonczeniu(linie: list[str]) -> list[str]:
+    """Skończona praca: w historii same zdania Kamila. Bez żadnego zostaje ślad planu, o ile doszedł do końca (z
+    niezrobionym krokiem pod gotową odpowiedzią to licznik, który nie nadążył)."""
+    return [x for x in linie if not x.startswith(PLAN)] or [x for x in linie if not _niedokonczony(x)]
+
+
+def _niedokonczony(linia: str) -> bool:
+    return any(t in linia for t in KROK_TERAZ)
 
 
 class Stan(StrEnum):
@@ -39,6 +58,7 @@ class Stan(StrEnum):
     GOTOWE = "gotowe"  # po karcie: to, na co człowiek się zgodził, jest zrobione
     PYTA = "pyta"
     PRZERWANE = "przerwane"
+    WSTRZYMANE = "wstrzymane"  # „czekaj”: stoi, aż osoba napisze „dalej”
     ZGODA = "zgoda"  # karta zgody czeka na kliknięcie: nic z niej jeszcze się nie wydarzyło
     POMOC = "pomoc"  # karta prośby czeka, aż człowiek zrobi swój krok
     ODRZUCONE = "odrzucone"
@@ -54,6 +74,7 @@ SLOWA_STANU = {
     Stan.GOTOWE: ("white_check_mark", "✅", "Gotowe"),
     Stan.PYTA: ("speech_balloon", "💬", "Czekam na Twoje odpowiedzi"),
     Stan.PRZERWANE: ("warning", "⚠️", "Przerwane"),
+    Stan.WSTRZYMANE: ("double_vertical_bar", "⏸️", "Wstrzymane"),
     Stan.ZGODA: ("raised_hand", "✋", "Czeka na Twoją zgodę"),
     Stan.POMOC: ("raised_hand", "✋", "Czeka na Twój krok"),
     Stan.ODRZUCONE: ("x", "✖️", "Odrzucone"),
@@ -129,6 +150,7 @@ class Postep:
         self._pokazany: Widok | None = None
         self._blokada = Lock()
         self._koniec = Event()
+        self._stare: list[str] = []  # przeniesione wiadomości, których nie dało się usunąć ani zamknąć
 
     @classmethod
     def z_zapisu(cls, kanal: Kanal, miejsce: Miejsce, nr: str, minuty: int, linie: list[str]) -> Self:
@@ -137,6 +159,13 @@ class Postep:
         p.stan, p.nr, p.linie = Stan.ZGODA, nr, list(linie)
         p._start, p._stop = 0.0, minuty * 60.0
         return p
+
+    def przejmij(self, nr: str, linie: list[str]) -> None:
+        """Dalszy ciąg tej samej pracy (restart, przerwa): ta sama wiadomość z tymi samymi krokami, bez drugiej obok
+        i bez wiadomości, że coś się wznowiło."""
+        if self.zywa:
+            with self._blokada:
+                self.nr, self.linie = nr, list(linie)
 
     @property
     def zywa(self) -> bool:
@@ -167,11 +196,7 @@ class Postep:
         with self._blokada:
             if self._start is None:
                 self._start = self.teraz()
-            stary = next((i for i, x in enumerate(self.linie) if tekst.startswith(PLAN) and x.startswith(PLAN)), None)
-            if stary is None:
-                self.linie.append(tekst)
-            else:
-                self.linie[stary] = tekst
+            self.linie = dopisz_linie(self.linie, tekst)
             self._pokaz()
 
     def czynnosc(self, tekst: str) -> None:
@@ -222,7 +247,8 @@ class Postep:
                     return
             except Exception as e:  # noqa: BLE001
                 log.warning("usunięcie przeniesionej wiadomości o postępie: %s", e)
-            self.zamknij_stara(stary, self.linie)  # bez usuwania (Teams): „Dalszy ciąg niżej”, bez przycisku
+            if not self.zamknij_stara(stary, self.linie):  # bez usuwania (Teams): „Dalszy ciąg niżej”, bez przycisku
+                self._stare.append(stary)  # brak łącza: spróbujemy przy końcu pracy
 
     def zakoncz(self, stan: Stan) -> None:
         self._koniec.set()
@@ -232,10 +258,10 @@ class Postep:
             self.stan = stan
             self._stop = self.teraz()
             if stan is Stan.ODPOWIEDZ:
-                # Plan z niezrobionym krokiem pod gotową odpowiedzią to licznik, który nie nadążył: znika.
-                self.linie = [x for x in self.linie if not (x.startswith(PLAN) and any(t in x for t in KROK_TERAZ))]
+                self.linie = po_skonczeniu(self.linie)
             if self.nr is not None and not self._do_usuniecia():
                 self._pokaz()
+            self._stare = [nr for nr in self._stare if not self.zamknij_stara(nr, self.linie)]
 
     def po_odpowiedzi(self, doszla: bool) -> None:
         """Odpowiedź jest w wątku: wiadomość, w której Kamil nic nie napisał, znika. Gdy odpowiedź nie doszła, praca
@@ -266,6 +292,8 @@ class Postep:
             log.warning("usunięcie wiadomości o postępie: %s", e)
             return False
         self.nr = None
+        if self.utrwal is not None:  # nie ma już czego zamykać ani przejmować po restarcie
+            self.utrwal({"nr": nr, "s": int(self._sekundy()), "linie": [], "zywa": False})
         if self.zapisz is not None:
             self.zapisz(nr, None)
         return True
@@ -279,16 +307,17 @@ class Postep:
             if self.nr is not None:
                 self._pokaz()
 
-    def zamknij_stara(self, nr: str, linie: list[str]) -> None:
-        """Wiadomość po próbie, która zniknęła razem z programem, wciąż mówi „pracuje” i ma „Zatrzymaj”. Zamykamy
-        ją: praca idzie dalej w nowej."""
+    def zamknij_stara(self, nr: str, linie: list[str]) -> bool:
+        """Przeniesiona wiadomość, której nie da się usunąć, nie może dalej mówić „pracuje” ani mieć „Zatrzymaj”."""
         if not self.zywa:
-            return
+            return True
         try:
-            w = Widok(Stan.KROK, int(self.przedtem // 60), tuple(linie), en=self.en)
+            w = Widok(Stan.KROK, int(self._sekundy() // 60), tuple(linie), en=self.en)
             self.kanal.pokaz_postep(self.miejsce, w, nr)  # type: ignore[attr-defined]
-        except Exception:
-            log.exception("zamknięcie starej wiadomości o postępie")
+        except Exception as e:  # noqa: BLE001
+            log.warning("zamknięcie starej wiadomości o postępie: %s", e)
+            return False
+        return True
 
     def _sekundy(self) -> float:
         teraz = self.teraz() if self._stop is None else self._stop
@@ -297,7 +326,8 @@ class Postep:
     def widok(self) -> Widok:
         sekundy = self._sekundy()
         zatrzymaj = self.zatrzymaj if self.stan is Stan.PRACUJE else None
-        co = self._czynnosc if self.stan is Stan.PRACUJE else ""
+        plan = any(x.startswith(PLAN) for x in self.linie)  # z planem stan mówi tylko jego linia
+        co = self._czynnosc if self.stan is Stan.PRACUJE and not plan else ""
         return Widok(self.stan, int(sekundy // 60), tuple(self.linie), zatrzymaj, co, self.en)
 
     def _zegar(self) -> None:
@@ -317,9 +347,13 @@ class Postep:
             return
         try:
             nr = self.kanal.pokaz_postep(self.miejsce, w, self.nr)  # type: ignore[attr-defined]
-        except Exception:
+        except Exception as e:  # noqa: BLE001
             # Postęp jest pomocniczy; jego usterka nie może zatrzymać zlecenia.
-            log.exception("wiadomość o postępie")
+            log.warning("wiadomość o postępie: %s", e)
+            if self.utrwal is not None and self.nr and w.stan is not Stan.PRACUJE:
+                # Na czacie dalej stoi „pracuje”: zapisujemy, czym to zamknąć, gdy łącze wróci (kolejka_bloki).
+                zapis = {"nr": self.nr, "s": int(self._sekundy()), "linie": list(w.linie), "zywa": True}
+                self.utrwal({**zapis, "koniec": w.stan.value})
             return
         nowa = self.nr is None and bool(nr)
         self.nr = self.nr or nr

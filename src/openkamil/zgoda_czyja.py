@@ -55,7 +55,8 @@ _ON_PRZESZLA = re.compile(r"[aeiouyąęó]ł[aoy]?$|szedł$|szł[aoy]$")
 _ON_BEZ_OGONKOW = re.compile(rf"^{_WYSYLA}\w*[aeiy]l(?:[aoiy])?$|\w*sz(?:edl|l[aoy])$|^{_WYSYLA}\w*(?:an|on)o$")
 _NIE_CZASOWNIK = re.compile(
     r"^(?:kanal|artykul|material|(?:od|roz|po|u|wy|prze)?dzial|tytul|protokol|szczegol|zespol|stol|cal|mal|stal|bial|zl|sil|"
-    r"skal|szkol|mil|dol|gor|detal|hal|e?mail|portal|kwartal|oryginal|wspanial|doskonal|trwal|ogol)\w{0,3}$"
+    r"skal|szkol|mil|dol|gor|detal|hal|e?mail|portal|kwartal|oryginal|wspanial|doskonal|trwal|ogol)\w{0,3}$|"
+    r"^(?:files|profiles|rules|roles|schedules|modules|sales)$"  # kończą się jak „pytałeś”
 )
 _TERAZ_ON = re.compile(  # „Ola wysyła maile”, „wysyłam”: opis, a nie polecenie; „wpisy” i „wysyłki” to rzeczowniki
     r"^\w*(?:(?:syla|rzuca|udostepnia|wstawia|powiada)(?:m|my|ja)?|sl(?:e|a|emy)|pisz(?:e|a|emy)|"

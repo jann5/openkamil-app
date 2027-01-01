@@ -206,8 +206,9 @@ def wiadomosc(
         )
     if w_trakcie:  # bez tego pytanie z dopisku wygląda na pominięte i osoba dostaje tę samą odpowiedź drugi raz
         czesci.append(
-            "To Kamil odpisał tej osobie w wątku jeszcze w trakcie pracy. Ma to u siebie, więc te punkty są załatwione, "
-            "choć nie ma ich w odpowiedzi końcowej:\n" + "\n".join(f"- {x}" for x in w_trakcie)
+            "To Kamil odpisał tej osobie w wątku jeszcze w trakcie pracy i ma to u siebie. Pytania, na które tu "
+            "odpowiedział, są załatwione, choć nie ma ich w odpowiedzi końcowej. Sama zapowiedź („zaraz to zrobię”) "
+            "nie znaczy, że zrobione:\n" + "\n".join(f"- {x}" for x in w_trakcie)
         )
     czesci.append("Odpowiedź Kamila:\n" + _skrot(odpowiedz.strip(), ODPOWIEDZ_ZNAKI))
     narzedzia = [n for n in narzedzia if n not in odsylaja]

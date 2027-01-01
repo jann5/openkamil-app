@@ -20,7 +20,7 @@ from types import MappingProxyType
 from urllib.parse import urlsplit
 
 from openkamil import komputer
-from openkamil.ekran import opcje_sieci, skrypt_z_pliku, skutek_kodu, stale, wlasne_pliki, zmienne
+from openkamil.ekran import opcje_sieci, skrypt_z_pliku, skutek_kodu, stale, wlasne_pliki, zapis_zgod, zmienne
 from openkamil.jezyk_okna import Dwujezyczny, dwa, polacz
 from openkamil.zgody import R_DOSTEP, R_LUDZIE, R_SEKRETY, R_USUWANIE, WLASCICIELA, Skutek
 
@@ -537,6 +537,7 @@ class _Zbior:
         self.podmienia = False  # to samo także pod nazwą, którą wymyślił dopiero „mktemp”
         self.cele: list[Path] = []  # dokąd „mv” z tego polecenia coś przenosi
         self.rzecz: list[_Grupa] = []
+        self.tekst, self.srodki = "", []  # polecenie, w którym stoi oceniany program, i jego teksty po „<<”
         self.skrypty: dict[str, str] = {}  # pliki, które polecenie uruchomi: ścieżka i odcisk ocenionej treści
 
     def dodaj(self, ryzyko: str, co: str, *rzecz: _Grupa, pytanie: str | None = None, uwaga: str = "") -> None:
@@ -752,11 +753,7 @@ def _jedno(z: _Zbior, sl: list[str], od: datetime | None, nowe: set[str]) -> Non
         )  # fmt: skip
     elif prog in _ZABEZPIECZENIA:
         if not _CZYTA_TYLKO.search(calosc):
-            z.dodaj(
-                R_DOSTEP,
-                "zmienia zabezpieczenia Maca",
-                (prog, "sip", "gatekeeper", "firewall", "zapora", "filevault", "zabezpieczenia", "uprawnienia"),
-            )
+            _zmienia_zabezpieczenia(z, prog)
     elif prog == "chmod" and re.search(r"\s(?:-R\s+)?(?:0?777|0?666|[ao]?\+\w*w|a=\w*w)", calosc):
         z.dodaj(R_DOSTEP, "daje każdemu prawo zmiany plików", *(_nazwy(x) for x in a[1:]))
     elif prog == "xattr" and "quarantine" in calosc:
@@ -792,7 +789,17 @@ def _jedno(z: _Zbior, sl: list[str], od: datetime | None, nowe: set[str]) -> Non
                 pytanie="Odczytać hasła albo klucze zapisane na Macu?",
                 uwaga=dwa("Gdzie są zapisane: {}.", ", ".join(_krotko(x) for x in tajne[:3])),
             )
+    if zapis_zgod.zmienia(sl, z.folder if prog not in _ZMIENIA_FOLDER else None, _w_folderze, z.tekst, z.srodki):
+        _zmienia_zabezpieczenia(z, "tccutil")
     _wysylka(z, prog, sl)
+
+
+def _zmienia_zabezpieczenia(z: _Zbior, prog: str) -> None:
+    z.dodaj(
+        R_DOSTEP,
+        "zmienia zabezpieczenia Maca",
+        (prog, "sip", "gatekeeper", "firewall", "zapora", "filevault", "zabezpieczenia", "uprawnienia"),
+    )
 
 
 def _usuwa_nie_wiadomo_co(z: _Zbior) -> None:
@@ -833,6 +840,8 @@ def _z_pliku(z: _Zbior, s: skrypt_z_pliku.Skrypt, prog: str, od: datetime | None
     """Skrypt, który polecenie uruchamia z pliku: ta sama ocena, co dla jego treści wpisanej wprost."""
     if s.jezyk == skrypt_z_pliku.SH:
         return [(t, z.folder) for t in skrypt_z_pliku.teksty_powloki(s)]
+    if zapis_zgod.kod_zmienia(s.tresc, *s.argumenty):
+        _zmienia_zabezpieczenia(z, "tccutil")
     plik = str(s.plik or "")
     if s.jezyk == skrypt_z_pliku.PYTHON and (f := skutek_kodu.python(s.tresc, plik, s.argumenty)) is not None:
         return _z_kodu(z, f, od, nowe)
@@ -1018,6 +1027,7 @@ def _przebieg(polecenie: str, od: datetime | None, z: _Zbior) -> _Zbior:
             kolejka.append((drugi, z.folder))
         t, teksty, caly = skrypt_z_pliku.z_tekstami(t)
         srodki = [x.tresc for x in teksty]
+        z.tekst, z.srodki = t, srodki
         # „HOME=/x rm …” znika z listy słów razem z innymi przedrostkami, a tekst po „<<” i to, co w cudzysłowie, nie ma słów
         z.przenosi = z.przenosi or bool(
             _INNE_NAZWY.search(t) or any(_STARE_POD_NOWA_NAZWA.search(x) for x in (*srodki, *_wlozone(t)))

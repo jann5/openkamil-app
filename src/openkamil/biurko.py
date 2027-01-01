@@ -280,7 +280,7 @@ def _praca(s: Session, k: Kto, w: ZlecenieWKolejce, d: dict, nazwy: dict, teraz:
         tytul=_tytul(s, w, d, nazwy),
         stan="czeka" if czeka else "oddaje" if w.stan == kol.ODDAJE else "pracuje",
         od=None if czeka else kol._naiwna_utc(w.zaczeto),
-        nie_przed=nie_przed if czeka and nie_przed and nie_przed > teraz else None,
+        nie_przed=nie_przed if czeka and nie_przed and nie_przed > teraz and not d.get(kol.PO_PRACACH) else None,
         na_konto=czeka and bool(d.get("na_konto")),
         gdzie=None if _cudza_rozmowa(k, w, d) else _gdzie(w),
         dla=_dla(k, d),

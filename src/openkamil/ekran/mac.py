@@ -121,7 +121,9 @@ def pid_aplikacji(nazwa: str) -> int | None:
             return int(a.processIdentifier())
     # Zapasowo po nazwie procesu (LibreOffice: soffice).
     proc = {"LibreOffice": "soffice"}.get(nazwa, nazwa)
-    r = subprocess.run(["/usr/bin/pgrep", "-x", proc], capture_output=True, text=True)  # noqa: S603
+    r = subprocess.run(  # noqa: S603
+        ["/usr/bin/pgrep", "-x", proc], capture_output=True, text=True, encoding="utf-8", errors="replace"
+    )
     pidy = [int(x) for x in r.stdout.split() if x.isdigit()]
     return pidy[0] if pidy else None
 

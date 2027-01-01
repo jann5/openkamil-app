@@ -273,7 +273,7 @@ def test_narzedzia_pamieci_pytaja_o_zgode(j, przeglad):
     # Przegląd w tle nie ma kto poprawić, więc musi odpowiedzieć; w rozmowie zapis widać od razu pod odpowiedzią.
     assert blad is przeglad and (teksty(KANAL) == set()) is przeglad
     assert not przeglad or "nie_zapamietywac" in wynik
-    zapisz(tekst=reszta, nie_zapamietywac=False)
+    zapisz(tekst=reszta, nie_zapamietywac=False, tylko_to_polecenie=False)
     assert teksty(KANAL) == {reszta}
 
 

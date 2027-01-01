@@ -159,4 +159,4 @@ def test_karta_wymaga_uwagi_w_slacku_i_gotowe(slack, czysto, monkeypatch):  # no
     assert "Gotowe" in json.dumps(bloki(zmiana), ensure_ascii=False) and not przyciski(bloki(zmiana))
     assert len(slack.zlecenia) == 2 and "Człowiek kliknął „Gotowe”" in slack.zlecenia[1].tekst
     assert "pobierz fakturę ze sklepu" in slack.zlecenia[1].tekst
-    assert any(w["text"] == "Dzięki, dokańczam zadanie." for w in slack.atrapa.wyslane())
+    assert not any("dokańczam" in w["text"] for w in slack.atrapa.wyslane())  # klik widać na karcie

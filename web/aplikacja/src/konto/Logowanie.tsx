@@ -32,7 +32,7 @@ const WyborJezyka = ({ onZmien }: { onZmien: (j: Jezyk) => void }) => (
 );
 
 /** `onTutaj`: wyjście do rozmów tego komputera, zawsze na ekranie. `onPozniej`: tylko gdy logowanie nie działa. */
-export function EkranMaila({ poczatkowy = '', intro, wysyla, blad, telefon, onWyslij, onPozniej, onTutaj, onWstecz }: { poczatkowy?: string; intro?: string; wysyla?: boolean; blad?: BladLogowania | null; telefon?: boolean; onWyslij: (mail: string) => void; onPozniej?: () => void; onTutaj?: () => void; onWstecz?: () => void }) {
+export function EkranMaila({ poczatkowy = '', intro, wysyla, blad, telefon, zTeams, onWyslij, onPozniej, onTutaj, onWstecz }: { poczatkowy?: string; intro?: string; wysyla?: boolean; blad?: BladLogowania | null; telefon?: boolean; zTeams?: boolean; onWyslij: (mail: string) => void; onPozniej?: () => void; onTutaj?: () => void; onWstecz?: () => void }) {
   const M = T.kontoKamila.mail;
   const [mail, setMail] = useState(poczatkowy);
   // Nasza awaria nie może zatrzymać pierwszego uruchomienia. Literówkę w adresie człowiek poprawi sam.
@@ -89,6 +89,7 @@ export function EkranMaila({ poczatkowy = '', intro, wysyla, blad, telefon, onWy
             ),
           )}
         </p>
+        {zTeams && <p className="ok-sr-drobne">{M.zTeams}</p>}
       </form>
       {telefon && (
         <aside className="kn-wskazowka">

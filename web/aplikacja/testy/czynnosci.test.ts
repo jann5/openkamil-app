@@ -19,6 +19,8 @@ test('bez zdania Kamila widać czynność, a zdanie Kamila zostaje na górze', (
   assert.deepEqual(liniePracy('', '', OGOLNE), { glowna: 'Czytam zlecenie', drobna: '' });
   assert.deepEqual(liniePracy('Czytam zlecenie', 'Czytam plik: a.pdf', OGOLNE), { glowna: 'Czytam plik: a.pdf', drobna: '' });
   assert.deepEqual(liniePracy('Robię arkusz.', 'Liczę', OGOLNE), { glowna: 'Robię arkusz.', drobna: 'Liczę' });
+  // Z planem zostaje sama jego linia: opis czynności mógłby jej przeczyć.
+  assert.deepEqual(liniePracy('📋 Zrobione 3 z 5. Teraz: Łódź', 'Składam wyniki w całość', OGOLNE), { glowna: '📋 Zrobione 3 z 5. Teraz: Łódź', drobna: '' });
 });
 
 test('po pracy: zdania Kamila albo to, co robił, bez powtórek', () => {

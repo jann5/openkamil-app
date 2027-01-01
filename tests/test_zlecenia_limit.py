@@ -7,8 +7,8 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 
+from openkamil import dostep_na_starcie, przerwanie
 from openkamil import kolejka as kol
-from openkamil import przerwanie
 from openkamil import wykonawca as wyk
 from openkamil.__main__ import migruj
 from openkamil.db import sesja
@@ -205,6 +205,51 @@ def test_lista_pokazuje_do_kiedy_czeka(kolejka):
     assert z["nie_przed"] is not None
     assert datetime.fromisoformat(z["nie_przed"]) > datetime.now(UTC)
     assert json.loads(wiersz().dane)["czekania"] == 1
+
+
+@pytest.mark.parametrize("przypadek", ["limit", "limit_po_czasie", "dostep"])
+def test_po_czekaniu_na_inna_prace_obowiazuje_godzina_odlozenia(kolejka, monkeypatch, przypadek):
+    """Zlecenie czekało na inną pracę, ruszyło i zostało odłożone (limit konta AI, komunikator nie odpowiada): koniec
+    tamtej pracy nie może go wtedy uruchamiać w kółko."""
+    if przypadek == "limit_po_czasie":
+        monkeypatch.setattr(kol, "PO_PRACACH_MAX_S", 0.5)  # rusza, choć tamta praca jeszcze trwa
+    puscic, proby = threading.Event(), []
+
+    def wykonawca(z: Zlecenie) -> str:
+        proby.append(z.tekst)
+        if z.tekst == "zrób cennik":
+            assert puscic.wait(10)
+        elif proby.count(z.tekst) == 1 and przypadek != "dostep":
+            z.sterowanie.odloz(time.time() + 3600)
+            return ""
+        return "Gotowe."
+
+    def przenies(id_, rozmowa, zl, rutyna_id):
+        if zl.tekst == "?" and przypadek == "dostep" and "dostęp" not in proby:
+            proby.append("dostęp")
+            raise dostep_na_starcie.Odloz(3600)
+        return False
+
+    monkeypatch.setattr(dostep_na_starcie, "przenies", przenies)
+    k = kolejka()
+    kanal = Kanal()
+    r = Rozmowa(kanal, wykonawca)
+    k.zarejestruj(r)
+    r.przyjmij(dm("5.1", "U_ANIA", "zrób cennik"))
+    czekaj_az(lambda: proby == ["zrób cennik"])
+    (pierwsze,) = stany()
+    drugie = k.dodaj(r, Zlecenie(Miejsce("slack", "T1", "D1", "5.2"), "U_ANIA", "?", [], True), "5.2", po=[pierwsze])
+    if przypadek != "limit_po_czasie":
+        assert [z["nie_przed"] for z in k.lista() if z["id"] == drugie] == [None]  # czekanie na pracę nie ma godziny
+        puscic.set()
+    odlozone = ["zrób cennik", "dostęp" if przypadek == "dostep" else "?"]
+    czekaj_az(lambda: proby == odlozone and stany()[drugie] == kol.CZEKA)
+    puscic.set()
+    czekaj_az(lambda: stany()[pierwsze] == kol.GOTOWE)
+    time.sleep(2 * kol.TIK + 0.2)
+    assert proby == odlozone and stany()[drugie] == kol.CZEKA
+    (z,) = [z for z in k.lista() if z["id"] == drugie]
+    assert datetime.fromisoformat(z["nie_przed"]) > datetime.now(UTC) + timedelta(minutes=55)
 
 
 def test_kiedy_po_polsku():

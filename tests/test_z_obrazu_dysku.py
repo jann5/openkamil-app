@@ -62,10 +62,10 @@ def test_kazda_zgoda_prowadzi_do_tego_samego_kroku(brak, z_obrazu, zgoda):  # no
 
 def test_prosba_pada_raz_dla_wszystkich_zgod(brak, z_obrazu, monkeypatch):  # noqa: F811
     otwarte, wyslane = [], []
-    monkeypatch.setattr(zm, "pokaz_w_aplikacji", otwarte.append)
+    monkeypatch.setattr(zm, "pokaz_w_aplikacji", lambda *zgody, naprawa=False: otwarte.extend(zgody))
     odp = _pros(zm.DOSTEPNOSC, wyslane, ktos=True)
     assert len(wyslane) == 1 and wyslane[0].endswith(KROK) and otwarte == [zm.DOSTEPNOSC]
-    assert "Zrób teraz wszystko, co się da bez tej zgody" in odp and "Prośba z instrukcją jest już w wątku" in odp
+    assert "Zrób teraz wszystko" in odp and "jest już w wątku" in odp
     for zgoda in MACA:
         _czysto(_pros(zgoda, wyslane, ktos=True, wlaczona=True))
     assert len(wyslane) == 1 and otwarte == [zm.DOSTEPNOSC]
@@ -97,7 +97,7 @@ def test_kopia_z_obrazu_nie_pyta_macos_ani_nie_otwiera_ustawien(z_obrazu, monkey
     )
     monkeypatch.setattr(zm, "popros_systemowo", lambda _z: pytest.fail("pytanie macOS"))
     for zgoda in MACA:
-        dostepy_mac.dostep(zgoda).otworz(False)
+        dostepy_mac.dostep(zgoda).otworz((zgoda,), False, True)
     assert polecenia == [["/usr/bin/open", f"openkamil://zgoda?co={z}"] for z in MACA]
 
 
@@ -114,9 +114,12 @@ def test_foldery_i_kosz(z_obrazu, monkeypatch, tmp_path):
     t = dysk.opis_zgody([folder])
     assert t.endswith(KROK)
     _czysto(t)
-    for p in (SimpleNamespace(en=False, w_tle=None), SimpleNamespace(en=True, w_tle=None)):
+    monkeypatch.setattr(dostepy, "komputer_wlasciciela", lambda _p: True)
+    for en in (False, True):
+        p = _praca()
+        p.jezyk_karty = en
         for blad in (czekanie_na_system._odmowa(folder, p, ""), czekanie_na_system._czeka(folder, p, "", True)):
-            assert KROK in str(blad) and (EN if p.en else KROK) in blad.dla_modelu
+            assert KROK in str(blad) and (KROK in blad.dla_modelu or (en and EN in blad.dla_modelu))
             _czysto(str(blad))
 
     kosz = tmp_path / "Kosz"

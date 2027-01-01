@@ -13,6 +13,7 @@ from collections.abc import Collection, Iterable
 from typing import TYPE_CHECKING, Any
 
 from openkamil import powtorki, pytania, szkice, wlasne_slowa, zgody
+from openkamil.rozmowa import przytoczone
 from openkamil.wlasne_slowa import _CZYTANIE, _TAK, _ZAPRZECZENIA, _norm, _rozkaz, _wyrazy
 
 if TYPE_CHECKING:
@@ -172,6 +173,14 @@ def z_watku(wpisy: Iterable[Any], osoba: str) -> str | None:
         return None
     przed = next((x for x in reversed(w[:i]) if not x.od_kamila and x.autor), None)
     return w[i].tekst if przed is not None and przed.autor == osoba else None
+
+
+def przed_slowami(wpisy: list[Any], osoba: str, slowa: str) -> list[Any]:
+    """Wątek sprzed wiadomości, w której osoba napisała `slowa`. Pusty, gdy to nie jest dokładnie jedna jej wiadomość:
+    wtedy nie wiadomo, na co odpowiadała."""
+    moje = [i for i, x in enumerate(wpisy) if x.autor == osoba and not x.od_kamila and not x.usunieta]
+    i = next((i for i in reversed(moje) if slowa and przytoczone.bez(wpisy[i].tekst).strip() == slowa.strip()), None)
+    return [] if i is None else wpisy[:i]
 
 
 def z_rozmowy(wpisy: Iterable[tuple[str, str]]) -> str | None:
@@ -525,10 +534,30 @@ def na_karte(p: Praca, karta: WidokSzkicu | None) -> bool:
     return karta is not None and _czekala(p, karta) and not _o_co_innym(p, karta)
 
 
+_SAMA_TO_ZROBI = {"ja", "mam", "sam", "sama"}
+
+
+def _niech_idzie(tekst: str) -> bool:
+    """„Ok, wyślij”, „tak, możesz to już wysłać”: zgoda na to, co właśnie pokazała karta. Każde inne słowo (odbiorca,
+    poprawka, pora, warunek) mówi już o czymś więcej."""
+    from openkamil import tak_na_pytanie
+
+    w = _wlasne(tekst)
+    wysyla = {x for x in w if _WYSYLA.match(x)}
+    if not wysyla or w[0] not in _TAK or _zastrzega(tekst) or tak_na_pytanie._przeczy(tekst):
+        return False
+    # „Ok, wyślę”, „ok, już wysłałam”, „ok, mam to wysłać sama”, „yes, I can send it”: wysyła ta osoba, a nie Kamil.
+    if not all(_rozkaz(x) or (_BEZOKOLICZNIK.fullmatch(x) and "mozesz" in w) for x in wysyla):
+        return False
+    if _SAMA_TO_ZROBI & set(w) or ("i" in w and {"can", "may", "have"} & set(w)):
+        return False
+    return set(w) - wysyla <= _TAK | _OGOLNE | _OBOK | {"now"} and wlasne_slowa.zgoda(tekst, " ".join(w))
+
+
 def czekajaca(p: Praca, nazwa: str, slad: str) -> WidokSzkicu | None:
     """Karta z tą samą treścią, na którą ta osoba właśnie odpisała „tak”: zatwierdza się ona, a nie jej kopia, więc nikt
     jej potem nie kliknie drugi raz."""
-    if not p.slowa or not _samo(p.slowa[0]):
+    if not p.slowa or not (_samo(p.slowa[0]) or _niech_idzie(p.slowa[0])):
         return None
     te = [s for s in szkice.czekajace(p.zlecajacy) if s.narzedzie == nazwa and _czekala(p, s)]
     return powtorki.taki_sam([s for s in te if powtorki.KLUCZ in s.argumenty], slad)
@@ -543,10 +572,11 @@ def zapytana(p: Praca, d: zgody.Dzialanie | None, karta: WidokSzkicu | None = No
     `cytat`: słowa zgody, gdy są w nich „tak, wyślij”, a nie samo „tak”."""
     if d is not None and _znak(d) in p.tak_zuzyte:
         return False
-    if p.slowa and _samo(p.slowa[0]):
+    idzie = d is not None and d.rodzaj not in zgody.ZAWSZE_PYTAJ and _niech_idzie(p.slowa[0] if p.slowa else "")
+    if p.slowa and (_samo(p.slowa[0]) or idzie):
         if na_karte(p, karta):
             return True
-        if d is not None and p.poprzednia is not None and _o_to(p.poprzednia, d):
+        if not idzie and d is not None and p.poprzednia is not None and _o_to(p.poprzednia, d):
             return True
     if d is None:
         return False

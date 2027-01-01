@@ -31,7 +31,8 @@ SYSTEM = (
     "oczekuje tamtej jednej rzeczy, tylko zrobionej inaczej, albo już jej nie chce? Wiadomość, która sama jest pełną "
     "prośbą o coś, to osobna sprawa do zrobienia obok, także gdy jest bardzo podobna do trwającej: druga taka rzecz z innego miejsca, dla kogoś "
     "innego, na inny termin albo w innym języku nie zastępuje pierwszej, jeśli osoba tego nie mówi. Osobne są też nowy "
-    "temat, zmiana czegoś innego niż te zlecenia, pytanie o postęp i odpowiedź na pytanie Kamila w innej sprawie. "
+    "temat, zmiana czegoś innego niż te zlecenia i odpowiedź na pytanie Kamila w innej sprawie. Za to pytanie, jak idzie "
+    "tamto zlecenie, i ponaglenie („odpisz”, „i jak?”) należą do niego, choć niczego w nim nie zmieniają. "
     "Przeczytaj wiadomość do końca i zapytaj: czy gdyby tamte zlecenia dokończyć z tą wiadomością, coś z niej nadal "
     "trzeba by osobno zrobić, napisać komuś, przypomnieć, zapisać albo sprawdzić? Że coś dotyczy tego samego klienta, "
     "miejsca albo dnia, nie czyni z tego części zlecenia. Za to każda zmiana tego, jak zlecenie ma być zrobione, także "
@@ -44,8 +45,10 @@ SYSTEM = (
 
 # Informacje od programu dla osobnego zlecenia, gdy poprawka nie trafiła do pracy w toku.
 PO_ODDANIU = (
-    "Ta wiadomość to poprawka do wcześniejszego zlecenia tej osoby, które skończyło się przed chwilą, więc jego wynik "
-    "mógł już do niej dojść. Zrób poprawioną wersję i napisz jasno, która jest aktualna."
+    "Ta wiadomość dotyczy wcześniejszego zlecenia tej osoby: pisząc ją, mogła jeszcze nie widzieć, czym się skończyło. "
+    "Sprawdź to w rozmowie. Gdy wynik tam jest, nie rób tamtego drugi raz: poprawkę zrób jako nową wersję i napisz "
+    "jasno, która jest aktualna, a na pytanie albo ponaglenie odpowiedz krótko, że wynik jest wyżej. Gdy wyniku nie ma "
+    "(błąd, przerwa, zatrzymanie), powiedz to uczciwie i co dalej."
 )
 NIEPEWNE = (
     "Gdy ta osoba to pisała, miała otwarte wcześniejsze zlecenia:\n{zlecenia}\nNie dało się ustalić, czy ta wiadomość "

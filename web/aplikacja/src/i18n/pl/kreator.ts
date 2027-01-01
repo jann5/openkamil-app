@@ -39,7 +39,7 @@ export const kreator = {
     wymaganiaWindows: 'Windows 10 lub nowszy, 64-bit.',
     wymaganiaMac: 'Mac z Apple Silicon (M1 i nowsze), macOS 13 lub nowszy.',
     zainstalujTytul: 'Zainstaluj',
-    zainstalujMac: 'Otwórz pobrany plik i przeciągnij OpenKamil do folderu Programy.',
+    zainstalujMac: 'Otwórz pobrany plik i przeciągnij OpenKamil do folderu Aplikacje.',
     blokujeMac: 'Mac nie chce otworzyć aplikacji?',
     pomocMac:
       'Wersja testowa nie ma jeszcze podpisu Apple. Otwórz Ustawienia systemowe › Prywatność i ochrona i na dole kliknij „Otwórz mimo to” przy OpenKamil. Mac zapyta o hasło administratora tego komputera; jeśli go nie znasz, poproś o pomoc osobę od IT w firmie.',
@@ -125,10 +125,13 @@ export const kreator = {
     polacz: 'Połącz ze Slackiem',
   },
   teams: {
-    kodWygasl: 'Kod wygasł. Wróć i kliknij „Dodaj do Teams” jeszcze raz.',
+    kodWygasl: 'Łączenie wygasło. Wróć i kliknij „Dodaj do Teams” jeszcze raz.',
     otworzyla: 'W przeglądarce otworzyła się strona Kamila dla Teams.',
-    dodajTam: 'Dodaj tam Kamila, kliknij „Napisz do Kamila” i wyślij gotową wiadomość z kodem.',
+    dodajTam: 'Dodaj tam Kamila, kliknij „Połącz z tym komputerem” i wyślij gotową wiadomość z kodem.',
     nieWidzisz: 'Nie widzisz strony? Otwórz jeszcze raz',
+    wTeams: 'W Teams kliknij „Dodaj”, a potem „Połącz z tym komputerem”.',
+    niePrzycisk: 'Przycisk nie działa?',
+    nieDodaj: 'Nie ma przycisku „Dodaj”?',
   },
   ai: {
     tytulDwa: 'Połącz swoje konto Claude albo ChatGPT',
@@ -152,7 +155,6 @@ export const kreator = {
     uzyj: (ai: string) => `Użyj konta ${ai} z tego komputera`,
     alboInne: 'Albo zaloguj się innym kontem:',
     nieMam: 'Nie mam takiego konta',
-    nieMamOpis: 'Załóż płatne konto, np. Claude Pro albo ChatGPT Plus, i wróć tutaj.',
     zalozClaude: 'Otwórz Claude',
     zalozChatgpt: 'Otwórz ChatGPT',
   },

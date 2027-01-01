@@ -26,7 +26,9 @@ from openkamil import (
     zgoda_czas,
     zgoda_powrot,
     zgoda_prawda,
+    zgoda_z_podpowiedzi,
     zgoda_zadania,
+    zgoda_ze_slow,
     zgody,
 )
 from openkamil.jezyk_okna import wersja
@@ -38,6 +40,7 @@ if TYPE_CHECKING:
 
 log = logging.getLogger(__name__)
 NAZWA = "zadanie_zgoda"
+NA_STALE = "Gdy osoba chce tego też na przyszłość, użyj zgoda_zapisz: pokaże jej jedną kartę."
 
 
 def _dzialania(p: Praca, nazwy: list) -> list[Narzedzie]:
@@ -197,6 +200,15 @@ def _karta(p: Praca, id_: int, zdanie: str, en: bool) -> bool:
         return False
 
 
+def _tylko_teraz(p: Praca, na_stale: bool | None) -> tuple[bool | None, str]:
+    """Osoba zleciła pracę, ale nie mówi o niepytaniu na przyszłość: zgoda jest na to zlecenie."""
+    if zakres.watek(p) is None:
+        raise BladPamieci(
+            f"na_stale: osoba zleca jedną rzecz i to wystarczy. Zrób ją teraz zwykłym narzędziem. {NA_STALE}"
+        )
+    return (False if na_stale else na_stale), f" Ta zgoda jest na to zlecenie. {NA_STALE}"
+
+
 def _wykonaj(p: Praca, a: dict) -> str:
     if a.get("zatrzymaj"):
         with zgoda_powrot.zapamietaj(p, zakres.osoba(p), p.slowa[0] if p.slowa else ""):
@@ -215,8 +227,11 @@ def _wykonaj(p: Praca, a: dict) -> str:
     # „Działaj sam na #marketing” samo mówi, na co zgoda. „Tak” i „tak, po angielsku” nie.
     slowa, tam = str(a.get("cytat") or ""), [x.get("nazwa") for x in a.get("gdzie") or () if isinstance(x, dict)]
     tam += [*(a.get("komu") or ()), *filter(None, (a.get("grupa"),))]
-    cytat = zgoda_w_slowach(p, slowa, zapytana=lambda: samo_tak.dzialaj_sam(slowa, tam, p))
-    if cytat is not None and samo_tak.tylko_ta_rzecz(p, cytat):
+    moje, klik = zgoda_z_podpowiedzi.bez_podpowiedzi(p), None
+    cytat = zgoda_w_slowach(moje, slowa, zapytana=lambda: samo_tak.dzialaj_sam(slowa, tam, p))
+    if cytat is None and zgoda_ze_slow.sama_prosba(moje, slowa):
+        cytat = " ".join(slowa.split())[:300]
+    if cytat is not None and (samo_tak.tylko_ta_rzecz(p, cytat) or zgoda_ze_slow.o_robienie_bez_zgody(moje, cytat)):
         cytat = None
     ze_slow = zgoda_czas.slowa(p, cytat) if cytat is not None else None
     if cytat is None:
@@ -227,6 +242,7 @@ def _wykonaj(p: Praca, a: dict) -> str:
             return klik
         if klik is not None:
             p, cytat = klik.praca, klik.cytat
+            moje = p
     if cytat is None:
         raise BladPamieci(
             "cytat: tych słów nie ma w wiadomościach tej osoby jako jej polecenia. Podaj dokładnie jej polecenie z tej "
@@ -241,16 +257,24 @@ def _wykonaj(p: Praca, a: dict) -> str:
     konto = " ".join(str(a.get("skrzynka") or "").split())
     if konto and any("skrzynka" in n.parametry for n in narzedzia_):
         konto = _skrzynka(konto)
+    if klik is None and rutyna is not None and not zgoda_ze_slow.na_zadanie(cytat, rutyna):
+        from openkamil import zgoda_z_klikniecia
+
+        return zgoda_z_klikniecia.na_karte(p, cytat, rutyna, a, narzedzia_)
+    na_stale, o_czasie = a.get("na_stale"), ""
+    if klik is None and (na_stale or rutyna is None and zakres.watek(p) is None):
+        if not zgoda_ze_slow.na_przyszlosc(moje, cytat, tam, dziennie=dziennie, zrodlo=str(a.get("zrodlo") or "")):
+            na_stale, o_czasie = _tylko_teraz(p, na_stale)
     komu, o_kanale = kanal_zadania.w_zgodzie(p, [zakres.nazwa(n) for n in narzedzia_], a.get("komu") or [])
     mowa = dane_osob.osoby(p)
     dane, o_danych = _dane(a, mowa)
-    limity = any(a.get(x) for x in ("grupa", "zrodlo", "dziennie", "do_kiedy", "tekst"))
+    limity = bool(o_czasie) or any(a.get(x) for x in ("grupa", "zrodlo", "dziennie", "do_kiedy", "tekst"))
     # Czy zgoda jest ogólna, czy na jedno stałe zadanie, wynika ze słów osoby: model potrafi zapisać co innego, niż mówi.
     ile = zgoda_prawda.zakres_slow(
-        p, cytat, narzedzia_, rutyna, [str(x) for x in komu], na_stale=bool(a.get("na_stale")), limity=limity
+        moje, cytat, narzedzia_, rutyna, [str(x) for x in komu], na_stale=bool(na_stale), limity=limity
     )
     z, nowy = zakres.zapisz(
-        p,
+        moje,
         narzedzia_,
         cytat,
         komu=ile.komu,
@@ -262,7 +286,7 @@ def _wykonaj(p: Praca, a: dict) -> str:
         do_kiedy=_do_kiedy(str(a.get("do_kiedy") or "")),
         konto=konto,
         rutyna=ile.rutyna,
-        na_stale=ile.na_stale or a.get("na_stale"),
+        na_stale=ile.na_stale or na_stale,
         teksty=_teksty(p, a, len(narzedzia_)),
         dane=dane,
         bez_danych=[r for r, tak in mowa.items() if not tak],
@@ -285,7 +309,7 @@ def _wykonaj(p: Praca, a: dict) -> str:
             f"osobie tylko tyle: „{zdanie}”\n{zakres.stan(z)}{o_danych}{o_zrodlach}{o_wyniku.dla_modelu}"
             f"{o_kanale.dla_modelu}{o_tresci}"
         )
-    t = f"Zapisane, zgoda nr {z.id}. Wszystko w tym zakresie rób od razu, bez karty i bez pytania."
+    t = f"Zapisane, zgoda nr {z.id}. Wszystko w tym zakresie rób od razu, bez karty i bez pytania.{o_czasie}"
     t += zakres.obok(p, z)
     if ile := _odloz_szkice(p, z):
         t += f" Działania, które już czekały na karcie ({ile}), zdjąłem z niej: powtórz je teraz, pójdą od razu."

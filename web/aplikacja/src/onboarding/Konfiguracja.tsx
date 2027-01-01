@@ -11,6 +11,9 @@ import { Tile } from '../ui/Logo';
 import { EMPTY, TEAMS_GOTOWY, type Chat, type Path, type Setup, type UstawSetup } from './data';
 import { apiAi, kamilNaKomputerze, ustawGdzieKamil, wAplikacji, wOknie, type ApiAi, type DostawcaZLogowaniem, type StanSlacka, type StanTeams } from './apiAi';
 import { useDostawcyAi } from './dostawcyAi';
+import { NadAplikacja } from './NadAplikacja';
+import { TeamsWKroku, TeamsWOknie } from './PytanieTeams';
+import { naLink, naTeams, czytajLink, odbierzLink, zapomnijLink } from './teamsLink';
 import { adresAplikacji, czytajDolaczenie, naZaproszenie, odbierzZaproszenie, zapomnijDolaczenie, type Dolaczenie } from './dolaczenie';
 import { naMacu, naTelefonie, SYSTEMY_APLIKACJI, UruchomKamila } from './kamilLokalnie';
 import { POBIERZ_OD_RAZU } from './prostyStart';
@@ -34,7 +37,7 @@ import { KafelekAi, KafleAi, PotrzebneKonto, TytulKont } from './KafelkiAi';
 import { dostawcyDoWyboru, krokiAplikacji, poKolei } from '../app/pierwszeKonto';
 import { DostepMaca, WstepDostepu } from './DostepMaca';
 import { mostZgod, przerwanyKrok, zapamietajKrok } from './zgodyMaca';
-import { useKontoNaStart } from '../konto/KontoNaStart';
+import { kontoPozniej, useKontoNaStart } from '../konto/KontoNaStart';
 import Aplikacja, { IKONA_STARTU, type StartAplikacji } from '../app/Aplikacja';
 import { pierwszeZadania, zapiszPierwsze } from '../app/pierwszeZadanie';
 import { trescBledu } from './bledyApi';
@@ -45,10 +48,10 @@ import { T } from '../i18n';
 
 type StepId = 'gdzie' | 'pobierz' | 'serwer' | 'wlasny' | 'chat' | 'ai' | 'dostep' | 'gotowe' | 'aplikacja';
 
-function stepsFor(path: Path | null): StepId[] {
+function stepsFor(path: Path | null, zTeams = false): StepId[] {
   // W aplikacji na komputer: konto AI, komunikator, na Macu zgody systemu i od razu praca (bez ekranu „Gotowe”). Udostępnianie zespołowi jest w Ustawieniach
   // (domyślnie nic nie wychodzi bez zgody), więc nie dokładamy go do pierwszego uruchomienia.
-  if (wAplikacji()) return krokiAplikacji(Boolean(mostZgod()));
+  if (wAplikacji()) return krokiAplikacji(Boolean(mostZgod()), zTeams);
   if (path === 'serwer') return ['gdzie', 'serwer', 'ai', 'chat', 'gotowe'];
   return ['gdzie', 'chat', 'ai', 'gotowe'];
 }
@@ -75,7 +78,7 @@ function zapiszKonfiguracje(s: Setup) {
 }
 
 /** Kroki z numerem „1 z 3”: bez wyboru miejsca, zakupu i „Gotowe”. */
-const liczone = (path: Path | null): StepId[] => stepsFor(path).filter((k) => k === 'chat' || k === 'ai' || k === 'dostep');
+const liczone = (path: Path | null, zTeams: boolean): StepId[] => stepsFor(path, zTeams).filter((k) => k === 'chat' || k === 'ai' || k === 'dostep');
 /** Tyle czekamy na ofertę z pustym tłem, zanim powiemy, że sprawdzamy. */
 const CZEKAJ_NA_OFERTE_MS = 1200;
 
@@ -151,10 +154,20 @@ export default function Konfiguracja() {
   const [startApp] = useState<StartAplikacji | undefined>(undefined);
 
   const set: UstawSetup = (patch) => setS((old) => ({ ...old, ...(typeof patch === 'function' ? patch(old) : patch) }));
-  const list = stepsFor(s.path);
-  const i = list.indexOf(step);
   const go = (id: StepId) => setStep(id);
-  const kontoNaStart = useKontoNaStart(wAplikacji() && start.step === 'ai');
+  // Przycisk „Połącz z tym komputerem” z Teams. W trakcie startu pytanie jest krokiem „chat”, potem oknem.
+  const [linkTeams, setLinkTeams] = useState<string | null>(() => (wAplikacji() ? czytajLink() : null));
+  const nowaInstalacja = wAplikacji() && start.step === 'ai';
+  /** Start zaczęty z Teams: od razu „Połączyć z Teams?”, potem konto AI. Bez maila i kodu. */
+  const [zTeams, setZTeams] = useState(false);
+  const list = stepsFor(s.path, zTeams);
+  const i = list.indexOf(step);
+  useEffect(() => {
+    if (!linkTeams || !nowaInstalacja || s.aiOk) return; // z kontem AI pytanie jest zwykłym krokiem „chat”
+    setZTeams(true);
+    setStep((st) => (st === 'ai' ? 'chat' : st));
+  }, [linkTeams, nowaInstalacja]);
+  const kontoNaStart = useKontoNaStart(nowaInstalacja, zTeams || linkTeams !== null);
   // Ekran główny aplikacji: konfiguracja skończona, zapamiętujemy ją na kolejne uruchomienia.
   useEffect(() => {
     if (kontoNaStart || !wAplikacji() || (step !== 'aplikacja' && step !== 'dostep')) return;
@@ -210,6 +223,17 @@ export default function Konfiguracja() {
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+  useEffect(() => {
+    if (!wAplikacji()) return;
+    let zywy = true;
+    const pokaz = () => void odbierzLink().then((z) => zywy && z && setLinkTeams(z));
+    pokaz();
+    const stop = [naLink(pokaz), naTeams((co) => co === 'pokaz' && pokaz())];
+    return () => {
+      zywy = false;
+      stop.forEach((f) => f());
+    };
+  }, []);
   // W oknie aplikacji ostatni krok prowadzi od razu do pracy: człowiek już w niej jest, ekran „Gotowe” byłby zbędny.
   const next = () => (start.jeden ? otworzKamilaNaSerwerze() : setStep(list[i + 1] ?? (wAplikacji() ? 'aplikacja' : list[list.length - 1])));
   const back = () => setStep(list[Math.max(i - 1, 0)]);
@@ -263,10 +287,15 @@ export default function Konfiguracja() {
     return (
       <>
         <Aplikacja s={s} set={set} start={startApp} />
+        {linkTeams && (
+          <NadAplikacja>
+            <TeamsWOknie key={linkTeams} z={linkTeams} onClose={() => setLinkTeams(null)} />
+          </NadAplikacja>
+        )}
         {bilet && (
-          <div className="ka ka-samo">
+          <NadAplikacja>
             <PrzejmijZdalnie bilet={bilet} onKoniec={() => setBilet(null)} onClose={() => setBilet(null)} />
-          </div>
+          </NadAplikacja>
         )}
       </>
     );
@@ -293,7 +322,38 @@ export default function Konfiguracja() {
   if (step === 'serwer') return <Rama ekran={dlugo ? 'serwer/sprawdzam' : 'serwer/czekam'} tytul={dlugo ? T.serwer.wejscia.sprawdzam : ''} pusta={!dlugo} />;
 
   const screen = naSerwerze ? krokNaSerwerze(step, s, set, next, start.jeden) : null;
+  const pytanieTeams: Screen | null =
+    step === 'chat' && linkTeams
+      ? {
+          title: T.teamsLink.tytul,
+          body: (
+            <TeamsWKroku
+              key={linkTeams}
+              z={linkTeams}
+              onOk={() => {
+                setLinkTeams(null);
+                if (zTeams) kontoPozniej();
+                set({ chat: 'teams', chatOk: true });
+                next();
+              }}
+              onDalej={() => {
+                zapomnijLink(); // zgoda już jest, komputer połączy się sam
+                setLinkTeams(null);
+                if (zTeams) kontoPozniej();
+                next();
+              }}
+              onWroc={() => {
+                setLinkTeams(null);
+                if (!zTeams) return;
+                setZTeams(false); // zwykły start: konto, potem wybór AI
+                setStep('ai');
+              }}
+            />
+          ),
+        }
+      : null;
   const { title, intro, body } =
+    pytanieTeams ??
     screen ??
     (wybor
       ? wyborZeSprzedaza(wybor, choosePath, () => {
@@ -301,7 +361,7 @@ export default function Konfiguracja() {
           choosePath('serwer');
         })
       : renderStep(step, s, set, next, go, choosePath, sprzedajemy));
-  const numery = liczone(s.path);
+  const numery = liczone(s.path, zTeams);
   const numer = numery.indexOf(step);
 
   return (
@@ -676,14 +736,16 @@ function SlackPrzycisk({
   );
 }
 
-/** „Dodaj do Teams”: strona w centrali instaluje aplikację w Teams, wiadomość „Połącz KOD” łączy ją z tym komputerem. */
+/** „Dodaj do Teams”: w aplikacji łączy przycisk od Kamila w Teams, na serwerze i w przeglądarce wiadomość „Połącz KOD”. */
 function TeamsPrzycisk({ karta, onOk, onBack }: { karta: Window | null; onOk: (st: StanTeams) => void; onBack: () => void }) {
   const [adres, setAdres] = useState<string | null>(null);
   const [blad, setBlad] = useState<string | null>(null);
+  const [kod, setKod] = useState(!wAplikacji());
+  const K = T.kreator.teams;
   useEffect(() => {
     let zyje = true;
     apiAi
-      .dodajTeams()
+      .dodajTeams(kod)
       .then(({ adres: a }) => {
         if (!zyje) return;
         setAdres(a);
@@ -701,7 +763,7 @@ function TeamsPrzycisk({ karta, onOk, onBack }: { karta: Window | null; onOk: (s
         if (st.polaczony) {
           stop();
           onOk(st);
-        } else if (!st.czeka) setBlad(T.kreator.teams.kodWygasl);
+        } else if (!st.czeka) setBlad(st.laczenie === 'odmowa' ? T.teamsLink.zostaje : K.kodWygasl);
       },
     });
     return () => {
@@ -709,7 +771,7 @@ function TeamsPrzycisk({ karta, onOk, onBack }: { karta: Window | null; onOk: (s
       stop();
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [kod]);
   return (
     <div className="ok-slack-kroki">
       {blad ? (
@@ -720,15 +782,31 @@ function TeamsPrzycisk({ karta, onOk, onBack }: { karta: Window | null; onOk: (s
         <p role="status" className="ok-slack-czekam">
           <Spinner />
           <span>
-            <b>{T.kreator.teams.otworzyla}</b>
-            <small>{T.kreator.teams.dodajTam}</small>
+            {kod ? (
+              <>
+                <b>{K.otworzyla}</b>
+                <small>{K.dodajTam}</small>
+              </>
+            ) : (
+              <b>{K.wTeams}</b>
+            )}
           </span>
         </p>
       )}
-      {adres && (
+      {adres && kod && (
         <p>
           <a className="ok-small" href={adres} target="_blank" rel="noopener noreferrer">
-            {T.kreator.teams.nieWidzisz}
+            {K.nieWidzisz}
+          </a>
+        </p>
+      )}
+      {adres && !kod && !blad && (
+        <p className="ok-teams-zapas">
+          <button type="button" className="ok-link" onClick={() => setKod(true)}>
+            {K.niePrzycisk}
+          </button>
+          <a className="ok-link" href={new URL('firma', adres).href} target="_blank" rel="noopener noreferrer">
+            {K.nieDodaj}
           </a>
         </p>
       )}

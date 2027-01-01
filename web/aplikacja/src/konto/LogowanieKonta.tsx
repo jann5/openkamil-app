@@ -31,7 +31,7 @@ export function drogaPrzegladarki(): DrogaKonta {
   };
 }
 
-export default function LogowanieKonta({ droga, telefon, intro, onGotowe, onPozniej, onTutaj, onWstecz }: { droga: DrogaKonta; telefon?: boolean; intro?: string; onGotowe: () => void; /** Tylko pierwszy start: wyjście na wypadek awarii. */ onPozniej?: () => void; /** Okno innego komputera: droga do własnych rozmów. */ onTutaj?: () => void; onWstecz?: () => void }) {
+export default function LogowanieKonta({ droga, telefon, zTeams, intro, onGotowe, onPozniej, onTutaj, onWstecz }: { droga: DrogaKonta; telefon?: boolean; /** Podpowiedź dla osoby, która ma już Kamila w Teams. */ zTeams?: boolean; intro?: string; onGotowe: () => void; /** Tylko pierwszy start: wyjście na wypadek awarii. */ onPozniej?: () => void; /** Okno innego komputera: droga do własnych rozmów. */ onTutaj?: () => void; onWstecz?: () => void }) {
   const [mail, setMail] = useState(zostawione?.mail ?? '');
   const [krok, setKrok] = useState<'mail' | 'kod'>('mail');
   const [pracuje, setPracuje] = useState(false);
@@ -73,7 +73,7 @@ export default function LogowanieKonta({ droga, telefon, intro, onGotowe, onPozn
     setPracuje(false);
   };
 
-  if (krok === 'mail') return <EkranMaila poczatkowy={mail} intro={intro} wysyla={pracuje} blad={blad} telefon={telefon} onWyslij={(m) => void wyslij(m)} onPozniej={onPozniej} onTutaj={onTutaj} onWstecz={onWstecz} />;
+  if (krok === 'mail') return <EkranMaila poczatkowy={mail} intro={intro} wysyla={pracuje} blad={blad} telefon={telefon} zTeams={zTeams} onWyslij={(m) => void wyslij(m)} onPozniej={onPozniej} onTutaj={onTutaj} onWstecz={onWstecz} />;
   return (
     <EkranKodu
       key={ktory}

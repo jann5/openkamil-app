@@ -15,6 +15,7 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from helpers import fake_adapter, new_store, program_atrapy
 
+from openkamil import wykonawca
 from openkamil.ai import api as ai_api
 from openkamil.ai.api import router, usluga
 from openkamil.ai.logowanie import LogowanieAi
@@ -264,3 +265,23 @@ def test_wykonawca_bierze_niewziety_dopisek_dalszym_ciagiem_tej_samej_sesji(srod
     assert sum(1 for x in wpisy if x["zdarzenie"] == "stdin" and "listę D" in x["tekst"]) == 2  # raz wzięty, raz nie
     assert sum(1 for x in wpisy if x["zdarzenie"] == "wziete" and "listę D" in x["tekst"]) == 1
     assert st.dopisz("po końcu") is False
+
+
+@pytest.mark.parametrize("slowo", ["czekaj", "stop"])
+def test_czekaj_i_stop_wpisane_w_okno_aplikacji(srodowisko, slowo):
+    c, u, _ = srodowisko
+    root = zaloguj(c, u)
+    wynik = {}
+    t = threading.Thread(
+        target=lambda: wynik.update(
+            c.post("/ai/zlecenie", json={"tekst": "Zrób listę A. NARZEDZIE:20", "zlecenie": "zpauza"}, headers=H).json()
+        )
+    )
+    t.start()
+    czekaj(lambda: any(w["zdarzenie"] == "narzedzie" for w in dziennik(root)), 30)
+    r = c.post("/ai/zlecenia/zpauza/dopisek", json={"tekst": slowo}, headers=H)
+    assert r.status_code == 200 and r.json() == {"ok": True}
+    t.join(60)
+    assert wynik["zatrzymane"] is True
+    assert (wykonawca.WSTRZYMANE in wynik["tekst"]) is (slowo == "czekaj")
+    assert not [w for w in dziennik(root) if w["zdarzenie"] == "wziete" and slowo == w.get("tekst")]  # nie dla modelu

@@ -358,7 +358,7 @@ def oddaj_okno(rozmowa: str, ids: set[str]) -> None:
 
 def zapamietaj_okno(id_: str) -> None:
     """Prośba z okna aplikacji ma już treść zadania: zapis teraz i po każdej zmianie."""
-    from openkamil import polecenia, rozmowy_aplikacji
+    from openkamil import rozmowy_aplikacji, slowa_rozmow
 
     p = uwaga.prosba(id_)
     if p is None or p.z_przegladarki or p.miejsce is not None or not p.zadanie:
@@ -366,7 +366,9 @@ def zapamietaj_okno(id_: str) -> None:
     if rozmowy_aplikacji.usunieta(p.rozmowa):  # człowiek usunął rozmowę, zanim Kamil skończył
         uwaga.wycofaj([p.id])
         return
-    p.slowa = polecenia.slowa_czlowieka(p.zadanie)  # po restarcie nie będzie już wiadomo, co napisał sam człowiek
+    p.slowa = slowa_rozmow.z_rozmowy(
+        p.rozmowa, p.zadanie
+    )  # po restarcie nie będzie już wiadomo, co napisał sam człowiek
     p.zapis = lambda: _zapisz_okno(p)
     p.zapis()
 

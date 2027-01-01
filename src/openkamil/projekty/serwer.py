@@ -228,6 +228,8 @@ def _na_czym_slucha(s: Serwer) -> list[tuple[str, int]] | None:
             [LSOF, "-nP", "-a", "-g", str(proc.pid), "-iTCP", "-sTCP:LISTEN", "-Fn"],
             capture_output=True,
             text=True,
+            encoding="utf-8",
+            errors="replace",
             timeout=15,
             check=False,
         ).stdout

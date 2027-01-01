@@ -9,6 +9,7 @@ export const kontoKamila: Slownik['kontoKamila'] = {
     przyklad: 'you@company.com',
     wyslij: 'Send code',
     wysylam: 'Sending…',
+    zTeams: 'Already have Kamil in Teams? Click “Connect to this computer” there and you won’t need an email.',
     warunki: 'By sending the code, you accept the [account terms](https://openkamil.com/account-terms/). The [privacy policy](https://openkamil.com/privacy/) explains how we handle your data.',
     zly: 'Check the address. It is missing “@” or an ending such as “.com”.',
     telefonTytul: 'Already have Kamil on a computer?',

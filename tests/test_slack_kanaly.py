@@ -329,6 +329,8 @@ def pamietane(g) -> set[str]:
 def test_zapis_w_tle_nie_przywraca_instrukcji_odwolanej_po_tych_slowach(slack, nowa, zapis):
     """Przegląd kończy się po kilku sekundach albo minutach, a zespół w tym czasie zdążył zmienić zdanie."""
     nazwa, a = zapis[0], zapis[1] | {"nie_zapamietywac": False}
+    if nazwa != "pamiec_lekcja":
+        a |= {"tylko_to_polecenie": False}
     ustal(ZASADA)
     p = praca(ZASADA)
     if nazwa == "pamiec_zmien":
@@ -342,7 +344,11 @@ def test_zapis_w_tle_nie_przywraca_instrukcji_odwolanej_po_tych_slowach(slack, n
         assert not blad and "już nie obowiązuje" in wynik, wynik
         assert KOPIA not in pamietane(p.gdzie)
         # Nic wspólnego z instrukcją: zapisuje się jak zawsze.
-        narzedzia.wywolaj(przeglad, "pamiec_zapisz", {"tekst": "Faktury wysyłamy do Oli.", "nie_zapamietywac": False})
+        narzedzia.wywolaj(
+            przeglad,
+            "pamiec_zapisz",
+            {"tekst": "Faktury wysyłamy do Oli.", "nie_zapamietywac": False, "tylko_to_polecenie": False},
+        )
         assert "Faktury wysyłamy do Oli." in pamietane(p.gdzie)
     finally:
         narzedzia.zamknij(token)

@@ -13,10 +13,13 @@ import re
 from openkamil.kanaly.podkreslenia import LINIA, bez_pogrubien, pogrub
 
 DLUGI_ADRES = 60  # dłuższy robi z krótkiej listy ścianę znaków
+SZEROKA_TABELA = 60  # więcej znaków w wierszu i blok kodu łamie się w wątku: kolumny spadają pod spód
 _ZNACZNIK = "\x00{}\x00"
 _ZNACZNIK_RE = re.compile(r"\x00(\d+)\x00")
 
-_BLOK_KODU = re.compile(r"```[^\n`]*\n?(.*?)```", re.S)
+_BLOK_KODU = re.compile(r"```([^\n`]*)\n?(.*?)```", re.S)  # język (często pusty) i treść
+_KOMORKA = re.compile(r"\S+(?: \S+)*")  # w tabeli wyrównanej spacjami: kolumny dzielą co najmniej dwie
+_KRESKI = re.compile(r"^[\s|+=─-]+$")
 _KOD = re.compile(r"`([^`\n]+)`")
 _LINK_MD = re.compile(r"\[([^\]\n]+)\]\(\s*<?((?:https?://|mailto:)[^\s)>]+)>?(?:\s+\"[^\"]*\")?\s*\)")
 _LINK_SLACK = re.compile(r"<((?:https?://|mailto:)[^\s<>|]+)(?:\|([^<>\n]+))?>")
@@ -71,16 +74,73 @@ def _link(u: str, tekst: str = "") -> str:
     return f"<{_url(u)}|{napis}>" if napis else f"<{_url(u)}>"
 
 
+def _komorki(linia: str) -> list[str]:
+    """„|” w linku Slacka, we wzmiance i po „\\” to treść komórki, nie jej koniec."""
+    for wzor in (_LINK_SLACK, _WZMIANKA):
+        linia = wzor.sub(lambda m: m[0].replace("|", "\x01"), linia)
+    linia = linia.strip().replace("\\|", "\x02").strip("|")
+    return [k.strip().replace("\x01", "|").replace("\x02", "|") for k in linia.split("|")]
+
+
+def _wiersze(linie: list[str]) -> list[list[str]]:
+    return [_komorki(x) for x in linie if not _PODZIAL_TABELI.match(x)]
+
+
+def _szerokosci(wiersze: list[list[str]]) -> list[int]:
+    return [max(len(w[i]) if i < len(w) else 0 for w in wiersze) for i in range(max(map(len, wiersze), default=0))]
+
+
+def _tabela_w_bloku(tresc: str) -> list[list[str]] | None:
+    """Szeroka tabela, którą model sam wyrównał spacjami w bloku kodu (prosimy go, żeby w Slacku nie pisał tabel
+    Markdown). Tylko pewna: co najmniej 3 kolumny, w każdym wierszu tyle samo, a każda zaczyna się albo kończy tam,
+    gdzie jej nagłówek. Program, wynik polecenia i wąska tabela zostają blokiem kodu.
+
+    Za długa komórka potrafi wyjechać na następną kolumnę i skleić się z jej treścią. Taki wiersz (byle były w
+    mniejszości) nie psuje tabeli: od tego miejsca jego wartości idą bez nazw kolumn, niczego nie zgadujemy."""
+    linie = [x.rstrip() for x in tresc.split("\n") if x.strip() and not _KRESKI.match(x)]
+    if len(linie) < 2 or linie[0][0].isspace() or max(map(len, linie)) <= SZEROKA_TABELA:
+        return None
+    naglowek, *reszta = [list(_KOMORKA.finditer(x)) for x in linie]
+    n, wiersze, sklejone = len(naglowek), [[h.group() for h in naglowek]], 0
+    if n < 3:
+        return None
+    for w in reszta:
+        pod = 0  # ile komórek od początku wiersza stoi pod swoim nagłówkiem
+        for k, h in zip(w, naglowek, strict=False):
+            if k.start() != h.start() and k.end() != h.end():
+                break
+            pod += 1
+        komorki = [k.group() for k in w]
+        if pod == len(w) == n:
+            wiersze.append(komorki)
+        elif len(w) < n and pod >= 2 and w[pod - 1].end() >= naglowek[pod].start():
+            sklejone += 1  # komórki ponad nagłówki _lista wypisuje bez nazw
+            wiersze.append(komorki[: pod - 1] + [""] * (n - pod + 1) + [" · ".join(komorki[pod - 1 :])])
+        else:
+            return None
+    return wiersze if sklejone * 2 < len(reszta) else None
+
+
+def _lista(wiersze: list[list[str]]) -> list[str]:
+    """Szeroka tabela jako lista: wiersz to punkt, a przy każdej wartości nazwa jej kolumny. Czyta się w każdej
+    szerokości, a linki i pogrubienia w komórkach działają."""
+    naglowki = [bez_pogrubien(h) for h in wiersze[0]]
+    out = []
+    for w in wiersze[1:]:
+        nazwy = naglowki[1:] + [""] * (len(w) - len(naglowki))  # komórka ponad nagłówki zostaje, bez nazwy
+        pola = [f"{h}: {k}" if h else k for h, k in zip(nazwy, w[1:], strict=False) if k]
+        nazwa = f"**{bez_pogrubien(w[0])}**" if w[0] else ""
+        out.append("- " + " · ".join(x for x in (nazwa, *pola) if x))
+    return out
+
+
 def _tabela(linie: list[str]) -> str:
-    wiersze = []
-    for linia in linie:
-        if _PODZIAL_TABELI.match(linia):
-            continue
-        komorki = [k.strip() for k in linia.strip().strip("|").split("|")]
-        wiersze.append(komorki)
-    if not wiersze:
-        return ""
-    szer = [max(len(w[i]) if i < len(w) else 0 for w in wiersze) for i in range(max(len(w) for w in wiersze))]
+    """Linie tabeli Markdown jako równe kolumny (także Telegram i Discord)."""
+    return _rowno(_wiersze(linie))
+
+
+def _rowno(wiersze: list[list[str]]) -> str:
+    szer = _szerokosci(wiersze)
     out = []
     for w in wiersze:
         out.append("  ".join((w[i] if i < len(w) else "").ljust(szer[i]) for i in range(len(szer))).rstrip())
@@ -100,10 +160,16 @@ def na_slacka(tekst: str | None) -> str:
     t = tekst.replace("\r\n", "\n").replace("\x00", "")
 
     # 1. Kod: bez żadnych zmian w środku (poza zabezpieczeniem < > &).
-    t = _BLOK_KODU.sub(lambda m: schowaj("```\n" + _ucieknij(m.group(1).strip("\n")) + "\n```"), t)
+    def blok(m: re.Match[str]) -> str:
+        tresc = m.group(2).strip("\n")
+        if not m.group(1).strip() and (wiersze := _tabela_w_bloku(tresc)):
+            return "\n".join(_lista(wiersze))  # dalej jak zwykły tekst: linki klikalne
+        return schowaj("```\n" + _ucieknij(tresc) + "\n```")
+
+    t = _BLOK_KODU.sub(blok, t)
     t = _KOD.sub(lambda m: schowaj("`" + _ucieknij(m.group(1)) + "`"), t)
 
-    # 2. Tabele Markdown: Slack ich nie ma, więc blok kodu z równymi kolumnami.
+    # 2. Tabele Markdown: Slack ich nie ma, więc blok kodu z równymi kolumnami, a szeroka jako lista.
     linie = t.split("\n")
     wynik: list[str] = []
     i = 0
@@ -112,7 +178,12 @@ def na_slacka(tekst: str | None) -> str:
             j = i
             while j < len(linie) and _LINIA_TABELI.match(linie[j]):
                 j += 1
-            wynik.append(schowaj("```\n" + _ucieknij(_tabela(linie[i:j])) + "\n```"))
+            wiersze = _wiersze(linie[i:j])
+            szer = _szerokosci(wiersze)
+            if len(wiersze) > 1 and sum(szer) + 2 * (len(szer) - 1) > SZEROKA_TABELA:
+                wynik += _lista(wiersze)
+            else:
+                wynik.append(schowaj("```\n" + _ucieknij(_rowno(wiersze)) + "\n```"))
             i = j
             continue
         wynik.append(linie[i])

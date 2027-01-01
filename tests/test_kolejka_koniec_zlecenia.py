@@ -24,7 +24,8 @@ def druga(jak: str):
 
 
 def wszystko_gotowe() -> bool:
-    return len(stany()) == 2 and set(stany().values()) == {"gotowe"}
+    teraz = stany()  # jeden odczyt: między dwoma wstrzymane zlecenie potrafi zniknąć, zanim powstanie następne
+    return len(teraz) == 2 and set(teraz.values()) == {"gotowe"}
 
 
 @pytest.mark.parametrize("chwila", ["wysylanie", "po_zamknieciu"])

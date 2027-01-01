@@ -97,6 +97,7 @@ from openkamil import (
     nazwy_plikow,
     nieobecnosc,
     niewypelnione,
+    nota_postepu,
     nowa_osoba,
     nowosci,
     o_kliencie,
@@ -186,6 +187,7 @@ from openkamil import (
     zgoda_powrot,
     zgoda_przywrocenie,
     zgoda_start,
+    zgoda_z_podpowiedzi,
     zgoda_zadania,
     zgoda_zapisz,
     zgody,
@@ -309,6 +311,11 @@ class Praca:
     # Krótka wiadomość o postępie do wątku w trakcie pracy (narzędzie postep); None: komunikator jej nie przyjmuje.
     postep: Callable[[str], None] | None = field(default=None, repr=False)
     postepy: list[str] = field(default_factory=list)
+    postep_kiedy: float | None = field(default=None, init=False, repr=False)  # ostatnie z nich (time.monotonic)
+    postep_dopiski: int = field(default=0, init=False, repr=False)  # ile dopisków osoby było wtedy
+    # Skończył się etap, o którym osoba jeszcze nie wie, i kiedy ostatnio przypomniano o zdaniu (nota_postepu.py).
+    nowy_etap: bool = field(default=False, init=False, repr=False)
+    postep_przypomniany: float | None = field(default=None, init=False, repr=False)
     odpowiedzi_w_trakcie: list[str] = field(default_factory=list, init=False, repr=False)  # odpowiedzi w trakcie pracy
     # Wyniki długich kroków, które nie doszły do modelu, bo zerwało się połączenie: klucz wywołania -> (kiedy, wynik,
     # błąd). `oddane_kiedy`: kiedy wynik tego wywołania ostatnio doszedł; `w_locie` i `anulowane`: id żądań MCP.
@@ -449,6 +456,7 @@ class Praca:
     z_komputera: str | None = None
     # Propozycje Kamila („Następny krok”) kliknięte w trakcie tej pracy: wybór osoby, nie zgoda (nastepny_krok.wybor).
     klikniete: tuple[str, ...] = field(default=(), init=False)
+    podpowiedzi_z_dopiskiem: tuple[zgoda_z_podpowiedzi.Wiadomosc, ...] = field(default=(), init=False)
     # Pomocnicy tego zlecenia (pomocnicy.Zespol); None: tu ich nie ma. `pomocnik`: to sesja jednego z nich.
     pomocnicy: pomocnicy.Zespol | None = field(default=None, repr=False)
     pomocnik: bool = False
@@ -608,7 +616,8 @@ def otworz(
     if not przeglad and z_komputera is None:  # numery zgód i kart w słowach z laptopa dotyczą kart na laptopie
         klik = next(iter(nastepny_krok.wybor(p)), None)  # „Pytaj mnie przed wysłaniem” kliknięte cofa jak wpisane
         dawne_prosby.przenies(p.zlecajacy)
-        p.nota_zgod = _o_pytaniu(p, klik) + zgoda_przywrocenie.nota(p) + karta_slowem.na_start(p)
+        noty = [_o_pytaniu(p, klik), *(_o_pytaniu(p, k) for k in zgoda_z_podpowiedzi.kroki(p))]
+        p.nota_zgod = "".join(dict.fromkeys(noty)) + zgoda_przywrocenie.nota(p) + karta_slowem.na_start(p)
     with _blokada:
         _sesje[token] = p
     return token, p
@@ -753,6 +762,8 @@ def nowe_slowa(p: Praca, nowe: list[str]) -> str:
     obca_tresc.z_wiadomosci(p, [str(t) for n in nowe for t in (n, getattr(n, "slowa", None) or "")])
     kliki = {id(n): t for n in nowe if (t := nastepny_krok.dolaczona(p, n))}
     p.klikniete = tuple(dict.fromkeys((*p.klikniete, *kliki.values())))
+    dopisane = [x for n in nowe if id(n) not in kliki for x in zgoda_z_podpowiedzi.z_dopisku(p, n)]
+    p.podpowiedzi_z_dopiskiem = tuple(dict.fromkeys((*p.podpowiedzi_z_dopiskiem, *dopisane)))
     z_kart = [n for n in nowe if getattr(n, "ankieta", "")]
     p.karty += z_kart
     p.slowa = slowa_po_zmianach(p.slowa, [n for n in nowe if not getattr(n, "ankieta", "")])
@@ -770,8 +781,8 @@ def nowe_slowa(p: Praca, nowe: list[str]) -> str:
                 p.czasy[t] = getattr(n, "kiedy", None) or datetime.now(UTC)
     if p.z_komputera is not None:  # zgody stałe zmienia się tylko na tym komputerze
         return _juz_wyszlo(p)
-    teksty = (kliki.get(id(n)) or str(getattr(n, "slowa", n)) for n in nowe)
-    return "".join(_o_pytaniu(p, t) for t in teksty if t.strip()) + _juz_wyszlo(p)
+    teksty = [kliki.get(id(n)) or str(getattr(n, "slowa", n)) for n in nowe] + [k for w in dopisane for k in w.kroki]
+    return "".join(dict.fromkeys(_o_pytaniu(p, t) for t in teksty if t.strip())) + _juz_wyszlo(p)
 
 
 def _juz_wyszlo(p: Praca) -> str:
@@ -1083,8 +1094,9 @@ OPIS_ZGODY = (
 # jest zgoda: o co pytać zawsze, mówi zapis zgód (`zasada_pytania.kazano_pytac`).
 POKAZ = "najpierw_pokaz"
 OPIS_POKAZ = (
-    "Gdy człowiek chce to zobaczyć albo zatwierdzić, zanim się stanie: przepisz dosłownie jego słowa z tej rozmowy, "
-    "którymi o to prosi, także wcześniejsze, jeśli ich nie odwołał, albo taką jego prośbę z pamięci. Własna ostrożność "
+    "Gdy człowiek chce to zobaczyć albo zatwierdzić, zanim się stanie, albo czeka na czyjąś decyzję („gdy Ania "
+    "potwierdzi”): przepisz dosłownie jego słowa z tej rozmowy, którymi o to prosi, także wcześniejsze, jeśli "
+    "ich nie odwołał, albo taką jego prośbę z pamięci. Własna ostrożność "
     "to nie powód. Nic się wtedy nie wykona, a człowiek dostanie kartę z gotową treścią i przyciskami "
     "Zatwierdź / Odrzuć / Popraw. Wywołaj narzędzie z tym polem zamiast wklejać treść w odpowiedź: sam tekst nie daje "
     "człowiekowi przycisku."
@@ -1282,6 +1294,40 @@ TYLKO_TAM = (
     "Tu nic nie zapisano, bo osoba wskazała inne miejsce i to ono jest zapisem. Zapisz to tam, a w odpowiedzi "
     "powiedz tylko o tamtym miejscu. Gdy poprosi, żeby zapisać to także tutaj, zrób to wtedy."
 )
+
+TYLKO_TO = "tylko_to_polecenie"
+PYTANIE_O_JEDNO_POLECENIE = (
+    "boolean",
+    False,
+    "true, gdy to warunek, prośba, zakaz, termin albo styl przy jednym poleceniu lub jednej rzeczy (ta wysyłka, plik, "
+    "spotkanie, zakup, tekst), także gdy brzmi stanowczo („nigdy nie drukuj tego plakatu beze mnie”); wtedy nic się nie "
+    "zapisze. false, gdy osoba sama podaje to jako "
+    "zasadę („zawsze”, „od teraz”, „zapamiętaj”), mówi o wielu takich rzeczach, o stałym postępowaniu z osobą, firmą lub kanałem, o zwyczaju albo upodobaniu, albo gdy to "
+    "stała informacja lub czyjaś obietnica. Zawsze odpowiedz",
+)
+TO_JEDNO_POLECENIE = (
+    "Nie zapisano, bo to dotyczy tylko tego polecenia, a nie następnych. Przy nim tego pilnuj i zrób je dokładnie tak, "
+    "jak osoba napisała; przy innych jej to nie obowiązuje. Gdy powie, że tak ma być zawsze, zapisz to wtedy."
+)
+
+
+def _tylko_to_polecenie(p: Praca, n: Narzedzie, a: dict) -> str | None:
+    """Odpowiedź zamiast stałej zasady zrobionej z warunku jednego polecenia. Czy to zasada, mówi model: słów, którymi
+    ludzie stawiają warunki, nie da się wyliczyć. Bez jego odpowiedzi nie powstaje zasada pracy, o której osoba nie
+    powiedziała, że ma być stała, ani nic w przeglądzie, bo tam nikt by tego nie poprawił."""
+    if TYLKO_TO not in n.parametry:
+        return None
+    tylko, tekst = a.pop(TYLKO_TO, None), a.get("tekst") or ""
+    if n.nazwa == "pamiec_zmien" and not tekst.strip():
+        return None  # usunięcie z pamięci
+    if tylko is None:
+        zasada = a.get("rodzaj") == "preferencja" or pamiec_o_pytaniu.o_pytaniu(tekst)
+        if p.przeglad or (zasada and p.slowa and not any(uczenie.na_dluzej(s) for s in p.slowa)):
+            raise BladPamieci(
+                f"brakuje „{TYLKO_TO}”: sprawdź, czy osoba mówi o jednym poleceniu, czy o zasadzie na następne, "
+                "i podaj true albo false"
+            )
+    return TO_JEDNO_POLECENIE if tylko else None
 
 
 def _tylko_w_tamtym_miejscu(n: Narzedzie, a: dict) -> str | None:
@@ -1778,6 +1824,7 @@ NARZEDZIA: list[Narzedzie] = [
             NIE_CHCE: PYTANIE_O_ZGODE_NA_PAMIEC,
             GDZIE_INDZIEJ: WSKAZANE_MIEJSCE,
             TYLKO_ZGODA: PYTANIE_O_SAMA_ZGODE,
+            TYLKO_TO: PYTANIE_O_JEDNO_POLECENIE,
         },
         _zapisz_fakt,
         "Nie zapisuj haseł, kodów, numerów kart ani rzeczy jednorazowych. Gdy fakt zmienia wcześniejszy, podaj ten sam "
@@ -1822,7 +1869,7 @@ NARZEDZIA: list[Narzedzie] = [
                 True,
                 "po czym widać, że to przyda się przy innych rzeczach: „zawsze” (osoba mówi, że tak ma być dalej), "
                 "„powtorka” (miała już tę uwagę przy innej rzeczy), „upodobanie” (jak lubi mieć robione: długość, ton, "
-                "układ), „dane” (stałe dane firmy albo klienta), „nie” (dotyczy tylko tej rzeczy)",
+                "układ), „dane” (stałe dane firmy albo klienta), „nie” (dotyczy tylko tej rzeczy albo tego jednego polecenia, także jako warunek lub zakaz)",
             ),
             "cytat": ("string", False, "przy „zawsze”: słowa osoby, dokładnie tak, jak je napisała"),
             "kiedy": (
@@ -1852,6 +1899,7 @@ NARZEDZIA: list[Narzedzie] = [
             "powod": ("string", False, "dlaczego zmiana: słowa człowieka, krótko"),
             NIE_CHCE: PYTANIE_O_ZGODE_NA_PAMIEC,
             TYLKO_ZGODA: PYTANIE_O_SAMA_ZGODE,
+            TYLKO_TO: PYTANIE_O_JEDNO_POLECENIE,
         },
         _zmien,
     ),
@@ -1882,6 +1930,7 @@ NARZEDZIA: list[Narzedzie] = [
             "usun_pliki": (LISTA_TEKSTOW, False, "ścieżki plików do wyjęcia z procedury"),
             NIE_CHCE: PYTANIE_O_ZGODE_NA_PAMIEC,
             GDZIE_INDZIEJ: WSKAZANE_MIEJSCE,
+            TYLKO_TO: PYTANIE_O_JEDNO_POLECENIE,
         },
         _zapisz_procedure,
         "Przy poprawce zmieniaj tylko fragment, którego dotyczy uwaga, a resztę przepisz bez zmian.",
@@ -5290,7 +5339,7 @@ def _plik_wyslij(p: Praca, a: dict) -> str:
     ida, ma, bledy = [], [], []
     for x in podane:
         try:
-            idzie, opis = _wskaz_plik(p, x, powod, bool(a.get("ponow")))
+            idzie, opis, _cel = _wskaz_plik(p, x, powod, bool(a.get("ponow")))
         except BladPamieci as e:
             if len(podane) == 1:
                 raise
@@ -5339,8 +5388,8 @@ def _nic_nie_zalaczam(p: Praca) -> str:
     )
 
 
-def _wskaz_plik(p: Praca, plik: str, powod: str, ponow: bool) -> tuple[bool, str]:
-    """(czy idzie z odpowiedzią, opis). False: ta sama treść już w tej rozmowie jest."""
+def _wskaz_plik(p: Praca, plik: str, powod: str, ponow: bool) -> tuple[bool, str, Path]:
+    """(czy idzie z odpowiedzią, opis, plik). False: ta sama treść już w tej rozmowie jest."""
     f, stan = _znajdz_do_wyslania(p, plik)
     # Cudzy plik (z Maca, z rozmowy, pobrany) idzie bez zmian; własny arkusz Kamila dostaje wyniki formuł.
     folder = _folder(p)
@@ -5359,7 +5408,7 @@ def _wskaz_plik(p: Praca, plik: str, powod: str, ponow: bool) -> tuple[bool, str
     if not ponow and (byl := pliki_oddane.juz_oddany(p, f)) is not None:
         p.wybor.postanowione = True
         pod_nazwa = f" jako „{byl.sciezka.name}”" if byl.sciezka.name != f.name else ""
-        return False, f"„{f.name}”{pod_nazwa}"
+        return False, f"„{f.name}”{pod_nazwa}", byl.sciezka
     wyniki = p.katalog_wynikow()
     juz = next((x for x in p.pliki if x.name == f.name and x.is_file() and filecmp.cmp(x, f, shallow=False)), None)
     cel = f if f.resolve().parent == wyniki.resolve() else juz  # `juz`: ten sam plik w tym zleceniu, bez drugiej kopii
@@ -5381,7 +5430,18 @@ def _wskaz_plik(p: Praca, plik: str, powod: str, ponow: bool) -> tuple[bool, str
     druga = _druga_po_przerwie(p, f) if swoj and not f.resolve().is_relative_to(wyniki.resolve()) else ""
     _wskaz(p, cel, powod)
     dopiski = f" [do poprawy przed oddaniem: {uwaga}]" if uwaga else ""
-    return True, f"„{cel.name}” ({_rozmiar(rozmiar)}){dopiski}" + (f" [{druga.strip()}]" if druga else "")
+    return True, f"„{cel.name}” ({_rozmiar(rozmiar)}){dopiski}" + (f" [{druga.strip()}]" if druga else ""), cel
+
+
+def _do_pokazania(p: Praca, plik: str) -> Path:
+    """Plik do pokazania w trakcie pracy: te same sprawdzenia co przy `plik_wyslij`, a wybór tego, co pójdzie
+    z odpowiedzią końcową, zostaje bez zmian."""
+    przed, postanowione = dict(p.wybor.pliki), p.wybor.postanowione
+    try:
+        return _wskaz_plik(p, plik, "", True)[2]
+    finally:
+        p.wybor.pliki, p.wybor.postanowione = przed, postanowione
+        _zapisz_slad(p)
 
 
 NARZEDZIA.append(
@@ -6248,7 +6308,9 @@ NARZEDZIA.append(
 
 
 # --- postęp i pytania w wątku -----------------------------------------------------------------------------------------
-MAX_POSTEPOW = 20
+# Zdania o postępie idą najwyżej tak często (i od razu po dopisku osoby). Liczby na zlecenie nie ma: przy długiej pracy
+# Kamil nie może zamilknąć. Odpowiedzi na pytania człowieka nie mają żadnego ograniczenia.
+ODSTEP_POSTEPU_S = 20.0
 MAX_POSTEP = 300
 MAX_ODPOWIEDZ_W_TRAKCIE = 900
 
@@ -6256,23 +6318,31 @@ MAX_ODPOWIEDZ_W_TRAKCIE = 900
 def _postep(p: Praca, a: dict) -> str:
     tekst = " ".join(str(a.get("tekst") or "").split())
     odpisz = getattr(p.bramka, "odpisz_pod", None)
+    pliki = [x for x in (str(x or "").strip() for x in a.get("pliki") or ()) if x]
     if a.get("odpowiedz") is True and odpisz is not None:
         if not tekst:
             raise BladPamieci("napisz odpowiedź: co już gotowe i co teraz trwa")
-        if len(p.odpowiedzi_w_trakcie) >= MAX_POSTEPOW:
-            return "Wystarczy odpowiedzi w trakcie tego zlecenia. Pracuj dalej i daj odpowiedź końcową na końcu."
-        odpisz(tekst[:MAX_ODPOWIEDZ_W_TRAKCIE])
-        p.odpowiedzi_w_trakcie.append(tekst[:MAX_ODPOWIEDZ_W_TRAKCIE])
+        pokazane = tuple(_do_pokazania(p, x) for x in pliki)
+        powod = odpisz(tekst[:MAX_ODPOWIEDZ_W_TRAKCIE], pokazane)
+        widzi = f" [pod spodem pokazane pliki: {', '.join(x.name for x in pokazane)}]" if pokazane and not powod else ""
+        p.odpowiedzi_w_trakcie.append(tekst[:MAX_ODPOWIEDZ_W_TRAKCIE] + widzi)  # sprawdzenie końca ma to widzieć
+        if powod is not None:
+            return f"Zdanie jest w wątku, ale plik nie doszedł: {powod}. Powiedz o tym jednym zdaniem i pracuj dalej."
         return "Odpowiedź jest w wątku pod pytaniem. Pracuj dalej; nie powtarzaj jej w odpowiedzi końcowej."
-    tekst = tekst[:MAX_POSTEP].strip()
+    if pliki:
+        return "Tu pliku w trakcie pracy nie pokażę (przyjdzie z odpowiedzią). Opisz słowami, co już jest, bez pliki."
+    tekst = nota_postepu.bez_jej_zakazow(tekst)[:MAX_POSTEP].strip()
     if not tekst:
         raise BladPamieci("podaj jedno krótkie zdanie o postępie")
     if p.postep is None:
         return "Ten komunikator nie przyjmuje wiadomości o postępie. Pracuj dalej."
     if tekst in p.postepy:
         return "Ta wiadomość już poszła do wątku. Pracuj dalej."
-    if len(p.postepy) >= MAX_POSTEPOW:
-        return "Wystarczy wiadomości o postępie w tym zleceniu. Pracuj dalej i daj odpowiedź końcową na końcu."
+    dopiski = len(getattr(p.bramka, "dopiski", ()))
+    teraz = time.monotonic()
+    if p.postep_kiedy is not None and teraz - p.postep_kiedy < ODSTEP_POSTEPU_S and dopiski == p.postep_dopiski:
+        return "Nie wysłane: przed chwilą poszło zdanie o postępie. Pracuj dalej; napisz przy następnej zmianie."
+    p.postep_kiedy, p.postep_dopiski = teraz, dopiski
     p.postep(tekst)
     p.postepy.append(tekst)
     return "Wysłane do wątku. Pracuj dalej bez kończenia; odpowiedź końcową daj, gdy całe zlecenie będzie gotowe."
@@ -6514,15 +6584,18 @@ NARZEDZIA += [
         "postep",
         "Dopisz do wiadomości „Kamil pracuje…” w rozmowie jedno krótkie zdanie o tym, co robisz, np. „Arkusz gotowy. "
         "Teraz robię wykres.” Nie kończy Twojej pracy: po nim od razu pracuj dalej. Gdy osoba w trakcie pracy pyta, co "
-        "robisz, ile zostało albo o coś innego pyta, odpowiedz tym narzędziem z odpowiedz: true.",
+        "robisz, ile zostało albo o coś innego pyta, odpowiedz tym narzędziem z odpowiedz: true. Gdy chce zobaczyć, co "
+        "już masz („pokaż”, „jak to wygląda?”), dodaj pliki: obraz albo dokument, który istnieje teraz, i jedno zdanie, "
+        "czego mu jeszcze brakuje.",
         {
             "tekst": ("string", True, "jedno zdanie, najwyżej dwa: co zrobione i co teraz"),
             "odpowiedz": ("boolean", False, "true: to odpowiedź na jej pytanie, idzie jako osobna wiadomość pod nim"),
+            "pliki": (LISTA_TEKSTOW, False, "z odpowiedz: true: pliki pokazane od razu pod pytaniem"),
         },
         _postep,
-        "Pierwsze zdanie przed pierwszą akcją (co zrozumiałeś i od czego zaczynasz), potem przy zmianie etapu albo gdy "
-        "coś się nie uda; gdy etap trwa kilka minut, krótko, co nadal robisz. Na proste pytanie, na które odpowiadasz "
-        "od razu, nie wysyłaj. Czyta to zwykły pracownik biura: pisz o jego sprawie (arkusz, faktury), bez nazw "
+        "Pierwsze zdanie przed pierwszą akcją (co zrozumiałeś i od czego zaczynasz), potem tylko przy prawdziwej "
+        "zmianie: gotowy etap, zmiana planu, kłopot, wynik pomiaru. Czas i bieżącą czynność osoba widzi sama. Na "
+        "proste pytanie, na które odpowiadasz od razu, nie wysyłaj. Nie powtarzaj jej własnych warunków ani zakazów. Czyta to zwykły pracownik biura: pisz o jego sprawie (arkusz, faktury), bez nazw "
         "narzędzi, programów i folderów. Błędu, który sam od razu naprawiasz, nie opisuj; kłopot, który zmienia wynik "
         "albo plan, opisz jego słowami. Odpowiedź końcowa nadal idzie na końcu, jako zwykła odpowiedź.",
         kanal=(*KOMUNIKATORY, APLIKACJA),
@@ -6734,8 +6807,8 @@ def _szkice_zatwierdz(p: Praca, a: dict) -> str:
                 f"wystarcza. Gdy ta osoba nie ma przycisków (mail), odpisuje: „{nazwij_rzecz.wzor(s, s.en)}”."
             )
             continue
-        if pozniejsza_odmowa.odmowa(p, d, zgoda, zapytana=lambda: True):
-            linie.append(f"- szkic {s.id}: czeka na karcie.{pozniejsza_odmowa.DLA_MODELU}")
+        if odmowil := pozniejsza_odmowa.odmowa(p, d, zgoda, zapytana=lambda: True):
+            linie.append(f"- szkic {s.id}: czeka na karcie.{pozniejsza_odmowa.dla_modelu(odmowil)}")
             continue
         tu = _po_nazwie("szkice_zatwierdz")
         klucz = f"{tu.nazwa}:{powtorki.odcisk(a)}"
@@ -7204,6 +7277,7 @@ def _wykonaj(p: Praca, n: Narzedzie, argumenty: Any) -> str:
         co = czynnosci.z_narzedzia(n.nazwa, argumenty, opis=n.opis, czyta=n.podglad is None)
         czynnosci.zglos(p.czynnosc, co)
     cytat, plan, najpierw, zamiast = None, "", False, None
+    prosila = False  # najpierw_pokaz ze słów osoby
     niepewna = False
     surowe = poprawiana = kiedy = opisane = inna_niz = None
     z_tresci = False
@@ -7218,7 +7292,7 @@ def _wykonaj(p: Praca, n: Narzedzie, argumenty: Any) -> str:
         # Po przerwie program sam proponuje kartę zamiast powtórki (powtorki.zanim_powtorzysz): nie trzeba słów osoby.
         niepewna = p.ponownie and slowa_pokaz.lower() in ("true", "1", "tak", "yes")
         if slowa_pokaz.lower() not in ("", "false", "0", "nie", "no") and not niepewna:
-            najpierw = _chce_zobaczyc(p, n, slowa_pokaz)
+            najpierw = prosila = _chce_zobaczyc(p, n, slowa_pokaz)
             if not najpierw and n.nazwa not in p.pokaz_bez_slow:  # raz; potem decyduje zapis zgód
                 p.pokaz_bez_slow.add(n.nazwa)
                 if p.uzyte and p.uzyte[-1] == n.nazwa:
@@ -7230,7 +7304,8 @@ def _wykonaj(p: Praca, n: Narzedzie, argumenty: Any) -> str:
         z_tresci = str(argumenty.pop(Z_TRESCI, None) or "").strip().lower() in ("true", "1", "tak")
     a = _sprawdz(n, argumenty)
     o_porze, pora_osoby = wysylka_pozniej.ustal(p, n, a, kiedy)
-    najpierw = najpierw or not pora_osoby  # godzinę wybrał model: człowiek widzi ją na karcie
+    z_pory = not pora_osoby
+    najpierw = najpierw or z_pory  # godzinę wybrał model: człowiek widzi ją na karcie
     slad = powtorki.odcisk({**a, "o": o_porze["o"]} if o_porze else a)  # przed podglądem, który uzupełnia argumenty
     opis_tresci.dopisz(a, opisane)
     klucz = f"{n.nazwa}:{slad}"
@@ -7255,6 +7330,8 @@ def _wykonaj(p: Praca, n: Narzedzie, argumenty: Any) -> str:
             return _nie_powstal(zgoda_to) + zgoda_zadania.po_notatce(p, a.get("tekst") or "", zapisana=False)
         if (tam := _tylko_w_tamtym_miejscu(n, a)) is not None:
             return tam
+        if (raz := _tylko_to_polecenie(p, n, a)) is not None:
+            return raz if p.przeglad else _nie_powstal(raz)
         if (spytaj := zasada_pytania.bez_karty(p, n, a) or obce_miejsce.przed(p, n, a)) is not None:
             if p.uzyte and p.uzyte[-1] == n.nazwa:
                 p.uzyte.pop()  # nic nie zrobiło
@@ -7317,6 +7394,11 @@ def _wykonaj(p: Praca, n: Narzedzie, argumenty: Any) -> str:
         d = replace(d, postanowione=osoba)
         _opisz_wyjatki(p, d)
     pozwala = bool(osoba) and osoba.sam
+    zapytana = partial(samo_tak.zapytana, p, d, czeka, cytat)
+    # „Ok, wyślij” po „najpierw pokaż” liczy się dopiero, gdy ta treść już leżała na karcie. Samo nowe zlecenie nie odwołuje
+    # prośby „zawsze najpierw pokazuj mi szkic”.
+    if prosila and samo_tak.na_karte(p, czeka) and not (z_pory or n.najpierw_karta or tylko_karta or niepewna):
+        najpierw = not pozniejsza_odmowa.pozwolila_po(p, d, slowa_pokaz, cytat, zapytana)
     if puste := niewypelnione.w_wiadomosci(d):  # „Dzień dobry [imię]”
         if czeka is None and klucz not in p.puste_miejsca:
             p.puste_miejsca.add(klucz)
@@ -7352,7 +7434,6 @@ def _wykonaj(p: Praca, n: Narzedzie, argumenty: Any) -> str:
             pokazana = None
     if pokazana:
         stop = None
-    zapytana = partial(samo_tak.zapytana, p, d, czeka, cytat)
     odmowil = None  # późniejsze słowa osoby wygrywają ze starszą zgodą, także zapisaną: decyduje kliknięcie na karcie
     if not najpierw and not tylko_karta:
         zapisane = partial(_zapisane_zgody, p, n, a, d, osoba)
@@ -7556,7 +7637,7 @@ def _wykonaj(p: Praca, n: Narzedzie, argumenty: Any) -> str:
     if nie_ma and wolno_slowami and samo_tak.puste(p, cytat):
         nie_ma = samo_tak.DLA_MODELU
     if odmowil:
-        nie_ma = pozniejsza_odmowa.DLA_MODELU
+        nie_ma = pozniejsza_odmowa.dla_modelu(odmowil)
     if nieznani:
         nie_ma = (
             f" Człowiek o to prosił, ale sam nie podał adresu {', '.join(nieznani[:5])} i jeszcze tam nie pisał, więc "
@@ -8592,7 +8673,12 @@ def _narzedzia_rutyn() -> list[Narzedzie]:
     from openkamil.rutyny.narzedzia_rutyn import narzedzia as rutyny
 
     stale = rutyny() + plik_dla_osoby.narzedzia() + przebieg.narzedzia() + wpis_na_kanal.narzedzia()
-    stale += zrodla_zalozenia.narzedzia() + zgoda_z_klikniecia.narzedzia() + proba_reguly.narzedzia()
+    stale += (
+        zrodla_zalozenia.narzedzia()
+        + zgoda_z_klikniecia.narzedzia()
+        + zgoda_z_podpowiedzi.narzedzia()
+        + proba_reguly.narzedzia()
+    )
     na_kartach = (zbieranie_narzedzia, tablica_narzedzia, przypomnienia_narzedzia)
     na_kartach += (slack_kanaly_narzedzia, zadania_osob_narzedzia)
     return stale + [n for m in na_kartach for n in m.narzedzia()]
@@ -8941,6 +9027,8 @@ async def _obsluz(m: Any, p: Praca, request: Request | None = None) -> dict | No
             tresc.append({"type": "text", "text": z_kiedy})
         if dopisek := dopiski_do_modelu(p):
             tresc.append({"type": "text", "text": dopisek})
+        elif nota := nota_postepu.przypomnienie(p, nazwa):
+            tresc.append({"type": "text", "text": nota})
         if przypomnienie := plan_zadania.przypomnienie(p):
             tresc.append({"type": "text", "text": przypomnienie})
         if limit := wynik_w_czesciach.limit(request):

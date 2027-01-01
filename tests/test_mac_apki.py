@@ -61,6 +61,9 @@ def mac(monkeypatch):
     stan |= {"wydarzenia": WYDARZENIA, "zepsute": []}
 
     def jxa(skrypt, *argumenty, czas=30):
+        for zgoda, sprawdz in zm._JXA_STAN.items():
+            if skrypt is sprawdz:
+                return str(stan[zgoda])
         dane = json.loads(argumenty[0]) if argumenty else {}
         stan["skrypty"].append(dane)
         if skrypt is mac_apki._CZYTAJ_KALENDARZ:
@@ -252,7 +255,9 @@ def test_popros_o_zgode_zna_nowe_zgody(mac, monkeypatch):
     monkeypatch.setattr(ne.zm, "stan", lambda z: False)
     monkeypatch.setattr(zm, "popros_systemowo", lambda z: None)
     otwarte = []
-    monkeypatch.setattr(zm, "otworz_ustawienia", lambda z, _naprawa: otwarte.append(z))
+    monkeypatch.setattr(zm, "otworz_ustawienia", otwarte.append)
+    monkeypatch.setattr(zm, "ustawienia_na_ekranie", lambda: True)
+    monkeypatch.setattr(zm, "odmowiono", lambda _z: False)
     monkeypatch.setattr(zm, "bezczynnosc_s", lambda: 0)
     monkeypatch.setattr(ne, "CZEKAJ_NA_ZGODE_S", 0)
     t = ne._popros_o_zgode(p, {"zgoda": "kalendarz"})

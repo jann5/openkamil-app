@@ -3,19 +3,33 @@
  * Serwer mówi, co teraz działa (GET /ai/lokalne). Człowiek może włączyć program przy otwartym oknie, więc po powrocie
  * do niego pytamy jeszcze raz. Gdy nic nie działa, nic tu nie widać.
  */
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { apiAi, type KontoAi, type ProgramLokalny } from './apiAi';
 import { trescBledu } from './bledyApi';
-import { Spinner } from './PolaczKonto';
+import { PostepProgramu, Spinner } from './PolaczKonto';
+import { odpytuj } from '../app/odpytuj';
+import { pobieranieZ, type Pobieranie } from '../app/pobieranie';
 import { Laptop } from '../ui/ikony';
 import { T } from '../i18n';
 
 const L = T.konta.lokalny;
 
-export function ModeleLokalne({ klasa, ikona, kafel, onOk }: { klasa: string; ikona: number; /** Kafelek z samą nazwą, jak na ekranie pierwszego konta. */ kafel?: boolean; onOk: (k: KontoAi) => void }) {
+type Props = {
+  klasa: string;
+  ikona: number;
+  /** Kafelek z samą nazwą, jak na ekranie pierwszego konta. */
+  kafel?: boolean;
+  /** Zmienia się, gdy człowiek wybrał na tym samym ekranie inne AI: łączenie modelu jest wtedy porzucone. */
+  innyWybor?: number;
+  onStart?: () => void;
+  onOk: (k: KontoAi) => void;
+};
+
+export function ModeleLokalne({ klasa, ikona, kafel, innyWybor, onStart, onOk }: Props) {
   const [programy, setProgramy] = useState<ProgramLokalny[] | null>(null);
   const [laczy, setLaczy] = useState<string | null>(null);
   const [blad, setBlad] = useState<string | null>(null);
+  const [pobieranie, setPobieranie] = useState<Pobieranie | null>(null);
 
   const wczytaj = useCallback(() => {
     apiAi
@@ -29,17 +43,45 @@ export function ModeleLokalne({ klasa, ikona, kafel, onOk }: { klasa: string; ik
     return () => window.removeEventListener('focus', wczytaj);
   }, [wczytaj]);
 
+  // Model z komputera obsługuje Codex. Gdy go brakuje, serwer pobiera go przed połączeniem.
+  useEffect(() => {
+    if (laczy) return odpytuj({ coMs: 1000, pobierz: () => apiAi.status('lokalny', laczy), wynik: (k) => setPobieranie(pobieranieZ(k)) });
+    setPobieranie(null);
+  }, [laczy]);
+
+  // Codex może się pobierać minutę. Wybór innego AI albo zamknięcie okna porzuca łączenie: wynik nie zmienia już ekranu.
+  const wToku = useRef<string | null>(null);
+  const numer = useRef(0);
+  useEffect(
+    () => () => {
+      numer.current += 1;
+      if (wToku.current) void apiAi.anuluj('lokalny', wToku.current).catch(() => {});
+      wToku.current = null;
+      setLaczy(null);
+      setBlad(null);
+    },
+    [innyWybor],
+  );
+
   const uzyj = (serwer: string) => {
+    onStart?.();
+    const moja = (numer.current += 1);
+    wToku.current = serwer;
     setLaczy(serwer);
     setBlad(null);
     apiAi
       .dodajLokalny(serwer)
-      .then(onOk)
+      .then((k) => numer.current === moja && onOk(k))
       .catch((e: unknown) => {
+        if (numer.current !== moja) return;
         setBlad(trescBledu(e));
         wczytaj();
       })
-      .finally(() => setLaczy(null));
+      .finally(() => {
+        if (numer.current !== moja) return;
+        wToku.current = null;
+        setLaczy(null);
+      });
   };
 
   if (!programy) return null;
@@ -56,6 +98,7 @@ export function ModeleLokalne({ klasa, ikona, kafel, onOk }: { klasa: string; ik
           {laczy === p.serwer && <Spinner />}
         </button>
       ))}
+      {pobieranie && <PostepProgramu nazwa="Codex" stan={pobieranie} />}
       {blad && <p role="alert">{blad}</p>}
     </>
   );

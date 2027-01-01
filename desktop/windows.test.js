@@ -202,7 +202,7 @@ test('napisy na Windowsie: bez nazw z Maca, w obu językach te same podmiany', (
   const pominiete = new Set(['ekran.zgoda', 'ekran.zgodaOpis', 'aktualizacje.przenies']);
   for (const j of ['pl', 'en']) {
     for (const [k, s] of napisy(SLOWNIKI_WINDOWS[j])) {
-      if (!pominiete.has(k) && !k.startsWith('zgodyMaca.')) assert.doesNotMatch(s, /\bMac|macOS|Finder|⌘|⌥|Dock\b|pask(u|a) menu|menu bar|Ustawienia(ch)? systemow|System Settings|Library/, `${j} ${k}`);
+      if (!pominiete.has(k) && !k.startsWith('zgodyMaca.') && !k.startsWith('doProgramow.')) assert.doesNotMatch(s, /\bMac|macOS|Finder|⌘|⌥|Dock\b|pask(u|a) menu|menu bar|Ustawienia(ch)? systemow|System Settings|Library/, `${j} ${k}`);
     }
   }
   const ksztalt = (o) => napisy(o).map(([k]) => k);

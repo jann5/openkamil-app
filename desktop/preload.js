@@ -36,6 +36,11 @@ contextBridge.exposeInMainWorld('openkamil', {
     odbierz: () => ipcRenderer.invoke('zaproszenie-odbierz'),
     na: (f) => na('zaproszenie', f),
   },
+  /** Przycisk „Połącz z tym komputerem” z Teams: ekran odbiera link raz i pyta, z kim łączyć. */
+  teamsLink: {
+    odbierz: () => ipcRenderer.invoke('teams-link-odbierz'),
+    na: (f) => na('teams-link', f),
+  },
   /** „Napraw” kliknięte w komunikatorze: co człowiek ma teraz połączyć. */
   naNapraw: (f) => na('napraw-pokaz', f),
   /** Kolor brzegu aplikacji (zależy od motywu): takim samym maluje się okno pod stroną. */

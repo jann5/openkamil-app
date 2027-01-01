@@ -99,7 +99,7 @@ NOWOSCI: tuple[Nowosc, ...] = (
     ),
     Nowosc(
         "biurko",
-        False,
+        True,
         "Biurko Kamila",
         "Widać, co czeka na Ciebie i co Kamil robi: w Slacku w zakładce Home, a w Teams po napisaniu „biurko”.",
     ),

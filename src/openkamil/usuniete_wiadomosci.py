@@ -16,7 +16,7 @@ from collections.abc import Iterable
 from pathlib import Path
 from typing import Any
 
-from openkamil import karty_po_restarcie, pliki_usuniete, pliki_zlecen, slad_pracy
+from openkamil import karty_po_restarcie, pliki_usuniete, pliki_zlecen, slad_pracy, slowa_rozmow
 from openkamil.config import ustawienia
 from openkamil.pliki_zlecen import BladPliku
 
@@ -101,9 +101,13 @@ def _zapomnij_prace(zid: str, stare: list[dict[str, Any]], nowe: list[dict[str, 
 
 def po_zapisie(zid: str, stare: dict[str, Any] | None, nowe: dict[str, Any]) -> None:
     """Po zapisaniu rozmowy. Kłopot z plikiem nie cofa zapisu: treść wiadomości i tak już zniknęła."""
+    from openkamil import rozmowy_aplikacji
+
     try:
         if stare is None:
             _kopie_z_innej_rozmowy(zid, nowe)
+            if isinstance(skad := nowe.get("kopiaZ"), str) and skad != zid:
+                slowa_rozmow.po_rozgalezieniu(zid, skad, _msgs(nowe), rozmowy_aplikacji.wiadomosci(skad))
             return
         przed, po = numery(stare), numery(nowe)
         if przed == po:
@@ -111,6 +115,7 @@ def po_zapisie(zid: str, stare: dict[str, Any] | None, nowe: dict[str, Any]) -> 
         zostaly = _zalaczniki(_msgs(nowe))
         if skasowane := po - przed:
             byly = [m for m in _msgs(stare) if m.get("id") in skasowane]
+            slowa_rozmow.po_skasowaniu(zid, skasowane)
             _odloz_pliki(zid, _zalaczniki(byly).keys() - zostaly.keys())
             _zapomnij_prace(zid, _msgs(stare), _msgs(nowe), skasowane)
             karty_po_restarcie.odloz_okno(zid, _prosby(stare) - _prosby(nowe))

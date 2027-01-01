@@ -44,7 +44,7 @@ def test_zawiadomienie_na_zywo_liczy_sie_dopiero_po_potwierdzeniu():
 
 def test_odpowiedz_na_pytanie_o_etap_idzie_pod_pytaniem():
     st, pod, postep = Sterowanie(1), [], []
-    st.odpisz_pod = pod.append
+    st.odpisz_pod = lambda tekst, pliki: pod.append(tekst)
     token, p = narzedzia.otworz(GDZIE, miejsce=SLACK, postep=postep.append, bramka=st)
     try:
         wynik, blad = narzedzia.wywolaj(p, "postep", {"tekst": "Policzone 200, liczę resztę.", "odpowiedz": True})
@@ -53,6 +53,42 @@ def test_odpowiedz_na_pytanie_o_etap_idzie_pod_pytaniem():
     assert not blad and "pod pytaniem" in wynik
     assert pod == ["Policzone 200, liczę resztę."] and postep == []
     assert p.odpowiedzi_w_trakcie == pod  # sprawdzenie końca wie, co osoba już dostała
+
+
+def test_odpowiedzi_bez_limitu_a_po_dopisku_zdanie_idzie_od_razu():
+    st, pod, postep = Sterowanie(1), [], []
+    st.odpisz_pod = lambda tekst, pliki: pod.append(tekst)
+    token, p = narzedzia.otworz(GDZIE, miejsce=SLACK, postep=postep.append, bramka=st)
+    try:
+        for i in range(25):
+            narzedzia.wywolaj(p, "postep", {"tekst": f"Odpowiedź {i}", "odpowiedz": True})
+        narzedzia.wywolaj(p, "postep", {"tekst": "Zbieram dane."})
+        narzedzia.wywolaj(p, "postep", {"tekst": "Nadal zbieram."})
+        st.dopisz("dodaj jeszcze kolumnę z marżą")
+        stoi, _ = narzedzia.wywolaj(p, "postep", {"tekst": "Dobrze, dokładam marżę."})
+        assert "kolumnę z marżą" in stoi  # najpierw widzi dopisek, potem pisze
+        narzedzia.wywolaj(p, "postep", {"tekst": "Dobrze, dokładam marżę."})
+    finally:
+        narzedzia.zamknij(token)
+    assert len(pod) == 25 and postep == ["Zbieram dane.", "Dobrze, dokładam marżę."]
+
+
+def test_pokaz_wysyla_to_co_juz_jest_i_nie_zmienia_wyboru_do_konca():
+    st, poszlo = Sterowanie(1), []
+    st.odpisz_pod = lambda tekst, pliki: poszlo.append((tekst, [f.name for f in pliki]))
+    token, p = narzedzia.otworz(GDZIE, miejsce=SLACK, bramka=st)
+    try:
+        (p.katalog_wynikow() / "szkic.csv").write_text("a;b\n1;2\n")
+        wynik, blad = narzedzia.wywolaj(
+            p, "postep", {"tekst": "Tyle mam, brakuje sum.", "odpowiedz": True, "pliki": ["szkic.csv"]}
+        )
+        zly, czy_blad = narzedzia.wywolaj(p, "postep", {"tekst": "x", "odpowiedz": True, "pliki": ["nie_ma.png"]})
+    finally:
+        narzedzia.zamknij(token)
+    assert not blad and "pod pytaniem" in wynik and czy_blad
+    assert poszlo == [("Tyle mam, brakuje sum.", ["szkic.csv"])]
+    assert p.odpowiedzi_w_trakcie == ["Tyle mam, brakuje sum. [pod spodem pokazane pliki: szkic.csv]"]  # dla sędziego
+    assert p.wybor.gotowe() == () and not p.wybor.postanowione  # o odpowiedzi końcowej Kamil decyduje osobno
 
 
 def test_zatrzymaj_wszystko_mowi_co_zatrzymal():

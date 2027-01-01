@@ -114,7 +114,7 @@ def klikniety(p: Praca) -> str:
     pomoc. "" dla zwykłej wiadomości. To wybór tej osoby, ale nie jej słowa, więc sam niczego nie zatwierdza."""
     if p.od_innej or not p.slowa:
         return ""
-    from openkamil import polecenia, pytania, uwaga
+    from openkamil import pytania, slowa_rozmow, uwaga
 
     zadanie = p.zadanie
     while (glebiej := pytania.zadanie_z(uwaga.zadanie_z(zadanie))) != zadanie:
@@ -122,7 +122,7 @@ def klikniety(p: Praca) -> str:
     if not zadanie or (p.slowa[0] and zadanie == p.zadanie):  # to zlecenie osoba napisała sama
         return ""
     if p.miejsce is None:  # okno aplikacji i telefon
-        return polecenia.propozycja(zadanie)
+        return slowa_rozmow.podpowiedz(p.aplikacja, zadanie)
     return zadanie if z_przycisku(p.miejsce, p.zlecajacy.split(":", 2)[-1], zadanie) else ""
 
 
@@ -141,9 +141,9 @@ def dolaczona(p: Praca, zmiana: str) -> str:
         return ""
     tekst = str(zmiana)
     if p.miejsce is None:
-        from openkamil import polecenia
+        from openkamil import slowa_rozmow
 
-        return polecenia.propozycja(tekst)
+        return slowa_rozmow.podpowiedz(p.aplikacja, tekst)
     return tekst if z_przycisku(p.miejsce, p.zlecajacy.split(":", 2)[-1], tekst) else ""
 
 

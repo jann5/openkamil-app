@@ -22,7 +22,7 @@ from sqlalchemy import delete, select
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.orm import Session
 
-from openkamil import formularze_okna
+from openkamil import formularze_okna, kolejka_zgody
 from openkamil import kolejka as kol
 from openkamil.config import ustawienia
 from openkamil.db import sesja
@@ -110,6 +110,7 @@ def kopia(
         return
     sterowanie.przy_formularzu = lambda f: formularze_okna.pokaz(f, k.okno, k.id, slowa[0] if slowa else "")
     _zywe.add(k.id)
+    sterowanie.zlecenie_z_okna = k.id  # czekanie na zgodę systemu wie, do czego wrócić (kolejka_zgody)
     sterowanie.przy_sesji = lambda w: kol.kolejka()._zapisz_sesje(k.id, w)
     sterowanie.przy_postepie = lambda odcisk: kol.kolejka()._zapisz_postep(k.id, odcisk)
     sterowanie.przy_zmianie = lambda zmiany: kol.kolejka()._zapisz_zmiany(k.id, zmiany)
@@ -126,6 +127,8 @@ def kopia(
             formularze_okna.po_pracy(k.id, porzuc=sterowanie.czy_zatrzymane)
     finally:
         _zywe.discard(k.id)
+        if sterowanie.czy_zatrzymane:
+            kolejka_zgody.zamknij(kol.kolejka(), k.id)
 
 
 def do_kolejki(
@@ -247,6 +250,8 @@ def wykonaj(o: dict, zl: Zlecenie, sterowanie: Sterowanie) -> None:
     praca = api.zacznij_prace(zid, sterowanie)
     praca.odpowiedz = o.get("odpowiedz")
     sterowanie.poprzednia = samo_tak.z_historii(o.get("historia") or "")
+    if "pytanie" in o:  # po zgodzie systemu historia jest nowsza niż „tak” ze zlecenia (kolejka_zgody)
+        sterowanie.poprzednia = o["pytanie"]
     sterowanie.przy_formularzu = lambda f: formularze_okna.pokaz(f, o, sterowanie.id, zl.wlasne)
     try:
         w = wykonaj_tekst(
@@ -337,6 +342,16 @@ def _w_kolejce(s: Session, zid: str | None = None):
         return []
 
 
+def trwa(s: Session, zid: str) -> bool:
+    """W tej rozmowie coś się właśnie robi albo zaraz ruszy."""
+    from openkamil.ai import api
+
+    z = ZlecenieWKolejce
+    stany = (kol.W_OKNIE, kol.CZEKA, kol.PRACUJE)
+    q = select(z.id).where(z.zrodlo == ZRODLO, z.rozmowa == zid, z.stan.in_(stany)).limit(1)
+    return api.praca_okna(zid) is not None or s.scalar(q) is not None
+
+
 def rozmowy_w_kolejce() -> list[str]:
     with sesja() as s:
         return [w.rozmowa for w in _w_kolejce(s)]
@@ -389,6 +404,7 @@ def zatrzymaj(zid: str) -> bool:
 def porzuc(zid: str) -> None:
     """Rozmowa usunięta: jej zlecenie nie czeka, nie pracuje i nie wraca po restarcie."""
     z = ZlecenieWKolejce
+    kolejka_zgody.porzuc_rozmowe(aplikacja.KANAL, zid)
     with sesja() as s:
         s.execute(delete(z).where(z.zrodlo == ZRODLO, z.rozmowa == zid, z.stan.in_((kol.CZEKA, kol.W_OKNIE))))
         w_toku = s.scalars(select(z.id).where(z.zrodlo == ZRODLO, z.rozmowa == zid, z.stan == kol.PRACUJE)).all()

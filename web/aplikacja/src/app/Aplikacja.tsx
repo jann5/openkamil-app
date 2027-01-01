@@ -165,7 +165,7 @@ import { PierwszeKonto } from '../onboarding/PierwszeKonto';
 import { TytulKont } from '../onboarding/KafelkiAi';
 import { idKonta, kiedyOdnowi, nazwaProgramu, nazwaWysilku, okno, opisLimitu, ustalWybor, wczytajKonta, wczytajLimity, zapamietajKonto, zapamietajWybory, zapamietaneKonto, zapamietaneWybory, type WyborModelu } from './kontaAi';
 import { NOWA_KARTA } from './nowaKarta';
-import { apiAi, BladApi, MODEL_PLANU, wAplikacji, wOknie, type ApiAi, type WyborPracy, type ModelAi, type PlikNaDysku, type PodlaczonaAplikacja, type UsunietyPlik, type SzkicApi, type ProsbaApi, type PrzebiegZlecenia, type WynikZlecenia, type ZapamietaneApi } from '../onboarding/apiAi';
+import { apiAi, BladApi, MODEL_PLANU, wAplikacji, wOknie, type ApiAi, type WyborPracy, type CzyjeSlowa, type ModelAi, type PlikNaDysku, type PodlaczonaAplikacja, type UsunietyPlik, type SzkicApi, type ProsbaApi, type PrzebiegZlecenia, type WynikZlecenia, type ZapamietaneApi } from '../onboarding/apiAi';
 import { KafelekPolacz } from './KafelekPolacz';
 import { zProsba } from './polaczWRozmowie';
 import { mozeWznowic, stanUruchomienia, stanZlecenia, type StanZlecenia } from './stanZlecenia';
@@ -257,6 +257,8 @@ const historiaWatku = (z?: { msgs: Msg[] }) =>
 
 interface Zlecenie {
   id: string;
+  /** „Rozgałęź stąd”: z której rozmowy jest ta kopia. Serwer przenosi z niej, które słowa napisała osoba. */
+  kopiaZ?: string;
   tytul: string;
   /** Skąd przyszło: kanał i opis („#sprzedaz · Ania, wczoraj 15:20”). */
   kanal: Kanal;
@@ -731,7 +733,7 @@ export default function Aplikacja({ s, set, start }: { s: Setup; set: UstawSetup
   const [rutyny, setRutyny] = useState<Rutyna[]>(() => (prawdziwyKamil() ? [] : startRutyny(s)));
   const [rutynaId, setRutynaId] = useState<string | null>(null);
   /** „Rób to regularnie” z menu odpowiedzi: formularz stałego zadania z gotową treścią, do pierwszego wyjścia z niego. */
-  const [wzorZadania, setWzorZadania] = useState<{ opis: string; nazwa: string; n: number; zProsby: PlikZRozmowy[]; wczesniej: PlikZRozmowy[] } | null>(null);
+  const [wzorZadania, setWzorZadania] = useState<{ opis: string; nazwa: string; n: number; zlecenie: string; zProsby: PlikZRozmowy[]; wczesniej: PlikZRozmowy[] } | null>(null);
   useEffect(() => {
     if (sekcja !== 'zaplanowane' || rutynaId) setWzorZadania(null);
   }, [sekcja, rutynaId]);
@@ -1111,7 +1113,7 @@ export default function Aplikacja({ s, set, start }: { s: Setup; set: UstawSetup
         return;
       }
       praceStad.current.add(cel);
-      const r = await apiAi.poprawSzkic(sz.id, uwaga).finally(() => praceStad.current.delete(cel));
+      const r = await apiAi.poprawSzkic(sz.id, uwaga, cel, ty.id).finally(() => praceStad.current.delete(cel));
       zapiszSzkice([r.rozstrzygniecie.szkic, ...(r.zlecenie?.szkice ?? [])]);
       void odswiezSzkice();
       // Szkic rozstrzygnięty już gdzie indziej (np. w Slacku): nic się nie zmienia, Kamil nie dostaje zadania.
@@ -1209,12 +1211,12 @@ export default function Aplikacja({ s, set, start }: { s: Setup; set: UstawSetup
   /** Zlecenie z telefonu do Kamila na komputerze (zaszyfrowane, przez przekaźnik). Wynik wraca do wiadomości `pracujeId`.
    *  `watek`: rozmowa z samymi nowymi wiadomościami; komputer zapisuje ją u siebie, gdy przyjmie zlecenie. Kamil widzi pliki
    *  dołączone wcześniej w tym wątku; `uwagi`: pliki, które nie doszły (pod odpowiedzią, jak w oknie aplikacji). */
-  const zlecNaKomputerze = (gdzie: string, pracujeId: number, polecenie: string, historia: { kto: 'ty' | 'kamil'; tekst: string }[], watek?: Zlecenie, uwagi: string[] = [], raz?: string) => {
+  const zlecNaKomputerze = (gdzie: string, pracujeId: number, polecenie: string, historia: { kto: 'ty' | 'kamil'; tekst: string }[], watek?: Zlecenie, uwagi: string[] = [], raz?: string, wlasne?: string) => {
     const mid = `${gdzie}.${pracujeId}`;
     zmien(gdzie, () => ({ pilot: mid }));
     const doZapisania = watek && { ...watek, status: 'w-toku', kolejka: undefined, pilot: undefined, wpis: undefined, msgs: watek.msgs.map((m) => (m.kto === 'pracuje' ? { ...m, tekst: '' } : m)) };
     void pilot
-      .zlecenie(mid, polecenie, historia, (e) => etapPilota(gdzie, pracujeId, e), wyborDlaKomputera(raz), (p) => postepPilota(gdzie, pracujeId, p), gdzie, doZapisania, uwagi.map((u) => T.pliki.uwaga(u)).join('\n'))
+      .zlecenie(mid, polecenie, historia, (e) => etapPilota(gdzie, pracujeId, e), wyborDlaKomputera(raz), (p) => postepPilota(gdzie, pracujeId, p), gdzie, doZapisania, uwagi.map((u) => T.pliki.uwaga(u)).join('\n'), wlasne)
       .then((w) => wynikPilota(gdzie, pracujeId, w, uwagi));
   };
   /** Tekst w miejscu „Kamil pracuje…” przed wysłaniem zlecenia (np. pasek wysyłki pliku z telefonu). */
@@ -1503,7 +1505,9 @@ export default function Aplikacja({ s, set, start }: { s: Setup; set: UstawSetup
   useEffect(odswiezPliki, [odswiezPliki]);
   // dlaKamila: inne polecenie dla Kamila niż wiadomość w wątku (wznowienie po „Gotowe” na kafelku prośby).
   // od: od kiedy prośba czekała na konto AI, gdy rusza sama po jego połączeniu.
-  const wyslij = (tekst: string, powtarzaj?: string | null, pliki?: Plik[], doId: string | null = aktywne, projekt: string | null = projektNowego, narzedzia?: string[], dlaKamila?: string, raz?: string, od?: number) => {
+  const wyslij = (tekst: string, powtarzaj?: string | null, pliki?: Plik[], doId: string | null = aktywne, projekt: string | null = projektNowego, narzedzia?: string[], dlaKamila?: string, raz?: string, od?: number, wpisane?: string) => {
+    // Gdy część tekstu ułożył program, serwer dostaje osobno to, co wpisała osoba: tylko jej słowa są zgodą.
+    const wlasne = wpisane ?? (dlaKamila !== undefined || narzedzia?.length ? tekst : undefined);
     const cel = doId ? zlecenia.find((z) => z.id === doId) : undefined;
     if (cel && cel.status === 'w-toku' && !powtarzaj) {
       // Kamil jeszcze pracuje: wiadomość trafia do zlecenia w toku i Kamil widzi ją przy najbliższym kroku.
@@ -1513,9 +1517,9 @@ export default function Aplikacja({ s, set, start }: { s: Setup; set: UstawSetup
       const dopisz = pliki?.length
         ? null
         : pilotAktywny() && mid
-          ? (t: string) => pilot.dopisz(mid, t)
+          ? (t: string, czyje: CzyjeSlowa) => pilot.dopisz(mid, t, czyje)
           : rozmowyWspolne // także praca zlecona na innym urządzeniu
-            ? (t: string) => apiAi.dopisek(cel.id, t).then((o) => o.ok)
+            ? (t: string, czyje: CzyjeSlowa) => apiAi.dopisek(cel.id, t, czyje).then((o) => o.ok)
             : null;
       if (!dopisz) {
         doKolejki();
@@ -1531,7 +1535,7 @@ export default function Aplikacja({ s, set, start }: { s: Setup; set: UstawSetup
         zmien(cel.id, (z) => ({ msgs: z.msgs.filter((m) => m.id !== ty.id) }));
         doKolejki();
       };
-      dopisz(zNarzedziami(tekst, narzedzia)).then((ok) => (ok ? undefined : cofnij()), cofnij);
+      dopisz(zNarzedziami(tekst, narzedzia), { wiadomosc: ty.id, wlasne: narzedzia?.length ? tekst : undefined }).then((ok) => (ok ? undefined : cofnij()), cofnij);
       return;
     }
     const pracuje: Msg = { id: msgId(), kto: 'pracuje', tekst: pliki?.length ? ta.czytamPliki : ta.czytam };
@@ -1544,7 +1548,7 @@ export default function Aplikacja({ s, set, start }: { s: Setup; set: UstawSetup
       // Pliki z tej wiadomości należą też do zadania, więc powstaje dopiero, gdy leżą na komputerze Kamila.
       zapiszPowtarzane = (klucze) =>
         void apiAi
-          .nowaRutyna({ tresc: tekst, kiedy: powtarzaj, nazwa: tytulZ(tekst, 48), gdzie: gdzieWynik, pliki: klucze })
+          .nowaRutyna({ tresc: tekst, kiedy: powtarzaj, nazwa: tytulZ(tekst, 48), gdzie: gdzieWynik, pliki: klucze, zlecenie: cel?.id })
           .then((z) => {
             wstawRutyne(zApi(z));
             toast(z.potwierdzenie ?? ta.rutyny.zapisano);
@@ -1592,7 +1596,7 @@ export default function Aplikacja({ s, set, start }: { s: Setup; set: UstawSetup
       // tego wątku na komputerze (Kamil czyta ich treść); plik, który nie doszedł, zostaje uwagą pod odpowiedzią.
       void wyslijPliki(gdzie, pliki, (zid, f) => pilot.wyslijPlik(zid, f, (proc) => tekstPracy(gdzie, pracuje.id, T.telefon.plik.wysylam(f.name, proc))), dotarl, undefined, apiAi.plikRutynyDoZlecenia).then((uwagi) => {
         if (pliki?.length) zapiszPowtarzane?.(klucze);
-        return zlecNaKomputerze(gdzie, pracuje.id, polecenie, historiaWatku(cel), doWatku, uwagi, raz);
+        return zlecNaKomputerze(gdzie, pracuje.id, polecenie, historiaWatku(cel), doWatku, uwagi, raz, wlasne);
       });
       return;
     }
@@ -1670,7 +1674,7 @@ export default function Aplikacja({ s, set, start }: { s: Setup; set: UstawSetup
           if (pliki?.length) zapiszPowtarzane?.(klucze);
           uwagi = u;
           wyslane = true;
-          return apiAi.zlecenie(polecenie, historia, wyborPracy(raz), gdzie, pracuje.id, u.map((x) => T.pliki.uwaga(x)).join('\n'), od);
+          return apiAi.zlecenie(polecenie, historia, wyborPracy(raz), gdzie, pracuje.id, u.map((x) => T.pliki.uwaga(x)).join('\n'), od, { wiadomosc: ty.id, wlasne });
         })
         .then((w) => {
           if (w.wraca) return oddajKolejce();
@@ -1970,7 +1974,7 @@ export default function Aplikacja({ s, set, start }: { s: Setup; set: UstawSetup
     });
   const dodajNaZywo = async (r: Rutyna) => {
     const gdzie = r.gdzie === 'mail' || r.gdzie === 'aplikacja' || (r.gdzie === 'kanal' && r.kanalId) ? r.gdzie : 'dm';
-    const z = await apiAi.nowaRutyna({ tresc: r.opis ?? r.nazwa, kiedy: r.kiedy, nazwa: r.nazwa, gdzie, kanal: r.kanalId, przypomnienie: r.przypomnienie || undefined, obserwuj: r.obserwuj, minut_przed: r.minutPrzed, pliki: r.plikiZRozmowy?.length ? r.plikiZRozmowy : undefined });
+    const z = await apiAi.nowaRutyna({ tresc: r.opis ?? r.nazwa, kiedy: r.kiedy, nazwa: r.nazwa, gdzie, kanal: r.kanalId, przypomnienie: r.przypomnienie || undefined, obserwuj: r.obserwuj, minut_przed: r.minutPrzed, zlecenie: r.zRozmowy, pliki: r.plikiZRozmowy?.length ? r.plikiZRozmowy : undefined });
     const nowa = zApi(z);
     wstawRutyne(nowa);
     // Zadanie już jest, więc plik, którego nie da się dołożyć, tylko o tym mówi: na ekranie zadania można dodać inny.
@@ -2094,6 +2098,7 @@ export default function Aplikacja({ s, set, start }: { s: Setup; set: UstawSetup
       osoby: ['ty'],
       wlasciciel: 'ty',
       msgs: doMiejsca(z.msgs, mid, msgId),
+      kopiaZ: z.id,
       projekt: z.projekt,
     };
     setZlecenia((all) => [kopia, ...all]);
@@ -2690,7 +2695,7 @@ export default function Aplikacja({ s, set, start }: { s: Setup; set: UstawSetup
                 modele={modeleKonta()}
                 onJeszczeRaz={(t, p, n, model) => wyslij(t, null, p, aktualne.id, null, n, undefined, model)}
                 onRegularnie={(prosba, mid) => {
-                  setWzorZadania({ opis: prosba, nazwa: tytulZ(prosba, 48), n: msgId(), ...plikiProsby(aktualne.msgs, mid) });
+                  setWzorZadania({ opis: prosba, nazwa: tytulZ(prosba, 48), n: msgId(), zlecenie: aktualne.id, ...plikiProsby(aktualne.msgs, mid) });
                   setRutynaId(null);
                   setSekcja('zaplanowane');
                 }}
@@ -2753,8 +2758,8 @@ export default function Aplikacja({ s, set, start }: { s: Setup; set: UstawSetup
               }}
               toast={toast}
               zacznij={ustCtx.zacznij}
-              onPopros={(tekst) => {
-                wyslij(tekst, undefined, undefined, null, null);
+              onPopros={(tekst, wpisane) => {
+                wyslij(tekst, undefined, undefined, null, null, undefined, undefined, undefined, undefined, wpisane);
                 setSekcja('zlecenia');
                 setGlowny('watek');
               }}

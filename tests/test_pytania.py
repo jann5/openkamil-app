@@ -105,9 +105,12 @@ def test_postep_idzie_do_watku_bez_konczenia_pracy(praca):
     assert not blad and "Pracuj dalej" in tekst
     narzedzia.wywolaj(p, "postep", {"tekst": "Zrobione: zebrałem dane z 3 arkuszy. Teraz: robię wykres."})  # powtórka
     assert wyslane == ["Zrobione: zebrałem dane z 3 arkuszy. Teraz: robię wykres."]
-    for i in range(20):
-        narzedzia.wywolaj(p, "postep", {"tekst": f"Etap {i}"})
-    assert len(wyslane) == narzedzia.MAX_POSTEPOW  # bez zasypywania wątku
+    tekst, blad = narzedzia.wywolaj(p, "postep", {"tekst": "Etap 2"})
+    assert not blad and tekst.startswith("Nie wysłane") and len(wyslane) == 1  # bez zasypywania wątku
+    for i in range(30):  # odstęp minął: kolejne idą, także po dwudziestu
+        p.postep_kiedy -= narzedzia.ODSTEP_POSTEPU_S
+        narzedzia.wywolaj(p, "postep", {"tekst": f"Etap {i + 3}"})
+    assert len(wyslane) == 31
     assert narzedzia.wywolaj(p, "postep", {"tekst": " "})[1] is True
 
 

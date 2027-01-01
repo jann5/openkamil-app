@@ -9,6 +9,11 @@ test('aplikacja zaczyna od „Połącz swoje konto”, potem Slack albo Teams i 
   assert.deepEqual(krokiAplikacji(true), ['ai', 'chat', 'dostep']); // na Macu jeszcze zgody systemu
 });
 
+test('kto zaczął w Teams, najpierw potwierdza połączenie, a potem i tak trafia na wybór konta AI', () => {
+  assert.deepEqual(krokiAplikacji(false, true), ['chat', 'ai']);
+  assert.deepEqual(krokiAplikacji(true, true), ['chat', 'ai', 'dostep']);
+});
+
 test('prawdziwy Kamil nie startuje z udawanym kontem „Claude · Firmowe”', () => {
   const przyklad = { id: 'k1', nazwa: 'Firmowe' };
   assert.deepEqual(kontaNaStart(true, przyklad), []);

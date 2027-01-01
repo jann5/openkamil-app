@@ -63,8 +63,9 @@ def test_czesci_ida_rownolegle_a_wyniki_wracaja_razem(praca):
     praca.pomocnicy = pomocnicy.Zespol(uruchom)
     wynik, blad = wywolaj(praca, "pomocnicy_zlec", czesci=czesci(3))
     assert not blad and "1 „Część 1”" in wynik
+    assert not praca.nowy_etap
     wynik, blad = wywolaj(praca, "pomocnicy_wynik")
-    assert not blad
+    assert not blad and praca.nowy_etap  # gotowe części to etap, o którym człowiek jeszcze nie wie
     assert all(f"wynik {i}: zbadaj {i}" in wynik for i in (1, 2, 3)) and "To już wszyscy" in wynik
     assert "Wszystkie wyniki już masz" in wywolaj(praca, "pomocnicy_wynik")[0]
 
@@ -653,6 +654,9 @@ def test_widac_ile_czesci_jest_gotowych():
     assert any(t.startswith("Robię to w 3 częściach") for t in widac)
     z.czynnosc_pomocnika(z.lista[1])(Czynnosc("Szukam w sieci", "Searching the web", "b"))
     assert widac[-1] == "Szukam w sieci (gotowe 1 z 3 części): b"
+    z.bez_licznika = lambda: True  # Kamil sam pisze „3 z 12”, więc „1 z 3 części” obok tylko by myliło
+    z.czynnosc_pomocnika(z.lista[1])(Czynnosc("Szukam w sieci", "Searching the web", "b"))
+    assert widac[-1] == "Szukam w sieci: b"
     bramki[2].set()
     bramki[3].set()
     czekaj_az(lambda: widac[-1] == "Składam wyniki w całość")

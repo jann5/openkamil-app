@@ -3,7 +3,7 @@
  * robi aplikacja na komputer (desktop/zgody-maca.js), a strona tylko pokazuje stan i mówi, co załatwić.
  */
 import { mostAplikacji } from './gdzie.ts';
-export type ZgodaMaca = 'sterowanie' | 'ekran' | 'pliki' | 'kalendarz' | 'kontakty' | 'mikrofon';
+export type ZgodaMaca = 'sterowanie' | 'dysk' | 'ekran' | 'kalendarz' | 'kontakty' | 'mikrofon';
 /** `nieznane`: Mac nie odpowiedział, więc nie udajemy ani zgody, ani jej braku. */
 export type StanZgody = 'jest' | 'pytaj' | 'zablokowane' | 'nieznane';
 export type StanDostepu = {
@@ -23,15 +23,25 @@ export type MostZgod = {
 /** Jest tylko w aplikacji OpenKamil na Macu. */
 export const mostZgod = (): MostZgod | undefined => mostAplikacji<{ zgodyMaca?: MostZgod }>()?.zgodyMaca;
 
-/** Pierwsze uruchomienie prosi tylko o to, bez czego Kamil nie obsłuży programów. O resztę macOS pyta przy pierwszym użyciu. */
-export const NA_START = ['sterowanie', 'ekran'] as const satisfies readonly ZgodaMaca[];
-export const naStart = (d: StanDostepu): StanDostepu => ({ ...d, wiersze: d.wiersze.filter((w) => (NA_START as readonly ZgodaMaca[]).includes(w.id)) });
+/** Zgody z listą w Ustawieniach: zgoda bywa tam włączona, a nie działać. O resztę macOS pyta okienkiem „Zezwól”. */
+export const NA_LISCIE: readonly ZgodaMaca[] = ['sterowanie', 'dysk', 'ekran'];
+
+/** Wiersz pierwszego uruchomienia: jedna lista w Ustawieniach albo wszystkie okienka macOS razem. */
+export type WierszStartu = { id: ZgodaMaca | 'okienka'; stan: StanZgody; ids: ZgodaMaca[] };
+/** Pierwsze uruchomienie prosi od razu o wszystko, żeby Kamil nie przerywał potem pracy kolejnymi prośbami. */
+export function naStart(d: StanDostepu): WierszStartu[] {
+  const listy = NA_LISCIE.flatMap((id) => d.wiersze.filter((w) => w.id === id)).map((w) => ({ ...w, ids: [w.id] }));
+  const okienka = d.wiersze.filter((w) => !NA_LISCIE.includes(w.id));
+  const stan = (['pytaj', 'zablokowane', 'nieznane'] as const).find((s) => okienka.some((w) => w.stan === s)) ?? 'jest';
+  const ids = okienka.filter((w) => w.stan === stan).map((w) => w.id);
+  return okienka.length ? [...listy, { id: 'okienka', stan, ids }] : listy;
+}
 
 export const wszystkoJest = (d: StanDostepu) => d.wiersze.every((w) => w.stan === 'jest');
 /** Czy jeden przycisk ma jeszcze co załatwić (bez zgód, na które człowiek już się nie zgodził). */
 export const jestCoZalatwic = (d: StanDostepu) => !d.przenies && d.wiersze.some((w) => w.stan === 'pytaj');
 
-/** macOS po włączeniu widoku ekranu potrafi zamknąć i otworzyć aplikację: wtedy wracamy do tego samego kroku. */
+/** macOS po włączeniu widoku ekranu albo dysku potrafi zamknąć i otworzyć aplikację: wtedy wracamy do tego samego kroku. */
 const KLUCZ = 'ok-dostep-maca';
 type Pamiec = Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>;
 export function zapamietajKrok(trwa: boolean, pamiec: Pamiec = localStorage) {

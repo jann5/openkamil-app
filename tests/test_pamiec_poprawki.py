@@ -45,7 +45,7 @@ def teksty(g):
 
 @pytest.mark.parametrize("przeglad", [False, True])
 def test_poprawka_z_notatek_w_rozmowie_prywatnej_zostaje_u_osoby(wspolny, przeglad):
-    a = {"id": wspolny, "tekst": NOWY, "powod": "kłopoty", "nie_zapamietywac": False}
+    a = {"id": wspolny, "tekst": NOWY, "powod": "kłopoty", "nie_zapamietywac": False, "tylko_to_polecenie": False}
     wynik, blad, p = narzedzie(DM, "pamiec_zmien", [NOTATKI], przeglad, **a)
     assert not blad and "zostaje bez zmian" in wynik and "zapytaj" in wynik and f"[{wspolny}]" in wynik
     assert teksty(OLA) == ["Hurtownia Demo płaci w 14 dni"]

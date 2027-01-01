@@ -80,6 +80,8 @@ export interface Rutyna {
   nowePliki?: File[];
   /** Przy zakładaniu: klucze plików z rozmowy, które leżą już u Kamila. */
   plikiZRozmowy?: string[];
+  /** Rozmowa, z której wzięto treść nowego zadania (przy zapisie na serwerze). */
+  zRozmowy?: string;
   /** Zlecenie z ostatnim uruchomieniem, gdy ma inne id niż rutyna. */
   zlecenieId?: string;
   /** Prawdziwa rutyna z serwera Kamila (aplikacja na komputerze); bez tego to podgląd. */
@@ -495,7 +497,7 @@ export function RutynaWidok({
 export type ZmianaPlikow = (id: string, z: { dodaj: File[] } | { usun: string }) => Promise<void>;
 
 /** Gotowa treść nowego zadania; z „Rób to regularnie” także pliki, na których powstał wynik. */
-export type WzorZadania = { opis: string; nazwa?: string; /** Wysłane z tą prośbą: dołączone od razu. */ zProsby?: PlikZRozmowy[]; /** Starsze z tej rozmowy: do dołączenia jednym kliknięciem. */ wczesniej?: PlikZRozmowy[] };
+export type WzorZadania = { opis: string; /** Rozmowa, z której jest ta treść. */ zlecenie?: string; nazwa?: string; /** Wysłane z tą prośbą: dołączone od razu. */ zProsby?: PlikZRozmowy[]; /** Starsze z tej rozmowy: do dołączenia jednym kliknięciem. */ wczesniej?: PlikZRozmowy[] };
 
 /** Pliki do każdego uruchomienia: wzór, cennik, lista klientów. */
 function PlikiZadania({ id, pliki, onPlik }: { id: string; pliki: string[]; onPlik?: ZmianaPlikow }) {
@@ -855,7 +857,7 @@ function NowaRutyna({
   const g = opcjeGdzie.find((x) => x.id === gdzie) ?? opcjeGdzie[0];
   const zapisz = () => {
     const n = nazwa.trim() || (opis.length > 48 ? `${opis.slice(0, 46).trimEnd()}…` : opis.trim());
-    const r: Rutyna = { id: `r${Date.now()}`, nazwa: n, opis: opis.trim(), kiedy: naZywo ? poraDlaSerwera(kiedy) : kiedy.trim(), gdzie: g.id, sam: naZywo ? true : sam, on: true, przypomnienie: naZywo && przypomnienie, nowePliki: przypomnienie ? [] : pliki, plikiZRozmowy: przypomnienie ? [] : dolaczone.map((p) => p.klucz) };
+    const r: Rutyna = { id: `r${Date.now()}`, zRozmowy: wzor?.zlecenie, nazwa: n, opis: opis.trim(), kiedy: naZywo ? poraDlaSerwera(kiedy) : kiedy.trim(), gdzie: g.id, sam: naZywo ? true : sam, on: true, przypomnienie: naZywo && przypomnienie, nowePliki: przypomnienie ? [] : pliki, plikiZRozmowy: przypomnienie ? [] : dolaczone.map((p) => p.klucz) };
     setZapisuje(true);
     setBlad(null);
     if (!naZywo) return later(() => onDodaj(r), 500);

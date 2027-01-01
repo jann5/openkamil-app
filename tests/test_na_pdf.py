@@ -340,3 +340,18 @@ def test_mac_nie_oddaje_urwanego_arkusza(tmp_path, monkeypatch):
         na_pdf.zamien([dlugi], _tmp(tmp_path, "1"))
     w = na_pdf.zamien([dlugi], _tmp(tmp_path, "2"), do_wgladu=True)
     assert len(w.urwane) == 1 and w.pliki[dlugi].is_file()
+
+
+def test_urwany_druk_z_maca_to_jasny_blad(tmp_path, monkeypatch):
+    """Na zajętym Macu druk bywa urwany w połowie pliku: zamiast niezrozumiałego błędu czytnika ma być nasze zdanie."""
+    calosc = _pdf(tmp_path / "wzor.pdf", "Strona 1", "Strona 2").read_bytes()
+
+    def urwany_druk(argv, **_):
+        strony = argv[argv.index(na_pdf._JXA) + 1 :]
+        for cel in strony[1::4]:
+            (tmp_path / cel).write_bytes(calosc[: len(calosc) // 2])
+
+    monkeypatch.setattr(podglad_okna, "karty_html", lambda *_: [podglad_okna.Karta("Dane", "<tr><td>1</td></tr>")])
+    monkeypatch.setattr(na_pdf.subprocess, "run", urwany_druk)
+    with pytest.raises(BladPamieci, match="„Rok.xlsx”: macOS nie zapisał go jako PDF. Spróbuj jeszcze raz"):
+        na_pdf._przez_system(tmp_path / "kopia.xlsx", tmp_path / "Rok.xlsx")

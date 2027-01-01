@@ -87,7 +87,7 @@ class _Gniazdo(http.client.HTTPConnection):
 
 
 def _gniazdo(k: Kontener) -> str:
-    gdzie = k.docker("context", "inspect", "--format", "{{.Endpoints.docker.Host}}").decode().strip()
+    gdzie = k.docker("context", "inspect", "--format", "{{.Endpoints.docker.Host}}").decode(errors="replace").strip()
     if not gdzie.startswith("unix://"):
         raise BladDockera("docker_nie_odpowiada")
     return gdzie[len("unix://") :]

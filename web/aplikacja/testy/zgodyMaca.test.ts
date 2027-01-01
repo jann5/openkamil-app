@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { jestCoZalatwic, mostZgod, naStart, przerwanyKrok, wszystkoJest, zapamietajKrok, type StanDostepu, type StanZgody } from '../src/onboarding/zgodyMaca.ts';
+import { jestCoZalatwic, mostZgod, NA_LISCIE, naStart, przerwanyKrok, wszystkoJest, zapamietajKrok, type StanDostepu, type StanZgody, type ZgodaMaca } from '../src/onboarding/zgodyMaca.ts';
 
 const stan = (stany: StanZgody[], reszta: Partial<StanDostepu> = {}): StanDostepu => ({
   wiersze: stany.map((s, i) => ({ id: (['sterowanie', 'ekran', 'mikrofon'] as const)[i], stan: s })),
@@ -18,10 +18,15 @@ test('zgody Maca: jeden przycisk tylko wtedy, gdy ma co załatwić; odmowa i bra
   assert.equal(wszystkoJest(stan(['jest', 'nieznane'])), false);
 });
 
-test('zgody Maca: pierwsze uruchomienie czeka tylko na sterowanie i widok ekranu', () => {
-  assert.equal(wszystkoJest(naStart(stan(['jest', 'jest', 'pytaj']))), true);
-  assert.equal(jestCoZalatwic(naStart(stan(['jest', 'jest', 'pytaj']))), false);
-  assert.equal(jestCoZalatwic(naStart(stan(['jest', 'pytaj', 'jest']))), true);
+test('zgody Maca: pierwsze uruchomienie prosi o wszystko, a okienka macOS są jednym wierszem', () => {
+  const kolejno = (o: Partial<Record<ZgodaMaca, StanZgody>>) =>
+    naStart({ przenies: false, trwa: false, wiersze: (['sterowanie', 'dysk', 'ekran', 'kalendarz', 'kontakty', 'mikrofon'] as const).map((id) => ({ id, stan: o[id] ?? 'jest' })) });
+  assert.deepEqual(kolejno({ dysk: 'pytaj' }).map((w) => [w.id, w.stan]), [['sterowanie', 'jest'], ['dysk', 'pytaj'], ['ekran', 'jest'], ['okienka', 'jest']]);
+  const okienka = (o: Partial<Record<ZgodaMaca, StanZgody>>) => kolejno(o).at(-1);
+  assert.deepEqual(okienka({ kalendarz: 'zablokowane', kontakty: 'pytaj' }), { id: 'okienka', stan: 'pytaj', ids: ['kontakty'] });
+  assert.deepEqual(okienka({ kalendarz: 'zablokowane', mikrofon: 'zablokowane' }), { id: 'okienka', stan: 'zablokowane', ids: ['kalendarz', 'mikrofon'] });
+  assert.deepEqual(okienka({ mikrofon: 'nieznane' })?.stan, 'nieznane');
+  assert.deepEqual(kolejno({}).flatMap((w) => w.ids), [...NA_LISCIE, 'kalendarz', 'kontakty', 'mikrofon']);
 });
 
 test('zgody Maca: po ponownym otwarciu aplikacji wracamy do przerwanego kroku', () => {

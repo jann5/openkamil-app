@@ -152,6 +152,28 @@ def test_lista_przychodzi_raz_i_numer_zdejmuje_prosbe():
     assert [z.id for z in zasada_pytania.jej(OSOBA)] == [druga.id]
 
 
+@pytest.mark.parametrize(
+    ("slowa", "zdjeta"),
+    [
+        ("dzięki", False),
+        ("usuń stare pliki", False),
+        ("możesz zrobić tabelę", False),
+        ("remove the old file", False),
+        ("usuń tę prośbę", True),
+        ("źle mnie zrozumiałeś", True),
+        ("drop that rule", True),
+    ],
+)
+def test_prosbe_zdejmuja_tylko_slowa_o_niej(slowa, zdjeta):
+    wpis_w_pamieci("Zawsze pytaj mnie przed wysłaniem wpisu")
+    dawne_prosby.po_odpowiedzi(napisz("co u ciebie?", prywatnie=True))
+    [z] = zasada_pytania.jej(OSOBA)
+    wynik, blad = narzedzia.wywolaj(napisz(slowa), "zgoda_cofnij", {"cytat": slowa, "numery": [z.id]})
+    assert not blad, wynik
+    assert ("stoi karta" in str(wynik)) is not zdjeta
+    assert bool(zasada_pytania.jej(OSOBA)) is not zdjeta
+
+
 @pytest.mark.parametrize("doszlo", [True, False])
 def test_na_kanale_lista_idzie_prywatnie(monkeypatch, doszlo):
     poszlo = []

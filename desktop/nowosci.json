@@ -1,5 +1,31 @@
 [
   {
+    "id": "2026-12-31-teams",
+    "data": "2026-12-31",
+    "nowe": [
+      "Kamil działa też w Microsoft Teams (wersja próbna). Otwórz Ustawienia › Komunikatory › Teams, kliknij „Dodaj do Teams” i wyślij Kamilowi gotową wiadomość z kodem. Pierwszy raz w firmie dodaje go administrator Teams."
+    ],
+    "ulepszone": [
+      "Przeglądarka Kamila ma nowy silnik, więc strony takie jak Slack nie piszą już, że jest za stara.",
+      "Kamil pyta o zgodę także wtedy, gdy groźne polecenie jest schowane w pliku albo w PowerShellu."
+    ],
+    "naprawione": [
+      "Gdy strona zniknie w trakcie robienia jej zrzutu, aplikacja już się nie zamyka."
+    ],
+    "en": {
+      "nowe": [
+        "Kamil now works in Microsoft Teams too (trial version). Open Settings › Messengers › Teams, click “Add to Teams” and send Kamil the ready-made message with the code. The first time in a company, a Teams admin adds him."
+      ],
+      "ulepszone": [
+        "Kamil’s browser has a new engine, so sites like Slack no longer say it’s too old.",
+        "Kamil also asks for approval when a dangerous command is hidden in a file or in PowerShell."
+      ],
+      "naprawione": [
+        "If a page disappears while a screenshot of it is being taken, the app no longer closes."
+      ]
+    }
+  },
+  {
     "id": "2026-12-30-mniej-pytan",
     "data": "2026-12-30",
     "nowe": [

@@ -14,7 +14,7 @@
  * więc łączy się od nowa. To samo robi od razu po powrocie karty na wierzch, po odzyskaniu sieci i po powrocie strony
  * z pamięci przeglądarki. Zlecenia bez potwierdzenia od komputera wysyła jeszcze raz (komputer odrzuca powtórzone id).
  */
-import { ustawDrogeTelefonu, wAplikacji, type ApiAi, type OdpowiedzSerwera, type PlikNaDysku, type RozstrzygniecieSzkicu, type SzkicApi, type WynikZlecenia } from './apiAi';
+import { ustawDrogeTelefonu, wAplikacji, type ApiAi, type CzyjeSlowa, type OdpowiedzSerwera, type PlikNaDysku, type RozstrzygniecieSzkicu, type SzkicApi, type WynikZlecenia } from './apiAi';
 import { T, jezyk } from '../i18n';
 import { odpowiedzOkna, type Klatka, type Ruch } from '../app/przejecieZdalnie';
 import { Nasluch, ODNOW_CO_MS, type PiszeTeraz, type ZmianaRozmowy } from './naZywo';
@@ -211,6 +211,8 @@ type Czekajace = {
   zlecenie?: string;
   /** Rozmowa z nową wiadomością i miejscem na odpowiedź: komputer zapisuje ją u siebie, gdy przyjmie zlecenie. */
   watek?: unknown;
+  /** Co w tekście wpisała osoba, gdy resztę ułożył program (`CzyjeSlowa`). */
+  wlasne?: string;
   /** Uwagi o plikach, które nie doszły (komputer dopisuje je pod odpowiedzią). */
   uwagi?: string;
   /** Epoka rozmów z chwili wysłania: po „Usuń moje dane” komputer nie bierze z tej wiadomości dawnej historii. */
@@ -423,7 +425,7 @@ class Pilot {
 
   private wyslijZlecenie(mid: string, c: Czekajace) {
     this.wyslane.set(mid, Date.now());
-    return this.wyslij(zlecenieWLimicie({ id: mid, czas: c.czas, typ: 'zlecenie', tekst: c.tekst, historia: c.historia, wybor: c.wybor ?? undefined, zlecenie: c.zlecenie, watek: c.watek, uwagi: c.uwagi || undefined, epoka: c.epoka || undefined, jezyk }));
+    return this.wyslij(zlecenieWLimicie({ id: mid, czas: c.czas, typ: 'zlecenie', tekst: c.tekst, historia: c.historia, wybor: c.wybor ?? undefined, zlecenie: c.zlecenie, watek: c.watek, wlasne: c.wlasne, uwagi: c.uwagi || undefined, epoka: c.epoka || undefined, jezyk }));
   }
 
   /** Co CZEKAJ_NA_PRZYJECIE_MS, dopóki komputer nie potwierdzi: mówi w wątku, co się dzieje, i wysyła jeszcze raz,
@@ -546,8 +548,9 @@ class Pilot {
     zlecenie?: string,
     watek?: unknown,
     uwagi?: string,
+    wlasne?: string,
   ): Promise<WynikZlecenia> {
-    const c: Czekajace = { tekst, historia: historia.slice(-40), czas: Date.now(), wybor: wybor ?? null, zlecenie, watek, uwagi, epoka: this.epoka };
+    const c: Czekajace = { tekst, historia: historia.slice(-40), czas: Date.now(), wybor: wybor ?? null, zlecenie, watek, uwagi, wlasne, epoka: this.epoka };
     zapisz(KLUCZ_CZEKA, { ...this.czekajace(), [mid]: c });
     const w = this.oczekuj(mid, onEtap, onPostep);
     this.polacz();
@@ -774,8 +777,8 @@ class Pilot {
   }
 
   /** Wiadomość do zlecenia, nad którym Kamil teraz pracuje. false: już go nie robi, więc idzie jako nowe zlecenie. */
-  async dopisz(mid: string, tekst: string): Promise<boolean> {
-    return (await this.zapytaj('dopisek', { zlecenie: mid, tekst }, CZEKAJ_NA_PRZYJECIE_MS)).ok === true;
+  async dopisz(mid: string, tekst: string, czyje?: CzyjeSlowa): Promise<boolean> {
+    return (await this.zapytaj('dopisek', { zlecenie: mid, tekst, ...czyje }, CZEKAJ_NA_PRZYJECIE_MS)).ok === true;
   }
 }
 

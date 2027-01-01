@@ -46,7 +46,7 @@ export function SpisKlientow({ klienci, wybrany, onWybierz }: { klienci: KlientA
   );
 }
 
-type Props = { nazwa: string; toast: UstCtx['toast']; onPopros: (tekst: string) => void; /** Bez tego nie ma przejścia do list: telefon poza serwerem ich nie ma. */ onLista?: (id: number) => void; /** Kropka w spisie zależy od tego, co właśnie odhaczono. */ onZmiana: () => void };
+type Props = { nazwa: string; toast: UstCtx['toast']; onPopros: (tekst: string, wpisane: string) => void; /** Bez tego nie ma przejścia do list: telefon poza serwerem ich nie ma. */ onLista?: (id: number) => void; /** Kropka w spisie zależy od tego, co właśnie odhaczono. */ onZmiana: () => void };
 
 export function KartaKlienta({ nazwa, toast, onPopros, onLista, onZmiana }: Props) {
   const wczytaj = useCallback(() => apiAi.klient(nazwa, naTekst(new Date())), [nazwa]);
@@ -99,7 +99,7 @@ export function KartaKlienta({ nazwa, toast, onPopros, onLista, onZmiana }: Prop
     );
   const [pierwszy, ...dalsze] = k.kroki;
   const pytaj = (
-    <button type="button" className="kpn-link is-dalej" onClick={() => onPopros(t.sprawdzTekst(k.nazwa))}>
+    <button type="button" className="kpn-link is-dalej" onClick={() => onPopros(t.sprawdzTekst(k.nazwa), '')}>
       {t.sprawdz} <Dalej size={16} />
     </button>
   );
@@ -188,7 +188,7 @@ export function KartaKlienta({ nazwa, toast, onPopros, onLista, onZmiana }: Prop
           )}
         </div>
       </div>
-      <PoleProsby podpowiedz={t.dopisz(k.nazwa)} etykieta={t.dopisz(k.nazwa)} onWyslij={(tekst) => onPopros(t.dopiszTekst(k.nazwa, tekst))} />
+      <PoleProsby podpowiedz={t.dopisz(k.nazwa)} etykieta={t.dopisz(k.nazwa)} onWyslij={(tekst) => onPopros(t.dopiszTekst(k.nazwa, tekst), tekst)} />
     </div>
   );
 }
@@ -302,7 +302,7 @@ function Zrobione({ kroki, onLista }: { kroki: KrokKlienta[]; onLista?: (id: num
   );
 }
 
-function Wplaty({ k, onPopros, onLista }: { k: KartaKlientaApi; onPopros: (tekst: string) => void; onLista?: (id: number) => void }) {
+function Wplaty({ k, onPopros, onLista }: { k: KartaKlientaApi; onPopros: (tekst: string, wpisane: string) => void; onLista?: (id: number) => void }) {
   const zostalo = k.sumy.filter((s) => s.zostalo > 0);
   const zalegle = zaleglosci(k.wplaty);
   const listy = new Map(k.wplaty.map((w) => [w.skad.id, w.skad.nazwa]));
@@ -352,7 +352,7 @@ function Wplaty({ k, onPopros, onLista }: { k: KartaKlientaApi; onPopros: (tekst
       {k.bez_statusu > 0 && <p className="kpn-pusto">{t.bezStatusu(k.bez_statusu)}</p>}
       <div className="kk-czynnosci">
         {zalegle && (
-          <button type="button" className="kpn-link is-dalej" onClick={() => onPopros(t.przypomnijTekst(k.nazwa, zalegle))}>
+          <button type="button" className="kpn-link is-dalej" onClick={() => onPopros(t.przypomnijTekst(k.nazwa, zalegle), '')}>
             {t.przypomnij} <Dalej size={16} />
           </button>
         )}

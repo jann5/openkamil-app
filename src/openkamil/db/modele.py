@@ -796,3 +796,18 @@ class RozmowaAplikacji(Baza):
     dane: Mapped[str] = mapped_column(Text)
     utworzono: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=lambda: datetime.now(UTC))
     zmieniono: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=lambda: datetime.now(UTC))
+
+
+class SlowaRozmowy(Baza):
+    """Trwały znak przy wiadomości z okna i telefonu: co w niej napisał człowiek (slowa_rozmow.py). Wiersz `podpowiedz`
+    to zdanie ułożone przez Kamila, które można tu kliknąć. Wiadomość bez znaku nie jest zgodą."""
+
+    __tablename__ = "slowa_rozmow"
+
+    id: Mapped[int] = mapped_column(BigInteger().with_variant(Integer, "sqlite"), primary_key=True)
+    rozmowa: Mapped[str] = mapped_column(String(200), index=True)
+    rodzaj: Mapped[str] = mapped_column(String(16))  # wiadomosc, podpowiedz
+    wiadomosc: Mapped[int | None] = mapped_column(BigInteger().with_variant(Integer, "sqlite"))  # numer w rozmowie
+    odcisk: Mapped[str] = mapped_column(String(64))  # sha256 całego polecenia, które dostał Kamil
+    tekst: Mapped[str] = mapped_column(Text)  # słowa człowieka albo treść podpowiedzi
+    utworzono: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=lambda: datetime.now(UTC))

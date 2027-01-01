@@ -368,7 +368,7 @@ def test_api_w_toku_i_zatrzymaj(kolejka):
 
 def test_dopisek_mowi_ze_poprzedniej_wersji_czlowiek_nie_widzial():
     # Inaczej Kamil oddaje „zaktualizowany wykres” komuś, kto żadnego jeszcze nie dostał.
-    assert "Poprzedniej osoba nie widziała" in nota_dopisku(["dodaj też grudzień"])
+    assert "Poprzedniej odpowiedzi końcowej osoba nie widziała" in nota_dopisku(["dodaj też grudzień"])
 
 
 def test_kazdy_dopisek_budzi_czekajaca_prace_raz():

@@ -7,6 +7,7 @@ import { demo } from './demo.ts';
 import { ustawienia } from './ustawienia.ts';
 import { bledy } from './bledy.ts';
 import { wspolne } from './wspolne.ts';
+import { teamsLink } from './teamsLink.ts';
 import { kreator } from './kreator.ts';
 import { komunikatory } from './komunikatory.ts';
 import { wiedzaIDane } from './wiedzaIDane.ts';
@@ -89,6 +90,7 @@ export const en: Slownik = {
   polaczKonto,
   kreator,
   wspolne,
+  teamsLink,
   bledy,
   start,
   serwer,

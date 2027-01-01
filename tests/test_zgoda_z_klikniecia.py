@@ -194,3 +194,22 @@ def test_nie_z_przecinkiem_to_odmowa_a_nie_zgoda(tekst, zgoda):
     z = zgody.rozpoznaj(tekst)
     assert (z is not None and z.intencja == zgody.STALA) is zgoda
     assert zakres_wpis.samodzielnie(tekst) is zgoda
+
+
+def test_odpowiedz_na_pytanie_o_co_innego_daje_karte(wpisy):  # noqa: F811
+    id_ = zadanie()
+    p = odpowiedz((f"Jaki ma być codzienny wpis o kawie na <#{C}>?", WRZUCAJ))
+    zgodz(p, WRZUCAJ, id_, komu=())
+    assert len(karty(p)) == 1 and not sam(id_, wpisy)
+
+
+def test_zgoda_zna_propozycje_z_dopiskiem(wpisy):  # noqa: F811
+    from openkamil import polecenia
+
+    polecenia.zaproponuj(KROK)
+    p = rozmowa("dzięki")
+    p.miejsce, p.aplikacja, p.zadanie = None, "a1", f"{KROK}, dzięki"
+    k = zgoda_z_klikniecia._klik(p, KROK)
+    assert (k.tekst, k.pytanie, k.pozniej) == (KROK, "", ("dzięki",))
+    with polecenia._blokada:
+        polecenia._propozycje.pop(KROK, None)

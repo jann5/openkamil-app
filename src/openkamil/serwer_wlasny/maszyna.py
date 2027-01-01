@@ -237,7 +237,7 @@ class Maszyna:
 
     def sprawdz_dysk(self, k: Kontener, potrzeba: int) -> None:
         with contextlib.suppress(BladDockera, OSError):
-            gdzie = k.docker("info", "--format", "{{.DockerRootDir}}").decode().strip()
+            gdzie = k.docker("info", "--format", "{{.DockerRootDir}}").decode(errors="replace").strip()
             wolne = shutil.disk_usage(gdzie).free
             if wolne < potrzeba:
                 raise Klopot(

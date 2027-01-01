@@ -50,7 +50,16 @@ from cryptography.exceptions import InvalidTag
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from sqlalchemy.exc import SQLAlchemyError
 
-from openkamil import dlugie, drugi_komputer, klucz_serwera, polecenia, samo_tak, telefon_api, urzadzenia
+from openkamil import (
+    dlugie,
+    drugi_komputer,
+    klucz_serwera,
+    polecenia,
+    samo_tak,
+    slowa_rozmow,
+    telefon_api,
+    urzadzenia,
+)
 from openkamil.config import ustawienia
 from openkamil.czuwanie import Czuwanie, czekaj, przerwa_po
 from openkamil.odebrane_zdarzenia import UMIE as UMIE_POTWIERDZAC
@@ -116,6 +125,25 @@ def _b64(b: bytes) -> str:
 
 def _z_b64(s: str) -> bytes:
     return base64.urlsafe_b64decode(s + "=" * (-len(s) % 4))
+
+
+def _numer(x: object) -> int | None:
+    return x if type(x) is int and x >= 0 else None
+
+
+def _numer_zlecenia(t: dict) -> int | None:
+    """Numer wiadomości osoby w rozmowie z telefonu. Starszy telefon nie podaje go wprost, ale przysyła nowe wiadomości."""
+    if (nr := _numer(t.get("wiadomosc"))) is not None:
+        return nr
+    watek = t.get("watek")
+    msgs = watek.get("msgs") if isinstance(watek, dict) else None
+    moje = [m.get("id") for m in msgs if isinstance(m, dict) and m.get("kto") == "ty"] if isinstance(msgs, list) else []
+    return _numer(moje[-1]) if moje else None
+
+
+def _wlasne(t: dict) -> str | None:
+    """Co w wiadomości wpisała sama osoba, gdy resztę ułożył program. None: telefon tego nie rozróżnia."""
+    return w if isinstance(w := t.get("wlasne"), str) else None
 
 
 def _teraz() -> str:
@@ -811,7 +839,7 @@ class Telefony:
             # Kolejna wiadomość podczas pracy trafia do zlecenia w toku, a nie jako nowe zlecenie.
             st = self._sterowanie.get((urz, str(t.get("zlecenie", ""))[:64]))
             tekst = str(t.get("tekst", "")).strip()[: dlugie.MAX_WIADOMOSC]
-            ok = st is not None and bool(tekst) and (self._do_formularza(st, tekst) or bool(st.dopisz(tekst)))
+            ok = st is not None and bool(tekst) and self._dopisek(st, tekst, t)
             self._wyslij(urz, {"id": mid, "typ": "odpowiedz", "ok": ok})
         elif typ == "zlecenie":
             tekst = str(t.get("tekst", "")).strip()[: dlugie.MAX_WIADOMOSC]
@@ -830,7 +858,16 @@ class Telefony:
             self._wyslij(urz, {"id": mid, "typ": "przyjete"})
             praca = self._przyjmij(urz, mid, tekst, t)
             self._praca.submit(
-                self._zlecenie, urz, mid, tekst, historia[-dlugie.MAX_WPISOW :], wybor, t.get("zlecenie"), praca
+                self._zlecenie,
+                urz,
+                mid,
+                tekst,
+                historia[-dlugie.MAX_WPISOW :],
+                wybor,
+                t.get("zlecenie"),
+                praca,
+                _numer_zlecenia(t),
+                _wlasne(t),
             )
 
     def _o_urzadzeniach(self, urz: str, mid: str, t: dict) -> None:
@@ -841,6 +878,14 @@ class Telefony:
             log.exception("telefon: urządzenia")
             odp = {"kod": "awaria"}
         self._wyslij(urz, {**odp, "id": mid, "typ": "odpowiedz"})
+
+    def _dopisek(self, sterowanie: object, tekst: str, t: dict) -> bool:
+        rozmowa = (sterowanie.slad or "").removeprefix("aplikacja|")
+        zmiana = slowa_rozmow.zmiana(rozmowa, _numer(t.get("wiadomosc")), tekst, _wlasne(t))
+        # Kliknięta podpowiedź nie jest odpowiedzią na formularz: te odpowiedzi czyta się jak słowa osoby.
+        if zmiana.slowa and self._do_formularza(sterowanie, tekst):
+            return True
+        return bool(sterowanie.dopisz(zmiana))
 
     def _do_formularza(self, sterowanie: object, tekst: str) -> bool:
         """Wiadomość w trakcie pracy, której formularz czeka, jest odpowiedzią na niego."""
@@ -1181,7 +1226,16 @@ class Telefony:
         patrza.append(pokaz)
 
     def _zlecenie(
-        self, urz: str, mid: str, tekst: str, historia: list, wybor: dict | None, zlecenie: object, praca: Praca
+        self,
+        urz: str,
+        mid: str,
+        tekst: str,
+        historia: list,
+        wybor: dict | None,
+        zlecenie: object,
+        praca: Praca,
+        wiadomosc: int | None = None,
+        wlasne: str | None = None,
     ) -> None:
         from openkamil.usuniete_wiadomosci import bez_usunietych
 
@@ -1190,13 +1244,12 @@ class Telefony:
         wpisy = bez_usunietych(usuniete, ((w.get("id"), w) for w in historia if isinstance(w, dict)))
         rozmowa = dlugie.historia((str(w.get("kto")), str(w.get("tekst", ""))) for w in wpisy)
         # Własne słowa osoby (najnowsze pierwsze), jak w oknie aplikacji: zgoda wprost w nich działa bez karty.
+        wczesniej = [
+            (w.get("id"), str(w["tekst"])) for w in reversed(wpisy) if w.get("kto") != "kamil" and w.get("tekst")
+        ][: slowa_rozmow.Z_HISTORII]
         slowa = (
-            polecenia.slowa_czlowieka(tekst),
-            *[
-                polecenia.slowa_czlowieka(str(w["tekst"]))
-                for w in reversed(wpisy)
-                if w.get("kto") != "kamil" and w.get("tekst")
-            ][:20],
+            slowa_rozmow.przyjmij(katalog, wiadomosc, tekst, wlasne),
+            *slowa_rozmow.z_historii(katalog, wczesniej),
         )
         praca.postep = lambda p: self._wyslij(urz, {"id": mid, "typ": "postep", "tekst": str(p)[:500]})
         praca.w_kolejce = lambda nr: self._wyslij(urz, {"id": mid, "typ": "kolejka", "nr": int(nr)})

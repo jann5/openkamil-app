@@ -768,17 +768,22 @@ def zastapione(nr: int) -> list[Wpis]:
         return [*map(_widok, s.scalars(q)), *decyzje_dawne.zakonczone(s, nr)]
 
 
+def do_przywrocenia(w: Wpis, kto: str) -> bool:
+    """Czy to zakończona zgoda tej osoby, która może jeszcze wrócić."""
+    from openkamil import zasada_pytania
+
+    if w.decyzja != NIE_PYTAJ or w.koniec is None or w.miejsce.startswith(CALE):
+        return False
+    po_terminie = w.wazna_do is not None and zgody._utc(w.wazna_do) <= zgody._teraz()
+    return not po_terminie and bool({w.kto, w.udzielil} & zasada_pytania.klucze(kto))
+
+
 def przywroc(nr: int, kto: str, kiedy: datetime) -> Wpis | None:
     """Zgoda, którą zakończyło „pytaj” albo odwołanie, działa znowu na prośbę osoby: z tym samym zakresem i terminem,
     liczona od nowych słów. None: to nie jest taka zgoda tej osoby."""
-    from openkamil import zasada_pytania
-
     with sesja() as s:
         x = s.get(DecyzjaZgody, nr)
-        if x is None or x.decyzja != NIE_PYTAJ or x.koniec is None or x.miejsce.startswith(CALE):
-            return None
-        po_terminie = x.wazna_do is not None and zgody._utc(x.wazna_do) <= zgody._teraz()
-        if po_terminie or not {x.kto, x.udzielil} & zasada_pytania.klucze(kto):
+        if x is None or not do_przywrocenia(_widok(x), kto):
             return None
         return zapisz(replace(_widok(x), id=0, koniec=None, zakonczyl=None, poprzednia=None, utworzono=kiedy), s)
 

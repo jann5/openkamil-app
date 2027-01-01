@@ -15,7 +15,9 @@ export const polaczKonto: Slownik['polaczKonto'] = {
   tylkoZespol:
     'Connecting an AI account on this preview is only for the OpenKamil team for now. Open the team link we sent you once in this browser, then come back here.',
   jestKonto: (konto: string) => `A ${konto} account is already signed in on this computer.`,
-  pobieram: (ai: string) => `Downloading the ${ai} program, just a moment (first time only)`,
+  pobieram: (ai: string) => `Downloading the ${ai} program`,
+  niePobrano: (ai: string) => `Couldn’t download the ${ai} program.`,
+  sprobujPonownie: 'Try again',
   przygotowuje: 'Getting the sign-in ready',
   anulujPoprzednie: 'Cancel previous',
   aplikacjaOtworzyla: (ai: string) => `The OpenKamil app opened the ${ai} sign-in page in your browser. Sign in and click “Allow”.`,

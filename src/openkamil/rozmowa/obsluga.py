@@ -95,12 +95,20 @@ W_KOLEJCE = "Mam to. Najpierw kończę wcześniejsze zlecenie; to jest w kolejce
 SAME_PLIKI = "Mam {pliki}. Napisz, co mam z tym zrobić."
 
 
-def _czy_stop(tekst: str) -> bool:
-    """„stop”, a także „Księgowość: stop” i „Kamil, stop”: po nazwie woła się specjalistów (specjalisci.py)."""
-    if slowa_stop.cala_wiadomosc(tekst):
-        return True
+def _po_imieniu(tekst: str) -> str:
+    """„Księgowość: stop” to „stop”: po nazwie woła się specjalistów (specjalisci.py)."""
     m = re.match(r"([^\n:,]{2,60})[:,](.*)", tekst.strip(), re.DOTALL)
-    return m is not None and slowa_stop.cala_wiadomosc(m[2]) and specjalisci.czy_imie(m[1])
+    if m is None:
+        return tekst
+    reszta = m[2].strip()
+    steruje = slowa_stop.cala_wiadomosc(reszta) or slowa_stop.pauza(reszta) or slowa_stop.dalej(reszta) is not None
+    # O imię pytamy bazę dopiero, gdy po nim stoi słowo sterujące: zwykłe zdania też mają przecinki i dwukropki.
+    return reszta if steruje and specjalisci.czy_imie(m[1]) else tekst
+
+
+def _czy_stop(tekst: str) -> bool:
+    """„stop”, a także „Księgowość: stop” i „Kamil, stop”."""
+    return slowa_stop.cala_wiadomosc(tekst) or slowa_stop.cala_wiadomosc(_po_imieniu(tekst))
 
 
 def _moze_byc_opisem(z: Zdarzenie, zl: Zlecenie) -> bool:
@@ -114,6 +122,8 @@ WYNIK_NIE_DOSZEDL = "komunikator nie przyjął wiadomości z wynikiem."
 WATKI = 16
 # Komunikatory z rozmową prywatną, w której każda wiadomość bez „Odpowiedz” to nowy wątek (poprawka.py).
 KOMUNIKATORY = frozenset({"slack", "teams", "telegram", "discord"})
+# Samo „?”, „!!” albo „…” to ponaglenie bez treści: nie ma o co pytać modelu ani czego robić osobno.
+_PONAGLENIE = re.compile(r"[?!.…\s]+")
 
 
 def _nota_po_bledzie(zl: Zlecenie, historia: list) -> str | None:
@@ -151,7 +161,8 @@ def _z_wznowieniem(zl: Zlecenie, wynik: str | Odpowiedz) -> str | Odpowiedz:
     st = zl.sterowanie
     if not getattr(st, "czy_zatrzymane", False) or getattr(st, "wycofane", False) or getattr(st, "id", None) is None:
         return wynik
-    if st.rutyna is not None or not zl.miejsce.watek:
+    # Po „czekaj” wraca się słowem „dalej” (tak mówi sama odpowiedź), więc nie ma przycisku, który by po nim został.
+    if st.rutyna is not None or not zl.miejsce.watek or st.wstrzymane:
         return wynik
     odp = wynik if isinstance(wynik, Odpowiedz) else Odpowiedz(_tresc(zl, wynik))
     if odp.przycisk is not None or not odp.tekst:
@@ -336,6 +347,7 @@ class Rozmowa:
                 prywatna=z.prywatna,
                 spoznienie=spoznienie.dopisek_odpowiedzi(z.spoznione_od) if z.spoznione_od else None,
                 nagrania=z.nagrania,
+                nota=z.nota,
                 przyjeto=time.time(),
             )
         if z.spoznione_od:  # o serwerze odpowiedź nie mówi; aplikacja policzy, ile próśb czekało
@@ -377,8 +389,9 @@ class Rozmowa:
         dotyczy tylko jego spraw: pracy z innego wątku nie rusza, choćby model tak uznał (praca z tego wątku dostała ją
         już wcześniej, `_do_zlecenia_w_toku`). Kartę z pytaniami w innym wątku zostawia: czy to odpowiedź na nią,
         rozstrzyga Kamil w tym zleceniu (`karta_slowem.lista_pytan`).
-        True: osobno (poza wątkiem zdarzeń komunikatora) ustalimy, czy to zmiana do niego, i albo ją tam przekażemy,
-        albo zlecimy."""
+        Ponaglenie bez treści (`_PONAGLENIE`) idzie do tej pracy od razu.
+        True: załatwione tutaj albo osobno (poza wątkiem zdarzeń komunikatora) ustalimy, czy to zmiana do niego, i albo
+        ją tam przekażemy, albo zlecimy."""
         from openkamil import kolejka, pytania
 
         k = kolejka.aktywna() if self._przez_kolejke else None
@@ -389,13 +402,19 @@ class Rozmowa:
         trwajace = [] if w_watku or z.pliki or z.kanal not in KOMUNIKATORY else k.w_rozmowie(z.miejsce, z.autor)
         if not trwajace:
             return False
+        if _PONAGLENIE.fullmatch(zl.tekst):
+            ids = [id_ for id_, _ in trwajace]
+            if not self._dopisz_do_trwajacej(k, z, zl.tekst, ids):  # właśnie oddają wynik: po nim, nie obok
+                po = replace(zl, nota="\n".join(x for x in (zl.nota, poprawka.PO_ODDANIU) if x))
+                k.dodaj(self, po, z.wiadomosc, po=ids)
+            return True
         czeka = tuple(pytania.opis(a) for a in pytania.czekaja_w_rozmowie(z.miejsce, f"{z.kanal}:{z.zespol}:{z.autor}"))
         pod = ""
         if z.watek != z.wiadomosc:  # „Odpowiedz” pod czymś innym: model ma wiedzieć pod czym
             pod = "\n".join([w.tekst[:300] for w in zl.historia if w.wiadomosc != z.wiadomosc][:3])
-        zwolnij = [k.wstrzymaj_na_ocene(id_) for id_, _ in trwajace]  # od razu: nic starego nie wychodzi
         # Kamil wciąż nie wie, czym ta osoba się zajmuje: praca w toku tego pytania nie kasuje.
         opis = pierwsze_zadanie.czeka(z.miejsce, z.autor) and _moze_byc_opisem(z, zl)
+        zwolnij = [k.wstrzymaj_na_ocene(id_) for id_, _ in trwajace]  # od razu: nic starego nie wychodzi
         # Zapisane w kolejce od razu, żeby restart w czasie oceny niczego nie zgubił; rusza po ocenie.
         nowe = k.dodaj(self, zl, z.wiadomosc, wstrzymane_na=(1 + opis) * poprawka.LIMIT_S + 15)
         self.uruchom(lambda: self._rozstrzygnij_poprawke(k, z, zl, nowe, trwajace, czeka, pod, zwolnij, opis))
@@ -416,9 +435,10 @@ class Rozmowa:
         """Zmiana: znika wstrzymane zlecenie `nowe`, a słowa idą do pracy w toku. Inaczej `nowe` rusza; przy `opis`
         najpierw sprawdzamy, czy to odpowiedź na „Czym się zajmujesz?”."""
         informacja, dopisane, zabrane, niepewne = "", [], None, False
+        znaki: list[str] = []  # np. „?” dopisane w czasie oceny: ich znak pracy przechodzi dalej razem ze słowami
         try:
             ocena = poprawka.rozstrzygnij(zl.tekst, otwarte, z.kanal, pod, czeka)
-            if ocena.numery and (zabrane := k.zabierz_wstrzymane(nowe)) is not None:
+            if ocena.numery and (zabrane := k.zabierz_wstrzymane(nowe, znaki)) is not None:
                 dopisane = [(id_, odp) for id_ in ocena.numery if (odp := k.dopisz(id_, zabrane)) is not None]
                 informacja = poprawka.PO_ODDANIU
             elif ocena.niepewne:
@@ -432,14 +452,28 @@ class Rozmowa:
         if dopisane:
             for id_, _ in dopisane:
                 k.oznacz(id_, self, z.miejsce, z.wiadomosc)
+            for nr in znaki:
+                k.oznacz(dopisane[0][0], self, z.miejsce, nr, przenies=False)
             self._potwierdz(z.miejsce, dopisane[0][1])
         elif zabrane is not None:  # tamta praca skończyła się w międzyczasie: to jednak osobne zlecenie
             nota = "\n".join(x for x in (zl.nota, informacja) if x)
-            k.dodaj(self, replace(zl, tekst=zabrane, nota=nota or None), z.wiadomosc)
+            po = replace(zl, tekst=zabrane, nota=nota or None)
+            osobne = k.dodaj(self, po, z.wiadomosc, po=ocena.numery)
+            for nr in znaki:
+                k.oznacz(osobne, self, z.miejsce, nr, przenies=False)
         elif opis and not niepewne:
             self._ocen_opis_pracy(k, z, zl, nowe, poprawka.LIMIT_S + 15, informacja)
         else:
             k.pusc_wstrzymane(nowe, self, zl, informacja)
+
+    def _dopisz_do_trwajacej(self, k: KolejkaZlecen, z: Zdarzenie, tekst: str, ids: list[int]) -> bool:
+        """Słowa do najnowszej z prac `ids`, która je jeszcze przyjmie. False: żadna."""
+        for id_ in reversed(ids):
+            if (odp := k.dopisz(id_, tekst)) is not None:
+                k.oznacz(id_, self, z.miejsce, z.wiadomosc)
+                self._potwierdz(z.miejsce, odp)
+                return True
+        return False
 
     def _zapytaj_po_reakcji(self, miejsce: Miejsce, osoba: str) -> None:
         """👎 przy odpowiedzi Kamila: jedno pytanie, co poprawić. Odpowiedź osoby to uwaga, z której powstaje lekcja."""
@@ -479,16 +513,25 @@ class Rozmowa:
         k = kolejka.aktywna() if self._przez_kolejke else None
         if k is None or not z.autor or not (tekst or z.pliki):
             return False
-        miejsce, stop = z.miejsce, _czy_stop(przytoczone.bez(tekst))
-        id_, gdzie_indziej = k.w_watku(miejsce, z.autor, w_tle=stop), False
-        if id_ is None and stop and z.prywatna:
-            id_, gdzie_indziej = k.w_watku(replace(miejsce, watek=""), z.autor, w_tle=True), True
+        miejsce, slowa = z.miejsce, przytoczone.bez(tekst)
+        stop = _czy_stop(slowa)
+        pauza = not stop and slowa_stop.pauza(_po_imieniu(slowa))
+        dalej = None if stop or pauza or z.pliki else slowa_stop.dalej(_po_imieniu(slowa))
+        kto = f"{miejsce.kanal}:{miejsce.zespol}:{z.autor}"
+        id_, gdzie_indziej = k.w_watku(miejsce, z.autor, w_tle=stop, na_zgode=pauza), False
+        if id_ is None and (stop or pauza) and z.prywatna:
+            cala = replace(miejsce, watek="")
+            id_, gdzie_indziej = k.w_watku(cala, z.autor, w_tle=stop, na_zgode=pauza), True
         if id_ is None:
+            if dalej is not None:
+                return self._dalej(z, k, dalej)
             return stop and self._zgas_karty(z)
-        if z.nagrania and not stop:
+        if dalej is not None and k.wznow_po(id_, dalej):  # „dalej”, zanim praca zdążyła stanąć
+            return True
+        if z.nagrania and not (stop or pauza):
             return False  # dopisek przeniósłby sam tekst, a nagranie by przepadło: osobne zlecenie go wysłucha
-        if stop:
-            r = k.zatrzymaj_zlecenie(id_, f"{miejsce.kanal}:{miejsce.zespol}:{z.autor}")
+        if stop or pauza:
+            r = (k.wstrzymaj_zlecenie if pauza else k.zatrzymaj_zlecenie)(id_, kto)
             # W wątku zlecenia odpowiedzią jest sam koniec pracy („Zatrzymałem…”); gdzie indziej krótka informacja.
             if not r.ok or gdzie_indziej:
                 self._odpisz_krotko(miejsce, r.tekst)
@@ -511,6 +554,23 @@ class Rozmowa:
             return False  # zlecenie właśnie się skończyło: to nowe zlecenie
         k.oznacz(id_, self, miejsce, z.wiadomosc)
         self._potwierdz(miejsce, odp, *(k.jak_zlecajacy(id_, u, tekst) for u in uwagi))
+        return True
+
+    def _dalej(self, z: Zdarzenie, k, zmiana: str) -> bool:  # noqa: ANN001 (kolejka)
+        """„dalej” po „czekaj” albo „stop”: to samo zlecenie idzie dalej od miejsca, w którym stanęło. False: nie ma
+        do czego wracać, więc to zwykła wiadomość."""
+        miejsce = z.miejsce
+        znalezione = k.do_wznowienia(miejsce, z.autor, cala_rozmowa=z.prywatna)
+        if znalezione is None:
+            return False
+        id_, watek = znalezione
+        r = k.dokoncz_slowem(id_, f"{miejsce.kanal}:{miejsce.zespol}:{z.autor}", zmiana)
+        if not r.ok:
+            return False
+        if watek == miejsce.watek:
+            k.oznacz(id_, self, miejsce, z.wiadomosc)  # widać po znaku pracy, bez gotowych zdań
+        else:
+            self._odpisz_krotko(miejsce, r.tekst)  # praca stoi w innym wątku: tam przyjdzie wynik
         return True
 
     def _zgas_karty(self, z: Zdarzenie) -> bool:
@@ -893,8 +953,10 @@ class Rozmowa:
             postep.utrwal = lambda zapis: kolejka.zapisz_postep(w_kolejce, zapis)
             if zapis := kolejka.postep_zapisany(w_kolejce):
                 postep.przedtem = zapis["s"]
-                if zapis["zywa"]:
-                    postep.zamknij_stara(zapis["nr"], zapis["linie"])
+                if zapis["zywa"] or zapis.get("wroci"):
+                    postep.przejmij(zapis["nr"], zapis["linie"])
+                if zapis.get("wroci"):  # po przerwie bywają pod nią nowe wiadomości: schodzi na dół
+                    postep.przenies()
         prywatna = bool(zl.prywatna)
         if not miejsce.watek:
             # Rutyna pracuje w tle bez wiadomości „Kamil pracuje…”: osoba dostaje sam wynik.
@@ -991,7 +1053,13 @@ class Rozmowa:
                 or getattr(zl.sterowanie, "ok", None) is False
             )
             if wynik is BLAD or zatrzymane:
-                postep.zakoncz(Stan.PRZERWANE)
+                wstrzymane = getattr(zl.sterowanie, "wstrzymane", False)
+                postep.zakoncz(Stan.WSTRZYMANE if wstrzymane else Stan.PRZERWANE)
+                wroci = wstrzymane or getattr(zl.sterowanie, "odlozone", False)
+                if wroci and postep.nr is not None and postep.utrwal is not None:
+                    w = postep.widok()  # wróci sama: dalszy ciąg przejmie tę wiadomość zamiast stawiać drugą
+                    zapis = {"nr": postep.nr, "s": w.minuty * 60, "linie": list(w.linie), "zywa": False}
+                    postep.utrwal({**zapis, "wroci": True})
             elif pyta:
                 postep.zakoncz(Stan.PYTA)
             else:
@@ -1073,6 +1141,11 @@ class Rozmowa:
             zostaly = (*zostaly, *getattr(e, "nie_poszly", ()))  # mail: pliki idą razem z tekstem
             raise NieOddane(replace(cala, tekst=bez_plikow, pliki=zostaly), e) from e
         if nr:
+            if przycisk:
+                from openkamil import kolejka
+
+                if (k := kolejka.aktywna()) is not None:
+                    k.zapamietaj_przycisk(odpowiedz.przycisk, gdzie, nr, wysylane, wzmianka)
             _odpowiedziano(zl)
             zl = replace(zl, miejsce=self._prawdziwe(zl.miejsce))
             m = zl.miejsce
@@ -1301,12 +1374,12 @@ class Rozmowa:
 
     def wznow_po_prosbie(self, zl: Zlecenie, p: uwaga.Prosba) -> None:
         """„Gotowe” na karcie prośby: Kamil dokańcza zlecenie `zl`, w którym poprosił o pomoc."""
-        from openkamil import kolejka, uwaga
+        from openkamil import uwaga
 
         self.wznow(
             zl.miejsce,
             zl.zlecajacy,
-            kolejka.po_ludzku("Dzięki, dokańczam zadanie.", zl),
+            None,  # klik widać na karcie, a pracę po „Kamil pracuje…”
             uwaga.polecenie_wznowienia(p),
             zl.prywatna,
             od_innej=zl.od_innej,

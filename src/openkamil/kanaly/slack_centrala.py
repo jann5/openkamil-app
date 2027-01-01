@@ -289,8 +289,9 @@ class SlackPrzezCentrale:
         przerwa = 1.0
         while not self._stop.is_set():
             adres = f"{self.przekaznik}/{self._dane['pokoj']}?rola=komputer&token={self._dane['token']}"
-            # Zna `/kamil`, menu i skrót, znaczniki zmian w Slacku i potwierdza odbiór (starsza ich nie dostaje).
-            adres += f"&umie=polecenia,zmiany,{UMIE}"
+            # Zna `/kamil`, menu i skrót, znaczniki zmian w Slacku, potwierdza odbiór (starsza ich nie dostaje), a nowe
+            # połączenie z Teams przyjmuje samym `przyjeto`, nigdy zdaniem w rozmowie.
+            adres += f"&umie=polecenia,zmiany,{UMIE},przyjeto"
             if not spoznienie.na_komputerze():
                 adres += "&serwer=1"  # przekaźnik radzi wtedy, kogo zawiadomić, zamiast co zrobić na komputerze
             try:

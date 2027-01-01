@@ -24,6 +24,7 @@ import { trescBledu, wJezykuOkna } from './bledyApi';
 import { pilotAktywny } from './telefon';
 import { odpytuj } from '../app/odpytuj';
 import { powodPrzerwania } from '../app/pierwszeKonto';
+import { pobieranieZ, postepPobierania, type Pobieranie } from '../app/pobieranie';
 import { pilnujPowrotu } from '../app/powrot';
 import { T } from '../i18n';
 
@@ -37,6 +38,19 @@ export function odnosnikAplikacji(bilet: string): string {
 
 export function Spinner() {
   return <CircleNotch size={14} className="ok-spin" aria-hidden="true" />;
+}
+
+/** Oficjalny program dostawcy się pobiera (setki MB): ile już jest. */
+export function PostepProgramu({ nazwa, stan }: { nazwa: string; stan: Pobieranie }) {
+  const { procent, napis } = postepPobierania(stan);
+  const tekst = T.polaczKonto.pobieram(nazwa);
+  return (
+    <div className="ok-postep">
+      <span>{tekst}</span>
+      <span className="ok-postep-ile">{napis}</span>
+      <progress className="ok-sr-postep" max={100} value={procent ?? undefined} aria-label={tekst} />
+    </div>
+  );
 }
 
 export function Logowanie({
@@ -72,8 +86,10 @@ export function Logowanie({
   const [nieMaKamila, setNieMaKamila] = useState(false);
   const [proba, setProba] = useState(0);
   const [nauka, setNauka] = useState<KontoAi['nauka']>(null);
-  // Aplikacja na komputer: oficjalny program dostawcy jeszcze się pobiera (serwer zaczyna, gdy człowiek wybierze dostawcę).
-  const [pobieranie, setPobieranie] = useState(false);
+  // Aplikacja na komputer: oficjalny program dostawcy pobiera się dopiero po „Połącz” (serwer zaczyna przy logowaniu).
+  const [pobieranie, setPobieranie] = useState<Pobieranie | null>(null);
+  const brakProgramu = useRef(false);
+  const [niePobrany, setNiePobrany] = useState(false);
   // Logowanie przez aplikację OpenKamil: czy aplikacja już odebrała bilet, czy pokazać „Pobierz aplikację”, czy bilet wygasł.
   const [odebrala, setOdebrala] = useState(false);
   const [podpowiedz, setPodpowiedz] = useState(false);
@@ -87,21 +103,16 @@ export function Logowanie({
   const [wrocil, setWrocil] = useState(false);
   const zacznijOdRazu = useRef(!!odRazu);
   const zaczete = useRef(0);
-  const trwa = useRef(false); // logowanie rozpoczęte przez ten komponent i jeszcze niezakończone
+  // Logowanie zaczęte przez ten komponent i jeszcze niezakończone. Także wtedy, gdy program dostawcy dopiero się pobiera.
+  const trwa = useRef(false);
+  // Numer próby. Odpowiedź na próbę porzuconą (inna metoda, „Anuluj”, zamknięte okno) niczego już nie zmienia ani nie otwiera.
+  const numer = useRef(0);
   // Zawsze najnowsze onOk (np. z nazwą konta wpisaną po kliknięciu „Zaloguj”) i najwyżej jedno wywołanie.
   const onOkRef = useRef(onOk);
   useEffect(() => {
     onOkRef.current = onOk;
   });
   const skonczone = useRef(false);
-  // Okno logowania jeszcze otwarte. Odpowiedź serwera, która przyjdzie po zamknięciu, nie może już niczego zmieniać.
-  const otwarte = useRef(true);
-  useEffect(() => {
-    otwarte.current = true;
-    return () => {
-      otwarte.current = false;
-    };
-  }, []);
   // Karta logowania otwarta przez nas. Kod ze starej karty (z poprzedniej próby) nie pasuje do nowego logowania, więc przy
   // każdym starcie, anulowaniu i po sukcesie zamykamy poprzednią kartę.
   const kartaLogowania = useRef<Window | null>(null);
@@ -131,7 +142,8 @@ export function Logowanie({
         if (!zywy) return;
         setNieMaKamila(false);
         setNauka(k.nauka);
-        setPobieranie(k.instalacja === 'trwa' || k.instalacja === 'potrzebna');
+        brakProgramu.current = !!k.instalacja;
+        setPobieranie(pobieranieZ(k));
         if (k.zalogowany) return gotowe(k);
         if (!k.dostepny) setNiedostepny(wJezykuOkna(k.powod) ?? T.polaczKonto.niedostepne);
         else if (zacznijOdRazu.current && przegladarkaLokalna()) {
@@ -160,25 +172,36 @@ export function Logowanie({
       });
     return () => {
       zywy = false;
+      numer.current += 1;
       zamknijKarte();
       if (trwa.current) void apiAi.anuluj(ai, konto).catch(() => {});
+      trwa.current = false;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [ai, konto, proba]);
 
-  // Program dostawcy się pobiera: gdy skończy, odświeżamy stan, żeby od razu pokazać np. konto zalogowane na tym komputerze.
+  // Program dostawcy się pobiera: pokazujemy postęp. Gdy zaczął kto inny (np. to okno otwarte drugi raz), po końcu
+  // odświeżamy stan, żeby od razu pokazać np. konto zalogowane na tym komputerze.
+  const pobieraSie = pobieranie !== null;
   useEffect(() => {
-    if (!pobieranie || busy || stan === 'czeka') return;
+    if (stan !== 'start' || (!pobieraSie && !(busy && brakProgramu.current))) return;
     return odpytuj({
-      coMs: 2000,
+      coMs: 1000,
       pobierz: () => apiAi.status(ai, konto),
       wynik: (k) => {
-        if (k.instalacja === 'trwa' || k.instalacja === 'potrzebna') return;
-        setPobieranie(false);
+        brakProgramu.current = !!k.instalacja;
+        const teraz = pobieranieZ(k);
+        if (teraz || k.instalacja === 'potrzebna') return setPobieranie((p) => teraz ?? p);
+        setPobieranie(null);
+        if (busy) return;
+        if (k.instalacja === 'blad') {
+          setNiePobrany(true);
+          setBlad(T.polaczKonto.niePobrano(nazwa));
+        }
         setProba((p) => p + 1);
       },
     });
-  }, [pobieranie, busy, stan, ai, konto]);
+  }, [pobieraSie, busy, stan, ai, konto, nazwa]);
 
   // Dopóki czekamy na człowieka, pytamy serwer o stan: program dostawcy kończy sam po zatwierdzeniu w przeglądarce.
   useEffect(() => {
@@ -239,6 +262,8 @@ export function Logowanie({
   const start = (wybrana?: MetodaLogowania, otwarta?: Window | null) => {
     setBusy(true);
     setBlad(null);
+    setNiePobrany(false);
+    if (brakProgramu.current) setPobieranie((p) => p ?? { pobrano: 0, rozmiar: null });
     setOdebrala(false);
     setPodpowiedz(false);
     setBiletWygasl(false);
@@ -252,20 +277,12 @@ export function Logowanie({
     zamknijKarte();
     const okno = otwarta ?? (zdalnie && metoda !== 'aplikacja' ? window.open('', '_blank') : null);
     kartaLogowania.current = okno;
+    const moja = (numer.current += 1);
+    trwa.current = true;
     apiAi
       .start(ai, konto, etykieta, { przegladarka: zdalnie ? 'zdalna' : 'lokalna', metoda })
       .then((r) => {
-        if (!otwarte.current) {
-          // Zamknięto okno, zanim serwer odpowiedział: logowanie po cichu przerywamy.
-          try {
-            okno?.close();
-          } catch {
-            /* trudno */
-          }
-          void apiAi.anuluj(ai, konto).catch(() => {});
-          return;
-        }
-        trwa.current = true;
+        if (numer.current !== moja) return; // kto porzucił próbę, ten już ją anulował i zamknął jej kartę
         zaczete.current = Date.now();
         setInfo(r);
         setStan('czeka');
@@ -278,45 +295,67 @@ export function Logowanie({
         else zamknijKarte();
       })
       .catch((e: Error) => {
-        if (!otwarte.current) return;
+        if (numer.current !== moja) return;
+        trwa.current = false;
         zamknijKarte();
         if (brakKamila(e)) setNieMaKamila(true);
         else if (brakDostepu(e)) setZamkniete(true);
-        else setBlad(trescBledu(e));
+        else {
+          setNiePobrany(brakProgramu.current);
+          setBlad(trescBledu(e));
+        }
       })
-      .finally(() => otwarte.current && setBusy(false));
+      .finally(() => {
+        if (numer.current !== moja) return;
+        setPobieranie(null);
+        setBusy(false);
+      });
   };
   const uzyjKomputera = () => {
     setBusy(true);
     setBlad(null);
+    const moja = (numer.current += 1);
+    trwa.current = true; // tu też może się najpierw pobierać program
     apiAi
       .uzyjKomputera(ai, konto, etykieta)
-      .then(gotowe)
-      .catch((e: unknown) => setBlad(trescBledu(e)))
-      .finally(() => setBusy(false));
+      .then((k) => numer.current === moja && gotowe(k))
+      .catch((e: unknown) => numer.current === moja && setBlad(trescBledu(e)))
+      .finally(() => {
+        if (numer.current !== moja) return;
+        trwa.current = false;
+        setBusy(false);
+      });
   };
   const anuluj = () => {
     zamknijKarte();
+    numer.current += 1;
     trwa.current = false;
     setInfo(null);
     setVal('');
     setBlad(null);
+    setBusy(false);
     void apiAi.anuluj(ai, konto).catch(() => {});
     setStan('start');
     onAnuluj?.();
   };
   /** Zmiana metody (przez aplikację, adres, kod): kończy bieżące logowanie i zaczyna od nowa wybraną metodą. */
   const zmienMetode = (m: MetodaLogowania) => {
+    const moja = (numer.current += 1);
     trwa.current = false;
     setInfo(null);
     setVal('');
     // Nową kartę otwieramy teraz, w kliknięciu (po odpowiedzi serwera przeglądarka zablokowałaby okno).
     zamknijKarte();
     const nowa = przegladarkaLokalna() || m === 'aplikacja' ? null : window.open('', '_blank');
+    kartaLogowania.current = nowa;
     void apiAi
       .anuluj(ai, konto)
       .catch(() => {})
-      .then(() => start(m, nowa));
+      .then(() => {
+        if (numer.current !== moja) return;
+        kartaLogowania.current = null; // start() zamyka poprzednią kartę, a ta jest już dla nowego logowania
+        start(m, nowa);
+      });
   };
   const wyslij = (e: FormEvent) => {
     e.preventDefault();
@@ -357,6 +396,19 @@ export function Logowanie({
   }
 
   if (stan === 'start') {
+    const alert = blad && (
+      <p role="alert" className="ok-err">
+        {blad}
+        {blad === P.poprzednieTrwa && (
+          <>
+            {' '}
+            <button type="button" className="ok-small" onClick={anuluj}>
+              {P.anulujPoprzednie}
+            </button>
+          </>
+        )}
+      </p>
+    );
     return (
       <div className="ok-more">
         {nieMaKamila ? (
@@ -379,30 +431,25 @@ export function Logowanie({
                 </p>
               </>
             )}
-            <button type="button" className={`ok-small${zKomputera ? '' : ' is-dark'}`} onClick={() => start()} disabled={busy}>
-              {busy ? (
-                <>
-                  <Spinner /> {pobieranie ? P.pobieram(nazwa) : P.przygotowuje}
-                </>
-              ) : (
-                T.polaczKonto.kroki.zalogujW(nazwa)
-              )}
-            </button>
+            {niePobrany && alert}
+            {pobieranie ? (
+              <PostepProgramu nazwa={nazwa} stan={pobieranie} />
+            ) : (
+              <button type="button" className={`ok-small${zKomputera ? '' : ' is-dark'}`} onClick={() => start()} disabled={busy}>
+                {busy ? (
+                  <>
+                    <Spinner /> {P.przygotowuje}
+                  </>
+                ) : niePobrany ? (
+                  P.sprobujPonownie
+                ) : (
+                  P.kroki.zalogujW(nazwa)
+                )}
+              </button>
+            )}
           </>
         )}
-        {blad && (
-          <p role="alert" className="ok-err">
-            {blad}
-            {blad === P.poprzednieTrwa && (
-              <>
-                {' '}
-                <button type="button" className="ok-small" onClick={anuluj}>
-                  {P.anulujPoprzednie}
-                </button>
-              </>
-            )}
-          </p>
-        )}
+        {!niePobrany && alert}
       </div>
     );
   }

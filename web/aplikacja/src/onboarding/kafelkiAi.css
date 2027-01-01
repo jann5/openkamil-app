@@ -96,6 +96,11 @@
   max-width: 100%;
 }
 
+/* Między kafelkami (model z komputera) postęp zajmuje cały wiersz. */
+.ok-ai-kafle > .ok-postep {
+  grid-column: 1 / -1;
+}
+
 .ok-ai-panel > .ok-more,
 .ok-ai-panel > .ok-kroki {
   width: 100%;

@@ -1,0 +1,31 @@
+import type { Slownik } from '../pl/index.ts';
+
+export const teamsLink: Slownik['teamsLink'] = {
+  tytul: 'Connect to Teams?',
+  zacznijOkno: 'If you didn’t just start this in Teams, close this window.',
+  zacznijKarta: 'If you didn’t just start this in Teams, go back.',
+  pokazKto: 'Show who I’m connecting',
+  bezNazwy: 'Person with no name in Teams',
+  bedzieZlecac: 'This person will give Kamil work on this computer.',
+  zastapi: (kto) => (kto ? `This replaces the current connection: ${kto}.` : 'This replaces the current Teams connection.'),
+  polacz: 'Connect',
+  toNieJa: 'That’s not me',
+  sprawdzam: 'Checking in Teams…',
+  lacze: 'Connecting…',
+  dlugo: 'This is taking longer than usual. Kamil will connect once the internet is back.',
+  potwierdz: 'Kamil asked in Teams about switching computers. Confirm it there.',
+  zostaje: 'Nothing changed. Kamil works on the same computer as before.',
+  wygaslo: 'I couldn’t connect. Message Kamil in Teams and start again.',
+  gosc: 'This is a guest account. It connects with a code, not a button.',
+  polaczKodem: 'Connect with a code',
+  wyslijKod: 'Send Kamil the code from the page I just opened, in Teams.',
+  polaczono: 'Connected',
+  otworzTeams: 'Open Teams',
+  linkNieDziala: 'This link no longer works. Message Kamil in Teams and he’ll send a new button.',
+  jeszczeRaz: 'Try again',
+  odmowa: {
+    siec: 'There’s no internet connection. Check it and try again.',
+    teams: 'Teams isn’t responding right now. Try again in a moment.',
+    za_duzo: 'Too many tries at once. Wait a minute and try again.',
+  },
+};

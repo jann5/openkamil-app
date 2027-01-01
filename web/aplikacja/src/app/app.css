@@ -5504,6 +5504,32 @@ a.ka-pill {
   font-size: 13px;
 }
 
+.kk-teams {
+  max-width: 44ch;
+  font-size: 17px;
+  line-height: 26px;
+  text-wrap: pretty;
+}
+
+.kk-zapas {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 20px;
+}
+
+.kk-zapas .ka-link {
+  margin: 0;
+  padding: 0;
+  color: var(--k-2);
+  font-weight: 400;
+  text-decoration: none;
+}
+
+.kk-zapas .ka-link:hover {
+  background: transparent;
+  color: var(--k-text);
+}
+
 .kk-go {
   height: 44px;
   padding: 0 20px;

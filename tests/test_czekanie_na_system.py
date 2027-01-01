@@ -10,7 +10,9 @@ import pytest
 
 from openkamil import czekanie_na_system as cz
 from openkamil import komputer, narzedzia
+from openkamil.pamiec import Gdzie
 from openkamil.przegladarka import narzedzia_przegladarki as npz
+from openkamil.rozmowa import spoznienie
 from openkamil.rozmowa.model import Miejsce
 
 from .test_przegladarka import GDZIE, baza, wywolaj  # noqa: F401  (fikstura autouse)
@@ -45,6 +47,7 @@ class Okno:
 
 @pytest.fixture
 def okno(tmp_path, monkeypatch):
+    monkeypatch.setattr(spoznienie, "na_komputerze", lambda: True)
     dom = tmp_path / "dom"
     (dom / "Downloads" / "Kamil").mkdir(parents=True)
     (dom / "Downloads" / "Kamil" / "faktura.pdf").write_bytes(b"%PDF")
@@ -131,15 +134,17 @@ def wznowienia(p):
 def test_po_limicie_jest_jasne_zdanie_raz_dla_osoby(okno, poczta, krotko, tmp_path):
     ania, ania2 = rozmowa(tmp_path), rozmowa(tmp_path, watek="2.2")
     ola = rozmowa(tmp_path, OLA, "3.3")
+    ola.gdzie = Gdzie(OLA, "slack:T1", autor="UOLA")
     wywolaj(ania, "przegladarka_odczyt")
     start = time.monotonic()
     wynik, blad = dolacz(ania)
     assert blad and time.monotonic() - start < 2
-    assert "kliknij „Pozwól”" in wynik and "Pliki i foldery › OpenKamil" in wynik and "„Pobrane”" in wynik
+    assert "kliknij „Pozwól”" in wynik and "„Pobrane”" in wynik
     assert "oferta.pdf" in wynik  # co już jest w zleceniu
     drugi, blad = dolacz(ania2)
     assert blad and "kliknij" not in drugi and "nie powtarzaj" in drugi
-    assert "kliknij „Pozwól”" in dolacz(ola)[0]
+    u_oli = dolacz(ola)[0]  # nie jej komputer: wie, że to czeka, ale nie dostaje instrukcji
+    assert "kliknij" not in u_oli and "właściciela tego komputera" in u_oli
 
 
 def test_kolejne_proby_nie_dokladaja_watkow_ani_czekania(okno, poczta, krotko, tmp_path):
@@ -221,7 +226,7 @@ def test_odmowa_mowi_gdzie_wlaczyc_i_nie_wznawia(okno, krotko, tmp_path):
     okno.odpowiedz(False)
     assert doczekaj(lambda: not cz._trwajace)
     wynik, blad = dolacz(p)
-    assert blad and "nie wpuszcza" in wynik and "Pliki i foldery › OpenKamil" in wynik
+    assert blad and "nie wpuszcza" in wynik and "ekran_popros_o_zgode z zgoda=pliki" in wynik
     time.sleep(0.1)
     assert not p.powroty
 

@@ -260,7 +260,7 @@ def _wykonaj(_p: Praca, a: dict) -> str:
     rozmowa.wznow(
         m,
         od,
-        dwa("Mam zgodę na tę pocztę, biorę się do pracy."),
+        None,  # klik widać na karcie, a pracę po „Kamil pracuje…”
         str(a.get("_zadanie") or a.get("_tresc") or ""),
         bool(a.get("_prywatna")),
         slowa=str(a.get("_tresc") or ""),

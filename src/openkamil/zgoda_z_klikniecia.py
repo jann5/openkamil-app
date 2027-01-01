@@ -81,7 +81,7 @@ def _wyrazy(t: str) -> str:
 
 def _klik(p: Praca, cytat: str) -> Klik | None:
     """Kliknięcie tej osoby, które cytuje model. Kartę z pytaniem i propozycję może kliknąć tylko osoba, dla której są."""
-    from openkamil import nastepny_krok
+    from openkamil import nastepny_krok, zgoda_z_podpowiedzi
 
     if (
         p.rutyna is not None
@@ -101,7 +101,8 @@ def _klik(p: Praca, cytat: str) -> Klik | None:
     for i, k in enumerate(wybory):
         if c in _wyrazy(k.widoczne):
             return Klik(k.tekst, k.pytanie, (*dopiski, *(x.tekst for x in wybory[:i])))
-    return None
+    z_dopiskiem = next((x for x in zgoda_z_podpowiedzi.kroki(p) if c in _wyrazy(x)), None)
+    return Klik(z_dopiskiem, pozniej=(*dopiski, p.slowa[0])) if z_dopiskiem else None
 
 
 def _wprost(k: Klik) -> bool:
@@ -142,9 +143,15 @@ def _odbiorcy(p: Praca, r: Rutyna, cytat: str, komu: Iterable[str]) -> tuple[str
 
 
 def _od_razu(p: Praca, k: Klik, r: Rutyna, a: dict, dzialania: list[Narzedzie]) -> Zgoda | None:
+    from openkamil import zgoda_z_podpowiedzi
     from openkamil.tak_na_pytanie import _to_miejsce
 
-    if not k.pytanie or not zakres_wpis.samodzielnie(k.tekst) or len(dzialania) != 1 or _WARUNEK.search(k.tekst):
+    if (
+        not zgoda_z_podpowiedzi.o_zgode(k.pytanie)
+        or not zakres_wpis.samodzielnie(k.tekst)
+        or len(dzialania) != 1
+        or _WARUNEK.search(k.tekst)
+    ):
         return None
     if any(
         a.get(x)
@@ -191,6 +198,13 @@ def zgoda(p: Praca, a: dict, dzialania: list[Narzedzie]) -> Zgoda | str | None:
     # Późniejsze „jednak pytaj” wygrywa z kliknięciem, tak samo jak z napisanym poleceniem.
     zakres_wpis.sprawdz_cytat(_jako(p, *k.pozniej, k.tekst), k.tekst, nazwy, r.id)
     return _od_razu(p, k, r, a, dzialania) or _zapytaj(p, k, r, a, dzialania)
+
+
+def na_karte(p: Praca, cytat: str, rutyna: int, a: dict, dzialania: list[Narzedzie]) -> str:
+    """Jednorazowe zlecenie obok stałego zadania nie jest zgodą na każdy jego przebieg: o to pyta jedna karta."""
+    if (r := zrodla_zalozenia._moje(p, rutyna)) is None:
+        raise BladPamieci(f"stale_zadanie: nie ma stałego zadania nr {rutyna} tej osoby (numery poda rutyny_lista)")
+    return _zapytaj(p, Klik(cytat), r, a, dzialania)
 
 
 # --- karta ------------------------------------------------------------------------------------------------------------

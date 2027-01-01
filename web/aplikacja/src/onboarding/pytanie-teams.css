@@ -1,0 +1,90 @@
+/* „Połączyć z Teams?” (PytanieTeams.tsx): najważniejsze jest, z kim. Dwa przyciski mają tę samą szerokość. */
+.pt-karta {
+  margin-top: 24px;
+}
+
+.pt-kto {
+  display: grid;
+  gap: 4px;
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.pt-kto b {
+  font-size: 24px;
+  font-weight: 600;
+  line-height: 32px;
+}
+
+.pt-kto span,
+.pt-zdanie,
+.pt-czekam {
+  font-size: 16px;
+  line-height: 24px;
+}
+
+.pt-zdanie,
+.pt-czekam {
+  margin: 0;
+  text-wrap: pretty;
+}
+
+.pt-kto + .pt-zdanie,
+.pt-zdanie + .pt-zdanie {
+  margin-top: 16px;
+}
+
+.pt-czekam {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.pt-karta .pt-kto span,
+.pt-karta .pt-zdanie,
+.pt-karta .pt-czekam {
+  color: var(--ink-2);
+}
+
+.pt-przyciski {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
+  gap: 12px;
+  margin-top: 24px;
+}
+
+.pt-przyciski > button {
+  width: 100%;
+  margin: 0;
+}
+
+.pt-okno .ks-dlg-body {
+  padding: 16px 24px 24px;
+}
+
+.pt-okno .pt-kto span,
+.pt-okno .pt-zdanie,
+.pt-okno .pt-czekam {
+  color: var(--k-2);
+}
+
+.pt-okno .pt-kto b {
+  color: var(--k-text);
+}
+
+.pt-okno .ka-pill {
+  height: 44px;
+  font-size: 15px;
+}
+
+@media (max-width: 480px) {
+  .pt-przyciski {
+    grid-auto-flow: row;
+  }
+
+  /* Główny przycisk na górze, pod kciukiem. */
+  .pt-przyciski > button:last-child {
+    order: -1;
+  }
+}

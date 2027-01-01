@@ -21,7 +21,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.concurrency import run_in_threadpool
 from pydantic import BaseModel, Field
 
-from openkamil import cofanie, jezyk_okna, rutyny, spotkania_okno
+from openkamil import cofanie, jezyk_okna, rutyny, slowa_rozmow, spotkania_okno
 from openkamil.ai.api import LOKALNE, PlikNaDysku, PlikZlecenia, ProsbaApi, SzkicApi, tylko_lokalnie
 from openkamil.config import ustawienia
 from openkamil.pamiec import BladPamieci
@@ -140,6 +140,8 @@ class NowaRutyna(BaseModel):
     pliki: list[str] = Field(
         default=[], max_length=100
     )  # klucze plików z rozmowy, z których ma korzystać za każdym razem
+    # rozmowa, w której powstaje: podpowiedź Kamila z tej rozmowy nie jest słowami osoby (slowa_rozmow.py)
+    zlecenie: str | None = Field(default=None, max_length=64, pattern=r"^[A-Za-z0-9_-]+$")
 
 
 class KanalApi(BaseModel):
@@ -562,6 +564,7 @@ def nowa(n: NowaRutyna):
             return _jedna(jest["id"])
     except BladPamieci as e:
         raise HTTPException(422, f"Za dużo stałych zadań: {e}.") from e
+    jego = slowa_rozmow.z_rozmowy(n.zlecenie, tresc)
     try:
         id_ = rutyny.zaloz(
             wlasciciel=osoba,
@@ -572,7 +575,7 @@ def nowa(n: NowaRutyna):
             strefa=strefa,
             mail=mail,
             przypomnienie=przypomnienie,
-            slowa=tresc,
+            slowa=jego,
             warunek=warunek,
         )
     except warunki.BladWarunku as e:  # np. literówka w adresie albo brak skrzynki: tekst mówi, co zrobić
@@ -581,7 +584,8 @@ def nowa(n: NowaRutyna):
         raise HTTPException(422, str(e)) from e
     except ValueError as e:
         raise HTTPException(422, NIE_ROZUMIEM_PORY) from e
-    zrodla_zalozenia.napisane_przez_osobe(id_)
+    if jego:
+        zrodla_zalozenia.napisane_przez_osobe(id_)
     if pliki:
         try:
             _zachowaj(id_, pliki)

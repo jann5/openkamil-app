@@ -69,7 +69,8 @@ function komputer(nowa) {
   };
 }
 const czekaj = async (warunek) => {
-  for (let i = 0; i < 50 && !warunek(); i++) await new Promise((ok) => setTimeout(ok, 100));
+  for (let i = 0; i < 200 && !warunek(); i++) // na zajętym Macu sam start programu trwa kilka sekund
+    await new Promise((ok) => setTimeout(ok, 100));
   return warunek();
 };
 

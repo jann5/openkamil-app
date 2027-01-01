@@ -38,8 +38,8 @@ from tests.test_tablica import b  # noqa: F401
 from tests.test_zbieranie import biuro  # noqa: F401
 
 NA_START = nowosci.NOWOSCI  # zanim conftest włączy wszystko pozostałym testom
-WSZYSTKIE = set("zbieranie przypomnienia tablica ominelo przekazanie nowa_osoba biurko menu wazny_mail".split())
-OD_RAZU = {"krok", "pierwsze_zadanie"}  # włączone na start
+WSZYSTKIE = set("zbieranie przypomnienia tablica ominelo przekazanie nowa_osoba menu wazny_mail".split())
+OD_RAZU = {"krok", "pierwsze_zadanie", "biurko"}  # włączone na start
 NARZEDZIA = {
     zn.ZBIERZ: "zbieranie",
     pn.PRZYPOMINAJ: "przypomnienia",
@@ -117,7 +117,12 @@ def test_okno_pokazuje_i_przelacza(baza):
     assert [n["id"] for n in lista] == [n.id for n in NA_START] and {n["id"] for n in lista if n["wlaczona"]} == OD_RAZU
     assert all(n["etykieta"] and n["opis"].endswith(".") for n in lista)
     assert k.put(adres("/nowosci/{id_}"), json={"wlaczona": True}).json() == {"wlaczona": True}
-    assert [n["id"] for n in k.get(adres("/nowosci")).json() if n["wlaczona"]] == ["menu", "krok", "pierwsze_zadanie"]
+    assert [n["id"] for n in k.get(adres("/nowosci")).json() if n["wlaczona"]] == [
+        "biurko",
+        "menu",
+        "krok",
+        "pierwsze_zadanie",
+    ]
     assert k.put(adres("/nowosci/{id_}").replace("menu", "nieznane"), json={"wlaczona": True}).status_code == 404
 
 
@@ -325,6 +330,7 @@ def test_spis_dopiero_po_wlaczeniu(request, id_, nazwa, a):
 
 # --- Biurko -----------------------------------------------------------------------------------------------------------
 def test_biurko_wylaczone_to_jedno_zdanie_i_nic_w_tle(bot):  # noqa: F811
+    zmien("biurko", False)
     bot.otworz()
     (w,) = bot.widoki()
     assert [x["text"]["text"] for x in w] == [slack_biurko.WYLACZONE]
@@ -335,7 +341,6 @@ def test_biurko_wylaczone_to_jedno_zdanie_i_nic_w_tle(bot):  # noqa: F811
 
 
 def test_biurko_przelaczone_przy_otwartej_zakladce(bot):  # noqa: F811
-    zmien("biurko")
     bot.otworz()
     assert biurka.naglowki(bot.widok())
     zmien("biurko", False)
