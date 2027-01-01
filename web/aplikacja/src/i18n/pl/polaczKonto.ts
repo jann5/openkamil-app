@@ -14,7 +14,9 @@ export const polaczKonto = {
   tylkoZespol:
     'Łączenie konta AI na tym podglądzie jest na razie tylko dla zespołu OpenKamil. Otwórz raz w tej przeglądarce link zespołu od nas i wróć tutaj.',
   jestKonto: (konto: string) => `Na tym komputerze jest już zalogowane konto ${konto}.`,
-  pobieram: (ai: string) => `Pobieram program ${ai}, to chwila (tylko za pierwszym razem)`,
+  pobieram: (ai: string) => `Pobieram program ${ai}`,
+  niePobrano: (ai: string) => `Nie udało się pobrać programu ${ai}.`,
+  sprobujPonownie: 'Spróbuj ponownie',
   przygotowuje: 'Przygotowuję logowanie',
   anulujPoprzednie: 'Anuluj poprzednie',
   aplikacjaOtworzyla: (ai: string) =>

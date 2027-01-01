@@ -50,6 +50,7 @@ from collections.abc import Callable, Iterator
 from contextlib import contextmanager, suppress
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
+from functools import lru_cache
 from pathlib import Path
 from typing import TYPE_CHECKING
 from urllib.parse import urlsplit
@@ -431,9 +432,22 @@ class Node:
     katalogi: tuple[Path, ...]  # do odczytu w piaskownicy
 
 
+@lru_cache(maxsize=8)
+def _rusza_w_piaskownicy(node: str, _zmieniony: int, katalogi: tuple[Path, ...]) -> bool:
+    """Czy Node startuje, gdy widzi tylko swoje katalogi. Node z Homebrew bierze biblioteki spoza nich i pada od razu
+    (kod 134), więc wtedy potrzebny jest własny."""
+    with tempfile.TemporaryDirectory() as t:
+        tmp = Path(t).resolve()
+        argv = [SANDBOX_EXEC, "-p", profil(tmp, tmp, list(katalogi), [Path(node)]), node, "--version"]
+        try:
+            return subprocess.run(argv, cwd=tmp, capture_output=True, timeout=10, check=False).returncode == 0  # noqa: S603
+        except (OSError, subprocess.SubprocessError):
+            return False
+
+
 def _node() -> Node | None:
-    """Node i npm z tego komputera, gdy są kompletne i dość nowe; inaczej None i Node pobrany przez OpenKamil
-    (node_pobrany). Do piaskownicy wpuszczamy tylko ich własne katalogi."""
+    """Node i npm z tego komputera, gdy są kompletne, dość nowe i ruszają w piaskownicy; inaczej None i Node pobrany
+    przez OpenKamil (node_pobrany). Do piaskownicy wpuszczamy tylko ich własne katalogi."""
     sciezka = os.pathsep.join(
         [os.environ.get("PATH", ""), "/opt/homebrew/bin", "/usr/local/bin", str(Path.home() / ".local" / "bin")]
     )
@@ -455,7 +469,10 @@ def _node() -> Node | None:
         return None  # katalog obejmujący dom (np. node w ~/bin): nie otwieramy go piaskownicy
     if npm is None or not node_pobrany.dosc_nowy(node):
         return None
-    return Node(node, npm, npx, tuple(sorted(katalogi)))
+    w_katalogach = tuple(sorted(katalogi))
+    if sys.platform == "darwin" and not _rusza_w_piaskownicy(str(node), node.stat().st_mtime_ns, w_katalogach):
+        return None
+    return Node(node, npm, npx, w_katalogach)
 
 
 @dataclass(frozen=True)
@@ -470,7 +487,14 @@ def _narzedzia_apple() -> NarzedziaApple | None:
     if sys.platform != "darwin":
         return None
     try:
-        p = subprocess.run(["/usr/bin/xcode-select", "-p"], capture_output=True, text=True, timeout=10)  # noqa: S603
+        p = subprocess.run(  # noqa: S603
+            ["/usr/bin/xcode-select", "-p"],
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=10,
+        )
     except (OSError, subprocess.SubprocessError):
         return None
     if p.returncode != 0 or not p.stdout.strip():
@@ -850,23 +874,37 @@ def _srodowisko(
     return env
 
 
+@contextmanager
+def _sprzatanie(co: str) -> Iterator[None]:
+    """Polecenie już się wykonało: błąd sprzątania idzie do dziennika i nie zastępuje wyniku, bo Kamil widząc błąd
+    mógłby je powtórzyć."""
+    try:
+        yield
+    except Exception:
+        log.exception("sprzątanie po poleceniu: %s", co)
+
+
 def _dobij(znacznik: str) -> None:
     """Procesy programu, które wyszły z grupy (np. setsid), znajdujemy po znaczniku w środowisku i kończymy."""
     # bubblewrap ma własną listę procesów, a Windows obiekt zadania: wszystkie kończą się razem z programem
     if pamiec_procesow.LINUX or komputer_windows.WINDOWS:
         return
-    try:
+    with _sprzatanie("procesy poza grupą"):
         out = subprocess.run(  # noqa: S603
-            ["/bin/ps", "-axwwE", "-o", "pid=,command="], capture_output=True, text=True, timeout=10, check=False
+            ["/bin/ps", "-axwwE", "-o", "pid=,command="],
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=10,
+            check=False,
         ).stdout
-    except (OSError, subprocess.SubprocessError):
-        return
-    for linia in out.splitlines():
-        if f"KAMIL_ZNACZNIK={znacznik}" in linia:
-            try:
-                os.kill(int(linia.split(None, 1)[0]), signal.SIGKILL)
-            except (ValueError, OSError):
-                pass
+        for linia in out.splitlines():
+            if f"KAMIL_ZNACZNIK={znacznik}" in linia:
+                try:
+                    os.kill(int(linia.split(None, 1)[0]), signal.SIGKILL)
+                except (ValueError, OSError):
+                    pass
 
 
 @dataclass
@@ -1140,27 +1178,33 @@ class _Przebieg:
             out = wyjscie.calosc()
             folder = ""
             if self.stan and self.powloka and self.zapisz_stan:
-                komputer_stan.zapisz(self.praca, self.stan, tmp, dom)
-                gdzie = komputer_stan.folder(komputer_stan.stan(self.praca, self.stan), dom)
-                folder = "" if gdzie == dom else str(gdzie.relative_to(dom))
+                with _sprzatanie("folder i zmienne na następne polecenie"):
+                    komputer_stan.zapisz(self.praca, self.stan, tmp, dom)
+                    gdzie = komputer_stan.folder(komputer_stan.stan(self.praca, self.stan), dom)
+                    folder = "" if gdzie == dom else str(gdzie.relative_to(dom))
         finally:
             if self.proc is not None and self.proc.returncode is None:
                 self._zabij()
                 _dobij(self.znacznik)
             if self.proc is not None:
-                straznik.zwolnij(self.proc)
+                with _sprzatanie("strażnik programów"):
+                    straznik.zwolnij(self.proc)
             if zamkniete is not None:
-                zamkniete.__exit__()
+                with _sprzatanie("piaskownica"):
+                    zamkniete.__exit__()
             if posrednik is not None:
-                posrednik.zamknij()
+                with _sprzatanie("pośrednik sieci"):
+                    posrednik.zamknij()
             if bez_node:
-                node_pobrany.posprzataj(self.znacznik)
+                with _sprzatanie("pobrany Node"):
+                    node_pobrany.posprzataj(self.znacznik)
             self.wejscie = None
             for fd in (master, slave):
                 if fd is not None:
                     with suppress(OSError):
                         os.close(fd)
-            komputer_windows.usun(tmp) if windows else shutil.rmtree(tmp, ignore_errors=True)
+            with _sprzatanie("folder tymczasowy"):
+                komputer_windows.usun(tmp) if windows else shutil.rmtree(tmp, ignore_errors=True)
         tekst = self.tekst(out)
         if not linux and not windows and self.powloka and apple is None and _BRAK_NARZEDZI_APPLE.search(tekst):
             tekst += (

@@ -116,7 +116,7 @@ def test_cudza_zgoda_zostaje(poczta, arkusz, przypadek):  # noqa: F811
             slowa = "wyślij dziś ofertę do osób z arkusza dostawcy.csv"
             inna = zgoda(slowa, "1800.1", zrodlo="dostawcy.csv")
         elif przypadek == "na stałe":
-            slowa = "zawsze wysyłaj ofertę do osób z arkusza klienci.csv bez pytania"
+            slowa = "zawsze wysyłaj maile do osób z arkusza klienci.csv bez pytania"
             inna = zgoda(slowa, "1800.1", na_stale=True)
         else:
             inna = zgoda(DZIS, "1800.1")

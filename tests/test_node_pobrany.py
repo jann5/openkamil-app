@@ -2,6 +2,7 @@
 
 import hashlib
 import io
+import subprocess
 import sys
 import tarfile
 import threading
@@ -174,6 +175,36 @@ def test_stary_node_z_komputera_nie_wystarczy(tmp_path):
 
     assert node_pobrany.dosc_nowy(node("v22.1.0")) and not node_pobrany.dosc_nowy(node("v18.20.1"))
     assert not node_pobrany.dosc_nowy(node("zepsuty")) and not node_pobrany.dosc_nowy(tmp_path / "brak")
+
+
+@pytest.mark.skipif(sys.platform != "darwin" or komputer._narzedzia_apple() is None, reason="Mac z kompilatorem")
+@pytest.mark.parametrize("obok", [True, False], ids=["biblioteka-u-siebie", "biblioteka-poza-jak-w-homebrew"])
+def test_node_z_biblioteka_poza_swoim_katalogiem_nie_wystarczy(tmp_path, monkeypatch, obok):
+    """Node z Homebrew bierze biblioteki spoza swojego katalogu. Piaskownica go wtedy nie uruchomi, więc Kamil ma
+    wziąć własny, a nie oddać program, który pada od razu."""
+    tmp_path = tmp_path.resolve()
+    dom_node = tmp_path / "node"
+    npm = dom_node / "lib" / "node_modules" / "npm" / "bin"
+    biblioteki = dom_node / "lib" if obok else tmp_path / "cudze"
+    for k in (dom_node / "bin", npm, biblioteki):
+        k.mkdir(parents=True, exist_ok=True)
+    (tmp_path / "b.c").write_text("int wersja(void) { return 24; }\n")
+    (tmp_path / "n.c").write_text(
+        '#include <stdio.h>\nint wersja(void);\nint main(void) { printf("v%d.0.0\\n", wersja()); return 0; }\n'
+    )
+    biblioteka = biblioteki / "libwersja.dylib"
+    cc = ["/usr/bin/cc", "-o"]
+    for argv in (
+        [*cc, biblioteka, "-dynamiclib", "-install_name", biblioteka, tmp_path / "b.c"],
+        [*cc, dom_node / "bin" / "node", tmp_path / "n.c", biblioteka],
+    ):
+        subprocess.run([str(a) for a in argv], cwd=tmp_path, check=True, timeout=60)  # noqa: S603
+    for nazwa in ("npm", "npx"):
+        (npm / f"{nazwa}-cli.js").write_text("//")
+        (npm / f"{nazwa}-cli.js").chmod(0o755)
+    (dom_node / "bin" / "npm").symlink_to(npm / "npm-cli.js")
+    monkeypatch.setenv("PATH", str(dom_node / "bin"))
+    assert (komputer._node() is not None) == obok
 
 
 @piaskownica

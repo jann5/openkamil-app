@@ -10,7 +10,8 @@ from cryptography.exceptions import InvalidTag
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from openkamil import szkice, telefon, telefon_api
+from openkamil import slowa_rozmow, szkice, telefon, telefon_api
+from openkamil.__main__ import migruj
 from openkamil.config import ustawienia
 from openkamil.czynnosci import Czynnosc
 from openkamil.sterowanie import Sterowanie
@@ -441,12 +442,15 @@ def test_postep_kolejka_slowa_i_zatrzymaj_z_telefonu(kamil):
     t.wykonaj = wykonaj
     pokoj, urz, klucz = para(t.paruj()["adres"])
     historia = [{"kto": "ty", "tekst": "pierwsze"}, {"kto": "ty", "tekst": "drugie"}, {"kto": "kamil", "tekst": "ok?"}]
+    migruj()
+    for dawne in ("pierwsze", "drugie"):  # telefon sprzed tej wersji nie podaje numerów wiadomości
+        slowa_rozmow.przyjmij(f"telefon-{urz}-w1", None, dawne)
     od_telefonu(
         t,
         pokoj,
         urz,
         klucz,
-        {"id": "z1", "czas": teraz_ms(), "typ": "zlecenie", "tekst": "wyślij", "historia": historia},
+        {"id": "z1", "czas": teraz_ms(), "typ": "zlecenie", "tekst": "wyślij", "zlecenie": "w1", "historia": historia},
     )
     assert start.wait(5)
     od_telefonu(t, pokoj, urz, klucz, {"id": "x1", "czas": teraz_ms(), "typ": "zatrzymaj", "zlecenie": "z1"})

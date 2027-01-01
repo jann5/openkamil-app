@@ -12,6 +12,9 @@ Model tylko proponuje (JSON, bez narzędzi). Zapisuje kod i to kod pilnuje zasad
   osoba sobie tego nie życzy. Taka pozycja nie powstaje, a taki świeży wpis znika. Bez odpowiedzi nic się nie zapisuje;
 - wpis mówi, jak jest po pracy Kamila: model widzi jego odpowiedź, ale faktów z niej nie bierze (cytat i liczby muszą
   być ze słów ludzi);
+- warunek, prośba, zakaz albo styl przy jednym poleceniu dotyczy tylko tego polecenia i nie zostaje zasadą. Zostaje to,
+  co osoba sama podaje jako zasadę („zawsze”, „od teraz”, „zapamiętaj”, stały zwyczaj, upodobanie). Gdy model i słowa
+  osoby się tu rozchodzą albo wpis zmieniałby to, jak Kamil pracuje, rozstrzyga drugie pytanie, o samą rozmowę;
 - to, co Kamil zapisał już w trakcie zlecenia, nie wraca drugi raz innymi słowami ani pod innym tematem;
 - najwyżej kilka pozycji naraz; hasła, kody i numery kart odrzuca sama pamięć.
 """
@@ -82,6 +85,19 @@ _CZAS = re.compile(
     r"|miesi[aą]c|dzi[sś]\b)",
     re.I,
 )
+_KAMIL = re.compile(r"\bkamil", re.I)
+# Jedna wskazana rzecz: „nigdy nie wysyłaj tej umowy” mówi o niej, choć pada „nigdy”.
+_TA_RZECZ = re.compile(r"\b(?:ten|ta|to|t[eęaą]|tego|tej|temu|tym|go|j[aą]|this|it)\b", re.I)
+_OD_TERAZ = re.compile(
+    r"\bod (?:teraz|dzi[sś]|dzisiaj|jutra)\b|przysz[lł]o[sś]|za ka[zż]dym razem|zapami[eę]t"
+    r"|\b(?:from now on|going forward|in (?:the )?future|every time|remember(?! to\b))\b",
+    re.I,
+)
+# Czekanie na czyjeś „ok”, którego nie nazywa pamiec_o_pytaniu: „nigdy beze mnie”, „never without my ok”.
+_BEZ_OK = re.compile(r"\bbeze mnie\b|\bbez \w+ ok\b|\bwithout (?:me\b|\w+ (?:ok|okay|say[- ]so)\b)|\bby me\b", re.I)
+_ALE = re.compile(r"\b(?:ale|lecz|tylko|but)\b", re.I)
+# Te słowa wprost mówią o następnych razach, więc wygrywają z odpowiedzią modelu.
+_NASTEPNE_RAZY = re.compile(r"\bod teraz\b|za ka[zż]dym razem|\b(?:from now on|going forward|every time)\b", re.I)
 _WPIS = re.compile(r"^\[([^\]\n]+)\] ?", re.M)
 
 PROMPT_WYCIAGANIA = """Jesteś Kamil w trybie porządkowania pamięci firmy. Twoja odpowiedź nie trafia do nikogo \
@@ -119,8 +135,10 @@ W "ma_byc_gdzie_indziej" odpowiedz true, gdy osoba powiedziała, dowolnymi słow
 W "rzecz" podaj dosłowny, najkrótszy fragment rozmowy (nowej wiadomości, tła albo wcześniejszych słów Kamila w tle), który nazywa to, o czym jest wpis. <pamiec>, <listy>, <zasady> i <odpowiedz_kamila> to nie rozmowa. Samo „tak”, „nie”, „pytaj mnie”, „tak jak zawsze” nie nazywa rzeczy: gdy w rozmowie nic jej nie nazywa, wpisz null, także wtedy, gdy coś w <pamiec> pasuje.
 W "tylko_zgoda" odpowiedz true, gdy słowa osoby jedynie odpowiadają na kartę albo pytanie o jedną rzecz, albo pozwalają Ci coś zrobić, wysłać lub opublikować bez pytania. Zgody mają osobny zapis. Odpowiedz false przy stałej prośbie, żeby przed czymś pytać albo najpierw to pokazać (wypisz ją jako preferencję, z tym, czego i jakiego miejsca dotyczy), i przy zasadzie, jak coś robić (format, ton, dni, kto co dostaje), także gdy obok padła zgoda: wypisz wtedy samą zasadę, bez zgody.
 
+W "tylko_to_polecenie" odpowiedz true, gdy te słowa to część jednego polecenia albo uwaga do jednej rzeczy i mówią tylko, jak, kiedy, pod jakim warunkiem, dla kogo albo z jakim ograniczeniem zrobić właśnie ją (jedna wysyłka, plik, spotkanie, zakup, tekst), także gdy brzmią stanowczo. Jedno polecenie nie mówi, jak ma być przy następnych. Odpowiedz false, gdy osoba sama podaje to jako zasadę („zawsze”, „od teraz”, „za każdym razem”, „zapamiętaj”), mówi ogólnie o takich rzeczach, a nie o jednej wskazanej („faktury pokazuj mi przed wysłaniem”, „show me invoices before you send them”: to zasada także bez „zawsze”, wypisz ją jako preferencję), też gdy takie ogólne zdanie stoi zaraz po poleceniu o tym samym („napisz do Ewy. listy do szkół mają być na papierze firmowym”), o swoim zwyczaju albo upodobaniu, gdy to stała informacja (kto, gdzie, za ile) albo czyjaś obietnica.
+
 Odpowiedz wyłącznie JSON-em, bez komentarza, w tej kolejności:
-{"zastrzezenia": [{"prosba": "dosłowne słowa osoby", "czego": "dosłowny, najkrótszy fragment wiadomości z tym, czego nie zapamiętywać", "odwolana": false}], "z_tej_rozmowy": [{"id": 12, "nie_zapamietywac": false}], "wiedza": [{"rzecz": "dosłowny fragment rozmowy albo null", "tylko_zgoda": false, "nie_zapamietywac": false, "kamil_obiecal_nie_zapisac": false, "ma_byc_gdzie_indziej": false, "rodzaj": "fakt|ustalenie|preferencja", "tekst": "jedno pełne zdanie z nazwą firmy lub osoby \
+{"zastrzezenia": [{"prosba": "dosłowne słowa osoby", "czego": "dosłowny, najkrótszy fragment wiadomości z tym, czego nie zapamiętywać", "odwolana": false}], "z_tej_rozmowy": [{"id": 12, "nie_zapamietywac": false}], "wiedza": [{"rzecz": "dosłowny fragment rozmowy albo null", "tylko_zgoda": false, "tylko_to_polecenie": false, "nie_zapamietywac": false, "kamil_obiecal_nie_zapisac": false, "ma_byc_gdzie_indziej": false, "rodzaj": "fakt|ustalenie|preferencja", "tekst": "jedno pełne zdanie z nazwą firmy lub osoby \
 (nie: on, ta firma)", "temat": "krótka etykieta, np. Złoty Kłos / termin płatności", "encje": ["Piekarnia \
 Złoty Kłos"], "kto": "kto obiecał (tylko ustalenie); prośba do Ciebie, asystenta: ASYSTENT", "termin": "RRRR-MM-DD albo null", "cytat": "dosłowny \
 fragment nowej wiadomości, z której to wiesz", "prosba_o_zapis": null}]}
@@ -138,17 +156,37 @@ zapytać „ale co?” albo „ale o kogo chodzi?”, wpisz null.
 "zgoda": słowa cytatu o tym, czy asystent ma coś robić sam, bez pytania, albo czy najpierw pytać; null, gdy ich nie ma.
 "zasada": cały cytat bez słów z „zgoda”, jako jedno pełne zdanie: jak, kiedy, w jakiej formie, dla kogo, jak jest. Gdy \
 poza zgodą nic nie zostaje, wpisz null.
+"mowi_o": o czym mówi sam cytat: "ta jedna rzecz" (ten plik, ten wpis, to spotkanie), "rodzaj rzeczy" (wszystkie takie \
+pliki, wpisy, spotkania), "osoba lub miejsce" albo "informacja". Ustal to najpierw.
+"jedno_polecenie": true, gdy cytat to część jednego polecenia albo uwaga do jednej rzeczy i mówi tylko, jak, kiedy, pod \
+jakim warunkiem albo z jakim ograniczeniem zrobić właśnie ją; false, gdy osoba podaje to jako zasadę na przyszłość, mówi \
+o wielu takich rzeczach, o zwyczaju albo upodobaniu, albo gdy to zwykła informacja. Sprawdź to w całej wiadomości, nie \
+w samym cytacie. Patrz, o czym mówi zdanie: o tej jednej rzeczy („ten”, „to”, „go”, „this”, „it”) czy o całym rodzaju \
+(liczba mnoga bez „te”: „listy do szkół”, „letters to schools”). Zdanie o całym rodzaju to zasada, także gdy stoi zaraz \
+po poleceniu o takiej rzeczy i nie ma w nim „zawsze”. Zdanie o tej jednej rzeczy, którą robi się raz (wysyłka, plik, \
+wpis, spotkanie, zakup), to jedno polecenie, także z „nigdy” albo „zawsze”. Inaczej, gdy polecenie już padło, a osobne \
+zdanie z „zawsze” albo „nigdy” mówi, który rodzaj wybierać, w jakiej formie coś dawać albo co najpierw sprawdzić: osoba \
+mówi o wszystkich następnych takich razach i to zasada, także gdy rzecz zastępuje „ten”, „to”, „je” albo „it” („kup \
+mleko. zawsze bierz to bez laktozy”, „give Eve the rota. always give it to her on paper”: false). To, jak ktoś zawsze coś \
+robi („oni to zawsze przywożą rano”), jest informacją: false. Osoba, firma, klient, kanał i miejsce \
+zostają na dłużej: zdanie, jak z nimi zawsze postępować, to zasada, także z „ten” albo „this”.
 Przykłady: „nie, u Ani, tak będzie lepiej” (nic wcześniej): czego null. „klucze oddawaj teraz Ani”: czego „klucze”. \
 „Demo now delivers on Mondays”: czego „Demo”. „zdjęcia dodawaj śmiało, nie musisz pytać”: czego „zdjęcia”, zgoda \
 „śmiało, nie musisz pytać”, zasada null. „zdjęcia tylko poziome, i dodawaj je sam”: czego „zdjęcia”, zgoda „i dodawaj \
-je sam”, zasada „Zdjęcia tylko poziome.”
+je sam”, zasada „Zdjęcia tylko poziome.” \
+„wydrukuj plakat, ale dopiero gdy Ola go obejrzy”: jedno_polecenie true. „plakaty drukuj dopiero, gdy Ola je obejrzy”: \
+jedno_polecenie false. „book the room, no later than 3 pm”: jedno_polecenie true. „napisz do Ewy. listy do szkół mają \
+być na papierze firmowym”, cytat o listach: jedno_polecenie false. „zamów stół na piątek. kolacje z gośćmi \
+powinny być wcześnie”, cytat o kolacjach: jedno_polecenie false. „nigdy nie drukuj tego plakatu beze mnie”: \
+jedno_polecenie true. „ten list zawsze najpierw daj mi do przeczytania”: jedno_polecenie true. „nigdy nie dzwoń do tego dostawcy w piątki”: jedno_polecenie false.
 Odpowiedz wyłącznie JSON-em: {"cytaty": [{"nr": 1, "czego": "słowa z rozmowy albo null", "zgoda": "słowa z cytatu \
-albo null", "zasada": "zdanie albo null"}]}"""
+albo null", "zasada": "zdanie albo null", "mowi_o": "rodzaj rzeczy", "jedno_polecenie": false}]}"""
 ZASTRZEZONE = "osoba prosiła, żeby tego nie zapamiętywać"
 OBIECANE = "Kamil powiedział osobie, że tego nie zapisuje"
 WSKAZANE = "osoba powiedziała, gdzie to zapisać, i nie jest to pamięć"
 BEZ_RZECZY = "z rozmowy nie widać, czego to dotyczy"
 ZGODA = "to zgoda, jej cofnięcie albo odpowiedź na jedno pytanie, a nie wiedza"
+JEDNO_POLECENIE = "to dotyczy jednego polecenia, a nie następnych"
 
 
 @dataclass(frozen=True)
@@ -166,6 +204,7 @@ class Kandydat:
     gdzie_indziej: bool = False  # osoba wskazała miejsce zapisu (plik, arkusz, kanał) i o pamięć nie prosiła
     rzecz: str | None = None  # fragment rozmowy, który nazywa to, o czym jest wpis; "": nic, None: brak odpowiedzi
     tylko_zgoda: bool = False  # słowa osoby to sama zgoda, jej cofnięcie albo odpowiedź na jedno pytanie
+    jedno_polecenie: bool = False  # warunek, prośba albo styl przy jednym poleceniu, a nie zasada na następne
 
 
 @dataclass(frozen=True)
@@ -408,6 +447,7 @@ def parsuj(odp: str) -> list[Kandydat] | None:
     for p in _pozycje(odp, "wiedza"):
         tekst, cytat = str(p.get("tekst") or "").strip(), str(p.get("cytat") or "").strip()
         encje = p.get("encje") if isinstance(p.get("encje"), list) else []
+        encje = [e for e in encje if "#" not in str(e)]  # kanał to nie firma ani osoba; przez „#” przepadałby cały wpis
         wynik.append(
             Kandydat(
                 rodzaj=str(p.get("rodzaj") or "fakt").strip().lower(),
@@ -423,6 +463,7 @@ def parsuj(odp: str) -> list[Kandydat] | None:
                 gdzie_indziej=_tak_nie(p.get("ma_byc_gdzie_indziej")) is True,
                 rzecz=_rzecz(p["rzecz"]) if "rzecz" in p else None,
                 tylko_zgoda=_tak_nie(p.get("tylko_zgoda")) is True,
+                jedno_polecenie=_tak_nie(p.get("tylko_to_polecenie")) is True,
             )
         )
     return wynik
@@ -491,11 +532,78 @@ def _mowi_cos_wiecej(zasada: str, k: Kandydat, bez: str) -> bool:
     return len(reszta & pamiec_tekst.zbior(k.tekst)) >= 2 or len(reszta & pamiec_tekst.zbior(k.cytat)) >= 3
 
 
-def _sprawdzone(model: Model, kandydaci: list[Kandydat], rozmowa: str, znane: Set[str]) -> list[Kandydat]:
-    """Przy pozycjach niepewnych (temat jak z pamięci albo zgoda obok zasady) model dostaje drugie pytanie: same słowa
-    osoby, bez pamięci i bez treści wpisu. Wtedy nie ma skąd wziąć tematu, o którym nikt nie mówił."""
+def _zdania(tekst: str) -> list[str]:
+    return [z for z in re.split(r"(?<=[.!?])\s+|\n+", _WPIS.sub("", tekst)) if z.strip()]
+
+
+def _zdanie(cytat: str, nowe: str) -> tuple[str, bool]:
+    """Całe zdanie z „zawsze” albo „nigdy”, z którego jest cytat (w samym „nigdy bez zgody Ani” nie widać, że chodzi
+    o „to”), i czy stoi ono osobno, po czymś, co osoba napisała wcześniej."""
+    from openkamil import uczenie
+
+    c = next((z for z in _zdania(cytat) if uczenie.na_dluzej(z)), cytat).strip()
+    return next(((z, i > 0) for i, z in enumerate(_zdania(nowe)) if c and c.lower() in z.lower()), (c, False))
+
+
+def _zasada_osoby(k: Kandydat, nowe: str) -> bool:
+    """Czy słowa osoby same przesądzają, że to zasada, i model nie może jej skasować: „od teraz”, „za każdym razem” albo
+    „zawsze” i „nigdy” w osobnym zdaniu po poleceniu („Zamów kawę. Zawsze bierz tę bezkofeinową.”). Czekanie na czyjąś
+    zgodę zostaje do sprawdzenia: „To umowa Nowaka. Nigdy nie wysyłaj jej beze mnie.” mówi o jednej umowie."""
+    from openkamil import uczenie
+
+    if not uczenie.na_dluzej(k.cytat):
+        return False
+    zdanie, osobno = _zdanie(k.cytat, nowe)
+    return bool(_NASTEPNE_RAZY.search(k.cytat)) or (osobno and not _czeka_na_ok(zdanie))
+
+
+def _czeka_na_ok(zdanie: str) -> bool:
+    return pamiec_o_pytaniu.o_pytaniu(zdanie) or bool(_BEZ_OK.search(zdanie))
+
+
+def _o_tej_rzeczy(cytat: str) -> bool:
+    """„Nigdy nie wysyłaj tej umowy”: o jednej rzeczy mimo „nigdy”. „Od teraz to pokazuj” już nie."""
+    return bool(_TA_RZECZ.search(cytat)) and not _OD_TERAZ.search(cytat)
+
+
+def _o_jednym_niepewne(k: Kandydat, nowe: str) -> bool:
+    """Czy drugie pytanie ma rozstrzygnąć, że to warunek jednego polecenia, a nie zasada: model mówi „jedno polecenie”,
+    a osoba „zawsze”, albo odwrotnie: zasada zmieniałaby pracę Kamila, a osoba o następnych razach nie mówi."""
+    from openkamil import uczenie
+
+    if _prosi_o_zapis(k, nowe) or _zasada_osoby(k, nowe):
+        return False
+    if k.jedno_polecenie:
+        return uczenie.na_dluzej(k.cytat) or uczenie.na_dluzej(nowe)
+    o_pracy = k.rodzaj == "preferencja" or pamiec_o_pytaniu.o_pytaniu(k.tekst) or bool(_KAMIL.search(k.tekst))
+    if uczenie.na_dluzej(k.cytat):
+        zdanie, osobno = _zdanie(k.cytat, nowe)
+        if _czeka_na_ok(zdanie) and (osobno or _ALE.search(zdanie)) and not _OD_TERAZ.search(zdanie):
+            return True  # „To umowa Nowaka. Nigdy nie wysyłaj jej bez mojej zgody.”: o tej umowie czy o każdej?
+        # Zwykły fakt („oni to zawsze przywożą w środy”) zostaje; „nigdy bez zgody Ani” model też bywa, że nazwie faktem.
+        return _o_tej_rzeczy(zdanie) and (o_pracy or _czeka_na_ok(zdanie))
+    return o_pracy
+
+
+def _jedno_polecenie(k: Kandydat, odp: dict) -> bool:
+    """Rozstrzygnięcie po drugim pytaniu. Bez odpowiedzi zostaje pierwsze zdanie modelu, chyba że osoba sama mówi
+    w cytacie „zawsze”."""
+    from openkamil import uczenie
+
+    if (drugie := _tak_nie(odp.get("jedno_polecenie"))) is not None:
+        return drugie
+    return k.jedno_polecenie and not uczenie.na_dluzej(k.cytat)
+
+
+def _sprawdzone(
+    model: Model, kandydaci: list[Kandydat], rozmowa: str, znane: Set[str], nowe: str = ""
+) -> list[Kandydat]:
+    """Przy pozycjach niepewnych (temat jak z pamięci, zgoda obok zasady, warunek jednego polecenia) model dostaje
+    drugie pytanie: same słowa osoby, bez pamięci i bez treści wpisu. Wtedy nie ma skąd wziąć tematu, o którym nikt
+    nie mówił."""
+    kandydaci = [replace(k, jedno_polecenie=k.jedno_polecenie and not _zasada_osoby(k, nowe)) for k in kandydaci]
     w_rozmowie = pamiec_tekst.zbior(rozmowa)
-    niepewne = [
+    temat_niepewny = {
         i
         for i, k in enumerate(kandydaci[:MAX_NA_RAZ])
         if not k.tylko_zgoda
@@ -505,7 +613,13 @@ def _sprawdzone(model: Model, kandydaci: list[Kandydat], rozmowa: str, znane: Se
             or len((pamiec_tekst.zbior(k.tekst) - w_rozmowie) & znane) >= 2
             or (k.rzecz is not None and not padl(k.rzecz, rozmowa))
         )
-    ]
+    }
+    raz_niepewne = {
+        i
+        for i, k in enumerate(kandydaci[:MAX_NA_RAZ])
+        if not k.tylko_zgoda and k.zastrzezone is False and _o_jednym_niepewne(k, nowe)
+    }
+    niepewne = sorted(temat_niepewny | raz_niepewne)
     if not niepewne:
         return kandydaci
     cytaty = "\n".join(f"{nr}. {_WPIS.sub('', kandydaci[i].cytat)}" for nr, i in enumerate(niepewne, 1))
@@ -514,6 +628,10 @@ def _sprawdzone(model: Model, kandydaci: list[Kandydat], rozmowa: str, znane: Se
     wynik = list(kandydaci)
     for nr, i in enumerate(niepewne, 1):
         k, o = kandydaci[i], odpowiedzi.get(str(nr), {})
+        if i in raz_niepewne:
+            k = wynik[i] = replace(k, jedno_polecenie=_jedno_polecenie(k, o))
+        if i not in temat_niepewny:
+            continue
         czego, zasada = _rzecz(o.get("czego")), _rzecz(o.get("zasada"))
         if czego and not padl(czego, rozmowa) and padl(czego, k.tekst):
             czego = k.cytat  # nazwał to samo co wpis, choć pamięci nie widział, tylko w innym języku niż rozmowa
@@ -612,6 +730,9 @@ def zapisz(
         if k.gdzie_indziej:
             odrzucone.append((k.tekst, WSKAZANE))
             continue
+        if k.jedno_polecenie and not _prosi_o_zapis(k, nowe):
+            odrzucone.append((k.tekst, JEDNO_POLECENIE))
+            continue
         if k.zastrzezone is None:
             odrzucone.append((k.tekst, "nie wiadomo, czy osoba chce to w pamięci"))
             continue
@@ -685,7 +806,7 @@ def wyciagnij(
     prosby = zastrzezenia(odp)
     usuniete = _usun(g, wpisy, o_wpisach(odp), prosby, _ludzi(f"{tlo}\n{nowe}"))
     rozmowa = f"{_bez_konta(g, _skrot_tla(tlo))}\n{_bez_konta(g, nowe)}".strip()
-    kandydaci = _sprawdzone(model, kandydaci, rozmowa, znane_slowa(g))
+    kandydaci = _sprawdzone(model, kandydaci, rozmowa, znane_slowa(g), _bez_konta(g, nowe))
     w = zapisz(
         g,
         kandydaci,

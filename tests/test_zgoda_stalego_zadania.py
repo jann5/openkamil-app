@@ -255,3 +255,22 @@ def test_usuniecie_zadania_sprzata_zapisy(wpisy):  # noqa: F811
     rutyny.usun(id_)
     with sesja() as s:
         assert not [k for k in ("rutyna_miejsca", "rutyna_zgoda", "rutyna_slowa") if s.get(Meta, f"{k}:{id_}")]
+
+
+@pytest.mark.parametrize(
+    ("slowa", "od_razu"),
+    [
+        ("Zrób tabelę na {k}", False),
+        ("Wyślij dziś raport na {k}", False),
+        ("Post the report to {k} today", False),
+        ("codziennie o 9 napisz na {k}: kawa gotowa", True),
+        ("wrzucaj to na {k} bez pytania", True),
+    ],
+)
+def test_jednorazowe_zlecenie_nie_jest_zgoda_na_kazdy_przebieg(wpisy, slowa, od_razu):  # noqa: F811
+    """Zadanie wysyła co dzień, a osoba zleciła tylko jedną rzecz obok. O resztę pyta jedna karta."""
+    id_ = prywatne(f"codziennie o 9 napisz na <#{C}>: kawa gotowa", f"Napisz na <#{C}>: „kawa gotowa”.")
+    slowa = slowa.format(k=f"<#{C}>")
+    t = zgodz(rozmowa(slowa), slowa, id_)
+    assert ("Zapisane" in t) is od_razu and ("stoi karta" in t) is not od_razu, t
+    assert bool(zakres.dla_rutyny(id_)) is od_razu

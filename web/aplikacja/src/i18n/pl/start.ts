@@ -10,8 +10,8 @@ export const start = {
   pierwszeOtwarcie: 'Pierwsze otwarcie',
   bezPodpisu: 'To wersja testowa bez podpisu Apple, więc Mac ją najpierw zablokuje.',
   kroki: [
-    'Otwórz pobrany plik i przeciągnij OpenKamil do folderu Programy.',
-    'Otwórz OpenKamil z folderu Programy. Mac pokaże ostrzeżenie, że nie może sprawdzić aplikacji. Zamknij je, nie przenoś aplikacji do Kosza.',
+    'Otwórz pobrany plik i przeciągnij OpenKamil do folderu Aplikacje.',
+    'Otwórz OpenKamil z folderu Aplikacje. Mac pokaże ostrzeżenie, że nie może sprawdzić aplikacji. Zamknij je, nie przenoś aplikacji do Kosza.',
     'Otwórz Ustawienia systemowe › Prywatność i ochrona, przewiń w dół i kliknij „Otwórz mimo to” przy OpenKamil.',
     'Mac zapyta o hasło administratora tego komputera. Jeśli go nie znasz, poproś o pomoc osobę od IT w firmie.',
   ],

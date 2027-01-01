@@ -11,7 +11,7 @@ const wPaczce = (plik) =>
 
 /**
  * Pliki z desktop/, które wczytuje dany plik: require('./x'), path.join(__dirname, 'x', …) (także preload i loadFile),
- * loadFile('x') oraz src i href w stronach .html.
+ * loadFile('x') oraz src, href i 'zasoby/x' w stronach .html.
  */
 function wczytywane(plik) {
   const kod = fs.readFileSync(path.join(__dirname, plik), 'utf8');
@@ -20,6 +20,7 @@ function wczytywane(plik) {
     for (const [, n] of kod.matchAll(/<(?:script|img|link|source)\b[^>]*?\b(?:src|href)=["']([^"':#?]+)["']/g)) {
       wynik.push(path.posix.join(path.posix.dirname(plik), n));
     }
+    for (const [, n] of kod.matchAll(/['"](zasoby\/[^'"]+)['"]/g)) wynik.push(n);
     return wynik;
   }
   for (const [, n] of kod.matchAll(/loadFile\(\s*['"]([^'"]+)['"]/g)) wynik.push(n);
@@ -43,4 +44,14 @@ test('wszystko, co wczytuje aplikacja, jest w paczce', () => {
   }
   assert.ok(widziane.size > 25, `test widzi za mało plików: ${widziane.size}`);
   assert.deepStrictEqual(braki, [], 'dopisz te pliki do build.files w desktop/package.json');
+});
+
+test('filmy ekranu startu są w paczce i mają przezroczyste tło', () => {
+  const filmy = wczytywane('ekran_startu.html').filter((n) => n.endsWith('.webm'));
+  assert.deepStrictEqual([...new Set(filmy)].sort(), ['zasoby/raczka.webm', 'zasoby/raczki.webm']);
+  for (const film of filmy) {
+    assert.ok(wPaczce(film), film);
+    const naglowek = fs.readFileSync(path.join(__dirname, film)).subarray(0, 4096).toString('hex');
+    assert.match(naglowek, /53c0(81|0100000000000001)01/, `${film}: brak AlphaMode = 1`);
+  }
 });

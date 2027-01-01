@@ -32,7 +32,7 @@ import time
 from collections import Counter, deque
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import datetime
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -175,15 +175,23 @@ PO_CZASIE = (
     "[OpenKamil: czas na tę część się skończył. Nie sprawdzaj już niczego więcej. Napisz teraz wynik z tego, co masz, i "
     "na końcu wymień, czego nie zdążyłeś.]"
 )
+# Przerwa ucina program w dowolnej chwili: plik mógł się zapisać, a jego wynik już nie dotarł do rozmowy.
+SPRAWDZ_PRZED_POWTORKA = (
+    "Krok przerwany w połowie mógł się wykonać, choć nie widzisz jego wyniku: zanim drugi raz zapiszesz plik albo "
+    "uruchomisz polecenie, sprawdź, czy skutek już jest, i nie dopisuj tego samego podwójnie."
+)
 DALEJ = (
     "[OpenKamil: Twoja praca została przerwana i właśnie rusza dalej. Masz wszystko, co dotąd zebrałeś, razem z plikami. "
-    "Pracuj dalej od miejsca, w którym stanąłeś: nie zaczynaj od początku i nie zbieraj drugi raz tego, co już masz. Na "
-    "końcu oddaj cały wynik swojej części.]"
+    "Pracuj dalej od miejsca, w którym stanąłeś: nie zaczynaj od początku i nie zbieraj drugi raz tego, co już masz. "
+    f"{SPRAWDZ_PRZED_POWTORKA} Na końcu oddaj cały wynik swojej części.]"
 )
 ZEBRANE = (
     "\n\n[OpenKamil: tę część już zaczęto i przerwano. Oto, co jest zebrane:\n{zebrane}\n\nNie zbieraj tego drugi raz. "
-    "Zrób resztę i na końcu oddaj cały wynik, razem z tym.]"
+    f"{SPRAWDZ_PRZED_POWTORKA} Zrób resztę i na końcu oddaj cały wynik, razem z tym.]"
 )
+
+
+ZACZETA = f"\n\n[OpenKamil: tę część już raz zaczęto i przerwano. {SPRAWDZ_PRZED_POWTORKA}]"
 
 
 # Jak trudna jest część. Od tego zależy, ile model myśli, a nie który to model: ten zostaje ze zlecenia, chyba że Kamil
@@ -400,7 +408,7 @@ class Pomocnik:
         dawne = [z for z in self.sterowanie.dopiski if z.dostarczona]
         return (
             self.polecenie
-            + (ZEBRANE.format(zebrane=self.zebrane) if self.zebrane else "")
+            + (ZEBRANE.format(zebrane=self.zebrane) if self.zebrane else ZACZETA if self.sesja else "")
             + (nota_dawnych(dawne) if dawne else "")
         )
 
@@ -613,6 +621,8 @@ class Zespol:
         self._obudz = obudz  # człowiek coś dopisał: Kamil ma to zobaczyć teraz, a nie po wszystkich wynikach
         self.obudzony = False  # ostatnie czekanie skończyło się przez dopisek, a nie przez wyniki
         self._czynnosc = czynnosc  # co z podzielonej pracy widzi człowiek (pomocnicy_stan.py)
+        # Gdy Kamil sam już pisze zdania z postępem, licznik części („3 z 4”) obok „3 z 12” tylko myli.
+        self.bez_licznika: Callable[[], bool] = lambda: False
         self._odlozone: tuple[tuple[dict, ...], Path | None, bool] | None = None  # czekają, aż Kamil po nie sięgnie
         self._zamkniety = False  # po końcu zlecenia ślad należy już do następnej próby
         self._c = threading.Condition()
@@ -647,6 +657,11 @@ class Zespol:
         """Człowiek widzi, ile części już jest i co teraz idzie. Bez blokady: podgląd może chwilę trwać."""
         with self._c:
             co = None if self._zamkniety or self._zatrzymane() else pomocnicy_stan.zdanie(self.lista)
+        self._pokaz_co(co)
+
+    def _pokaz_co(self, co: czynnosci.Czynnosc | None) -> None:
+        if co is not None and co.czesci and self.bez_licznika():
+            co = replace(co, czesci=None)
         czynnosci.zglos(self._czynnosc, co)
 
     def czynnosc_pomocnika(self, pm: Pomocnik) -> Callable[[czynnosci.Czynnosc], None]:
@@ -655,7 +670,7 @@ class Zespol:
         def pokaz(c: czynnosci.Czynnosc) -> None:
             with self._c:
                 co = pomocnicy_stan.krok(pm, c, self.lista)
-            czynnosci.zglos(self._czynnosc, co)
+            self._pokaz_co(co)
 
         return pokaz
 
@@ -1135,6 +1150,7 @@ def _wynik(p: Praca, a: dict) -> str:
         )
     if a.get("numer") is not None:
         pm = z.odbierz(a["numer"], CZEKANIE_S)
+        p.nowy_etap |= pm.gotowy
         if not pm.gotowy and z.obudzony:
             return PRZEZ_DOPISEK.format(trwa=z.stan())
         if not pm.gotowy:
@@ -1148,6 +1164,7 @@ def _wynik(p: Praca, a: dict) -> str:
     if not z.nieodebrani():
         return "Wszystkie wyniki już masz. Złóż z nich odpowiedź. Jeden z nich przeczytasz jeszcze raz, podając numer."
     czesci = [pm.opis() for pm in z.czekaj(CZEKANIE_S, miejsce=MAX_RAZEM)]
+    p.nowy_etap |= bool(czesci)
     if czekaja := [pm for pm in z.nieodebrani() if pm.gotowy]:
         lista = ", ".join(f"{pm.nr} „{pm.tytul}”" for pm in czekaja)
         czesci.append(f"Gotowe są też: {lista}. Weź je następnym wywołaniem pomocnicy_wynik.")

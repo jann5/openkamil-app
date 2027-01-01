@@ -54,6 +54,7 @@ from openkamil import (
     mocniejszy_model,
     naprawy,
     narzedzia,
+    nota_postepu,
     obiecana_karta,
     obrazy,
     odnosniki,
@@ -154,6 +155,18 @@ ZATRZYMANE = "Zatrzymałem to zlecenie na Twoją prośbę. Nic więcej w nim nie
 ZATRZYMANE_SZKICE = (
     "Zatrzymałem to zlecenie na Twoją prośbę. Nic więcej w nim nie robię; to, co zdążyłem przygotować, "
     "czeka niżej na Twoją decyzję."
+)
+WSTRZYMANE = "Wstrzymałem pracę, nic nie przepada. Napisz „dalej”, a ruszę od tego miejsca."
+WSTRZYMANE_PROGRAMY = (
+    "Wstrzymałem pracę. Stanęły też programy w tle: {}. To, co liczyły w tej chwili, przepada. Napisz „dalej”, a ruszę "
+    "i w razie potrzeby uruchomię je od nowa."
+)
+WSTRZYMANE_PLIKI = (
+    "Wstrzymałem pracę, nic nie przepada. To, co gotowe, załączam. Napisz „dalej”, a ruszę od tego miejsca."
+)
+WSTRZYMANE_SZKICE = (
+    "Wstrzymałem pracę, nic nie przepada. To, co przygotowałem, czeka niżej na Twoją decyzję. Napisz „dalej”, a ruszę "
+    "od tego miejsca."
 )
 MAX_ODPOWIEDZ = 12000
 LIMIT_PRZEGLADU_S = 120
@@ -527,6 +540,20 @@ def _odcisk_pracy(praca: narzedzia.Praca | None) -> str:
     if not any(stan):
         return ""
     return hashlib.sha256(json.dumps(stan, ensure_ascii=False).encode()).hexdigest()[:16]
+
+
+def wstrzymane_z_programami(opisy: list[str]) -> str:
+    """Zamiast „nic nie przepada”, gdy „czekaj” zgasiło programy w tle."""
+    return WSTRZYMANE_PROGRAMY.format("; ".join(f"„{o}”" for o in opisy))
+
+
+def po_zatrzymaniu(sterowanie: object | None, *, szkice: bool = False, pliki: bool = False) -> str:
+    """Co przeczytać ma osoba, gdy praca stanęła na jej słowo: koniec („stop”) albo przerwa („czekaj”)."""
+    if not getattr(sterowanie, "wstrzymane", False):
+        return ZATRZYMANE_SZKICE if szkice else ZATRZYMANE
+    if opisy := getattr(sterowanie, "przy_pauzie", None):
+        return wstrzymane_z_programami(opisy)
+    return WSTRZYMANE_SZKICE if szkice else WSTRZYMANE_PLIKI if pliki else WSTRZYMANE
 
 
 def _ze_sladem(f: Callable[..., Wynik]) -> Callable[..., Wynik]:
@@ -1004,6 +1031,8 @@ def wykonaj_tekst(
                 u, dostawca, konto_ai, model, kto_, prosba, nie_wyszlo=proba, wybrany=wybral_model, malo=malo_limitu
             ),
         )
+    if praca is not None and praca.pomocnicy is not None:
+        praca.pomocnicy.bez_licznika = lambda: bool(praca.postepy)
     wlasny_komputer = token is not None and komputer.wlaczone()
     wiadomosc = polecenie(
         tekst,
@@ -1514,7 +1543,7 @@ def wykonaj_tekst(
                     raise
                 odpowiedz, przerwany = przebiegi()
     except Zatrzymane:
-        return Wynik(ZATRZYMANE, dostawca)
+        return Wynik(po_zatrzymaniu(sterowanie), dostawca)
     except Busy:
         oddane = (juz := getattr(sterowanie, "juz_oddane", None)) is not None and juz()
         return Wynik(
@@ -1580,7 +1609,8 @@ def wykonaj_tekst(
     pokazane = tuple(praca.panele) if praca is not None else ()
     zapamietane = tuple(dict.fromkeys(praca.zapamietane)) if praca is not None else ()
     if sterowanie is not None and sterowanie.czy_zatrzymane:
-        return Wynik(ZATRZYMANE_SZKICE if zrobione else ZATRZYMANE, dostawca, szkice=zrobione, pliki=gotowe)
+        tekst = po_zatrzymaniu(sterowanie, szkice=bool(zrobione), pliki=bool(gotowe))
+        return Wynik(tekst, dostawca, szkice=zrobione, pliki=gotowe)
     if udzial is not None and udzial.oddanie is not None and praca is not None and not ankiety:
         # Także gdy sesja urwała się już po oddaniu: następny pracuje dalej z tym, co jest.
         udzial.pochodzenie, udzial.folder = set(praca.pochodzenie), praca._wyniki
@@ -1673,6 +1703,7 @@ def wykonaj_tekst(
         return Wynik(f"{nazwa} nie zwrócił odpowiedzi. Spróbuj jeszcze raz.", dostawca, ok=False)
     jej_slowa = (slowa_teraz, *(praca.slowa if praca is not None else ()))
     odpowiedz = odnosniki.dla_czlowieka(odpowiedz, skad_dane, "\n".join(jej_slowa))
+    odpowiedz = nota_postepu.odpowiedz_bez_jej_zakazow(odpowiedz, jej_slowa)
     if praca is not None and (praca.miejsce is None or praca.miejsce.kanal != "slack"):
         odpowiedz = slack_wpis.bez_kodow(praca.zlecajacy, odpowiedz)  # nazwy zamiast kodów widać tylko w Slacku
     if len(odpowiedz) > MAX_ODPOWIEDZ:
@@ -1981,7 +2012,8 @@ adres, stałe ustalenie, preferencja) albo sposób robienia powtarzalnej rzeczy 
 Gdy przeczy faktowi z bloku <kamil_kontekst>, popraw tamten przez pamiec_zmien.
 - Sposób pracy zapisz przez procedura_zapisz. Przy istniejącej procedurze najpierw ją przeczytaj (procedura_czytaj) \
 i zmień tylko fragment, którego dotyczy poprawka; resztę przepisz bez zmian.
-- Nie zapisuj rzeczy jednorazowych (treść tego jednego maila, dzisiejsze zadanie), haseł, kodów ani numerów kart.
+- Nie zapisuj rzeczy jednorazowych (treść tego jednego maila, dzisiejsze zadanie, warunek albo prośba przy jednym \
+poleceniu), haseł, kodów ani numerów kart.
 - Nic takiego nie padło: nic nie zapisuj.
 Na koniec odpowiedz jednym słowem: gotowe."""
 
@@ -2450,9 +2482,11 @@ def wykonawca(
 
         if zl.sterowanie is not None:
             zl.sterowanie.napisano = zl.przyjeto
-            from openkamil import oddaj
+            from openkamil import kolejka_zgody, oddaj
 
             wczesniej = oddaj.do_kamila(zl.miejsce, zl.zlecajacy, zl.historia[:-1])
+            if zl.tekst.startswith(kolejka_zgody.NOTA):  # słowa zlecenia są starsze niż ostatnia odpowiedź Kamila
+                wczesniej = samo_tak.przed_slowami(wczesniej, zl.zlecajacy, zl.wlasne)
             zl.sterowanie.poprzednia = samo_tak.z_watku(wczesniej, zl.zlecajacy)
 
         def proba(wybor, nota: str = ""):

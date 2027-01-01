@@ -224,3 +224,27 @@ def test_wycisz_zapisuje_sie_w_rozmowie(api):
     _zapisz(api, "z1", {**_watek("z1", "Cześć"), "wyciszone": True})
     _zapisz(api, "z2", _watek("z2", "Cześć"))
     assert [rozmowy_aplikacji.wyciszona(x) for x in ("z1", "z2", "nie-ma", "")] == [True, False, False, False]
+
+
+def test_pokaz_w_trakcie_pracy_kladzie_plik_w_rozmowie_nad_pracuje(api):
+    from openkamil import narzedzia
+    from openkamil.ai import api as ai
+
+    dane = _watek("zpokaz", "Zrób zestawienie", "Zaczynam.", "pokaż")
+    dane["msgs"].append({"id": 9, "kto": "pracuje", "tekst": ""})
+    api.post("/ai/rozmowy", json={"rozmowy": [{"id": "zpokaz", "dane": dane}]})
+    praca = ai.zacznij_prace("zpokaz")
+    try:
+        p = narzedzia.Praca(narzedzia.Gdzie("wlasciciel", "aplikacja:zpokaz"), bramka=praca.sterowanie)
+        plik = p.katalog_wynikow() / "szkic.csv"
+        plik.write_text("a;b\n", encoding="utf-8")
+        narzedzia._postep(p, {"tekst": "Mam 2 z 6, reszta w drodze.", "odpowiedz": True, "pliki": ["szkic.csv"]})
+        msgs = api.get("/ai/rozmowy").json()[0]["dane"]["msgs"]
+        assert [m["kto"] for m in msgs][-2:] == ["kamil", "pracuje"]
+        assert msgs[-2]["tekst"] == "Mam 2 z 6, reszta w drodze."
+        assert [f["nazwa"] for f in msgs[-2]["pliki"]] == ["szkic.csv"]
+
+        # Plik, którego okno nie otworzy: zdanie dochodzi, a Kamil dowiaduje się prawdy.
+        assert praca.sterowanie.odpisz_pod("Tyle mam.", (plik.parent / "nie-ma.csv",)) is not None
+    finally:
+        ai.koniec_pracy("zpokaz", praca)

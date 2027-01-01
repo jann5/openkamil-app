@@ -38,6 +38,7 @@
       "teksty-aplikacji.js",
       "przekaznik.js",
       "zaproszenie.js",
+      "teams-link.js",
       "przegladarka.js",
       "chowanie.js",
       "tlo-okna.js",
@@ -60,6 +61,7 @@
       "slady-zgod.js",
       "zgody-maca.js",
       "zgody-maca-okno.js",
+      "do-programow.js",
       "zgody-maca.html",
       "zgody-maca_preload.js",
       "drugi-komputer.js",
@@ -164,7 +166,8 @@
       "title": "OpenKamil",
       "artifactName": "OpenKamil-mac.dmg",
       "background": "zasoby/dmg-tlo.tiff",
-      "iconSize": 100,
+      "iconSize": 120,
+      "iconTextSize": 13,
       "window": {
         "width": 660,
         "height": 470
@@ -172,12 +175,12 @@
       "contents": [
         {
           "x": 170,
-          "y": 166,
+          "y": 188,
           "type": "file"
         },
         {
           "x": 490,
-          "y": 166,
+          "y": 188,
           "type": "link",
           "path": "/Applications"
         }

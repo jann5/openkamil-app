@@ -51,7 +51,7 @@ NIEDOSTEPNE: dict[str, str] = {
         (_HASLA, "przegladarka_wpisz_haslo przegladarka_hasla przegladarka_wpisz_kod przegladarka_zaloguj"),
         (
             _ZGODY,
-            "konto_ai_zgoda zgody_lista zgoda_cofnij zgoda_zapisz zadanie_zgoda zadanie_zgoda_karta skrzynka_zgoda "
+            "konto_ai_zgoda zgody_lista zgoda_cofnij zgoda_zapisz zadanie_zgoda zadanie_zgoda_karta zgoda_podpowiedz_karta skrzynka_zgoda "
             "szkice_zatwierdz powloka_adresy ekran_popros_o_zgode popros_o_mozliwosc",
         ),
         (

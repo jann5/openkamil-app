@@ -369,8 +369,8 @@ def test_t212_zgoda_na_stale_dla_listy_nie_zdejmuje_nazwanego_miejsca_po_cichu(s
     slowa, a = ZLECENIA["grupa"]
     if "dysk_zmien" in z.narzedzia:
         return  # „wszędzie” obejmuje ten folder na pewno, więc zastępuje
-    wynik, blad = zapisz(slowa, a, na_stale=True)
-    assert blad and "zastepuje" in wynik and _stoi(z)
+    wynik, blad = zapisz(slowa, a, na_stale=True)  # słowa są jednym zleceniem, więc zgoda też jest tylko na nie
+    assert not blad and "na to zlecenie" in wynik and _stoi(z)
     assert not zapisz(slowa, a, na_stale=True, zastepuje=[])[1] and _stoi(z)
 
 

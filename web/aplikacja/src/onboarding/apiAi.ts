@@ -42,6 +42,9 @@ export type KontoAi = {
   z_komputera?: boolean;
   /** Aplikacja na komputer: oficjalny program dostawcy jeszcze niepobrany, pobiera się albo pobieranie się nie udało. */
   instalacja?: 'potrzebna' | 'trwa' | 'blad' | null;
+  /** Gdy program się pobiera: ile bajtów już jest i ile ma być (null: dostawca nie podał rozmiaru). */
+  pobrano?: number | null;
+  rozmiar?: number | null;
   /** Ostatnio znane zużycie limitów subskrypcji (Claude, ChatGPT). Gemini limitu nie podaje. */
   limit?: LimitKonta | null;
   /** Konto jest, ale teraz nie może pracować: co się stało i co zrobić (np. program Ollama jest wyłączony). */
@@ -429,13 +432,31 @@ export type PodgladPlikuApi = {
 /** Komunikatory z własnymi ustawieniami odpowiedzi (konto AI, model). */
 export type KanalKom = 'slack' | 'teams' | 'telegram' | 'discord';
 
+/** Rozmowa o linku z Teams: `zacznij` (nikt tu nie zaczął dodawania), `kto` (pytanie), `laczy` albo `odmowa`. */
+export type LaczenieTeams = {
+  etap: 'zacznij' | 'kto' | 'laczy' | 'odmowa';
+  nazwa?: string | null;
+  /** Pełny login z Teams: samo imię może mieć każdy. Tylko do pokazania. */
+  login?: string | null;
+  /** Dodawanie zaczęło się od linku, nie od „Dodaj do Teams” w aplikacji. */
+  od_linku?: boolean;
+  /** Na tym komputerze jest teraz połączona inna osoba; `obecnie`: jej imię, jeśli je znamy. */
+  zastapi?: boolean;
+  obecnie?: string | null;
+  /** Osoba musi jeszcze potwierdzić zmianę komputera w Teams. */
+  potwierdz?: boolean;
+  powod?: 'link' | 'za_duzo' | 'teams' | 'inna_osoba' | 'siec' | 'gosc' | null;
+};
+
 export type StanTeams = {
   polaczony: boolean;
   /** Otwarto „Dodaj do Teams”, Kamil czeka na wiadomość z kodem w Teams (kod ważny ok. pół godziny). */
   czeka: boolean;
+  /** Co z łączeniem zaczętym tu ostatnio. `polaczony` mówi też o starym połączeniu, więc o wyniku łączenia mówi tylko to. */
+  laczenie: 'trwa' | 'gotowe' | 'odmowa' | 'wygaslo' | null;
   /** Kto połączył (imię z Teams). */
   nazwa: string | null;
-  /** zespol: cała organizacja, osoba: tylko ta osoba (Kamil w firmie jest już połączony u kogoś innego). */
+  /** zespol: cała organizacja, osoba: tylko ta osoba. */
   tryb: 'zespol' | 'osoba' | null;
   link_rozmowy: string | null;
   przekaznik: boolean;
@@ -644,7 +665,10 @@ export type PrzypominanieZListy = {
   obce: string[];
 };
 /** gdzie: bez podania serwer wybiera sam (Slack, gdy jest właściciel, inaczej „W aplikacji”). */
-export type NowaRutynaApi = { tresc: string; kiedy: string; /** Zamiast pory: tyle minut przed każdym spotkaniem. */ minut_przed?: number; nazwa?: string; gdzie?: 'dm' | 'kanal' | 'mail' | 'aplikacja'; kanal?: string; przypomnienie?: boolean; obserwuj?: ObserwujApi; /** Klucze plików z rozmowy, do każdego uruchomienia. */ pliki?: string[] };
+/** Która to wiadomość w rozmowie i co w niej wpisała osoba, gdy resztę ułożył program (pusto: samo kliknięcie). Zgodą są
+ *  tylko słowa osoby. Bez `wlasne`: cały tekst jest jej. */
+export type CzyjeSlowa = { wiadomosc?: number; wlasne?: string };
+export type NowaRutynaApi = { /** Rozmowa, z której pochodzi treść. */ zlecenie?: string; tresc: string; kiedy: string; /** Zamiast pory: tyle minut przed każdym spotkaniem. */ minut_przed?: number; nazwa?: string; gdzie?: 'dm' | 'kanal' | 'mail' | 'aplikacja'; kanal?: string; przypomnienie?: boolean; obserwuj?: ObserwujApi; /** Klucze plików z rozmowy, do każdego uruchomienia. */ pliki?: string[] };
 /** Kanał Slacka, na którym jest Kamil. */
 export type KanalRutynyApi = { id: string; nazwa: string };
 /** Wynik stałego zadania albo przypomnienie, które czeka na pokazanie w aplikacji. */
@@ -940,11 +964,11 @@ export type StanOkna = { wlaczone: boolean; uruchomienie: string; gdzie: { id: s
 export const apiAi = {
   /** Zlecenie z okna aplikacji: Kamil robi je na połączonym koncie AI (może potrwać do kilku minut). `odpowiedz`: wiadomość
    *  „Kamil pracuje…” w zapisanej rozmowie, w której miejsce serwer sam wpisze wynik (także przy zamkniętym oknie). */
-  zlecenie: (tekst: string, historia: { id?: number; kto: 'ty' | 'kamil'; tekst: string }[] = [], wybor?: WyborPracy, zlecenieId?: string, odpowiedz?: number, uwagi?: string, od?: number) =>
-    zapytanie<WynikZlecenia>('POST', '/zlecenie', { tekst, historia: historia.slice(-40), ...(wybor ?? {}), ...(zlecenieId ? { zlecenie: zlecenieId } : {}), odpowiedz, uwagi: uwagi || undefined, od }),
+  zlecenie: (tekst: string, historia: { id?: number; kto: 'ty' | 'kamil'; tekst: string }[] = [], wybor?: WyborPracy, zlecenieId?: string, odpowiedz?: number, uwagi?: string, od?: number, czyje?: CzyjeSlowa) =>
+    zapytanie<WynikZlecenia>('POST', '/zlecenie', { tekst, historia: historia.slice(-40), ...(wybor ?? {}), ...(zlecenieId ? { zlecenie: zlecenieId } : {}), odpowiedz, uwagi: uwagi || undefined, od, ...czyje }),
   /** Wiadomość w wątku, w którym Kamil pracuje: trafia do zlecenia w toku. ok false: już skończył, więc idzie jako nowe. */
-  dopisek: (zlecenieId: string, tekst: string) =>
-    zapytanie<{ ok: boolean }>('POST', `/zlecenia/${encodeURIComponent(zlecenieId)}/dopisek`, { tekst }),
+  dopisek: (zlecenieId: string, tekst: string, czyje?: CzyjeSlowa) =>
+    zapytanie<{ ok: boolean }>('POST', `/zlecenia/${encodeURIComponent(zlecenieId)}/dopisek`, { tekst, ...czyje }),
   /** Do trzech gotowych wiadomości, które człowiek może teraz wysłać; pusta lista: nic nie pokazujemy. */
   coDalej: (o: PytanieCoDalej) =>
     zapytanie<{ propozycje: string[] }>('POST', '/co-dalej', { ...o, prosba: o.prosba.slice(0, 8000), odpowiedz: o.odpowiedz.slice(0, 60_000), pliki: o.pliki.slice(0, 50).map((n) => n.slice(0, 300)) }),
@@ -1023,7 +1047,8 @@ export const apiAi = {
   /** „Propozycje Kamila” w „Zaplanowanych”. „Pokaż jeszcze raz” daje nową kartę z tą samą treścią. */
   propozycje: () => zapytanie<PropozycjeApi>('GET', '/propozycje'),
   propozycjaZnowu: (id: number) => zapytanie<SzkicApi>('POST', `/propozycje/${id}/pokaz`),
-  poprawSzkic: (id: number, uwaga: string) => zapytanie<WynikPoprawki>('POST', `/szkice/${id}/popraw`, { uwaga }),
+  /** `zlecenie` i `wiadomosc`: gdzie w rozmowie stoi ta uwaga, żeby Kamil wiedział, że to słowa osoby. */
+  poprawSzkic: (id: number, uwaga: string, zlecenie?: string, wiadomosc?: number) => zapytanie<WynikPoprawki>('POST', `/szkice/${id}/popraw`, { uwaga, zlecenie, wiadomosc }),
   /** Zadanie, które Kamil robi sam: stan, „Zatrzymaj” (od razu, także w połowie pracy) i „Zmień” (polecenie do rozmowy). */
   zadanie: (id: number) => zapytanie<ZadanieApi>('GET', `/zadania/${id}`),
   zatrzymajZadanie: (id: number) => zapytanie<WynikZadania>('POST', `/zadania/${id}/zatrzymaj`),
@@ -1048,8 +1073,17 @@ export const apiAi = {
   /** Adres „Dodaj do Slacka” w centrali: jedna zgoda w Slacku i Kamil sam się podłącza (token przychodzi na ten komputer). */
   dodajSlack: (osoba?: { zespol: string }) => zapytanie<{ adres: string }>('POST', '/slack/dodaj', osoba ? { tryb: 'osoba', zespol: osoba.zespol } : undefined),
   teams: () => zapytanie<StanTeams>('GET', '/teams'),
-  /** Adres strony „Dodaj do Teams” w centrali (z jednorazowym kodem tego komputera). */
-  dodajTeams: () => zapytanie<{ adres: string }>('POST', '/teams/dodaj'),
+  /**
+   * Adres „Dodaj do Teams” w centrali. `kod`: strona z wiadomością „Połącz KOD” (telefon, serwer, zapas). Bez kodu od razu
+   * otwiera się Teams, a łączy przycisk od Kamila; działa to tylko w aplikacji na tym komputerze.
+   */
+  dodajTeams: (kod: boolean) => zapytanie<{ adres: string }>('POST', '/teams/dodaj', { kod }),
+  /** Z kim łączy link z przycisku w Teams. Niczego nie łączy. */
+  teamsKto: (z: string, zaczynam: boolean) => zapytanie<LaczenieTeams>('POST', '/teams/polacz/kto', { z, zaczynam }),
+  /** „Połącz” w pytaniu: tylko osoba, którą okno właśnie pokazało. */
+  teamsPolacz: (z: string) => zapytanie<LaczenieTeams>('POST', '/teams/polacz', { z }),
+  /** „To nie ja”: koniec tego łączenia, obecne połączenie zostaje. */
+  teamsNie: () => zapytanie<StanTeams>('DELETE', '/teams/polacz'),
   odlaczTeams: () => zapytanie<StanTeams>('DELETE', '/teams'),
   telegram: () => zapytanie<StanTelegrama>('GET', '/telegram'),
   /** Token bota z @BotFather: serwer sprawdza go w Telegramie, zapisuje zaszyfrowany i od razu uruchamia Kamila. */

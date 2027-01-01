@@ -96,7 +96,7 @@ NARZEDZIA: dict[str, str] = {
         rutyna_bez_wiadomosci rutyna_co_w_wyniku rutyna_notatka rutyna_plik_dla_osoby rutyna_zaloz rutyna_zaproponuj
         rutyna_zmien rutyny_lista przypomnienie_ustaw przypomnienia_zaproponuj czekaj_na_odpowiedz zadanie_zrodla
         postep prace_zatrzymaj pytania_zadaj formularz_zadaj pytania_odpowiedz karta_wycofaj szkice_zatwierdz
-        zadanie_zgoda zgoda_zapisz zgoda_cofnij zgody_lista konto_ai_zgoda zadanie_zgoda_karta polecenie_zgoda
+        zadanie_zgoda zgoda_zapisz zgoda_cofnij zgody_lista konto_ai_zgoda zadanie_zgoda_karta zgoda_podpowiedz_karta polecenie_zgoda
         miejsce_zgoda
         pomocnicy_dopisz pomocnicy_wynik pomocnicy_zlec czesc_zapisz
         specjalista_cofnij specjalista_kto_widzi specjalista_oddaj specjalista_pokaz specjalista_usun specjalista_zapisz

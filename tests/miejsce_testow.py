@@ -6,6 +6,8 @@ w `okt-<pid>-…`. Znika on po testach, a po przebiegu ubitym (brak pamięci, ki
 że tamtego procesu już nie ma. Cudzych folderów nie rusza: poznaje tylko tę nazwę.
 
 OPENKAMIL_ZOSTAW_PLIKI_TESTOW=1 wyłącza to na jeden przebieg, gdy po teście trzeba obejrzeć jego pliki.
+`tmp_path` zdanego testu pytest kasuje od razu (pyproject.toml), więc żeby obejrzeć także ten folder, dodaj jeszcze
+`-o tmp_path_retention_policy=all`. Po nieudanym teście folder zostaje do końca przebiegu.
 """
 
 import os

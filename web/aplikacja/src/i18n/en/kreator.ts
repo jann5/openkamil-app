@@ -123,10 +123,13 @@ export const kreator: Slownik['kreator'] = {
     polacz: 'Connect Slack',
   },
   teams: {
-    kodWygasl: 'The code expired. Go back and click “Add to Teams” again.',
+    kodWygasl: 'Connecting timed out. Go back and click “Add to Teams” again.',
     otworzyla: 'Kamil’s Teams page opened in your browser.',
     dodajTam: 'Add Kamil there, click “Message Kamil” and send the ready-made message with the code.',
     nieWidzisz: 'Don’t see the page? Open it again',
+    wTeams: 'In Teams, click “Add”, then “Connect to this computer”.',
+    niePrzycisk: 'Button not working?',
+    nieDodaj: 'No “Add” button?',
   },
   ai: {
     tytulDwa: 'Connect your Claude or ChatGPT account',
@@ -149,7 +152,6 @@ export const kreator: Slownik['kreator'] = {
     uzyj: (ai: string) => `Use the ${ai} account from this computer`,
     alboInne: 'Or sign in with another account:',
     nieMam: 'I don’t have one of these',
-    nieMamOpis: 'Create a paid account, such as Claude Pro or ChatGPT Plus, and come back here.',
     zalozClaude: 'Open Claude',
     zalozChatgpt: 'Open ChatGPT',
   },

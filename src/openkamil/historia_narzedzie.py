@@ -22,6 +22,7 @@ from typing import TYPE_CHECKING, Any
 from sqlalchemy import and_, or_, select
 
 from openkamil import historia_pracy as hp
+from openkamil import kolejka
 from openkamil.dawne_rozmowy import KANALY, NAZWY, _data, _konta, _prywatnie, _skrot, _strefa, _utc, _wlasciciel, _znak
 from openkamil.db import sesja
 from openkamil.db.modele import Rutyna, Szkic, ZlecenieWKolejce
@@ -192,7 +193,7 @@ def _z_kolejki(sp: Sprawa, w: ZlecenieWKolejce) -> Sprawa:
         koniec=_czas(w.zakonczono) or (sp.koniec if konczy or stan == hp.GOTOWE else None),
         powod=powod if konczy else "",
         szczegol=_skrot(blad, 400) if konczy else "",
-        wroci=_czas(w.nie_przed) if stan == "czeka" else None,
+        wroci=_czas(w.nie_przed) if stan == "czeka" and not d.get(kolejka.PO_PRACACH) else None,
         ciag=sp.ciag or str(d.get("ciag") or ""),
         rutyna=sp.rutyna or w.rutyna_id,
     )

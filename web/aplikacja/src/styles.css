@@ -1199,6 +1199,9 @@ a.ok-save.ok-pobierz {
   border-radius: 14px;
   background: var(--paper-2, #f6f3ee);
 }
+.ok-slack-czekam:not(:has(small)) {
+  align-items: center;
+}
 .ok-slack-czekam > span {
   display: grid;
   gap: 4px;
@@ -1207,6 +1210,13 @@ a.ok-save.ok-pobierz {
 .ok-slack-czekam small {
   color: var(--ink-3);
   font-size: 14px;
+}
+
+.ok-teams-zapas {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 24px;
+  margin: 0;
 }
 
 /* Slack w aplikacji na komputer: trzy kroki z tokenami (zaawansowane) */
@@ -2834,6 +2844,24 @@ a.ok-zakup-mam {
 .ok-sr-postep {
   width: 100%;
   accent-color: var(--accent);
+}
+
+/* Pobieranie programu dostawcy AI: co i ile w jednym wierszu, pod nim pasek. */
+.ok-postep {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 4px 12px;
+  width: 100%;
+  max-width: 360px;
+}
+
+/* W oknie „Dodaj konto” pasek ma szerokość pola nad nim. */
+.ks-dlg-body .ok-postep {
+  max-width: none;
+}
+
+.ok-postep .ok-sr-postep {
+  grid-column: 1 / -1;
 }
 
 .ok-sr-pytanie .ok-sr-czekam {

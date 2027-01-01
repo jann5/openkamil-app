@@ -160,6 +160,8 @@ def _wykonaj(p: Praca, a: dict) -> str:
     plan = polacz(p.plan, a)
     if not plan["cel"] or not plan["kroki"]:
         raise BladPamieci("podaj cel i co najmniej jeden krok")
+    if p.plan and sum(k["zrobione"] for k in plan["kroki"]) > sum(k["zrobione"] for k in p.plan["kroki"]):
+        p.nowy_etap = not all(k["zrobione"] for k in plan["kroki"])  # po ostatnim kroku idzie już sama odpowiedź
     p.plan = plan
     p.plan_od, p.plan_czas = len(p.uzyte), time.monotonic()
     slad_pracy.zapisz_plan(p.slad, plan)

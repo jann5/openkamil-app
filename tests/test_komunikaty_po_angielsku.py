@@ -65,7 +65,8 @@ def test_kazde_zdanie_w_dwoch_jezykach_ma_angielska_wersje():
 
 # --- zgody macOS --------------------------------------------------------------------------------------------------------
 @pytest.mark.parametrize("zgoda", sorted(zgody_mac.ZGODY))
-def test_brak_zgody_macos_mowi_po_angielsku_gdzie_kliknac(zgoda):
+def test_brak_zgody_macos_mowi_po_angielsku_gdzie_kliknac(zgoda, monkeypatch):
+    monkeypatch.setattr(zgody_mac, "odmowiono", lambda _z: False)
     nazwa_en = zgody_mac.ZGODY[zgoda].en[0]
     pelny, prosba = brak_zgody(zgoda).en, dostepy.prosba(dostepy_mac.dostep(zgoda)).en
     assert f"zgoda={zgoda}" in pelny  # model wie, co wywołać
@@ -75,7 +76,8 @@ def test_brak_zgody_macos_mowi_po_angielsku_gdzie_kliknac(zgoda):
         assert f"System Settings › Privacy & Security › {nazwa_en}" in t and "Ustawienia" not in t
 
 
-def test_kalendarz_bez_zgody_po_angielsku_i_po_polsku():
+def test_kalendarz_bez_zgody_po_angielsku_i_po_polsku(monkeypatch):
+    monkeypatch.setattr(zgody_mac, "odmowiono", lambda _z: False)
     for stan in (0, 1, 4):
         t = mac_apki._bez_zgody("kalendarz", stan)
         assert "Calendars" in t.en and "zgod" not in t.en.replace("ekran_popros_o_zgode with zgoda", "").lower()

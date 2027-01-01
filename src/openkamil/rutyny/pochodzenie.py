@@ -46,7 +46,7 @@ Z_KANALU = frozenset(
     "rutyna_co_w_wyniku zgoda_cofnij zgoda_zapisz ustawienia_kamila ustawienia_gdzie "
     "poczta_wyslij poczta_seria poczta_porzadkuj poczta_styl poczta_podpis poczta_pokaz_wazny powloka_zatrzymaj powloka_adresy powloka_zezwol_adres "
     "procedura_przywroc procedura_wczytaj procedura_wyslij notatka_z_nagrania grafika_utworz trasa_uloz cennik_importuj "
-    "aplikacje_lista aplikacja_podlacz aplikacja_odlacz aplikacja_wlacz aplikacja_testuj konto_ai_zgoda zadanie_zgoda zadanie_zrodla zadanie_zgoda_karta polecenie_zgoda miejsce_zgoda "
+    "aplikacje_lista aplikacja_podlacz aplikacja_odlacz aplikacja_wlacz aplikacja_testuj konto_ai_zgoda zadanie_zgoda zadanie_zrodla zadanie_zgoda_karta zgoda_podpowiedz_karta polecenie_zgoda miejsce_zgoda "
     "szkice_zatwierdz karta_wycofaj czekaj_na_odpowiedz przypomnienie_ustaw rutyna_zaloz rutyna_zmien "
     "rutyna_zaproponuj przypomnienia_zaproponuj rutyny_lista rutyna_wpis rutyna_plik_dla_osoby zgody_lista kanal_wiedza kanal_wiedza_wlacz "
     "kanal_odpowiedz pomocnicy_zlec pomocnicy_dopisz pomocnicy_wynik czesc_zapisz mac_powiadom windows_powiadom zespol_popros zespol_oddaj zespol_odmow "

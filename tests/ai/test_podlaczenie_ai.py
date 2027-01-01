@@ -168,7 +168,7 @@ def test_brak_sieci_nie_wypisuje_sladu_bledu_w_oknie(tmp_path):
         timeout=60,
         env={**os.environ, "OPENKAMIL_KATALOG_DANYCH": str(tmp_path), "PYTHONIOENCODING": "utf-8"},
     )
-    assert "Brak połączenia z serwerem dostawcy" in r.stdout, r.stderr
+    assert "Nie udało się pobrać programu Claude. Sprawdź internet." in r.stdout, r.stderr
     assert "Traceback" not in r.stdout + r.stderr
 
 

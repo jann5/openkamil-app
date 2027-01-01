@@ -8,6 +8,7 @@ from test_wykonawca import zaloguj
 
 from openkamil import co_dalej, krok_a_wynik, polecenia
 from openkamil import wykonawca as w
+from openkamil.__main__ import migruj
 from openkamil.jezyk import W_JEZYKU_OSOBY
 
 
@@ -172,6 +173,7 @@ def test_okno_porownuje_z_plikami_tej_odpowiedzi_a_nie_innej(srodowisko, monkeyp
     from openkamil.ai import api
 
     c, u, _ = srodowisko
+    migruj()  # podpowiedzi z rozmowy zapisują się w bazie, a bez zapisu okno ich nie pokaże
     zaloguj(c, u, "claude")
     plik = tmp_path / "ceny.txt"
     plik.write_text("jabłka 4 zł", encoding="utf-8")

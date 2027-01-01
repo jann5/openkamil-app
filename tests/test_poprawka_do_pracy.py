@@ -327,7 +327,7 @@ def test_poprawka_w_osobnej_wiadomosci_dostaje_znak_bez_gotowego_zdania(kolejka,
     k.zarejestruj(r)
     r.przyjmij(dm("1.1", "U_ANIA", "zrób cennik PDF, large 80"))
     czekaj_az(lambda: praca.zlecenia)
-    r.przyjmij(dm("1.2", "U_ANIA", "sorry, the large one is 85, not 80"))
+    r.przyjmij(dm("1.2", "U_ANIA", "sorry, large 85, not 80"))
     czekaj_az(lambda: kanal.znak("1.2") == [True])
     assert kanal.teksty("1.2") == []
     praca.dalej.set()
@@ -387,3 +387,89 @@ def test_o_co_prosi_zdejmuje_polecenia_po_kartach_i_po_gotowe():
     dwa = po_karcie(uwaga.polecenie_wznowienia(p), "PDF czy Excel?", "PDF")
     assert pytania.o_co_prosi(dwa).startswith("zrób raport (już ustalone: PDF czy Excel? → PDF")
     assert pytania.o_co_prosi("zwykła prośba") == "zwykła prośba"
+
+
+def w_prywatnej(komunikator: str, ts: str, tekst: str):
+    return replace(dm(ts, "U_ANIA", tekst), kanal=komunikator)
+
+
+@pytest.mark.parametrize("komunikator", ["teams", "slack"])
+def test_ponaglenie_trafia_do_trwajacej_pracy_i_nie_robi_jej_drugi_raz(kolejka, monkeypatch, komunikator):  # noqa: F811
+    """Poprawka, „?” tuż przed końcem pracy i „odpisuj” tuż po nim. Było: trzy odpowiedzi, dwie pełne listy."""
+    praca = Praca(czeka="sobota")
+    pytano = ocenia(monkeypatch, "0")  # tak model oceniał pytanie o postęp: osobna sprawa
+    k = kolejka(naraz=2)
+    kanal = Kanal()
+    kanal.nazwa = komunikator
+    r = Rozmowa(kanal, praca)
+    k.zarejestruj(r)
+    r.przyjmij(w_prywatnej(komunikator, "1.1", "to nie piątek, tylko sobota"))
+    czekaj_az(lambda: praca.zlecenia)
+    r.przyjmij(w_prywatnej(komunikator, "1.2", "?"))
+    assert len(stany()) == 1 and not pytano and kanal.znak("1.2")[0] is True
+    praca.dalej.set()
+    czekaj_az(lambda: list(stany().values()) == ["gotowe"])
+    assert kanal.teksty("1.1") == ["Cennik gotowy: ?."] and kanal.teksty("1.2") == []
+    r.przyjmij(w_prywatnej(komunikator, "1.3", "mordo odpisuj"))  # nic już nie trwa: zwykła wiadomość po odpowiedzi
+    czekaj_az(lambda: kanal.teksty("1.3"))
+    assert len(praca.zlecenia) == 2
+    assert any("Cennik gotowy" in w.tekst for w in praca.zlecenia[1].tlo)  # widzi, że odpowiedź już poszła
+
+
+class WolneOddanie(Kanal):
+    """Wynik pierwszej pracy wychodzi dopiero na znak: praca już nie przyjmuje zmian, a jeszcze trwa."""
+
+    def __init__(self, komunikator: str):
+        super().__init__()
+        self.nazwa = komunikator
+        self.wychodzi, self.puscic = threading.Event(), threading.Event()
+
+    def odpisz(self, miejsce, tekst, wzmianka, przycisk=None):
+        if tekst.startswith("Cennik gotowy"):
+            self.wychodzi.set()
+            assert self.puscic.wait(10)
+        return super().odpisz(miejsce, tekst, wzmianka, przycisk)
+
+
+@pytest.mark.parametrize("komunikator", ["teams", "slack"])
+@pytest.mark.parametrize(("tekst", "ocena"), [("?", "0"), ("to jeszcze bez logo poproszę", "1")])
+def test_wiadomosc_w_chwili_oddawania_wyniku_rusza_dopiero_po_nim(kolejka, monkeypatch, komunikator, tekst, ocena):  # noqa: F811
+    praca = Praca()
+    ocenia(monkeypatch, ocena)
+    k = kolejka(naraz=2)
+    kanal = WolneOddanie(komunikator)
+    r = Rozmowa(kanal, praca)
+    k.zarejestruj(r)
+    r.przyjmij(w_prywatnej(komunikator, "1.1", "zrób cennik PDF"))
+    czekaj_az(lambda: praca.zlecenia)
+    praca.dalej.set()
+    assert kanal.wychodzi.wait(10)
+    r.przyjmij(w_prywatnej(komunikator, "1.2", tekst))
+    time.sleep(0.5)
+    assert len(praca.zlecenia) == 1  # nie rusza obok, zanim wynik wyjdzie
+    kanal.puscic.set()
+    czekaj_az(lambda: kanal.teksty("1.2"))
+    drugie = praca.zlecenia[1]
+    assert drugie.nota == poprawka.PO_ODDANIU and "drugi raz" in drugie.nota
+    assert any("Cennik gotowy" in w.tekst for w in drugie.tlo)
+
+
+@pytest.mark.parametrize("praca_skonczona", [False, True])
+def test_znak_pracy_z_ponaglenia_w_czasie_oceny_poprawki_znika(kolejka, monkeypatch, praca_skonczona):  # noqa: F811
+    """„?” trafia do poprawki wstrzymanej na czas oceny. Ta znika z kolejki, a oczko pod „?” idzie dalej ze słowami."""
+    praca = Praca()
+    ocena = threading.Event()
+    ocenia(monkeypatch, "1", poczekaj=ocena)
+    if praca_skonczona:
+        monkeypatch.setattr("openkamil.sterowanie.CZEKAJ_NA_OCENE_S", 0.2)
+    r, kanal = ruszyla(kolejka, praca)
+    r.przyjmij(dm("1.2", "U_ANIA", "large 85"))
+    r.przyjmij(dm("1.3", "U_ANIA", "?"))
+    assert kanal.znak("1.3") == [True]
+    if praca_skonczona:
+        praca.dalej.set()
+        czekaj_az(lambda: kanal.teksty("1.1"))
+    ocena.set()
+    praca.dalej.set()
+    czekaj_az(lambda: set(stany().values()) == {"gotowe"})
+    czekaj_az(lambda: kanal.znak("1.3")[-1] is False and kanal.znak("1.2")[-1] is False)

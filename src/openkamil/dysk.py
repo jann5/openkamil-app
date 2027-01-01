@@ -120,10 +120,6 @@ def foldery() -> list[Path]:
 # Foldery, do których macOS wpuszcza aplikację dopiero po zgodzie (Prywatność i ochrona › Pliki i foldery).
 CHRONIONE = {"Desktop": "Biurko", "Documents": "Dokumenty", "Downloads": "Pobrane"}
 JAK_UDOSTEPNIC = f"Robi to człowiek: {FOLDERY.krok}"
-JAK_ZGODA = (
-    "Człowiek otwiera Ustawienia systemowe › Prywatność i ochrona › Pliki i foldery › OpenKamil i włącza {nazwy}. "
-    "Po zmianie zgody czasem trzeba wyjść z OpenKamil i otworzyć go ponownie."
-)
 
 
 def _jak_udostepnic() -> str:
@@ -148,8 +144,8 @@ def stale_foldery() -> dict[Path, str]:
 
 
 def _bez_zgody(k: Path) -> bool:
-    """macOS nie wpuszcza do tego folderu albo jeszcze czeka na odpowiedź człowieka."""
-    if czekanie_na_system.wpuszcza(k) is None:
+    """macOS nie wpuszcza do tego folderu, jeszcze o niego nie zapytał albo czeka na odpowiedź człowieka."""
+    if not czekanie_na_system.wpuszcza(k):
         return True
     try:
         with os.scandir(dysk_windows.dluga(k)) as it:
@@ -217,13 +213,11 @@ def _opis_odmowy(bez: list[Path]) -> str:
             "prawym przyciskiem › Właściwości › Zabezpieczenia i daje swojemu kontu odczyt, albo wskazuje inny folder."
         )
     dostepy.zglos("pliki")
-    nazwy = list(dict.fromkeys(_nazwa_chronionego(k) for k in bez))
-    krok = z_obrazu_dysku.krok()
     return (
         "macOS nie pozwala Kamilowi czytać: "
         + ", ".join(f"{_nazwa_chronionego(k)} ({k})" for k in bez)
         + ". To nie usterka Kamila, tylko zgoda systemu. "
-        + (str(krok) if krok else dostepy.zdanie_aktualizacji("pliki") + JAK_ZGODA.format(nazwy=", ".join(nazwy)))
+        + czekanie_na_system.jak_wlaczyc(bez)
     )
 
 

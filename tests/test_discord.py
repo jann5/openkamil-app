@@ -473,6 +473,7 @@ def test_wartosci_okienka_w_obu_ukladach():
 def test_tabela_jako_blok_kodu():
     t = na_discorda("Wynik:\n\n| A | B |\n|---|---|\n| 1 | 2 |\n\n---\n**koniec**")
     assert "```" in t and "| A |" not in t and "---" not in t and "**koniec**" in t
+    assert "```\nA  B\n1  2\n```" in t
     assert na_discorda("```\n| a | b |\n```") == "```\n| a | b |\n```"
 
 

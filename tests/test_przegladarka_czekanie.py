@@ -17,6 +17,9 @@ from tests.test_przegladarka_na_zywo import okno as okno  # noqa: PLC0414 - fixt
 
 __all__ = ["pytestmark"]
 WOLNO_S = 4.0  # dłużej niż wszystkie krótkie czekania po drodze (rysowanie strony trwa do 1,5 s)
+# Nowa karta: jedno pytanie o stan strony bez odpowiedzi kosztuje 5 s i tyle wolno; czekanie do końca limitu to ponad 15 s.
+# Po kliknięciu limit wynosi 10 s, więc tam granica zostaje niższa, bo inaczej test nie złapałby czekania do końca.
+NAJDLUZEJ_S = WOLNO_S + 9
 START = """<!doctype html><html lang="pl"><head><meta charset="utf-8"><title>Start</title></head><body><h1>Start</h1>
 <p><a href="/cennik">Cennik</a> <a href="/cennik" target="_blank">Cennik w nowej karcie</a>
 <a href="/przeniesiona">Stary cennik</a> <a href="/umowa.pdf">Umowa</a> <a href="/zapisz">Zapisz widok</a>
@@ -79,18 +82,19 @@ def tresc(b, karta: str) -> str:
 
 
 def test_nowa_karta_czeka_na_strone_a_nie_na_pusta(okno, adres):
+    okno.karta()  # start przeglądarki poza pomiarem
     for sciezka in ("/cennik", "/przeniesiona"):
         start = time.monotonic()
         karta = okno.nowa_karta(adres + sciezka)
         okno.czekaj(karta)
         assert "45 zł" in tresc(okno, karta), sciezka
-        assert WOLNO_S - 0.5 < time.monotonic() - start < WOLNO_S + 4
+        assert WOLNO_S - 0.5 < time.monotonic() - start < NAJDLUZEJ_S
 
 
 def test_nowa_karta_nie_czeka_gdy_nie_ma_na_co(okno, adres):
     """Pusta karta, adres bez serwera i plik zamiast strony: nic więcej się nie wczyta."""
     okno.karta()
-    for cel, najdluzej in ((PUSTA, 3), (bez_serwera(), 5), (f"{adres}/umowa.pdf", WOLNO_S + 4)):
+    for cel, najdluzej in ((PUSTA, 3), (bez_serwera(), 5), (f"{adres}/umowa.pdf", NAJDLUZEJ_S)):
         start = time.monotonic()
         okno.czekaj(okno.nowa_karta(cel))
         assert time.monotonic() - start < najdluzej, cel

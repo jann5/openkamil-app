@@ -450,3 +450,30 @@ def test_odpowiedz_na_karte_zapytana_przy_powitaniu_idzie_do_kamila(start, monke
 @pytest.mark.parametrize("polecenie", [pz.SYSTEM, co_dalej.PROMPT])
 def test_propozycje_nie_zgaduja_plci(polecenie):
     assert "płci" in polecenie and "„dla kawiarni”" in polecenie
+
+
+def test_ponaglenie_w_czasie_oceny_nie_zostawia_znaku_pracy(start):
+    start.otworz()
+    trwa, dalej = threading.Event(), threading.Event()
+
+    def model():
+        if not trwa.is_set():
+            trwa.set()
+            dalej.wait(5)
+        return TRZY
+
+    start.model = model
+
+    def znaki() -> list[str]:
+        return [
+            m for m, a in list(start.klient.wywolania) if m.startswith("reactions.") and a.get("timestamp") == "1.2"
+        ]
+
+    start.pisz("1.1", PRACA)
+    assert trwa.wait(5)
+    start.pisz("1.2", "?")
+    czekaj_az(lambda: znaki() == ["reactions.add"])
+    dalej.set()
+    start.pokazane_zadania()
+    czekaj_az(lambda: znaki()[-1] == "reactions.remove")
+    assert stany() == []

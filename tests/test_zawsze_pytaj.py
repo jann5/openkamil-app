@@ -64,6 +64,7 @@ def test_przycisk_cofnij_i_przywroc_zdejmuja_prosbe(monkeypatch):
     _powiedz("nie pytaj mnie już nigdy o zgody")
     p = _powiedz("od teraz zawsze pytaj mnie o wszystko", watek="0.3")
     assert zasada_pytania.lista(OSOBA) and not zgody.lista(OSOBA)
+    p.slowa = ("przywróć zgody", *p.slowa)
     zgoda_powrot.przywroc(p, OSOBA, "przywróć zgody")
     assert zgody.lista(OSOBA) and not zasada_pytania.lista(OSOBA)
 

@@ -20,7 +20,7 @@ from typing import TYPE_CHECKING, Any
 
 from sqlalchemy import delete, select
 
-from openkamil import wlasne_slowa, zasada_pytania, zgoda_czesc, zgody
+from openkamil import wlasne_slowa, zasada_pytania, zgoda_czesc, zgoda_z_podpowiedzi, zgody
 from openkamil.db import sesja
 from openkamil.db.modele import Meta, Rutyna, ZgodaStala
 from openkamil.jezyk_okna import dwa, po_angielsku, wersja, z_przekladem
@@ -294,6 +294,7 @@ class Powrot:
     zdjete: tuple[str, ...] = ()  # prośby „zawsze pytaj”, które przestały obowiązywać
     zostaly: tuple[str, ...] = ()  # te, które obowiązują dalej
     wczesniej: tuple[str, ...] = ()  # zabrane wcześniejszą zmianą: nie wróciły
+    karta: str = ""  # nic jeszcze nie wróciło: prośba z podpowiedzi czeka na kliknięcie karty
 
 
 def _nie_wroci(s: Any, w: ZgodaStala) -> str:
@@ -305,11 +306,57 @@ def _nie_wroci(s: Any, w: ZgodaStala) -> str:
     return ""
 
 
-def przywroc(p: Praca, kto: str, tekst: str, wybor: Wybor | None = None) -> Powrot | None:
+def prosi(tekst: str) -> bool:
+    """Czy te słowa są prośbą o powrót do cofniętych zgód."""
+    return bool(_trafia(_WPROST, tekst) or _trafia(_JAK_BYLO, tekst) or _COFNIJ_TO.search(tekst))
+
+
+def _klucze_rzeczy(wybor: Wybor | None) -> list[list[Any]] | None:
+    if wybor is None or wybor.wszystko:
+        return None
+    return [[x.zgoda, x.zadanie, x.temat] for x in wybor.rzeczy]
+
+
+def wybor_z(kto: str, klucze: list[list[Any]] | None) -> Wybor | None:
+    if klucze is None:
+        return None
+    rzeczy = zgoda_czesc.cofniete(_razem(historia(kto)))
+    return zgoda_czesc.Wybor(False, [x for x in rzeczy if [x.zgoda, x.zadanie, x.temat] in klucze])
+
+
+def co_wroci(kto: str, klucze: list[list[Any]] | None) -> tuple[list[str], list[str]]:
+    """To, co zrobi `przywroc`, zanim to zrobi: co znowu zadziała i co przestanie obowiązywać."""
+    from openkamil import decyzje, decyzje_opis
+
+    zmiany, wybor = historia(kto), wybor_z(kto, klucze)
+    wroci: list[str] = []
+    przestanie: list[str] = []
+    for z in zmiany if wybor is not None else zmiany[:1]:
+        for nr in sorted(z.nowe):
+            stare, w = decyzje.zastapione(nr), decyzje.jedna(nr)
+            if wybor is not None and not (stare and all(x.dawny and x.zgoda in wybor.zgody for x in stare)):
+                continue
+            if w is not None and w.koniec is None:
+                przestanie.append(decyzje_opis.opis(w))
+                wroci += [decyzje_opis.opis(x) for x in stare if x.decyzja == decyzje.NIE_PYTAJ]
+        for x in zgoda_czesc.cofniete(z):
+            if klucze is None or [x.zgoda, x.zadanie, x.temat] in klucze:
+                (przestanie if x.temat else wroci).append(x.opis)
+        if wybor is None:
+            przestanie += zasada_pytania.z_wiadomosci(kto, z.prosby, z.tekst, z.kiedy)
+    return list(dict.fromkeys(wroci)), list(dict.fromkeys(przestanie))
+
+
+def przywroc(p: Praca, kto: str, tekst: str, wybor: Wybor | None = None, *, z_karty: bool = False) -> Powrot | None:
     """Odwraca ostatnią zmianę w całości albo tylko to, co osoba nazwała (`wybor`), także z wcześniejszych zmian. None:
-    nie ma czego odwracać."""
+    nie ma czego odwracać. Prośba z podpowiedzi Kamila najpierw staje na karcie (`z_karty`: osoba ją kliknęła)."""
     if not (zmiany := historia(kto)):
         return None
+    if not z_karty and zgoda_z_podpowiedzi.ulozone(p, tekst):
+        klucze = _klucze_rzeczy(wybor)
+        if not any(co_wroci(kto, klucze)):
+            return None
+        return Powrot(karta=zgoda_z_podpowiedzi.na_karte(p, "powrot", tekst=tekst, wybor=klucze))
     czesc = wybor is not None and not wybor.wszystko
     wrocily: list[str] = []
     pominiete: list[str] = []
@@ -472,10 +519,19 @@ def z_prosby(p: Praca, kto: str, tekst: str, prosba: str) -> str:
     return t
 
 
+_NA_KARTE = (
+    "\n\n[OpenKamil: osoba wybrała podpowiedź o powrocie do dawnych zgód. Nic jeszcze nie wróciło. Zacznij od "
+    "zgoda_cofnij z przywroc=true i tymi słowami w cytat: osoba dostanie kartę z tym, co wróci.]"
+)
+
+
 def z_wiadomosci(p: Praca, kto: str, tekst: str) -> str | None:
     """Dopisek dla modelu, gdy osoba prosi o powrót do cofniętych zgód; None: nie prosi."""
     zdanie = _trafia(_WPROST, tekst)
+    z_podpowiedzi = zgoda_z_podpowiedzi.ulozone(p, tekst)
     if not zdanie and _COFNIJ_TO.search(tekst) and odwraca(p, kto, tekst):
+        if z_podpowiedzi:
+            return _NA_KARTE
         return f"\n\n[OpenKamil: {opisz(przywroc(p, kto, tekst))}]"
     if not zdanie:
         zdanie, z = _trafia(_JAK_BYLO, tekst), ostatnie(kto)
@@ -487,6 +543,8 @@ def z_wiadomosci(p: Praca, kto: str, tekst: str) -> str | None:
             "\n\n[OpenKamil: osoba chce przywrócić zgody, ale nie ma cofnięcia, które dałoby się odwrócić, więc nic się "
             "nie zmieniło. Powiedz jej to jednym zdaniem i zapytaj, co masz robić bez pytania.]"
         )
+    if z_podpowiedzi:
+        return _NA_KARTE
     return f"\n\n[OpenKamil: {z_prosby(p, kto, tekst, zdanie)}]"
 
 
@@ -501,6 +559,8 @@ def dopisek(p: Praca, wszystko: bool) -> str:
 def opisz(x: Powrot | None) -> str:
     if x is None:
         return "Nie ma cofnięcia, które dałoby się odwrócić, więc nic się nie zmieniło. Powiedz to osobie."
+    if x.karta:
+        return x.karta
     t = (
         f"przywrócone na prośbę osoby, od teraz znowu bez pytania: {'; '.join(x.wrocily)}. To już zrobione. Powiedz jej "
         "jednym zdaniem, co wróciło."
@@ -527,7 +587,11 @@ def opisz(x: Powrot | None) -> str:
 def sprawdz_prosbe(p: Praca, cytat: str) -> bool:
     """Dla modelu: czy w tych słowach osoby naprawdę jest prośba o powrót, a nie zwykłe zdanie. Odpowiedź na pytanie
     „które?” („kawa i okna”) też nią jest, gdy prośba padła w poprzedniej wiadomości."""
-    return bool(_trafia(_LUZNO, cytat)) or (len(p.slowa) > 1 and bool(_trafia(_WPROST, p.slowa[1])))
+    return (
+        bool(_trafia(_LUZNO, cytat))
+        or odwraca(p, p.zlecajacy, cytat)
+        or (len(p.slowa) > 1 and bool(_trafia(_WPROST, p.slowa[1])))
+    )
 
 
 def z_narzedzia(p: Praca, kto: str, zrodlo: str, numery: set[int], zadania: set[int]) -> str:

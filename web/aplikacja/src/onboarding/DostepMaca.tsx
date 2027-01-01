@@ -1,21 +1,22 @@
 /*
- * Ostatni krok w aplikacji na Macu: sterowanie i widok ekranu, dwie listy jedna po drugiej. Ustawienia systemowe
- * i okienko z podpowiedzią otwiera aplikacja (desktop/zgody-maca.js). Reszta zgód jest w Ustawieniach.
+ * Ostatni krok w aplikacji na Macu: wszystkie zgody za jednym podejściem. Okienka macOS, Ustawienia systemowe
+ * i okienko z podpowiedzią otwiera aplikacja (desktop/zgody-maca.js).
  */
 import { useEffect, useRef, type ReactNode } from 'react';
 import { Check, Desktop, Folder, Kalendarz, Kursor, Mikrofon, Osoba } from '../ui/ikony';
 import { T } from '../i18n';
 import { Spinner } from './PolaczKonto';
 import { useDostepMaca } from './useDostepMaca';
-import { jestCoZalatwic, NA_START, naStart, wszystkoJest, type ZgodaMaca } from './zgodyMaca';
+import { jestCoZalatwic, NA_LISCIE, naStart, wszystkoJest, type ZgodaMaca } from './zgodyMaca';
 
-export const IKONY_ZGOD: Record<ZgodaMaca, ReactNode> = {
+export const IKONY_ZGOD: Record<ZgodaMaca | 'okienka', ReactNode> = {
   sterowanie: <Kursor size={20} />,
+  dysk: <Folder size={20} />,
   ekran: <Desktop size={20} />,
-  pliki: <Folder size={20} />,
   kalendarz: <Kalendarz size={20} />,
   kontakty: <Osoba size={20} />,
   mikrofon: <Mikrofon size={20} />,
+  okienka: <Kalendarz size={20} />,
 };
 /** Tyle widać komplet „Gotowe”, zanim przejdziemy dalej. */
 const BRAWO_MS = 900;
@@ -27,8 +28,7 @@ export function WstepDostepu() {
 
 export function DostepMaca({ onDone }: { onDone: () => void }) {
   const D = T.dostepMaca;
-  const { stan: calosc, blad, zalatw } = useDostepMaca();
-  const stan = calosc && naStart(calosc);
+  const { stan, blad, zalatw } = useDostepMaca();
   const probowal = useRef(false);
   const komplet = stan !== null && !stan.trwa && wszystkoJest(stan);
   const dalej = useRef(onDone);
@@ -40,7 +40,7 @@ export function DostepMaca({ onDone }: { onDone: () => void }) {
     return () => window.clearTimeout(t);
   }, [komplet]);
 
-  const start = (lista: ZgodaMaca[] = [...NA_START]) => {
+  const start = (lista?: ZgodaMaca[]) => {
     probowal.current = true;
     zalatw(lista);
   };
@@ -49,7 +49,7 @@ export function DostepMaca({ onDone }: { onDone: () => void }) {
   return (
     <>
       <ul className="ok-list ok-dostep">
-        {(stan?.wiersze ?? NA_START.map((id) => ({ id, stan: null }))).map((w) => (
+        {(stan ? naStart(stan) : [...NA_LISCIE, 'okienka' as const].map((id) => ({ id, ids: [], stan: null }))).map((w) => (
           <li key={w.id} className="ok-row">
             <span className="ok-tile" aria-hidden="true">
               {IKONY_ZGOD[w.id]}
@@ -64,7 +64,7 @@ export function DostepMaca({ onDone }: { onDone: () => void }) {
                 {D.jest}
               </span>
             ) : w.stan === 'zablokowane' && !stan?.przenies ? (
-              <button type="button" className="ok-later" disabled={trwa} onClick={() => start([w.id])}>
+              <button type="button" className="ok-later" disabled={trwa} onClick={() => start(w.ids)}>
                 {D.wUstawieniach}
               </button>
             ) : w.stan === 'nieznane' ? (

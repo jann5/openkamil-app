@@ -339,6 +339,7 @@ def po_wiadomosci(
     from openkamil import biurko  # jak w `ocen`
 
     m, osoba, informacja, zabrane = zl.miejsce, zl.zlecajacy, "", None
+    znaki: list[str] = []  # wiadomości dopisane w czasie oceny, ze znakiem pracy
     try:
         czeka = [pytania.opis(a) for a in pytania.czekaja_w_rozmowie(m, f"{m.kanal}:{m.zespol}:{osoba}")]
         for _ in range(PROBY):
@@ -352,9 +353,11 @@ def po_wiadomosci(
             if not o.zadania:
                 informacja = NOTA
                 break
-            if (zabrane := k.zabierz_wstrzymane(nowe)) is None:
+            if (zabrane := k.zabierz_wstrzymane(nowe, znaki)) is None:
                 return  # ocena trwała za długo i praca już ruszyła
             if zabrane.strip() == zl.tekst.strip():
+                for nr in znaki:  # tu nie będzie pracy, która by je zdjęła
+                    rozmowa._znak_pracy(zl, nr, False)
                 _pokaz(rozmowa, z, m, osoba, o)
                 try:
                     _zapamietaj(m, osoba, zl.tekst)
@@ -364,14 +367,19 @@ def po_wiadomosci(
             # W trakcie oceny osoba coś dopisała: czytamy całość jeszcze raz.
             zl = replace(zl, tekst=zabrane)
             nowe, zabrane = k.dodaj(rozmowa, zl, z.wiadomosc, wstrzymane_na=na_ile), None
+            for nr in znaki:  # od razu: z tego miejsca można jeszcze wyjść bez dalszych kroków
+                k.oznacz(nowe, rozmowa, m, nr, przenies=False)
+            znaki.clear()
     except Exception:  # noqa: BLE001 (wiadomość nie może przepaść: zajmie się nią sam Kamil)
         log.warning("pierwsze zadanie: nie ułożyłem zadań", exc_info=True)
         informacja = NOTA
     if zabrane is not None:
         nota = "\n".join(x for x in (zl.nota, przy_okazji, NOTA) if x)
-        k.dodaj(rozmowa, replace(zl, nota=nota), z.wiadomosc)
+        nowe = k.dodaj(rozmowa, replace(zl, nota=nota), z.wiadomosc)
     else:
         k.pusc_wstrzymane(nowe, rozmowa, zl, "\n".join(x for x in (przy_okazji, informacja) if x))
+    for nr in znaki:
+        k.oznacz(nowe, rozmowa, m, nr, przenies=False)
 
 
 def _pokaz(rozmowa: Rozmowa, z: Zdarzenie, m: Miejsce, osoba: str, o: Ocena) -> None:

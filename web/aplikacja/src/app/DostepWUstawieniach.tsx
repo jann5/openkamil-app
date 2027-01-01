@@ -1,7 +1,7 @@
 /* Ustawienia › Dostęp do Maca: zgody macOS, które Kamil ma na tym Macu, i włączenie brakujących. Tylko w aplikacji na Macu. */
 import { IKONY_ZGOD } from '../onboarding/DostepMaca';
 import { useDostepMaca } from '../onboarding/useDostepMaca';
-import { jestCoZalatwic, NA_START } from '../onboarding/zgodyMaca';
+import { jestCoZalatwic, NA_LISCIE } from '../onboarding/zgodyMaca';
 import { T } from '../i18n';
 import { UstGrupa, UstStrona, UstWiersz } from './czesci';
 
@@ -18,7 +18,7 @@ export function DostepWUstawieniach() {
             <UstWiersz key={w.id} ikona={IKONY_ZGOD[w.id]} nazwa={D.wiersze[w.id].nazwa} opis={D.wiersze[w.id].opis}>
               {w.stan === 'jest' || w.stan === 'nieznane' ? (
                 <>
-                  {w.stan === 'jest' && napraw && NA_START.includes(w.id as (typeof NA_START)[number]) && (
+                  {w.stan === 'jest' && napraw && NA_LISCIE.includes(w.id) && (
                     <button type="button" className="ka-pill is-ghost is-sm" disabled={stan.trwa || stan.przenies} onClick={() => napraw(w.id)}>
                       {D.nieDziala}
                     </button>

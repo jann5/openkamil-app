@@ -13,7 +13,7 @@ from typing import TYPE_CHECKING, Any
 
 from sqlalchemy import select
 
-from openkamil import zgody
+from openkamil import zgoda_z_podpowiedzi, zgody
 from openkamil.db import sesja
 from openkamil.db.modele import ZgodaStala
 from openkamil.jezyk_okna import dwa
@@ -153,8 +153,28 @@ def _sama_odmowa(kto: str, cytat: str) -> bool:
     )
 
 
-def przywroc(p: Praca, kto: str, zrodlo: str, cytat: str, numery: Collection[int], zadania: Collection[int]) -> str:
-    """Wracają wskazane zgody. `zrodlo`: wiadomość osoby, w której wywołujący znalazł `cytat`."""
+def _wracaja(w: Wstrzymane, numery: Collection[int], zadania: Collection[int]) -> Wstrzymane:
+    zgody_ = tuple(z for z in w.zgody if z.id in set(numery) or (z.rutyna or "") in {str(n) for n in zadania})
+    return Wstrzymane(zgody_, tuple(n for n in w.zadania if n in set(zadania)))
+
+
+def ktore(kto: str, numery: Collection[int], zadania: Collection[int]) -> list[str]:
+    """Co wróci po tych numerach: to samo, co zrobi `przywroc`."""
+    return nazwy(_wracaja(czekaja(kto), numery, zadania))
+
+
+def przywroc(
+    p: Praca,
+    kto: str,
+    zrodlo: str,
+    cytat: str,
+    numery: Collection[int],
+    zadania: Collection[int],
+    *,
+    z_karty: bool = False,
+) -> str:
+    """Wracają wskazane zgody. `zrodlo`: wiadomość osoby, w której wywołujący znalazł `cytat`. Prośba z podpowiedzi
+    Kamila najpierw staje na karcie (`z_karty`: osoba ją kliknęła)."""
     from openkamil import rutyny
 
     w = czekaja(kto)
@@ -168,7 +188,12 @@ def przywroc(p: Praca, kto: str, zrodlo: str, cytat: str, numery: Collection[int
             f"wroca: nr {', '.join(map(str, obce))} nie wraca tą drogą: osoba cofnęła to wprost, minął termin albo "
             f"coś to zastąpiło.{co} Nową zgodę zapisuje zadanie_zgoda"
         )
-    wracaja = [z for z in w.zgody if z.id in set(numery) or (z.rutyna or "") in {str(n) for n in zadania}]
+    if not z_karty and zgoda_z_podpowiedzi.ulozone(p, zrodlo, cytat, nazwy(w)):
+        return zgoda_z_podpowiedzi.na_karte(
+            p, "wroca", tekst=zrodlo, cytat=cytat, numery=sorted(set(numery)), zadania=sorted(set(zadania))
+        )
+    jest = _wracaja(w, numery, zadania)
+    wracaja = list(jest.zgody)
     with sesja() as s:
         for z in w.zgody:
             wiersz: Any = s.get(ZgodaStala, z.id)
@@ -180,7 +205,6 @@ def przywroc(p: Praca, kto: str, zrodlo: str, cytat: str, numery: Collection[int
         rutyny.wznow_slowa(nr)
     p.pytaj_teraz = False
     zostaly = czekaja(kto)
-    jest = Wstrzymane(tuple(wracaja), tuple(n for n in w.zadania if n in set(zadania)))
     przywrocone = nazwy(jest)
     p.cofniete_zgody = [x for x in p.cofniete_zgody if x not in przywrocone]
     return (

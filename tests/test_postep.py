@@ -1,10 +1,13 @@
 """Żywa wiadomość „Kamil pracuje…”: zdania Kamila, licznik minut, znak życia i stan na końcu."""
 
+import asyncio
 import json
+from datetime import timedelta
 
 import pytest
 
-from openkamil import narzedzia, plan_zadania, po_zgodzie, szkice, uwaga
+from openkamil import narzedzia, nota_postepu, plan_zadania, po_zgodzie, szkice, uwaga
+from openkamil.__main__ import migruj
 from openkamil.kanaly import karty_tekstowe, teams
 from openkamil.kanaly import slack as kanal_slacka
 from openkamil.pamiec import Gdzie
@@ -401,7 +404,37 @@ def test_gotowa_praca_nie_zostaje_z_licznikiem_ktory_nie_nadazyl(zegar):
         p.dodaj("Zbieram dane.")
         p.dodaj(linia)
         p.zakoncz(Stan.ODPOWIEDZ)
-        assert k.pokazane[-1][0].linie == (("Zbieram dane.", linia) if zostaje else ("Zbieram dane.",))
+        assert k.pokazane[-1][0].linie == ("Zbieram dane.",)  # w historii same zdania
+
+        p = postep(k := Kanal(), zegar)
+        p.start()
+        p.dodaj(linia)  # bez żadnego zdania zostaje ślad planu, o ile doszedł do końca
+        p.zakoncz(Stan.ODPOWIEDZ)
+        assert p.linie == ([linia] if zostaje else [])
+
+
+def test_stan_planu_to_jedna_biezaca_linia_na_dole_a_w_historii_same_zdania(zegar):
+    from openkamil.ai.api import _PracaOkna
+
+    k = Kanal()
+    watek = postep(k, zegar)
+    watek.start()
+    okno = _PracaOkna()
+    for dopisz in (watek.dodaj, okno.postep):
+        dopisz("📋 Zrobione 0 z 2. Teraz: Kraków")
+        dopisz("Sprawdzam Kraków.")
+        dopisz("📋 Zrobione 1 z 2. Teraz: Łódź")
+        dopisz("Kraków gotowy, teraz Łódź.")
+    stan = "📋 Zrobione 1 z 2. Teraz: Łódź"
+    assert k.pokazane[-1][0].linie == tuple(okno.kroki) == ("Sprawdzam Kraków.", "Kraków gotowy, teraz Łódź.", stan)
+    watek.czynnosc("Składam wyniki w całość")
+    assert watek.widok().teraz == ""  # z planem stan mówi tylko jego linia, bez drugiego, sprzecznego opisu
+    for dopisz in (watek.dodaj, okno.postep):  # wszystko zrobione: linia stanu ustępuje następnemu zdaniu
+        dopisz("📋 Zrobione 2 z 2.")
+        dopisz("Składam zestawienie.")
+    assert k.pokazane[-1][0].linie == tuple(okno.kroki)
+    assert not any(x.startswith("📋") for x in okno.kroki) and okno.kroki[-1] == "Składam zestawienie."
+    assert watek.widok().teraz == "Składam wyniki w całość"  # bez planu czynność wraca
 
 
 def test_plan_sam_przypomina_sie_gdy_licznik_stoi(monkeypatch):
@@ -419,3 +452,141 @@ def test_plan_sam_przypomina_sie_gdy_licznik_stoi(monkeypatch):
     assert not narzedzia.wywolaj(p, "plan_zadania", zrobione)[1]
     p.uzyte += ["szukaj"] * plan_zadania.PRZYPOMNIJ_PO
     assert plan_zadania.przypomnienie(p) == ""
+
+
+# --- zdania w trakcie: przypomnienie pod wynikiem narzędzia ----------------------------------------------------------
+def _praca_z_postepem(prywatna=True):
+    migruj()
+    p = narzedzia.Praca(Gdzie("wlasciciel", "slack:T1", prywatna=prywatna))
+    p.postep, p.miejsce = lambda _: None, M
+    return p
+
+
+def _wstecz(p, s):
+    """Tak, jakby praca trwała już `s` sekund dłużej."""
+    p.start -= timedelta(seconds=s)
+    for pole in ("postep_kiedy", "postep_przypomniany"):
+        if getattr(p, pole) is not None:
+            setattr(p, pole, getattr(p, pole) - s)
+
+
+def test_pierwsze_zdanie_tylko_w_dluzszej_pracy():
+    p = _praca_z_postepem()
+    p.uzyte += ["szukaj"]
+    assert nota_postepu.przypomnienie(p, "szukaj") == ""  # krótka prośba kończy się samą odpowiedzią
+    _wstecz(p, 30)
+    p.uzyte += ["czytaj"]
+    assert nota_postepu.przypomnienie(p, "czytaj") == nota_postepu.PIERWSZE
+    assert nota_postepu.przypomnienie(p, "czytaj") == ""  # nie pod każdym wynikiem
+    _wstecz(p, nota_postepu.CISZA_S)
+    assert nota_postepu.przypomnienie(p, "czytaj") == nota_postepu.PIERWSZE  # dalej bez zdania
+    assert nota_postepu.przypomnienie(_praca_z_postepem(), "pomocnicy_zlec") == nota_postepu.PIERWSZE
+
+
+@pytest.mark.parametrize("zmiana", ({"postep": None}, {"pomocnik": True}))
+def test_bez_przypomnienia_gdzie_nie_ma_komu_pisac(zmiana):
+    p = _praca_z_postepem()
+    for pole, wartosc in zmiana.items():
+        setattr(p, pole, wartosc)
+    assert nota_postepu.przypomnienie(p, "pomocnicy_zlec") == ""
+
+
+def test_zdanie_po_etapie_i_po_dlugiej_ciszy():
+    p = _praca_z_postepem()
+    assert not narzedzia.wywolaj(p, "postep", {"tekst": "Zbieram ceny z pięciu sklepów."})[1]
+    p.nowy_etap = True
+    assert nota_postepu.przypomnienie(p, "szukaj") == ""  # właśnie o tym napisał
+    _wstecz(p, 60)
+    p.nowy_etap = True
+    assert nota_postepu.przypomnienie(p, "szukaj") == nota_postepu.ETAP
+    assert nota_postepu.przypomnienie(p, "szukaj") == ""
+    _wstecz(p, nota_postepu.CISZA_S)
+    assert nota_postepu.przypomnienie(p, "szukaj") == nota_postepu.CISZA
+    wspolny = _praca_z_postepem(prywatna=False)
+    wspolny.postepy.append("Zaczynam.")
+    _wstecz(wspolny, nota_postepu.CISZA_S)
+    assert nota_postepu.przypomnienie(wspolny, "szukaj") == ""  # przy innych ludziach oszczędniej
+
+
+def test_zrobiony_krok_planu_to_etap():
+    p = _praca_z_postepem()
+    kroki = [{"opis": "zbierz"}, {"opis": "policz"}]
+    assert not narzedzia.wywolaj(p, "plan_zadania", {"cel": "tabela", "kroki": kroki})[1]
+    assert not p.nowy_etap
+    kroki[0]["zrobione"] = True
+    assert not narzedzia.wywolaj(p, "plan_zadania", {"kroki": kroki})[1]
+    assert p.nowy_etap
+    p.nowy_etap = False
+    kroki[1]["zrobione"] = True
+    assert not narzedzia.wywolaj(p, "plan_zadania", {"kroki": kroki})[1]
+    assert not p.nowy_etap  # po ostatnim kroku idzie już sama odpowiedź
+
+
+def test_przypomnienie_dochodzi_tym_samym_wejsciem_co_kazde_narzedzie():
+    """Ta sama droga (MCP) u każdego dostawcy AI, więc nota nie zależy od modelu ani kanału."""
+    p = _praca_z_postepem()
+    _wstecz(p, 60)
+    p.uzyte += ["szukaj"]
+
+    def wywolaj(nazwa, argumenty):
+        wiadomosc = {
+            "jsonrpc": "2.0",
+            "id": 1,
+            "method": "tools/call",
+            "params": {"name": nazwa, "arguments": argumenty},
+        }
+        return [c["text"] for c in asyncio.run(narzedzia._obsluz(wiadomosc, p))["result"]["content"]]
+
+    assert nota_postepu.PIERWSZE in wywolaj("narzedzia_szukaj", {"zapytanie": "arkusz"})
+    assert wywolaj("postep", {"tekst": "Mam dane, liczę sumy."}) == [
+        "Wysłane do wątku. Pracuj dalej bez kończenia; odpowiedź końcową daj, gdy całe zlecenie będzie gotowe."
+    ]
+
+
+@pytest.mark.parametrize(
+    ("zdanie", "zostaje"),
+    [
+        (
+            "Planuję 7 dni: najpierw trasa i pociągi, potem noclegi; niczego nie rezerwuję ani nie wysyłam.",
+            "Planuję 7 dni: najpierw trasa i pociągi, potem noclegi.",
+        ),
+        (
+            "Sprawdzam 12 palarni na ich stronach. Nic nigdzie nie wysyłam, dopóki trwa to zadanie.",
+            "Sprawdzam 12 palarni na ich stronach.",
+        ),
+        ("I'm starting with the route, and I won't book anything.", "I'm starting with the route."),
+        ("Szkic gotowy; nic nie wysłałem.", "Szkic gotowy; nic nie wysłałem."),
+        ("Szkic gotowy, nic nie wysyłam, bo brakuje adresu.", "Szkic gotowy, nic nie wysyłam, bo brakuje adresu."),
+        ("Nic nie wysyłam.", "Nic nie wysyłam."),
+        (
+            "Szkic do Ani jest gotowy. Nic nie wysyłam, dopóki nie wybierzesz: 1200 zł czy 1500 zł?",
+            "Szkic do Ani jest gotowy. Nic nie wysyłam, dopóki nie wybierzesz: 1200 zł czy 1500 zł?",
+        ),
+        (
+            "Dziękuję za ofertę. Niczego nie zamawiam w tym kwartale.",
+            "Dziękuję za ofertę. Niczego nie zamawiam w tym kwartale.",
+        ),
+        ("Thanks for the offer. I won't buy the licence this year.",) * 2,
+    ],
+)
+def test_zdanie_o_postepie_nie_powtarza_jej_zakazow(zdanie, zostaje):
+    assert nota_postepu.bez_jej_zakazow(zdanie) == zostaje
+
+
+@pytest.mark.parametrize(
+    ("slowa", "zostaje"),
+    [
+        ("Zrób pięć plików. Nic nikomu nie wysyłaj.", "Gotowe. Nic nikomu nie wysłałem."),
+        ("Zrób pięć plików i wyślij je Ani.", None),
+    ],
+)
+def test_odpowiedz_koncowa_nie_powtarza_jej_zakazu(slowa, zostaje):
+    odpowiedz = "Gotowe. Nic nikomu nie wysłałem i w tym zadaniu niczego do ludzi nie wysyłam."
+    assert nota_postepu.odpowiedz_bez_jej_zakazow(odpowiedz, (slowa,)) == (zostaje or odpowiedz)
+    for tresc in (
+        "Szkic czeka. Dopóki nie potwierdzisz, niczego nie wysyłam.",
+        "Szkic do Ani:\nDziękuję za ofertę. Niczego nie zamawiam.",  # w szkicu nie ma mowy o zadaniu
+        "Dziękuję za ofertę. Niczego nie zamawiam w tym kwartale.",
+        "Gotowe. W tym zadaniu niczego nie wysyłam, dopóki nie wybierzesz: 1200 zł czy 1500 zł?",
+    ):
+        assert nota_postepu.odpowiedz_bez_jej_zakazow(tresc, (slowa,)) == tresc

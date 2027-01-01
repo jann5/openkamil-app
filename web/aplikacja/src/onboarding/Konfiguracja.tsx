@@ -11,6 +11,9 @@ import { Tile } from '../ui/Logo';
 import { EMPTY, TEAMS_GOTOWY, type Chat, type Path, type Setup, type UstawSetup } from './data';
 import { apiAi, kamilNaKomputerze, ustawGdzieKamil, wAplikacji, wOknie, type ApiAi, type DostawcaZLogowaniem, type StanSlacka, type StanTeams } from './apiAi';
 import { useDostawcyAi } from './dostawcyAi';
+import { NadAplikacja } from './NadAplikacja';
+import { TeamsWKroku, TeamsWOknie } from './PytanieTeams';
+import { naLink, naTeams, odbierzLink, zapomnijLink } from './teamsLink';
 import { adresAplikacji, czytajDolaczenie, naZaproszenie, odbierzZaproszenie, zapomnijDolaczenie, type Dolaczenie } from './dolaczenie';
 import { naMacu, naTelefonie, SYSTEMY_APLIKACJI, UruchomKamila } from './kamilLokalnie';
 import { POBIERZ_OD_RAZU } from './prostyStart';
@@ -210,6 +213,19 @@ export default function Konfiguracja() {
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+  // Przycisk „Połącz z tym komputerem” z Teams. W trakcie startu pytanie czeka na krok „chat”, potem jest oknem.
+  const [linkTeams, setLinkTeams] = useState<string | null>(null);
+  useEffect(() => {
+    if (!wAplikacji()) return;
+    let zywy = true;
+    const pokaz = () => void odbierzLink().then((z) => zywy && z && setLinkTeams(z));
+    pokaz();
+    const stop = [naLink(pokaz), naTeams((co) => co === 'pokaz' && pokaz())];
+    return () => {
+      zywy = false;
+      stop.forEach((f) => f());
+    };
+  }, []);
   // W oknie aplikacji ostatni krok prowadzi od razu do pracy: człowiek już w niej jest, ekran „Gotowe” byłby zbędny.
   const next = () => (start.jeden ? otworzKamilaNaSerwerze() : setStep(list[i + 1] ?? (wAplikacji() ? 'aplikacja' : list[list.length - 1])));
   const back = () => setStep(list[Math.max(i - 1, 0)]);
@@ -263,10 +279,15 @@ export default function Konfiguracja() {
     return (
       <>
         <Aplikacja s={s} set={set} start={startApp} />
+        {linkTeams && (
+          <NadAplikacja>
+            <TeamsWOknie key={linkTeams} z={linkTeams} onClose={() => setLinkTeams(null)} />
+          </NadAplikacja>
+        )}
         {bilet && (
-          <div className="ka ka-samo">
+          <NadAplikacja>
             <PrzejmijZdalnie bilet={bilet} onKoniec={() => setBilet(null)} onClose={() => setBilet(null)} />
-          </div>
+          </NadAplikacja>
         )}
       </>
     );
@@ -293,7 +314,31 @@ export default function Konfiguracja() {
   if (step === 'serwer') return <Rama ekran={dlugo ? 'serwer/sprawdzam' : 'serwer/czekam'} tytul={dlugo ? T.serwer.wejscia.sprawdzam : ''} pusta={!dlugo} />;
 
   const screen = naSerwerze ? krokNaSerwerze(step, s, set, next, start.jeden) : null;
+  const pytanieTeams: Screen | null =
+    step === 'chat' && linkTeams
+      ? {
+          title: T.teamsLink.tytul,
+          body: (
+            <TeamsWKroku
+              key={linkTeams}
+              z={linkTeams}
+              onOk={() => {
+                setLinkTeams(null);
+                set({ chat: 'teams', chatOk: true });
+                next();
+              }}
+              onDalej={() => {
+                zapomnijLink(); // zgoda już jest, komputer połączy się sam
+                setLinkTeams(null);
+                next();
+              }}
+              onWroc={() => setLinkTeams(null)}
+            />
+          ),
+        }
+      : null;
   const { title, intro, body } =
+    pytanieTeams ??
     screen ??
     (wybor
       ? wyborZeSprzedaza(wybor, choosePath, () => {
@@ -676,14 +721,16 @@ function SlackPrzycisk({
   );
 }
 
-/** „Dodaj do Teams”: strona w centrali instaluje aplikację w Teams, wiadomość „Połącz KOD” łączy ją z tym komputerem. */
+/** „Dodaj do Teams”: w aplikacji łączy przycisk od Kamila w Teams, na serwerze i w przeglądarce wiadomość „Połącz KOD”. */
 function TeamsPrzycisk({ karta, onOk, onBack }: { karta: Window | null; onOk: (st: StanTeams) => void; onBack: () => void }) {
   const [adres, setAdres] = useState<string | null>(null);
   const [blad, setBlad] = useState<string | null>(null);
+  const [kod, setKod] = useState(!wAplikacji());
+  const K = T.kreator.teams;
   useEffect(() => {
     let zyje = true;
     apiAi
-      .dodajTeams()
+      .dodajTeams(kod)
       .then(({ adres: a }) => {
         if (!zyje) return;
         setAdres(a);
@@ -701,7 +748,7 @@ function TeamsPrzycisk({ karta, onOk, onBack }: { karta: Window | null; onOk: (s
         if (st.polaczony) {
           stop();
           onOk(st);
-        } else if (!st.czeka) setBlad(T.kreator.teams.kodWygasl);
+        } else if (!st.czeka) setBlad(st.laczenie === 'odmowa' ? T.teamsLink.zostaje : K.kodWygasl);
       },
     });
     return () => {
@@ -709,7 +756,7 @@ function TeamsPrzycisk({ karta, onOk, onBack }: { karta: Window | null; onOk: (s
       stop();
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [kod]);
   return (
     <div className="ok-slack-kroki">
       {blad ? (
@@ -720,15 +767,31 @@ function TeamsPrzycisk({ karta, onOk, onBack }: { karta: Window | null; onOk: (s
         <p role="status" className="ok-slack-czekam">
           <Spinner />
           <span>
-            <b>{T.kreator.teams.otworzyla}</b>
-            <small>{T.kreator.teams.dodajTam}</small>
+            {kod ? (
+              <>
+                <b>{K.otworzyla}</b>
+                <small>{K.dodajTam}</small>
+              </>
+            ) : (
+              <b>{K.wTeams}</b>
+            )}
           </span>
         </p>
       )}
-      {adres && (
+      {adres && kod && (
         <p>
           <a className="ok-small" href={adres} target="_blank" rel="noopener noreferrer">
-            {T.kreator.teams.nieWidzisz}
+            {K.nieWidzisz}
+          </a>
+        </p>
+      )}
+      {adres && !kod && !blad && (
+        <p className="ok-teams-zapas">
+          <button type="button" className="ok-link" onClick={() => setKod(true)}>
+            {K.niePrzycisk}
+          </button>
+          <a className="ok-link" href={new URL('firma', adres).href} target="_blank" rel="noopener noreferrer">
+            {K.nieDodaj}
           </a>
         </p>
       )}

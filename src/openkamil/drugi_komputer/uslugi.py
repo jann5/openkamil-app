@@ -21,7 +21,14 @@ def nazwa_komputera() -> str:
     """Nazwa, którą człowiek zna z ustawień systemu; bez niej nazwa w sieci."""
     if (program := shutil.which("scutil")) is not None:
         try:
-            w = subprocess.run([program, "--get", "ComputerName"], capture_output=True, text=True, timeout=5)  # noqa: S603
+            w = subprocess.run(  # noqa: S603
+                [program, "--get", "ComputerName"],
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+                timeout=5,
+            )
             if w.returncode == 0 and w.stdout.strip():
                 return w.stdout.strip()
         except (OSError, subprocess.SubprocessError):

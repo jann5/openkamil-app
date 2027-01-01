@@ -22,6 +22,8 @@ import tempfile
 import time
 import urllib.request
 import zipfile
+from collections.abc import Callable
+from contextvars import ContextVar
 from pathlib import Path
 
 log = logging.getLogger(__name__)
@@ -84,8 +86,11 @@ AGY_SUMY = {
         "2264a270c1fa09871006522839c3af8dd1e22a980f14e6e6728c90fced14bb2c",
     ),
 }
-LIMIT_S = 120
+LIMIT_S = 30  # tyle ciszy na łączu uznajemy za zerwane połączenie (nie czas całego pobierania)
 MAX_ROZMIAR = 800 * 1024 * 1024
+KAWALEK = 256 * 1024
+# Kto pobiera program, może tu podać funkcję (pobrane bajty, rozmiar całości albo None): okno pokazuje z tego postęp.
+POSTEP: ContextVar[Callable[[int, int | None], None] | None] = ContextVar("postep_pobierania", default=None)
 
 
 class BladInstalacji(Exception):
@@ -107,10 +112,20 @@ def _pobierz(url: str, *, limit: int = MAX_ROZMIAR) -> bytes:
         raise BladInstalacji("Adres pobierania musi być https.")
     req = urllib.request.Request(url, headers={"User-Agent": "openkamil-instalator"})  # noqa: S310
     with urllib.request.urlopen(req, timeout=LIMIT_S) as r:  # noqa: S310 (tylko https, sprawdzone wyżej)
-        dane = r.read(limit + 1)
-    if len(dane) > limit:
+        naglowek = r.headers.get("Content-Length") or ""
+        calosc = int(naglowek) if naglowek.isdigit() else None
+        # Małe pliki (numer wersji, sumy kontrolne) mają własny limit i do postępu się nie liczą.
+        postep = POSTEP.get() if limit == MAX_ROZMIAR else None
+        bufor, pobrane = io.BytesIO(), 0
+        while pobrane <= limit and (kawalek := r.read(min(KAWALEK, limit + 1 - pobrane))):
+            pobrane += bufor.write(kawalek)
+            if postep is not None:
+                postep(pobrane, calosc)
+    if pobrane > limit:
         raise BladInstalacji("Pobrany plik jest większy niż oczekiwano.")
-    return dane
+    if calosc is not None and pobrane < calosc:  # zerwane łącze wygląda tu jak zwykły koniec pliku
+        raise ConnectionResetError(f"przerwane pobieranie: {pobrane} z {calosc} B")
+    return bufor.getvalue()
 
 
 def _sprawdz(dane: bytes, algorytm: str, oczekiwana: str) -> None:

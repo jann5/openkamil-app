@@ -33,7 +33,7 @@ log = logging.getLogger(__name__)
 PRZEGLADARKI = ("Google Chrome", "Microsoft Edge", "Brave Browser", "Chromium")
 BRAK = (
     "Na tym komputerze nie ma przeglądarki, której Kamil umie używać (Google Chrome, Microsoft Edge, Brave albo "
-    "Chromium w folderze Programy). Napisz człowiekowi, że wystarczy zainstalować jedną z nich."
+    "Chromium w folderze Aplikacje). Napisz człowiekowi, że wystarczy zainstalować jedną z nich."
 )
 PROGRAMY_LINUX = (
     "chromium",

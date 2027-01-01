@@ -9,7 +9,7 @@ app.whenReady().then(async () => {
   const w = new BrowserWindow({ show: false, width: Math.round(+sz * +skala), height: Math.round(+wy * +skala), useContentSize: true, frame: false,
     webPreferences: { offscreen: true, backgroundThrottling: false } });
   w.webContents.setFrameRate(60);
-  if (/^https?:/.test(plik)) await w.loadURL(plik); else await w.loadFile(path.resolve(plik));
+  if (/^https?:/.test(plik)) await w.loadURL(plik); else await w.loadFile(path.resolve(plik.split('#')[0]), { hash: plik.split('#')[1] || '' });
   w.webContents.setZoomFactor(+skala);
   await w.webContents.executeJavaScript('document.fonts.ready.then(()=>true)');
   await new Promise((r) => setTimeout(r, 400));

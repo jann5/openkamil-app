@@ -19,6 +19,7 @@ import { Consent, useLater } from '../onboarding/parts';
 import { Przelacznik, UstGrupa, UstStrona, UstWiersz } from './czesci';
 import { bladCzlowieka, trescBledu } from '../onboarding/bledyApi';
 import { czytajDolaczenie, zapomnijDolaczenie } from '../onboarding/dolaczenie';
+import { czytajLink, naTeams, oglosTeams } from '../onboarding/teamsLink';
 import { naglowekJezyka, T } from '../i18n';
 import { odpytuj } from './odpytuj';
 import { etapDodawania, prosbaWyslana, zapomnijProsbe, type NieDodano } from './dodajSlacka';
@@ -291,7 +292,7 @@ function SlackNaZywo({ ustaw, toast }: PropsKom) {
   );
 }
 
-/** Teams w aplikacji na komputerze: strona w centrali instaluje aplikację w Teams, a wiadomość „Połącz KOD” łączy ją z tym komputerem. */
+/** Teams w aplikacji na komputerze: „Dodaj” w Teams, potem przycisk „Połącz z tym komputerem” od Kamila. „Połącz KOD” jest na zapas. */
 function TeamsNaZywo({ ustaw, toast }: PropsKom) {
   const k = KOM.teams;
   const { st, blad: bladWczytania, pokaz, wczytaj, problem, zyje } = useStanKom(apiAi.teams, polaczenie.teams, ustaw);
@@ -306,7 +307,20 @@ function TeamsNaZywo({ ustaw, toast }: PropsKom) {
     if (kodWazny) setCzekam(true);
   }, [kodWazny]);
 
-  // Po „Dodaj do Teams” co 2 s pytamy, czy w Teams przyszła wiadomość z kodem.
+  // Odpowiedź w pytaniu „Połączyć z Teams?” (Konfiguracja.tsx) od razu widać i tutaj.
+  useEffect(
+    () =>
+      naTeams((co) => {
+        if (co === 'pokaz') return;
+        setCzekam(false);
+        setBlad(null);
+        void wczytaj();
+      }),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [],
+  );
+
+  // Po „Dodaj do Teams” co 2 s pytamy, czy Kamil już połączył się z Teams.
   useEffect(() => {
     if (!czekam) return;
     return odpytuj({
@@ -318,19 +332,19 @@ function TeamsNaZywo({ ustaw, toast }: PropsKom) {
           pokaz(s);
           toast(t.teams.polaczono);
         } else if (!s.czeka) {
-          setCzekam(false); // kod wygasł (ok. pół godziny)
-          setBlad(t.teams.kodWygasl);
+          setCzekam(false); // minęło ok. pół godziny
+          setBlad(s.laczenie === 'odmowa' ? T.teamsLink.zostaje : t.teams.kodWygasl);
         }
       },
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [czekam]);
 
-  const dodaj = () => {
+  const dodaj = (kod: boolean) => {
     setBlad(null);
     setCzekam(true);
     apiAi
-      .dodajTeams()
+      .dodajTeams(kod)
       .then(({ adres: a }) => {
         if (!zyje.current) return;
         setAdres(a);
@@ -360,38 +374,27 @@ function TeamsNaZywo({ ustaw, toast }: PropsKom) {
   if (!st.polaczony && !TEAMS_GOTOWY) return <TeamsWkrotce />;
 
   if (!st.polaczony) {
+    const link = czytajLink(); // pytanie zamknięte bez odpowiedzi: da się do niego wrócić
     return (
       <UstStrona tytul={t.teams.tytulDodaj}>
         <div className="kk-hero">
           <span className="kk-logo">
             <BrandColor id="teams" size={40} />
           </span>
-          <ol className="kk-steps">
-            <li>
-              <b>{t.teams.krok1}</b>
-            </li>
-            <li>
-              <b>{t.teams.krok2}</b>
-              <span>{t.teams.krok2Opis}</span>
-            </li>
-            <li>
-              <b>{t.teams.krok3}</b>
-              <span>{t.teams.krok3Opis}</span>
-            </li>
-          </ol>
-          <button type="button" className="ka-pill kk-go" data-cel="polacz" disabled={czekam} onClick={dodaj}>
-            {czekam ? <CircleNotch size={16} className="ka-spin" /> : <BrandColor id="teams" size={16} />}
-            {czekam ? t.teams.czekam : t.teams.dodaj}
+          <p className="kk-teams">{t.teams.wTeams}</p>
+          <button type="button" className="ka-pill kk-go" data-cel="polacz" disabled={czekam && !link} onClick={() => (czytajLink() ? oglosTeams('pokaz') : dodaj(false))}>
+            {czekam && !link ? <CircleNotch size={16} className="ka-spin" /> : <BrandColor id="teams" size={16} />}
+            {link ? t.teams.dokoncz : czekam ? t.teams.czekam : t.teams.dodaj}
           </button>
           {czekam && (
-            <p>
+            <p className="kk-zapas">
+              <button type="button" className="ka-link" onClick={() => dodaj(true)}>
+                {t.teams.niePrzycisk}
+              </button>
               {adres && (
-                <>
-                  <a className="ka-link" href={adres} target="_blank" rel="noopener noreferrer">
-                    {t.teams.nieWidzisz}
-                  </a>{' '}
-                  ·{' '}
-                </>
+                <a className="ka-link" href={new URL('firma', adres).href} target="_blank" rel="noopener noreferrer">
+                  {t.teams.nieDodaj}
+                </a>
               )}
               <button type="button" className="ka-link" onClick={() => setCzekam(false)}>
                 {t.anuluj}

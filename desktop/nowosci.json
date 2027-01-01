@@ -1,5 +1,39 @@
 [
   {
+    "id": "2027-01-zgody-i-dluga-praca",
+    "data": "2027-01-01",
+    "nowe": [
+      "Na Macu wszystkie zgody systemu włączysz na jednym ekranie. Potem Kamil sam wróci do zadania, które na nie czekało.",
+      "Zakładka Home Kamila w Slacku od razu pokazuje, co czeka na Ciebie i co Kamil teraz robi."
+    ],
+    "ulepszone": [
+      "W długiej pracy napisz Kamilowi „pokaż”, „czekaj” albo „dalej”. Pokaże, co już ma, zaczeka albo wróci do pracy.",
+      "Pobiera się tylko program AI, które wybierzesz, i widać postęp.",
+      "Gdy otworzysz OpenKamila spoza folderu Aplikacje na Macu, sam zaproponuje, że się tam przeniesie."
+    ],
+    "naprawione": [
+      "Gdy w poleceniu dopiszesz warunek, na przykład „zapytaj mnie przed wysłaniem”, Kamil zatrzyma się i poprosi o zgodę.",
+      "Kliknięta podpowiedź Kamila nie zapisuje już stałej zgody. Dajesz ją własnymi słowami albo na karcie.",
+      "Warunek z jednego polecenia nie zostaje w pamięci jako stała zasada."
+    ],
+    "en": {
+      "nowe": [
+        "On a Mac, you turn on all system permissions on one screen. Kamil then goes back to the task that was waiting for them.",
+        "Kamil’s Home tab in Slack now shows right away what’s waiting for you and what Kamil is doing."
+      ],
+      "ulepszone": [
+        "During a long task, write “show me”, “wait” or “continue”. Kamil shows what he has so far, waits or goes back to work.",
+        "Only the program for the AI you choose is downloaded, and you can see the progress.",
+        "If you open OpenKamil from outside the Applications folder on a Mac, it offers to move itself there."
+      ],
+      "naprawione": [
+        "When you add a condition to a task, such as “ask me before sending”, Kamil stops and asks for your approval.",
+        "Clicking Kamil’s suggestion no longer saves a permanent approval. You give it in your own words or on a card.",
+        "A condition from a single task no longer stays in Kamil’s memory as a permanent rule."
+      ]
+    }
+  },
+  {
     "id": "2026-12-31-teams",
     "data": "2026-12-31",
     "nowe": [

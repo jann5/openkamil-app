@@ -669,8 +669,9 @@ def test_ok_to_na_kanal_musi_byc_cala_wypowiedzia():
 def test_zgoda_na_przyszlosc_po_pytaniu_dalej_dziala(slack):  # noqa: F811
     for slowa in ("Od teraz sam wrzucaj na #marketing", "Tak, i wrzucaj tam na #marketing raport codziennie"):
         p = odpowiada(next(iter(SPOSOBY)), f"Wysłać na #marketing: „{TRESC}”?", slowa)
+        p.aplikacja = "a1"  # rozmowa w oknie: „codziennie” mówi, kiedy pisać, a nie że na zawsze bez pytania
         assert not samo_tak.tylko_ta_rzecz(p, slowa)
-        a = {"cytat": slowa, "dzialania": ["slack_napisz"], "komu": ["#marketing"]}
+        a = {"cytat": slowa, "dzialania": ["slack_napisz"], "komu": ["#marketing"], "na_stale": "Od teraz" in slowa}
         w, blad = narzedzia.wywolaj(p, "zadanie_zgoda", a)
         assert not blad, w
 

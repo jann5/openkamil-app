@@ -21,6 +21,7 @@ import zlib
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from datetime import UTC, datetime, timedelta
+from pathlib import Path
 from typing import TYPE_CHECKING, Annotated, Any
 
 from fastapi import APIRouter, Depends, Query
@@ -415,6 +416,25 @@ def wiadomosci(id_: str) -> list[dict[str, Any]]:
     return [m for m in msgs if isinstance(m, dict)] if isinstance(msgs, list) else []
 
 
+def w_zapisie(s: Session, id_: str) -> tuple[list[dict[str, Any]], set[int]]:
+    """Wiadomości rozmowy i numery skasowanych, czytane w trwającym `_zapisujac`."""
+    from openkamil import usuniete_wiadomosci
+
+    x = s.get(RozmowaAplikacji, id_)
+    dane = (_z_tekstu(x.dane) if x is not None else None) or {}
+    msgs = dane.get("msgs")
+    lista = [m for m in msgs if isinstance(m, dict)] if isinstance(msgs, list) else []
+    return lista, usuniete_wiadomosci.numery(dane)
+
+
+def dopisz_w_zapisie(s: Session, id_: str, wiadomosc: dict[str, Any]) -> None:
+    """„Kamil pracuje…” na końcu rozmowy, w tym samym zapisie co zlecenie w kolejce."""
+    x = s.get(RozmowaAplikacji, id_)
+    dane = _z_tekstu(x.dane) or {}
+    dane["msgs"], dane["status"] = [*(dane.get("msgs") or []), wiadomosc], "w-toku"
+    x.dane, x.zmieniono = _tekst(dane), _nowa_wersja(x.zmieniono)
+
+
 def wstaw_przed_praca(id_: str, wiadomosc: dict[str, Any]) -> bool:
     """Wiadomość osoby nad „Kamil pracuje…”: wynik, który z niej skorzysta, stanie pod nią. Okno i telefon łączą
     wątek po numerach wiadomości, w kolejności stąd. False: nie ma rozmowy."""
@@ -427,6 +447,18 @@ def wstaw_przed_praca(id_: str, wiadomosc: dict[str, Any]) -> bool:
         dane["msgs"] = [*msgs[:gdzie], wiadomosc, *msgs[gdzie:]]
         x.dane, x.zmieniono = _tekst(dane), _nowa_wersja(x.zmieniono)
     return True
+
+
+def odpowiedz_w_trakcie(id_: str, numer: int, tekst: str, pliki: tuple[Path, ...]) -> tuple[bool, bool]:
+    """„Pokaż” i pytanie obok w oknie i na telefonie: osobna wiadomość Kamila nad „Kamil pracuje…”, z tym, co już jest.
+    Zwraca (czy wiadomość jest w rozmowie, czy są w niej wszystkie pliki)."""
+    from openkamil import pliki_zlecen
+
+    opisy = [o for p in pliki if (o := pliki_zlecen.opis(p))]
+    m: dict[str, Any] = {"id": numer, "kto": "kamil", "tekst": tekst}
+    if opisy:
+        m["pliki"] = opisy
+    return wstaw_przed_praca(id_, m), len(opisy) == len(pliki)
 
 
 _BEZ_PRZEBIEGU = {"kroki": [], "sekundy": 0, "model": None, "wysilek": None}  # zatrzymane, zanim Kamil zaczął
@@ -484,9 +516,10 @@ def wyciszona(id_: str) -> bool:
 
 
 def usun(id_: str) -> bool:
-    from openkamil import epoka_rozmow, historia_pracy, karty_po_restarcie, zlecenia_okna
+    from openkamil import epoka_rozmow, historia_pracy, karty_po_restarcie, slowa_rozmow, zlecenia_okna
 
     with _zapisujac() as s:
+        slowa_rozmow.usun(s, id_)
         wersja = s.scalar(select(RozmowaAplikacji.zmieniono).where(RozmowaAplikacji.id == id_))
         ok = bool(s.execute(delete(RozmowaAplikacji).where(RozmowaAplikacji.id == id_)).rowcount)
         if ok:

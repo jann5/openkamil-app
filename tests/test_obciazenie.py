@@ -219,5 +219,5 @@ def test_proces_zabity_w_polowie_dziesieciu_zlecen(tmp_path):
     po_watkach = {f"3.{i}": [t for w, t in wpisy() if w == f"3.{i}"] for i in range(10)}
     for i in range(10):  # każde dokładnie z jedną odpowiedzią, także to zabite tuż po jej wysłaniu
         assert [t for t in po_watkach[f"3.{i}"] if t.startswith("Gotowe")] == [f"Gotowe: zlecenie {i}"]
-    przerwane = [i for i in range(10) if kol.PO_RESTARCIE in po_watkach[f"3.{i}"]]
-    assert przerwane == [4, 5]  # przerwane w trakcie: Kamil mówi, że zaczyna od nowa; reszta bez zbędnych słów
+    # Przerwane w trakcie dokańczają się po cichu: w wątkach nie ma słowa o uruchomieniu.
+    assert not [t for teksty in po_watkach.values() for t in teksty if "uruchomi" in t]

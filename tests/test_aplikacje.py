@@ -374,7 +374,8 @@ def test_dostep_zespolu_i_przegladu(atrapa, praca):
     assert "teraz niedostępne" in call(przeglad, "dokumenty__search_docs", query="a")[0]
 
 
-def test_podlaczanie_i_odlaczanie_przez_kamila(atrapa, praca):
+def test_podlaczanie_i_odlaczanie_przez_kamila(atrapa, praca, monkeypatch):
+    monkeypatch.setattr(mcp, "_publiczny", lambda _host: None)  # bez pytania prawdziwego DNS
     adres = f"{atrapa.baza}/pub/mcp"
     wynik, blad = call(praca, "aplikacja_podlacz", adres=adres, nazwa="Wiki")
     assert not blad and "czeka na zgodę" in wynik and rdzen.lista() == []

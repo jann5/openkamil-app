@@ -64,7 +64,11 @@ def karta(krok: str, watek: str = "1900.1") -> bool:
             "Post to #social without asking",
             "ask me about #oferty",
         ),
-        ("Auf #social schreib einfach, bei #oferty frag mich", "Auf #social schreib einfach", "bei #oferty frag mich"),
+        (
+            "Auf #social schreib ohne zu fragen, bei #oferty frag mich",
+            "Auf #social schreib ohne zu fragen",
+            "bei #oferty frag mich",
+        ),
     ],
 )
 def test_jedno_zdanie_z_zgoda_i_wyjatkiem_zapisuje_oba(tekst, tak, nie):

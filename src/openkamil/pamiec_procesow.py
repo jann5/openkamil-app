@@ -198,7 +198,13 @@ def _procesy() -> list[tuple[int, int, int, int]]:
         return _z_proc()
     try:
         out = subprocess.run(  # noqa: S603
-            ["/bin/ps", "-axo", "pid=,ppid=,pgid=,rss="], capture_output=True, text=True, timeout=10, check=False
+            ["/bin/ps", "-axo", "pid=,ppid=,pgid=,rss="],
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=10,
+            check=False,
         ).stdout
     except (OSError, subprocess.SubprocessError):
         return []

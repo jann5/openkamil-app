@@ -24,10 +24,11 @@ export function tekstCzynnosci(c: Czynnosc, jezyk: 'pl' | 'en'): string {
 
 /**
  * Co stoi w miejscu „Kamil pracuje…”. Zdanie Kamila zostaje na górze, a bieżąca czynność pod nim drobniej. Gdy Kamil nic
- * nie napisał (stoi tam tylko ogólne „Czytam zlecenie”), czynność zajmuje jego miejsce.
+ * nie napisał (stoi tam tylko ogólne „Czytam zlecenie”), czynność zajmuje jego miejsce. Linia planu („📋 ”) sama mówi,
+ * co trwa, więc pod nią nie ma drugiego opisu.
  */
 export function liniePracy(tekst: string, teraz: string, ogolne: readonly string[]): { glowna: string; drobna: string } {
-  if (!teraz) return { glowna: tekst || ogolne[0], drobna: '' };
+  if (!teraz || tekst.startsWith('📋 ')) return { glowna: tekst || ogolne[0], drobna: '' };
   if (!tekst || ogolne.includes(tekst)) return { glowna: teraz, drobna: '' };
   return { glowna: tekst, drobna: teraz === tekst ? '' : teraz };
 }

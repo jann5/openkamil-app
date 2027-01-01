@@ -26,6 +26,7 @@ test('„Wznów” jest tylko pod ostatnią, zatrzymaną odpowiedzią', () => {
   assert.equal(mozeWznowic({ status: 'gotowe', msgs: [ja, stop] }, 2), true);
   assert.equal(mozeWznowic({ status: 'gotowe', msgs: [ja, stop] }, 1), false);
   assert.equal(mozeWznowic({ status: 'gotowe', msgs: [ja, stop], kolejka: ['dalej'] }, 2), false); // czeka już następna prośba
+  assert.equal(mozeWznowic({ status: 'gotowe', msgs: [ja, stop, { id: 3, kto: 'ty' }] }, 2), false); // napisane „dalej” w oknie albo na telefonie
   assert.equal(mozeWznowic({ status: 'czeka', msgs: [ja, { ...stop, szkice: [1] }] }, 2), false); // decyduje karta
   assert.equal(mozeWznowic({ status: 'w-toku', msgs: [ja, stop, { id: 3, kto: 'ty' }, { id: 4, kto: 'pracuje' }] }, 2), false);
   assert.deepEqual([pl.aplikacja.watek.wznow, en.aplikacja.watek.wznow], ['Wznów', 'Resume']);

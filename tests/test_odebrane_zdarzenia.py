@@ -218,7 +218,7 @@ def kamil_slack(slack, tmp_path, monkeypatch):
 
 def test_aplikacja_mowi_przekaznikowi_ze_potwierdza(kamil_slack):
     p, *_ = kamil_slack
-    assert "&umie=polecenia,zmiany,potwierdzenia" in p.adresy[0]
+    assert "&umie=polecenia,zmiany,potwierdzenia,przyjeto" in p.adresy[0]
 
 
 def test_klikniecie_zatwierdz_dziala_raz_takze_po_restarcie(kamil_slack):

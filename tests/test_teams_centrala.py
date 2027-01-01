@@ -84,7 +84,7 @@ class Przekaznik:
         return [
             d["aktywnosc"].get("text", "")
             for d in self.do_teams
-            if d["rozmowa"].split(";")[0] == rozmowa and d["aktywnosc"].get("type") == "message"
+            if d["aktywnosc"] and d["rozmowa"].split(";")[0] == rozmowa and d["aktywnosc"].get("type") == "message"
         ]
 
 
@@ -268,6 +268,18 @@ def test_jezyk_z_aktywnosci(tekst, reszta, en):
     assert teams_jezyk.z_aktywnosci(aktywnosc("1", tekst, **reszta)) is en
 
 
+def test_cala_firma_z_przycisku_w_teams_zmienia_okno(centrala):
+    zrob, _ = centrala
+    _, t, p = polaczony(zrob, tryb="osoba")
+    for tenant, tryb in [("inna-firma", "zespol"), (TENANT, "wszyscy")]:
+        p.kolejka.append(od_teams({"typ": "laczenie_tryb", "tenant": tenant, "tryb": tryb}))
+    time.sleep(0.2)
+    assert t.stan()["tryb"] == "osoba"
+    p.kolejka.append(od_teams({"typ": "laczenie_tryb", "tenant": TENANT, "tryb": "zespol"}))
+    assert czekaj(lambda: t.stan()["tryb"] == "zespol")
+    assert t.stan()["polaczony"] and t.stan()["nazwa"] == "Ania Nowak"
+
+
 def test_klikniecie_po_rozlaczeniu_dostaje_odpowiedz_w_jezyku_osoby(centrala):
     zrob, _ = centrala
     _, _, p = polaczony(zrob)
@@ -391,6 +403,7 @@ def test_api_teams_przycisk_stan_i_odlaczenie(centrala, monkeypatch):
     assert st == {
         "polaczony": True,
         "czeka": False,
+        "laczenie": "gotowe",
         "nazwa": "Ania Nowak",
         "tryb": "zespol",
         "link_rozmowy": "https://teams.microsoft.com/l/chat/0/0?users=28%3A11111111-2222-3333-4444-555555555555",
@@ -399,6 +412,220 @@ def test_api_teams_przycisk_stan_i_odlaczenie(centrala, monkeypatch):
     }
     st = k.delete("/ai/teams", headers={"X-OpenKamil": "1"}).json()
     assert st["polaczony"] is False and t._instalacja() is None
+    assert czekaj(lambda: p.do_teams[-1]["metoda"] == "zwolnij")
+
+
+# --- odłączenie na tym komputerze zwalnia trasę w centrali -----------------------------------------------------------------
+@pytest.fixture
+def szybko(monkeypatch):
+    from openkamil.kanaly import teams_centrala
+
+    monkeypatch.setattr(teams_centrala, "PONOW_PRZYJECIE_S", (0.05,))
+    monkeypatch.setattr(teams_centrala, "CZAS_WYSYLKI_S", 0.1)
+
+
+def metody(p) -> list[str]:
+    return [d["metoda"] for d in p.do_teams]
+
+
+def oddane(t) -> bool:
+    """Centrala wie, a na tym komputerze nic już nie czeka."""
+    return czekaj(lambda: "zwolnij" not in t._dane and not t._zwalnia)
+
+
+def test_odlaczenie_w_aplikacji_zwalnia_trase_i_nie_wysyla_niczego_o_osobie(centrala):
+    zrob, _ = centrala
+    _, t, p = polaczony(zrob)
+    t.odlacz()
+    assert not t.stan()["polaczony"] and oddane(t)
+    (prosba,) = [d for d in p.do_teams if d["metoda"] == "zwolnij"]
+    assert prosba == {"metoda": "zwolnij", "rozmowa": "", "nr": None, "aktywnosc": None}  # pokój wynika z połączenia
+    assert not t._potrzebny()
+    t.odlacz()  # nic nie jest połączone, więc centrala nie ma o czym wiedzieć
+    time.sleep(0.1)
+    assert metody(p).count("zwolnij") == 1
+
+
+def test_odlaczenie_bez_internetu_konczy_sie_po_powrocie_polaczenia(centrala, szybko, monkeypatch):
+    zrob, _ = centrala
+    s, t, p = polaczony(zrob)
+    wyslij = s.wyslij_ws
+    monkeypatch.setattr(s, "wyslij_ws", lambda m: False)
+    t.odlacz()
+    time.sleep(0.2)
+    assert not t.stan()["polaczony"] and t._potrzebny() and "zwolnij" not in metody(p)
+    monkeypatch.setattr(s, "wyslij_ws", wyslij)
+    assert oddane(t) and metody(p).count("zwolnij") == 1
+
+
+def test_odlaczenie_niedokonczone_przed_zamknieciem_aplikacji_konczy_sie_po_starcie(centrala, szybko, monkeypatch):
+    zrob, _ = centrala
+    s, t, p = polaczony(zrob)
+    monkeypatch.setattr(s, "wyslij_ws", lambda m: False)
+    t.odlacz()
+    p2 = Przekaznik()
+    _, t2 = zrob(p2)
+    assert t2.start() is False  # Teams nie jest połączone, ale prośba idzie
+    assert oddane(t2) and metody(p2) == ["zwolnij"]
+    assert p2.adresy[0] == p.adresy[0]
+    t._dane.pop("zwolnij")  # „stary proces” już nie działa
+
+
+@pytest.mark.parametrize("wynik", [None, {"ok": False, "kod": 503}])
+def test_centrala_nie_odpowiada_wiec_odlaczenie_jest_ponawiane(centrala, szybko, wynik):
+    zrob, _ = centrala
+    _, t, p = polaczony(zrob)
+    p.wynik = wynik
+    t.odlacz()
+    assert czekaj(lambda: metody(p).count("zwolnij") >= 2) and t._dane["zwolnij"]
+    p.wynik = {"ok": True, "kod": 200}
+    assert oddane(t)
+
+
+def test_starsza_centrala_nie_zna_zwolnij_wiec_nie_ponawiamy(centrala, szybko):
+    zrob, _ = centrala
+    _, t, p = polaczony(zrob)
+    p.wynik = {"ok": False, "kod": 403}
+    t.odlacz()
+    assert oddane(t)
+    time.sleep(0.2)
+    assert metody(p).count("zwolnij") == 1 and not t.stan()["polaczony"]
+
+
+def test_nowe_polaczenie_wyprzedza_zalegle_odlaczenie(centrala, monkeypatch):
+    """Odłączone bez internetu i połączone od nowa: „zwolnij” wysłane po przyjęciu zdjęłoby nową trasę."""
+    from openkamil.kanaly import teams_centrala
+
+    monkeypatch.setattr(teams_centrala, "PONOW_PRZYJECIE_S", (0.5,))
+    zrob, _ = centrala
+    s, t, p = polaczony(zrob)
+    wyslij = s.wyslij_ws
+    monkeypatch.setattr(s, "wyslij_ws", lambda m: False)
+    t.odlacz()
+    time.sleep(0.1)
+    monkeypatch.setattr(s, "wyslij_ws", wyslij)
+    kod = parse_qs(urlsplit(t.dodaj()).query)["n"][0]
+    p.kolejka.append(od_teams(instalacja(kod, droga="kod")))
+    assert czekaj(lambda: t.stan()["polaczony"], 0.4)
+    assert oddane(t)
+    time.sleep(0.6)
+    assert "przyjeto" in metody(p) and "zwolnij" not in metody(p) and t.stan()["polaczony"]
+
+
+def przerwane_przyjecie(t, p, **reszta):
+    """Człowiek przerywa łączenie, gdy „przyjęte” poszło do centrali, a odpowiedzi jeszcze nie ma."""
+    kod = parse_qs(urlsplit(t.dodaj()).query)["n"][0]
+    p.do_teams.clear()
+    p.wynik = None
+    p.kolejka.append(od_teams(instalacja(kod, droga="kod", **reszta)))
+    assert czekaj(lambda: "przyjeto" in metody(p))
+    t.przerwij()
+    p.wynik = {"ok": True, "kod": 200}
+
+
+def test_przerwane_laczenie_ktore_centrala_mogla_zapisac_zwalnia_trase(centrala, szybko):
+    zrob, _ = centrala
+    p = Przekaznik()
+    _, t = zrob(p)
+    przerwane_przyjecie(t, p)
+    assert czekaj(lambda: metody(p) == ["przyjeto", "zwolnij"]) and oddane(t)
+    assert not t.stan()["polaczony"]
+
+
+def test_przerwane_laczenie_nowej_osoby_nie_udaje_dawnego_polaczenia_a_tej_samej_je_zostawia(centrala, szybko):
+    zrob, _ = centrala
+    _, t, p = polaczony(zrob)
+    przerwane_przyjecie(t, p)
+    time.sleep(0.3)
+    assert t.stan()["polaczony"] and metody(p) == ["przyjeto"]
+    a = aktywnosc("p2", "Połącz ABCD-EFGH", autor="29:ola")
+    przerwane_przyjecie(t, p, osoba="29:ola", aktywnosc=a)
+    assert czekaj(lambda: metody(p) == ["przyjeto", "zwolnij"]) and oddane(t)
+    assert not t.stan()["polaczony"]  # „przyjęte” zastąpiło w centrali trasę Ani
+
+
+def test_dawna_niepewna_proba_nie_zdejmuje_nowszego_polaczenia_innej_osoby(centrala, szybko, monkeypatch):
+    """Pierwsza próba (Ania) bez odpowiedzi czeka na ponowienie, a człowiek łączy już inne konto Teams (Ola)."""
+    from openkamil.kanaly import teams_centrala
+
+    monkeypatch.setattr(teams_centrala, "PONOW_PRZYJECIE_S", (1.0,))
+    zrob, _ = centrala
+    p = Przekaznik()
+    _, t = zrob(p)
+    p.wynik = None
+    kod = parse_qs(urlsplit(t.dodaj()).query)["n"][0]
+    p.kolejka.append(od_teams(instalacja(kod, droga="kod")))
+    assert czekaj(lambda: "przyjeto" in metody(p))
+    time.sleep(0.3)  # minął czas na odpowiedź, wątek Ani śpi
+    p.wynik = {"ok": True, "kod": 200}
+    kod = parse_qs(urlsplit(t.dodaj()).query)["n"][0]
+    a = aktywnosc("p2", "Połącz ABCD-EFGH", autor="29:ola")
+    p.kolejka.append(od_teams(instalacja(kod, droga="kod", osoba="29:ola", aktywnosc=a)))
+    assert czekaj(lambda: t.stan()["polaczony"], 0.5)
+    time.sleep(1.2)  # wątek Ani się budzi
+    assert t.stan()["polaczony"] and t.tozsamosc()[1] == "29:ola" and "zwolnij" not in metody(p)
+
+
+def test_dawna_niepewna_proba_nie_wchodzi_miedzy_potwierdzenie_a_zapis_nowszego(centrala, szybko, monkeypatch):
+    """Ta sama osoba łączy od nowa. Dawna próba budzi się, gdy centrala już potwierdziła nową, a aplikacja jej nie zapisała."""
+    from openkamil.kanaly import teams_centrala
+
+    monkeypatch.setattr(teams_centrala, "PONOW_PRZYJECIE_S", (0.4,))
+    zrob, _ = centrala
+    p = Przekaznik()
+    _, t = zrob(p)
+    p.wynik = None
+    kod = parse_qs(urlsplit(t.dodaj()).query)["n"][0]
+    p.kolejka.append(od_teams(instalacja(kod, droga="kod")))
+    assert czekaj(lambda: "przyjeto" in metody(p))
+    time.sleep(0.3)  # minął czas na odpowiedź, wątek dawnej próby śpi
+
+    w_centrali = t._zapisz_w_centrali
+
+    def wolny_zapis(*a):
+        wynik = w_centrali(*a)
+        time.sleep(0.4)
+        return wynik
+
+    monkeypatch.setattr(t, "_zapisz_w_centrali", wolny_zapis)
+    monkeypatch.setattr(teams_centrala, "CZAS_WYSYLKI_S", 3.0)
+    kod = parse_qs(urlsplit(t.dodaj()).query)["n"][0]
+    p.kolejka.append(od_teams(instalacja(kod, droga="kod")))
+    assert czekaj(lambda: metody(p).count("przyjeto") == 2)
+    time.sleep(0.5)  # dawna próba już się obudziła i czeka na swoją kolej do centrali
+    p.wynik = {"ok": True, "kod": 200}
+    p.kolejka.append(json.dumps({"typ": "teams_wynik", "id": p.wyslane[-1]["id"], "nr": None, **p.wynik}))
+    assert czekaj(lambda: t.stan()["polaczony"])
+    time.sleep(0.3)
+    assert t.stan()["polaczony"] and "zwolnij" not in metody(p)
+
+
+def test_wiadomosc_do_odlaczonego_komputera_zwalnia_trase_z_czasow_starszej_wersji(centrala):
+    zrob, zlecenia = centrala
+    _, t, p = polaczony(zrob)
+    t._dane.pop("instalacja")  # tak odłączała się starsza aplikacja
+    p.kolejka.append(od_teams({"typ": "aktywnosc", "aktywnosc": aktywnosc("4001", "cześć")}))
+    assert czekaj(lambda: metody(p).count("zwolnij") == 1) and oddane(t)
+    t.zacznij()  # łączenie właśnie trwa: wiadomość sprzed niego go nie psuje
+    p.kolejka.append(od_teams({"typ": "aktywnosc", "aktywnosc": aktywnosc("4002", "cześć")}))
+    time.sleep(0.2)
+    assert metody(p).count("zwolnij") == 1 and zlecenia == []
+
+
+def test_usun_moje_dane_odlacza_teams_takze_w_centrali(centrala, monkeypatch):
+    from openkamil import dane_osoby
+    from openkamil.kanaly import teams_centrala
+
+    zrob, _ = centrala
+    _, t, p = polaczony(zrob)
+    monkeypatch.setattr(teams_centrala, "_teams", t)
+    u = dane_osoby.Usuniete()
+    dane_osoby._odlacz_polaczenia(u)
+    assert "Microsoft Teams" not in u.nie_udalo_sie and not t.stan()["polaczony"]
+    assert oddane(t) and metody(p).count("zwolnij") == 1
+    ile = u.polaczenia
+    dane_osoby._odlacz_polaczenia(u)
+    assert u.polaczenia == ile + 1  # drugi raz liczy się tylko e-mail jako kanał
 
 
 def test_prosba_z_kolejki_przekaznika_sprzed_kilku_dni_nie_jest_pomijana(centrala):

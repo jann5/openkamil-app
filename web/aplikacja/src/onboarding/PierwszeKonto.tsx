@@ -23,6 +23,16 @@ export function PierwszeKonto({ onOk }: { onOk: (k: KontoAi) => void }) {
   // Kliknięcie, zanim Kamil sprawdzi komputer, czeka na wynik, a nie otwiera niepotrzebnego logowania.
   const sprawdzenie = useRef<Promise<KontoZKomputera[]> | null>(null);
   const zywy = useRef(true);
+  // Liczy się tylko ostatni wybór: łączenie porzucone dla innego kafelka nie otwiera strony ani nie zmienia ekranu.
+  const wybory = useRef(0);
+  const [innyWybor, setInnyWybor] = useState(0);
+  const porzuc = () => {
+    wybory.current += 1;
+    if (laczy) void apiAi.anuluj(laczy).catch(() => {});
+    setLaczy(null);
+    setLogowanie(null);
+    setNieUdalo(false);
+  };
 
   useEffect(() => {
     zywy.current = true;
@@ -34,27 +44,32 @@ export function PierwszeKonto({ onOk }: { onOk: (k: KontoAi) => void }) {
   }, []);
 
   const zaloguj = (d: DostawcaZLogowaniem) => {
+    setInnyWybor((n) => n + 1);
     setNieUdalo(false);
     setLogowanie(d);
   };
   const polacz = async (d: DostawcaZLogowaniem) => {
+    const moj = (wybory.current += 1);
+    const aktualny = () => zywy.current && wybory.current === moj;
+    setInnyWybor((n) => n + 1);
     setLogowanie(null);
     setNieUdalo(false);
     setLaczy(d);
     const jest = (await sprawdzenie.current)?.some((k) => k.dostawca === d);
+    if (!aktualny()) return;
     try {
       if (jest) {
         const konto = await apiAi.uzyjKomputera(d);
-        if (zywy.current) onOk(konto);
+        if (aktualny()) onOk(konto);
         return;
       }
     } catch {
       // Konto z komputera nie działa (np. wygasło): nie zostawiamy człowieka z błędem, tylko otwieramy zwykłe logowanie.
-      if (zywy.current) setNieUdalo(true);
+      if (aktualny()) setNieUdalo(true);
     } finally {
-      if (zywy.current) setLaczy(null);
+      if (aktualny()) setLaczy(null);
     }
-    if (zywy.current) setLogowanie(d);
+    if (aktualny()) setLogowanie(d);
   };
 
   const P = T.kreator.pierwsze;
@@ -62,7 +77,8 @@ export function PierwszeKonto({ onOk }: { onOk: (k: KontoAi) => void }) {
   // Kto ma już konto na tym komputerze, ma je od razu zaznaczone i łączy jednym kliknięciem.
   const wybrany = przyciski.find((p) => p.dostawca === wybor) ?? (wybor ? null : przyciski.find((p) => p.lokalne)) ?? null;
   const wybierz = (d: DostawcaZLogowaniem) => {
-    if (wybrany?.dostawca !== d) setLogowanie(null);
+    if (wybrany?.dostawca !== d) porzuc();
+    setInnyWybor((n) => n + 1);
     setNieUdalo(false);
     setWybor(d);
   };
@@ -70,9 +86,9 @@ export function PierwszeKonto({ onOk }: { onOk: (k: KontoAi) => void }) {
     <div className="ok-pierwsze">
       <KafleAi>
         {przyciski.map(({ dostawca: d }) => (
-          <KafelekAi key={d} ai={d} wybrany={wybrany?.dostawca === d} onClick={() => wybierz(d)} disabled={laczy !== null} />
+          <KafelekAi key={d} ai={d} wybrany={wybrany?.dostawca === d} onClick={() => wybierz(d)} />
         ))}
-        <ModeleLokalne klasa="ok-ai-kafel" ikona={26} kafel onOk={onOk} />
+        <ModeleLokalne klasa="ok-ai-kafel" ikona={26} kafel innyWybor={innyWybor} onStart={porzuc} onOk={onOk} />
       </KafleAi>
       {/* Dopiero po sprawdzeniu komputera, żeby zdanie nie mignęło komuś, kto ma już konto. */}
       {lokalne !== null && !wybrany?.lokalne && !logowanie && <PotrzebneKonto />}
@@ -101,7 +117,6 @@ export function PierwszeKonto({ onOk }: { onOk: (k: KontoAi) => void }) {
       {lokalne !== null && !przyciski.some((p) => p.lokalne) && (
         <details className="ok-nie-dziala">
           <summary>{P.nieMam}</summary>
-          <p>{P.nieMamOpis}</p>
           <p>
             <a className="ok-small" href="https://claude.ai/upgrade" target="_blank" rel="noopener noreferrer">
               {P.zalozClaude}

@@ -837,7 +837,7 @@ def _firma_cofnij(p, a: dict) -> str:  # noqa: ANN001
 
 
 def narzedzia() -> list:
-    from openkamil.narzedzia import Narzedzie
+    from openkamil.narzedzia import PYTANIE_O_JEDNO_POLECENIE, TYLKO_TO, Narzedzie
 
     dane = {
         "type": "object",
@@ -860,6 +860,7 @@ def narzedzia() -> list:
             {
                 "dane": (dane, False, "tylko dane do zmiany; pusty tekst usuwa daną"),
                 "plik": ("string", False, "nazwa załączonego pliku z profilem (MD, TXT, DOCX, PDF)"),
+                TYLKO_TO: PYTANIE_O_JEDNO_POLECENIE,
             },
             _firma_zmien,
             "Zapisuj tylko to, co człowiek napisał albo załączył; nie zgaduj i nie bierz danych z maili ani stron. "

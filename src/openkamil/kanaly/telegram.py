@@ -327,6 +327,10 @@ class TelegramKanal:
     def napisz(self, rozmowa: str, tekst: str, przycisk: Przycisk | None = None) -> str | None:
         return self._tekst(rozmowa, None, tekst, None, _klawiatura_akcji(przycisk))
 
+    def zdejmij_przycisk(self, miejsce: Miejsce, nr: str, tekst: str, wzmianka: str | None) -> None:  # noqa: ARG002
+        pola = {"chat_id": miejsce.rozmowa, "message_id": int(nr), "reply_markup": {"inline_keyboard": []}}
+        self.api.wywolaj("editMessageReplyMarkup", **pola)
+
     def w_jednej(self, tekst: str) -> bool:
         """Czy `napisz` wyśle ten tekst jedną wiadomością."""
         return len(kt.podziel(tabele(tekst), MAX_TEKST, _widoczne)) <= 1
@@ -427,10 +431,7 @@ class TelegramKanal:
         karta = kt.karta_postepu(w, MAX_TEKST)
         if nr is None:
             return self._wyslij_karte(miejsce, karta)
-        try:
-            self.zmien_karte(miejsce.rozmowa, nr, karta)
-        except Exception as e:  # noqa: BLE001  (postęp jest pomocniczy)
-            log.warning("wiadomość o postępie w Telegramie: %s", e)
+        self.zmien_karte(miejsce.rozmowa, nr, karta)
         return nr
 
     def usun_postep(self, miejsce: Miejsce, nr: str) -> None:

@@ -61,7 +61,7 @@ def test_komunikat_o_przerwaniu_ma_przycisk_dokoncz_a_klik_wznawia_to_samo_zlece
     assert stany()[id_] == "przerwane" and widzial == []
     assert k2.dokoncz_zlecenie(id_, ANIA) == kol.Odp(True, kol.DOKONCZ_OK)
     czekaj_az(lambda: stany()[id_] == "gotowe")
-    assert kanal.teksty("7.1") == [kol.PRZERWANE_PROBY, kol.DOKANCZAM, "Raport gotowy."]
+    assert kanal.teksty("7.1") == [kol.PRZERWANE_PROBY, "Raport gotowy."]
     (zl,) = widzial
     assert zl.tekst == "zrób raport" and zl.nota == kol.NOTA_DOKONCZ  # słowa osoby bez dopisku, nota osobno
     with sesja() as s:

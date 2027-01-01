@@ -137,7 +137,7 @@ def po_rozmowie(tlo, nowa, drugie=None, pytania=None, **pozycja):
 def narzedziem(wiadomosc, nazwa="pamiec_zapisz", **a):
     token, p = narzedzia.otworz(DM, slowa=(wiadomosc,), miejsce=WATEK)
     try:
-        return (*narzedzia.wywolaj(p, nazwa, {"nie_zapamietywac": False, **a}), p)
+        return (*narzedzia.wywolaj(p, nazwa, {"nie_zapamietywac": False, "tylko_to_polecenie": False, **a}), p)
     finally:
         narzedzia.zamknij(token)
 
@@ -234,6 +234,7 @@ def test_pewny_wpis_nie_kosztuje_drugiego_pytania():
         pytania,
         tekst="Reklamacjami zajmuje się Tomek.",
         rzecz="reklamacjami",
+        rodzaj="fakt",
     )
     assert len(pytania) == 1
 

@@ -32,7 +32,7 @@ export const innyKomputer: InnyKomputer | null = typeof localStorage !== 'undefi
 export const wAplikacji = () => wOknie() && !innyKomputer;
 
 /** To, co aplikacja robi z rzeczami tego komputera dla tutejszego Kamila. Oknu innego komputera nie wolno tego użyć. */
-const TUTEJSZE = ['sejf', 'przegladarka', 'wspolne', 'wiedza', 'zgodyMaca', 'rutyny', 'zaproszenie', 'calaDobe'];
+const TUTEJSZE = ['sejf', 'przegladarka', 'wspolne', 'wiedza', 'zgodyMaca', 'rutyny', 'zaproszenie', 'teamsLink', 'calaDobe'];
 
 export function bezTutejszych<M extends object>(most: M | undefined, inny: InnyKomputer | null): M | undefined {
   if (!most || !inny) return most;

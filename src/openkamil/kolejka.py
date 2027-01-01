@@ -14,6 +14,7 @@ Bez `start()` (testy, narzędzia) kolejki nie ma, a rdzeń rozmowy uruchamia zle
 
 from __future__ import annotations
 
+import itertools
 import json
 import logging
 import os
@@ -35,6 +36,8 @@ from openkamil import (
     dostep_na_starcie,
     jezyk_wybrany,
     karty_po_restarcie,
+    kolejka_bloki,
+    kolejka_zgody,
     komputer,
     konto_czeka,
     naprawy,
@@ -92,29 +95,23 @@ SYGNAL_CO = 30.0  # co ile sekund odświeżamy sygnał życia zleceń w toku
 W_KOLEJCE = "Mam to. Pracuję teraz nad innymi zleceniami; to jest w kolejce jako nr {nr} i zacznę, gdy tylko zwolni się miejsce."
 PRZEPUSZCZAM = "Na chwilę oddaję miejsce innej prośbie, która czeka. Wracam do tego zadania, gdy tylko się zwolni."
 PRZERWA_MAX_S = 30 * 60  # tyle najdłużej długa praca ustępuje nowym zleceniom, zanim dostanie miejsce przed nimi
-PO_RESTARCIE = (
-    "Aplikacja Kamila uruchomiła się ponownie w trakcie tego zlecenia. "
-    "Dokańczam je: najpierw sprawdzę, co jest już zrobione."
-)
 NOTA_PO_RESTARCIE = (
     "Poprzednia próba tego zlecenia została przerwana przez ponowne uruchomienie aplikacji. Dokończ je. "
     "Zanim coś zapiszesz, utworzysz albo przygotujesz do wysłania, sprawdź, czy nie zostało to już zrobione "
-    "w poprzedniej próbie, i nie rób tego drugi raz."
+    "w poprzedniej próbie, i nie rób tego drugi raz. O samym uruchomieniu nie pisz: po prostu dokończ."
 )
 PRZERWANE_SZKIC = (
-    "Aplikacja Kamila uruchomiła się ponownie w chwili, gdy wykonywałem działanie z tego zlecenia, i nie wiem, czy "
-    "doszło do skutku. Nie powtarzam pracy sam, żeby niczego nie zrobić drugi raz. Sprawdź to, a potem napisz tutaj "
-    "„dokończ”, a zrobię resztę."
+    "Ponowne uruchomienie przerwało mnie w trakcie działania i nie wiem, czy doszło do skutku, więc sam go nie "
+    "powtórzę. Sprawdź to i napisz tutaj „dokończ”, a zrobię resztę."
 )
 PRZERWANE_KARTA = (  # karta, po której nowa próba nie poznałaby, że to jej własna (`_karty_bez_numeru`)
-    "Aplikacja Kamila uruchomiła się ponownie, gdy pracowałem nad tym zleceniem. Zdążyłem przygotować coś do "
-    "zatwierdzenia, więc nie powtarzam pracy sam, żeby niczego nie zdublować. Napisz tutaj „dokończ”, a sprawdzę, "
-    "co jest zrobione, i dokończę resztę."
+    "Coś do zatwierdzenia jest już przygotowane, więc po ponownym uruchomieniu nie powtarzam pracy sam. "
+    "Napisz tutaj „dokończ”, a zrobię resztę."
 )
 NIEPOTWIERDZONE = "powiadomienie_niepotwierdzone"  # w `dane`: nie wiemy, czy słowo o przerwaniu doszło
 PRZERWANE_PROBY = (
-    "Nie dokończyłem tego zlecenia: aplikacja Kamila kilka razy uruchomiła się ponownie w trakcie pracy. "
-    "Nic więcej nie robię sam. Napisz tutaj, jeśli mam spróbować jeszcze raz."
+    "Nie dokończyłem tego: aplikacja kilka razy uruchomiła się ponownie w trakcie pracy. "
+    "Napisz tutaj, jeśli mam spróbować jeszcze raz."
 )
 NOTA_DOKONCZ = (
     "Poprzednia próba tego zlecenia została przerwana (restart aplikacji albo problem z kontem AI), a osoba "
@@ -130,7 +127,7 @@ USTERKA_RUTYNY = (
     "Nie skończyłem tego stałego zadania. Coś zepsuło się po mojej stronie. Uruchom je jeszcze raz z listy."
 )
 NOTA_WZNOW = (
-    "Osoba zatrzymała to zlecenie w trakcie, a teraz kliknęła „Wznów”. Zacznij od sprawdzenia, co już zrobiono: pliki, "
+    "Osoba zatrzymała albo wstrzymała to zlecenie w trakcie, a teraz prosi, żeby iść dalej. Zacznij od sprawdzenia, co już zrobiono: pliki, "
     "wpisy, wiadomości i szkice czekające na zatwierdzenie z tej próby. Nie powtarzaj tego. Zrób tylko resztę i na końcu "
     "powiedz, co było już gotowe, a co dopiero teraz zrobiłeś."
 )
@@ -151,7 +148,6 @@ PO_KOPII_NIC = (
 MOGLO, NIC = "moglo", "nic"  # `po_kopii` w danych zlecenia zamkniętego po powrocie do kopii danych
 ETYKIETA_JESZCZE_RAZ = "Zleć jeszcze raz"
 JESZCZE_RAZ_OK = "Zlecone jeszcze raz. Wynik przyjdzie w tym samym wątku."
-DOKANCZAM = "Dokańczam to zlecenie od miejsca, w którym stanęło: najpierw sprawdzę, co jest już zrobione."
 DOKONCZ_OK = "Dokańczam. Za chwilę dam znać w wątku."
 DOKONCZ_TYLKO_ZLECAJACY = "Dokończyć to zlecenie może tylko osoba, która je zleciła."
 DOKONCZ_TRWA = "To zlecenie już trwa albo czeka w kolejce."
@@ -168,6 +164,21 @@ NAJPIERW_TYLKO_ZLECAJACY = "Kolejność może zmienić tylko osoba, która to zl
 ZATRZYMANE_PRZED = "Zatrzymane na Twoją prośbę: nie zacząłem tego zlecenia i już nie zacznę."
 ZATRZYMANE_CZEKAJACE = "Zatrzymane na Twoją prośbę: nie wrócę już do tego zlecenia. To, co było gotowe, zostaje."
 ZATRZYMUJE = "Zatrzymuję to zlecenie. Za kilka sekund przestanę nad nim pracować."
+WSTRZYMUJE = "Wstrzymuję to zlecenie. Za kilka sekund stanę, a „dalej” je wznowi."
+WSTRZYMANE_PRZED = "Wstrzymałem to zlecenie, zanim zacząłem. Napisz „dalej”, a ruszę."
+# Klucz w `dane`: praca stoi po „czekaj” i wraca na „dalej”, także po pytaniach obok.
+KLUCZ_WSTRZYMANE = "wstrzymane"
+# Klucz w `dane`: opisy programów w tle, które „czekaj” zgasiło w połowie. „dalej” mówi o nich modelowi.
+PRZY_PAUZIE = "przy_pauzie"
+# Klucz w `dane` wiersza programu zgaszonego razem z jego zleceniem: „dalej” wraca do zlecenia, nie do niego.
+ZGASZONY = "zgaszony"
+# Klucz w `dane`: wiadomości z przyciskiem powrotu („Wznów”, „Dokończ”), który znika, gdy praca ruszy inną drogą.
+PRZYCISKI = "przyciski"
+NOTA_PO_PAUZIE = (
+    "Przy wstrzymaniu stanęły w połowie programy w tle: {opisy}. Uruchom od nowa te, które są jeszcze potrzebne; "
+    "gotowych kroków, wysyłek ani zapisów nie powtarzaj."
+)
+WZNOWIENIE_SLOWEM = timedelta(hours=24)  # starszej pracy samo „dalej” nie budzi
 ZATRZYMANE_W_TLE = "Zatrzymane na Twoją prośbę: program działający w tle jest wyłączony. Nie wrócę do tego zadania."
 JUZ_ZATRZYMANE = "To zlecenie jest już zatrzymane."
 NIE_MA = "Nie znalazłem tego zlecenia."
@@ -180,6 +191,8 @@ NIE_TUTAJ = (
 # Klucz w `dane` zlecenia: wiadomości dopisane w trakcie, które mają ten sam znak pracy (⏳) co zlecenie. Przyjęcia
 # dopisku nie potwierdzamy słowami: znak mówi, że doszedł, a resztę Kamil pisze sam, gdy jest o czym.
 ZNAKI = "znaki"
+PO_PRACACH = "po_pracach"  # w `dane`: numery prac, po których to czekające zlecenie dopiero rusza
+PO_PRACACH_MAX_S = 15 * 60  # dłużej na nie nie czeka (np. tamta praca stoi na limicie konta AI)
 
 
 def przycisk_dokoncz(id_: int) -> Przycisk:
@@ -564,7 +577,8 @@ def _ciag_przerwanego(s, m: Miejsce, zlecajacy: str) -> str | None:
             ZlecenieWKolejce.rozmowa == m.rozmowa,
             ZlecenieWKolejce.watek == m.watek,
             ZlecenieWKolejce.zlecajacy == zlecajacy,
-            ZlecenieWKolejce.stan != po_tle.W_TLE,  # trwający program to nie jest ostatnie zlecenie osoby
+            # trwający program i czekanie na zgodę systemu to nie jest ostatnie zlecenie osoby
+            ZlecenieWKolejce.stan.notin_((po_tle.W_TLE, kolejka_zgody.NA_ZGODE)),
         )
         .order_by(ZlecenieWKolejce.id.desc())
         .limit(1)
@@ -592,6 +606,13 @@ def _programy_w_tle(s, w: ZlecenieWKolejce) -> list[int]:
         for x in wiersze
         if x.id == w.id or (w.watek and x.watek == w.watek) or json.loads(x.dane).get("rodzic") == w.id
     ]
+
+
+def _w_polowie(s, programy: list[int]) -> list[str]:  # noqa: ANN001 (sesja)
+    """Opisy programów z tych wierszy, które jeszcze liczyły: zgaszone teraz, ruszą dopiero od nowa."""
+    q = select(ZlecenieWKolejce).where(ZlecenieWKolejce.id.in_(programy), ZlecenieWKolejce.stan == po_tle.W_TLE)
+    dane = [json.loads(w.dane) for w in s.scalars(q.order_by(ZlecenieWKolejce.id))]
+    return [str(d.get("opis") or "program")[:80] for d in dane if not d.get("wynik_programu")]
 
 
 def _z_czekaniem(d: dict, zrodlo: str | None) -> str | None:
@@ -748,6 +769,10 @@ class KolejkaZlecen:
         self._koniec = False
         self._konta: threading.Thread | None = None  # sprawdzanie kont AI zleceń, które na nie czekają
         self._konta_kiedy = -KONTO_CO
+        self._watek_zgod: threading.Thread | None = None  # pytanie o zgody systemu czekających zleceń (kolejka_zgody)
+        self._zgody_kiedy = -kolejka_zgody.CO_SPRAWDZAC_S
+        self._bloki_kiedy = 0.0  # następne domykanie zaległych „Kamil pracuje…” (kolejka_bloki)
+        self._bloki_proby: dict[int, tuple[float, float]] = {}
         self._oddaje = False  # wątek oddaje właśnie zaległe odpowiedzi
         self._po_oddaniu: dict[int, Callable[[], None]] = {}  # zlecenie -> poprawka wiadomości „Kamil pracuje…”
         self._start = _teraz()  # znaczniki wysyłki sprzed tej chwili zostawił poprzedni proces
@@ -771,10 +796,12 @@ class KolejkaZlecen:
         *,
         wstrzymane_na: float = 0,
         przy_dodaniu: Callable[[int], None] | None = None,
+        po: Collection[int] = (),
     ) -> int:
         """`wstrzymane_na`: zlecenie jest już zapisane, ale rusza dopiero po `pusc_wstrzymane` (albo po tylu sekundach,
         gdy program padł po drodze). Tyle czasu ma ocena, czy to nie poprawka do pracy w toku (poprawka.py).
-        `przy_dodaniu`: dostaje numer zlecenia, zanim ktokolwiek zacznie je robić."""
+        `przy_dodaniu`: dostaje numer zlecenia, zanim ktokolwiek zacznie je robić.
+        `po`: rusza, gdy te prace skończą i oddadzą wynik (`_pusc_po_pracach`), także po restarcie programu."""
         m = zl.miejsce
         with sesja() as s:
             po_przerwanym = zl.ciag is None and (ciag := _ciag_przerwanego(s, m, zl.zlecajacy)) is not None
@@ -783,6 +810,9 @@ class KolejkaZlecen:
             dane = zapisz(zl, wiadomosc)
             if po_przerwanym:
                 dane = json.dumps(json.loads(dane) | {"po_przerwanym": True}, ensure_ascii=False)
+            if po:
+                dane = json.dumps(json.loads(dane) | {PO_PRACACH: list(po)}, ensure_ascii=False)
+                wstrzymane_na = PO_PRACACH_MAX_S
             w = ZlecenieWKolejce(
                 stan=CZEKA,
                 zrodlo=zrodlo,
@@ -824,9 +854,10 @@ class KolejkaZlecen:
             self._lock.notify_all()
         self._zapowiedz_kolejke(id_, rozmowa, zl)
 
-    def zabierz_wstrzymane(self, id_: int) -> str | None:
+    def zabierz_wstrzymane(self, id_: int, znaki: list[str] | None = None) -> str | None:
         """Wstrzymane zlecenie okazało się poprawką: znika z kolejki, zanim ruszy. Zwraca jego treść (z tym, co osoba
-        zdążyła do niego dopisać), None: już ruszyło."""
+        zdążyła do niego dopisać), None: już ruszyło. Do `znaki` trafiają wiadomości, które mają jego znak pracy:
+        nie zdejmie go już jego koniec."""
         with sesja() as s:
             dane = s.scalar(
                 delete(ZlecenieWKolejce)
@@ -838,6 +869,8 @@ class KolejkaZlecen:
         with self._lock:
             self._zywe.pop(id_, None)
         d = json.loads(dane)
+        if znaki is not None:
+            znaki.extend(d.get(ZNAKI) or ())
         return "\n\n".join(t for t in (d.get("tekst"), *(z.get("tekst") for z in d.get("zmiany") or [])) if t)
 
     def _zapowiedz_kolejke(self, id_: int, rozmowa: Rozmowa, zl: Zlecenie) -> None:
@@ -1013,9 +1046,10 @@ class KolejkaZlecen:
 
     # --- „Zatrzymaj” i dopisek w trakcie ------------------------------------------------------------------------------
 
-    def w_watku(self, miejsce: Miejsce, zlecajacy: str, *, w_tle: bool = False) -> int | None:
+    def w_watku(self, miejsce: Miejsce, zlecajacy: str, *, w_tle: bool = False, na_zgode: bool = False) -> int | None:
         """Zlecenie tej osoby w tym wątku, które czeka albo trwa (najnowsze), albo None. Bez wątku (pusty `watek`):
-        w całej rozmowie. `w_tle`: gdy takiego nie ma, także program działający w tle (dla „Zatrzymaj”)."""
+        w całej rozmowie. `w_tle`: gdy takiego nie ma, także program w tle i czekanie na zgodę (dla „Zatrzymaj”);
+        `na_zgode`: także czekanie na zgodę (dla „czekaj”)."""
         warunki = [
             ZlecenieWKolejce.kanal == miejsce.kanal,
             ZlecenieWKolejce.zespol == miejsce.zespol,
@@ -1024,8 +1058,9 @@ class KolejkaZlecen:
         ]
         if miejsce.watek:
             warunki.append(ZlecenieWKolejce.watek == miejsce.watek)
+        dalsze = [(po_tle.W_TLE, kolejka_zgody.NA_ZGODE)] if w_tle else [(kolejka_zgody.NA_ZGODE,)] if na_zgode else []
         with sesja() as s:
-            for stany in ((CZEKA, PRACUJE), (po_tle.W_TLE,))[: 2 if w_tle else 1]:
+            for stany in ((CZEKA, PRACUJE), *dalsze):
                 q = select(ZlecenieWKolejce.id).where(*warunki, ZlecenieWKolejce.stan.in_(stany))
                 if (id_ := s.scalar(q.order_by(ZlecenieWKolejce.id.desc()).limit(1))) is not None:
                     return id_
@@ -1239,7 +1274,55 @@ class KolejkaZlecen:
         """`wycofane`: osoba usunęła swoją prośbę, więc nie proponujemy „Wznów”."""
         return self._odp(id_, kto, self._zatrzymaj(id_, kto, wycofane))
 
-    def _zatrzymaj(self, id_: int, kto: str | None, wycofane: bool = False) -> Odp:
+    def wstrzymaj_zlecenie(self, id_: int, kto: str | None) -> Odp:
+        """„czekaj”: jak „Zatrzymaj”, ale „dalej” wraca do tej samej pracy, także po pytaniach obok."""
+        return self._odp(id_, kto, self._zatrzymaj(id_, kto, wstrzymanie=True))
+
+    def wznow_po(self, id_: int, zmiana: str) -> bool:
+        """„dalej” napisane, gdy zatrzymywana praca jeszcze staje: ruszy, gdy stanie."""
+        with self._lock:
+            st = self._sterowania.get(id_)
+            if st is None or not (st.wstrzymane or st.na_slowo) or st.wycofane:
+                return False
+            st.wznow_po = "\n".join(x for x in (st.wznow_po, zmiana) if x)  # drugie „dalej” nie gubi zmiany
+            return True
+
+    def do_wznowienia(self, miejsce: Miejsce, zlecajacy: str, *, cala_rozmowa: bool = False) -> tuple[int, str] | None:
+        """Praca tej osoby, do której wraca „dalej”: wstrzymana (także gdy po niej były pytania obok) albo ostatnia,
+        jeśli stanęła. Oddaje numer i wątek; None: „dalej” nie znaczy tu powrotu do żadnej pracy."""
+        warunki = [
+            ZlecenieWKolejce.kanal == miejsce.kanal,
+            ZlecenieWKolejce.zespol == miejsce.zespol,
+            ZlecenieWKolejce.rozmowa == miejsce.rozmowa,
+            ZlecenieWKolejce.zlecajacy == zlecajacy,
+            ZlecenieWKolejce.rutyna_id.is_(None),
+            ZlecenieWKolejce.zrodlo != "okno",
+        ]
+        zapytania = [[*warunki, ZlecenieWKolejce.watek == miejsce.watek]] if miejsce.watek else []
+        if cala_rozmowa or not miejsce.watek:
+            zapytania.append(warunki)
+        with sesja() as s:
+            for w_tym in zapytania:
+                q = select(ZlecenieWKolejce).where(*w_tym).order_by(ZlecenieWKolejce.id.desc()).limit(200)
+                wiersze = ((w, d) for w in s.scalars(q) if not (d := json.loads(w.dane)).get(ZGASZONY))
+                for i, (w, d) in enumerate(itertools.islice(wiersze, 10)):  # zgaszone programy się nie liczą
+                    wstrzymane = w.stan == ZATRZYMANE and d.get(KLUCZ_WSTRZYMANE)
+                    if not (wstrzymane or (i == 0 and w.stan in (ZATRZYMANE, PRZERWANE))):
+                        continue
+                    koniec = w.zakonczono
+                    if d.get("po_kopii") or d.get("wycofane") or koniec is None:
+                        continue
+                    if wstrzymane or _teraz() - _naiwna_utc(koniec) <= WZNOWIENIE_SLOWEM:  # pauza nie wygasa
+                        return w.id, w.watek
+        return None
+
+    def dokoncz_slowem(self, id_: int, kto: str | None, zmiana: str) -> Odp:
+        """„dalej” zamiast przycisku, ze zmianą, jeśli osoba ją od razu dodała."""
+        if zmiana:
+            self.zmien_dane(id_, lambda d: _dolacz(d, zmiana))
+        return self.dokoncz_zlecenie(id_, kto)
+
+    def _zatrzymaj(self, id_: int, kto: str | None, wycofane: bool = False, wstrzymanie: bool = False) -> Odp:
         """„Zatrzymaj”: zlecenie w kolejce nie ruszy, a praca w toku kończy się w kilka sekund.
 
         `kto`: osoba w zapisie kanał:zespół:osoba (może tylko zlecający); None: właściciel z aplikacji na tym komputerze."""
@@ -1251,6 +1334,7 @@ class KolejkaZlecen:
                 return Odp(False, TYLKO_ZLECAJACY)
             stan, kanal = w.stan, w.kanal
             programy = _programy_w_tle(s, w)
+            w_polowie = _w_polowie(s, programy) if wstrzymanie else []
             if programy:
                 s.execute(
                     update(ZlecenieWKolejce)
@@ -1259,8 +1343,8 @@ class KolejkaZlecen:
                 )
             tylko_w_tle = programy and stan not in (CZEKA, PRACUJE)
             zl_w_tle = odczytaj(w)[0] if tylko_w_tle else None
-            wznow = None if wycofane or w.zrodlo == "rutyna" else przycisk_wznow(id_)
-            zl = odczytaj(w)[0] if stan == CZEKA else None
+            wznow = None if wycofane or wstrzymanie or w.zrodlo == "rutyna" else przycisk_wznow(id_)
+            zl = odczytaj(w)[0] if stan in (CZEKA, kolejka_zgody.NA_ZGODE) else None
             # Powrót po karcie to dalszy ciąg, więc nie mówimy „nie zacząłem”.
             przerwane = w.zrodlo == KARTA or bool(json.loads(w.dane).get("nota_przerwania"))
             if stan == CZEKA:
@@ -1273,12 +1357,23 @@ class KolejkaZlecen:
                     stan = PRACUJE  # właśnie ruszyło
                 else:
                     _rutyna_bez_wyniku(s, w.rutyna_id, ZATRZYMANE)
+            elif stan == kolejka_zgody.NA_ZGODE:  # czekało tylko na zgodę systemu: samo już nie wróci
+                w.stan, w.zakonczono = ZATRZYMANE, _teraz()
+                przerwane, wznow, stan = True, None, CZEKA
+        if wstrzymanie or wycofane:
+            self.zmien_dane(id_, lambda d: d.update({KLUCZ_WSTRZYMANE: True} if wstrzymanie else {"wycofane": True}))
+        if w_polowie:
+            self.zmien_dane(id_, lambda d: d.update({PRZY_PAUZIE: w_polowie}))
+        for program in () if tylko_w_tle else programy:
+            if program != id_:
+                self.zmien_dane(program, lambda d: d.update({ZGASZONY: True}))
         if stan == CZEKA and (znaki := self._znaki(id_)):  # praca w toku zdejmie je sama
             with self._lock:
                 rozmowa_znakow = self._kanaly.get(kanal)
             for nr in znaki if rozmowa_znakow is not None else ():
                 _znak(rozmowa_znakow, zl.miejsce, nr, False)
         po_tle.zatrzymaj(programy)
+        kolejka_zgody.zamknij(self, id_)  # dalszy ciąg czekający na zgodę systemu też nie wraca
         if stan != PRACUJE:  # praca w toku zgasi swoje karty, gdy stanie (`_prowadz`)
             pytania.koniec_pracy(id_, zatrzymana=True)
         if zl_w_tle is not None:
@@ -1297,7 +1392,16 @@ class KolejkaZlecen:
                 rozmowa = self._zywe.pop(id_, None) or self._kanaly.get(kanal)
                 self._zapowiedziane.discard(id_)
             self._bez_przyciskow(id_)
-            tekst, w_watku = ZATRZYMANE_CZEKAJACE if przerwane else ZATRZYMANE_PRZED, False
+            if wstrzymanie:
+                from openkamil import wykonawca
+
+                if w_polowie:
+                    tekst = wykonawca.wstrzymane_z_programami(w_polowie)
+                else:
+                    tekst = wykonawca.WSTRZYMANE if przerwane else WSTRZYMANE_PRZED
+            else:
+                tekst = ZATRZYMANE_CZEKAJACE if przerwane else ZATRZYMANE_PRZED
+            w_watku = False
             if rozmowa is not None:
                 try:
                     self._napisz(rozmowa, zl, tekst, wznow)
@@ -1311,12 +1415,23 @@ class KolejkaZlecen:
             return Odp(False, JUZ_ZATRZYMANE if stan == ZATRZYMANE else JUZ_SKONCZONE, koniec=True)
         with self._lock:
             st = self._sterowania.get(id_)
-        if st is None:
-            return Odp(False, NIE_TUTAJ)
-        st.wycofane = wycofane
+            if st is None:
+                return Odp(False, NIE_TUTAJ)
+            zmiana, st.wznow_po = st.wznow_po, None  # ostatnie słowo wygrywa: wcześniejsze „dalej” nie wznawia
+        st.wycofane, st.wstrzymane, st.przy_pauzie = wycofane, wstrzymanie, w_polowie
+        st.na_slowo = True
+        if zmiana or not wstrzymanie:
+
+            def po_nowym_zatrzymaniu(d: dict) -> None:
+                if zmiana:
+                    _dolacz(d, zmiana)  # zostaje na następne „dalej”
+                if not wstrzymanie:
+                    d.pop(KLUCZ_WSTRZYMANE, None)
+
+            self.zmien_dane(id_, po_nowym_zatrzymaniu)
         # Kończenie programu AI trwa do 2 s na proces: w tle, żeby przycisk odpowiedział od razu.
         threading.Thread(target=st.zatrzymaj, name=f"zatrzymaj-{id_}", daemon=True).start()
-        return Odp(True, ZATRZYMUJE)
+        return Odp(True, WSTRZYMUJE if wstrzymanie else ZATRZYMUJE)
 
     def koniec_programu(
         self, wiersz: int, rozmowa: Rozmowa, program: object, polecenie: str, pliki: tuple[Path, ...], wyjscie: Path
@@ -1447,7 +1562,7 @@ class KolejkaZlecen:
         def co(d: dict) -> str:
             return _skrot(d.get("opis") or d.get("zadanie") or d.get("tekst") or "bez opisu", 100)
 
-        stany = (CZEKA, PRACUJE, po_tle.W_TLE)
+        stany = (CZEKA, PRACUJE, po_tle.W_TLE, kolejka_zgody.NA_ZGODE)
         with sesja() as s:
             q = select(ZlecenieWKolejce).where(*warunki, ZlecenieWKolejce.stan.in_(stany)).order_by(ZlecenieWKolejce.id)
             wszystko = [(w.id, w.stan, json.loads(w.dane)) for w in s.scalars(q)]
@@ -1549,23 +1664,35 @@ class KolejkaZlecen:
                 if kto is None and cudze_prywatne(w, d):
                     return Odp(False, DOKONCZ_TYLKO_ZLECAJACY)
                 # Kolejka zajrzy sama w następnym takcie (TIK), już po zapisaniu tej transakcji.
-                return Odp(True, JESZCZE_RAZ_OK) if _jeszcze_raz(s, w, d) else Odp(False, DOKONCZ_TRWA)
+                przyciski, kanal = d.pop(PRZYCISKI, []), w.kanal
+                if not _jeszcze_raz(s, w, d):
+                    return Odp(False, DOKONCZ_TRWA)
+                self._zdejmij_powrot(kanal, w.zespol, przyciski)
+                return Odp(True, JESZCZE_RAZ_OK)
             wlasna = d["nota_zlecenia"] if "nota_zlecenia" in d else d.get("nota")  # bez opisu poprzedniej przerwy
             wznawiam = stan == ZATRZYMANE
             if wznawiam:
                 d["wznowienie"] = None  # zatrzymanie sprząta tamtą sesję AI
             slady = ("dokoncz", "nota_przerwania", "powod_przerwania", "po_restarcie")
+            po_pauzie = None
+            if opisy := d.get(PRZY_PAUZIE):
+                po_pauzie = NOTA_PO_PAUZIE.format(opisy="; ".join(f"„{o}”" for o in opisy))
             if wznawiam and not w.proby and w.zrodlo != KARTA and not any(d.get(x) for x in slady):
-                pass  # zatrzymane, zanim ruszyło: wraca takie, jakie było
+                if po_pauzie:  # zlecenie jeszcze nie ruszyło, ale pauza zgasiła programy
+                    d.setdefault("nota_zlecenia", d.get("nota"))
+                    d["nota"] = "\n".join(x for x in (d.get("nota"), po_pauzie) if x)
             else:
                 nota = _z_nota(wlasna, NOTA_WZNOW if wznawiam else NOTA_DOKONCZ)
-                nota = "\n".join(x for x in (nota, d.get("nota_przerwania")) if x)
+                nota = "\n".join(x for x in (nota, d.get("nota_przerwania"), po_pauzie) if x)
                 d.update(nota=nota, dokoncz=True, po_restarcie=False, czekania=0, powod_przerwania=None)
                 d.pop("limit_od", None)
             d.pop("odpowiedziane", None)
             d.pop(STOP, None)
+            d.pop(KLUCZ_WSTRZYMANE, None)
+            d.pop(PRZY_PAUZIE, None)
             d.pop("na_konto", None)
             d.pop("po_koncie", None)
+            przyciski, kanal, zespol = d.pop(PRZYCISKI, []), w.kanal, w.zespol
             r = s.execute(
                 update(ZlecenieWKolejce)
                 .where(ZlecenieWKolejce.id == id_, ZlecenieWKolejce.stan == stan)
@@ -1582,14 +1709,43 @@ class KolejkaZlecen:
                 return Odp(False, DOKONCZ_TRWA)
         with self._lock:
             self._lock.notify_all()
+        self._zdejmij_powrot(kanal, zespol, przyciski)
         return Odp(True, WZNOWIONE if wznawiam else DOKONCZ_OK)
+
+    def zapamietaj_przycisk(
+        self, przycisk: Przycisk, miejsce: Miejsce, nr: str, tekst: str, wzmianka: str | None
+    ) -> None:
+        """Wysłana wiadomość z przyciskiem powrotu do pracy: `_dokoncz` zdejmie go, którąkolwiek drogą praca ruszy."""
+        if przycisk.akcja != AKCJA_DOKONCZ or not przycisk.wartosc.isdigit():
+            return
+        wpis = [miejsce.rozmowa, miejsce.watek, nr, tekst, wzmianka]
+        self.zmien_dane(int(przycisk.wartosc), lambda d: d.setdefault(PRZYCISKI, []).append(wpis))
+
+    def _zdejmij_powrot(self, kanal: str, zespol: str, przyciski: list) -> None:
+        """Obok: łącze nie wstrzymuje wznowienia, a przycisk, który został, i tak odpowie, że praca już trwa."""
+        rozmowa = self._kanaly.get(kanal)  # bez blokady: `_dokoncz` woła to także w otwartym zapisie
+        zdejmij = getattr(getattr(rozmowa, "kanal", None), "zdejmij_przycisk", None)
+        if zdejmij is None or not przyciski:
+            return
+
+        def po_kolei() -> None:
+            for czat, watek, nr, tekst, wzmianka in przyciski:
+                try:
+                    zdejmij(Miejsce(kanal, zespol, czat, watek), nr, tekst, wzmianka)
+                except Exception as e:  # noqa: BLE001
+                    log.warning("przycisk powrotu został w wątku: %s", type(e).__name__)
+
+        threading.Thread(target=po_kolei, name="kolejka-powrot", daemon=True).start()
 
     def lista(self) -> list[dict]:
         """Zlecenia, które czekają albo trwają (dla aplikacji: lista „W toku” z przyciskiem Zatrzymaj)."""
         with sesja() as s:
             wiersze = s.scalars(
                 select(ZlecenieWKolejce)
-                .where(ZlecenieWKolejce.stan.in_((CZEKA, PRACUJE)), ZlecenieWKolejce.zrodlo != "okno")
+                .where(
+                    ZlecenieWKolejce.stan.in_((CZEKA, PRACUJE, kolejka_zgody.NA_ZGODE)),
+                    ZlecenieWKolejce.zrodlo != "okno",
+                )
                 .order_by(ZlecenieWKolejce.id)
             ).all()
             out = []
@@ -1598,16 +1754,17 @@ class KolejkaZlecen:
                 out.append(
                     {
                         "id": w.id,
-                        "stan": w.stan,
+                        "stan": CZEKA if w.stan == kolejka_zgody.NA_ZGODE else w.stan,
+                        "na_zgode": d.get("rodzaje") if w.stan == kolejka_zgody.NA_ZGODE else None,
                         "kanal": w.kanal,
                         "zespol": w.zespol,
                         "zlecajacy": w.zlecajacy,
                         "tekst": (d.get("tekst") or "")[:300],
                         "utworzono": w.utworzono.isoformat() if w.utworzono else None,
                         "zaczeto": w.zaczeto.isoformat() if w.zaczeto else None,
-                        # Czekanie na konto AI nie ma godziny: `nie_przed` jest wtedy tylko zapasem kolejki.
+                        # Czekanie na konto AI i na inne prace nie ma godziny: `nie_przed` jest wtedy tylko zapasem.
                         "nie_przed": n.isoformat()
-                        if (n := _naiwna_utc(w.nie_przed)) and not d.get("na_konto")
+                        if (n := _naiwna_utc(w.nie_przed)) and not d.get("na_konto") and not d.get(PO_PRACACH)
                         else None,
                     }
                 )
@@ -1734,6 +1891,10 @@ class KolejkaZlecen:
                 self._powiadom_przerwane()
                 self._wroc_do_kart()
                 self._pilnuj_kont()
+                kolejka_zgody.pilnuj(self)
+                if time.monotonic() >= self._bloki_kiedy:
+                    self._bloki_kiedy = time.monotonic() + SYGNAL_CO
+                    kolejka_bloki.pilnuj(self, self._bloki_proby)
                 self._oddaj_zalegle()
                 self._rozdziel()
                 sygnal += TIK
@@ -1879,7 +2040,26 @@ class KolejkaZlecen:
             self._na_przerwie.pop(id_, None)
             self._ustapili.discard(id_)
 
+    def _pusc_po_pracach(self) -> None:
+        """Zlecenia czekające na koniec innych prac ruszają, gdy żadna z nich już nie czeka, nie trwa ani nie oddaje
+        wyniku."""
+        z = ZlecenieWKolejce
+        with self._lock:
+            gotowe = []
+            with sesja() as s:
+                czekaja = select(z).where(z.stan == CZEKA, z.nie_przed > _teraz(), z.dane.contains(f'"{PO_PRACACH}": '))
+                for w in s.scalars(czekaja).all():
+                    po = json.loads(w.dane).get(PO_PRACACH)
+                    if not po or self._w_toku.keys() & set(po):
+                        continue
+                    zywe = select(z.id).where(z.id.in_(po), z.stan.in_((CZEKA, PRACUJE, ODDAJE))).limit(1)
+                    if s.scalar(zywe) is None:
+                        gotowe.append(w.id)
+            for id_ in gotowe:  # klucz znika: późniejsze `nie_przed` (np. limit konta AI) zostaje
+                self._zmien_czekajace(id_, lambda d: d.pop(PO_PRACACH, None), nie_przed=None)
+
     def _rozdziel(self) -> None:
+        self._pusc_po_pracach()
         self._wroc_z_przerwy(time.monotonic() - PRZERWA_MAX_S)
         self._popros_o_miejsce()
         with self._lock:
@@ -1955,8 +2135,10 @@ class KolejkaZlecen:
                 w = s.get(ZlecenieWKolejce, id_)
                 zl, wiadomosc = odczytaj(w)
                 d = json.loads(w.dane)
-                po_restarcie, rutyna_id, odcisk = d.get("po_restarcie"), w.rutyna_id, d.get("odcisk")
+                rutyna_id, odcisk = w.rutyna_id, d.get("odcisk")
                 okno = d.get("okno")
+            if d.pop(PO_PRACACH, None) is not None:  # ruszyło po czasie: na tamte prace już nie czeka
+                self.zmien_dane(id_, lambda d: d.pop(PO_PRACACH, None))
             if not st.czy_zatrzymane and not okno and dostep_na_starcie.przenies(id_, rozmowa, zl, rutyna_id):
                 with sesja() as s:
                     zl, wiadomosc = odczytaj(s.get(ZlecenieWKolejce, id_))
@@ -1972,7 +2154,7 @@ class KolejkaZlecen:
             st.przy_postepie = lambda odcisk: self._zapisz_postep(id_, odcisk)
             st.przy_przerwie = lambda powiedz=None: self._przerwa(id_, st, zl, powiedz)
             st.przy_zatrzymaniu = lambda: zapisz_zatrzymanie(id_)
-            st.odpisz_pod = lambda tekst: self._napisz(rozmowa, zl, tekst, None)
+            st.odpisz_pod = lambda tekst, pliki=(): self._pod_pytaniem(rozmowa, zl, tekst, pliki)
             st.juz_oddane = lambda: _oddane_w_ciagu(id_)
             st.zatrzymaj_w_watku = lambda watek=None: self.zatrzymaj_w_watku(
                 zl.miejsce if watek is None else replace(zl.miejsce, watek=watek), zl.zlecajacy, bez=id_
@@ -1981,10 +2163,6 @@ class KolejkaZlecen:
             st.wczytaj(d.get("zmiany") or [])
             for nr in d.get(ZNAKI) or ():  # po restarcie i po czekaniu na limit
                 _znak(rozmowa, zl.miejsce, nr, True)
-            if po_restarcie and not st.czy_zatrzymane and not okno:  # okno pokazuje to w krokach pracy
-                self._napisz_bez_bledu(rozmowa, zl, PO_RESTARCIE)  # brak łącza nie zatrzymuje samej pracy
-            elif d.get("dokoncz") and not st.czy_zatrzymane:
-                self._napisz_bez_bledu(rozmowa, zl, DOKANCZAM)
             if rutyna_id is None and (brak := self._niepowiedziane(zl)):
                 zl = replace(zl, nota="\n".join(x for x in (zl.nota, brak) if x))
             if oddane := d.get(PROGRAMY_ODDANE):
@@ -2061,6 +2239,7 @@ class KolejkaZlecen:
                 )
                 if stan == ZATRZYMANE:
                     _rutyna_bez_wyniku(s, rutyna_id, ZATRZYMANE)
+            wznow_po = st.wznow_po if stan == ZATRZYMANE else None
             if stan != CZEKA:  # od końca pracy liczy się cisza na kartach, które pokazała w trakcie
                 try:
                     pytania.koniec_pracy(id_, zatrzymana=stan == ZATRZYMANE)
@@ -2089,6 +2268,8 @@ class KolejkaZlecen:
                 self._lock.notify_all()
             for nr in znaki:  # odłożone zlecenie zachowuje ich listę i założy je znowu, gdy ruszy
                 _znak(rozmowa, zl.miejsce, nr, False)
+            if wznow_po is not None:
+                self.dokoncz_slowem(id_, None, wznow_po)
             st.zwroc_zawiadomienia()  # koniec programu w tle, o którym model już nie usłyszał
 
     @staticmethod
@@ -2677,6 +2858,11 @@ class KolejkaZlecen:
         except Exception:
             log.exception("informacja o przerwanym zleceniu")
 
+    def _pod_pytaniem(self, rozmowa: Rozmowa, zl: Zlecenie, tekst: str, pliki: tuple[Path, ...]) -> str | None:
+        """Odpowiedź w trakcie pracy, z tym, co już jest („pokaż”). Tekst: dlaczego pliki nie doszły."""
+        self._napisz(rozmowa, zl, tekst, None)
+        return rozmowa._wyslij_pliki(zl.miejsce, pliki, zl.zlecajacy) if pliki else None
+
     def _napisz(self, rozmowa: Rozmowa, zl: Zlecenie, tekst: str, przycisk: Przycisk | None = None) -> None:
         tekst = po_ludzku(tekst, zl)
         if przycisk is not None:
@@ -2693,6 +2879,8 @@ class KolejkaZlecen:
             nr = rozmowa.kanal.odpisz(zl.miejsce, tekst, wzmianka)
         if nr:
             rozmowa._zapisz_kamila(zl.miejsce, nr, tekst)
+            if przycisk is not None:
+                self.zapamietaj_przycisk(przycisk, zl.miejsce, nr, tekst, wzmianka)
 
     def _powiadom_przerwane(self) -> None:
         """Zlecenia przerwane po restarcie: informacja w wątku, gdy tylko komunikator jest podłączony."""
@@ -2733,6 +2921,7 @@ class KolejkaZlecen:
                 p = oddawanie.paczka(self._wiadomosc(zl, tekst, przycisk), PRZERWANE, tekst)
                 self._przechowaj(id_, rozmowa, p, e)
             self._zdejmij_znak(id_)
+            self._bloki_kiedy = 0.0  # zamyka też „Kamil pracuje…” tamtej próby
 
     @staticmethod
     def _zdejmij_znak(id_: int) -> None:
@@ -2791,6 +2980,19 @@ def kolejka() -> KolejkaZlecen:
         if _KOLEJKA is None:
             _KOLEJKA = KolejkaZlecen()
         return _KOLEJKA
+
+
+def czeka_na_zgode(praca: object, rodzaje: Collection[str]) -> bool:
+    """Kawałek pracy stoi na zgodzie systemu. True: zapisane, dalszy ciąg ruszy sam, gdy zgoda będzie (kolejka_zgody).
+    False: nie ma czego wznowić (np. praca spoza kolejki). Kolejne wołania w tej samej pracy sumują rodzaje."""
+    k = aktywna()
+    return k is not None and kolejka_zgody.zapisz(k, praca, rodzaje)
+
+
+def zgoda_juz_jest(praca: object, rodzaj: str) -> None:
+    """Zgoda przyszła jeszcze w trakcie tej pracy i Kamil już z niej korzysta: bez pustego wznowienia."""
+    if (k := aktywna()) is not None:
+        kolejka_zgody.zdejmij(k, praca, rodzaj)
 
 
 def aktywna() -> KolejkaZlecen | None:

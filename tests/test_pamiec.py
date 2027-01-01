@@ -273,7 +273,8 @@ def test_mcp_w_przegladzie_obowiazuje_limit_zmian():
     pamiec.zapisz_procedure(JA, "oferta", "Krok pierwszy. Krok drugi. Krok trzeci.", opis="oferty")
     token, praca = narzedzia.otworz(JA, przeglad=True)
     try:
-        nowa = {"nazwa": "oferta", "tresc": "Inaczej całkiem.", "nie_zapamietywac": False}
+        nowa = {"nazwa": "oferta", "tresc": "Inaczej całkiem."}
+        nowa |= {"nie_zapamietywac": False, "tylko_to_polecenie": False}
         tekst, blad = narzedzia.wywolaj(praca, "procedura_zapisz", nowa)
         assert blad and "25%" in tekst
     finally:

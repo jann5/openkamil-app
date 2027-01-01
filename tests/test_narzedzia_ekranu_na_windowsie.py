@@ -7,10 +7,10 @@ import sys
 
 import pytest
 
+from openkamil import dostepy, wlasna_karta, zgody
 from openkamil import narzedzia as wszystkie
-from openkamil import wlasna_karta, zgody
+from openkamil.ekran import dostepy_windows, system
 from openkamil.ekran import narzedzia_ekranu as ne
-from openkamil.ekran import system
 from openkamil.ekran import windows as win
 from openkamil.ekran import zasady_windows as zw
 from openkamil.jezyk_okna import wersja, wynik_po_angielsku
@@ -29,6 +29,7 @@ WSPOLNE = {
     "ekran_wybierz_plik",
     "ekran_klawisz",
     "ekran_otworz",
+    "ekran_popros_o_zgode",
     "arkusz_czytaj",
     "ekran_zatwierdz_i_zapisz",
     "ekran_zatwierdz_krok",
@@ -45,6 +46,7 @@ def w(monkeypatch, tmp_path):
     monkeypatch.setattr(ne, "time", zegar)
     monkeypatch.setattr(win.shutil, "which", lambda _p: None)
     monkeypatch.setattr(system, "windows", lambda: True)
+    monkeypatch.setattr(dostepy, "_system", lambda: dostepy_windows)
     monkeypatch.setattr(ne, "wlaczone", lambda: False)
     monkeypatch.setattr(wlasna_karta, "czekajace", list)  # karty w oknie OpenKamila: test_wlasna_karta
     monkeypatch.setattr(spoznienie, "na_komputerze", lambda: True)

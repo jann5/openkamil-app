@@ -16,6 +16,7 @@ import threading
 import time
 from dataclasses import replace
 from pathlib import Path
+from typing import NoReturn
 
 import pytest
 from sqlalchemy import create_engine, text
@@ -23,8 +24,11 @@ from sqlalchemy.exc import DBAPIError
 
 from openkamil import (
     config,
+    cudze_pliki,
+    dostepy,
     dysk,
     dysk_windows,
+    na_pdf,
     narzedzia,
     nowosci,
     opis_wyjatku,
@@ -35,6 +39,7 @@ from openkamil import (
     zgody,
 )
 from openkamil.db import polaczenie as sesja_mod
+from openkamil.ekran import zgody_mac
 from openkamil.kanaly import zewnetrzne
 from openkamil.pamiec import BladPamieci
 from openkamil.przegladarka import narzedzia_przegladarki, zajete_karty
@@ -81,6 +86,14 @@ def pytest_collection_modifyitems(config, items):  # noqa: ARG001
     for item in items:
         if "tylko_sqlite" in item.keywords:
             item.add_marker(pomin)
+
+
+@pytest.fixture
+def monkeypatch(tmp_path):  # noqa: ARG001
+    """Podmiany z testu cofają się przed skasowaniem jego folderu: bez tego sprzątanie czyta dysk podmienioną
+    funkcją (`os.scandir`), a folder, w którym test stoi, na Windowsie nie daje się usunąć."""
+    with pytest.MonkeyPatch.context() as m:
+        yield m
 
 
 @pytest.fixture(autouse=True)
@@ -292,6 +305,10 @@ def _dotyka_maca(argv: object, shell: bool, cwd: object) -> str | None:
     return next((Path(s).name for s in slowa if Path(s).name in PROGRAMY_MACA), None)
 
 
+def _macos_nie_zapisal(_kopia: Path, oryginal: Path) -> NoReturn:
+    raise BladPamieci(f"„{oryginal.name}”: macOS nie zapisał go jako PDF.")
+
+
 @pytest.fixture(autouse=True)
 def bez_prawdziwego_maca(request, monkeypatch):
     """Testy nie ruszają komputera, na którym biegną: polecenie w Terminalu, AppleScript, program Maca, klawiatura, mysz
@@ -332,11 +349,23 @@ def bez_prawdziwego_maca(request, monkeypatch):
     monkeypatch.setattr(subprocess.Popen, "__init__", start)
     monkeypatch.setattr(dysk, "kosz", kosz_testu)
     monkeypatch.setattr(os, "system", lambda polecenie: nie(f"os.system {polecenie}"))
+    # Bez LibreOffice podgląd pliku zapisuje PDF przez sam system (osascript). Na maszynie CI go nie ma, więc test
+    # dostaje to, co przy odmowie macOS: brak podglądu. Test, który sprawdza ten zapis, ma znacznik.
+    if sys.platform == "darwin" and not wolno and cudze_pliki.soffice() is None:
+        monkeypatch.setattr(na_pdf, "_przez_system", _macos_nie_zapisal)
     if Quartz is not None:
         monkeypatch.setattr(Quartz, "CGEventPost", lambda *_a: nie("klawiatura albo mysz"))
     yield proby
     if proby:
         pytest.fail(f"test próbował użyć prawdziwego Maca: {', '.join(proby)}", pytrace=False)
+
+
+@pytest.fixture(autouse=True)
+def bez_pytania_o_zgody_maca(monkeypatch):
+    """Zgody komputera, na którym biegną testy, niczego w nich nie zmieniają. Test zgód podstawia własne."""
+    monkeypatch.setattr(zgody_mac, "tcc", lambda *_u: None)
+    monkeypatch.setattr(zgody_mac, "_odmowily", set())  # odmowy z innych testów nie zostają
+    monkeypatch.setattr(dostepy, "_brakujace", list)
 
 
 _polacz = socket.socket.connect

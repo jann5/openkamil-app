@@ -2,9 +2,10 @@
 // Dostęp Kamila do tego Maca po stronie Electrona: okienko z ikoną do przeciągnięcia, które chodzi za oknem Ustawień
 // systemowych, polecenia systemu i prośby z ekranu aplikacji. Sam przebieg jest w zgody-maca.js.
 
-const { app, BrowserWindow, dialog, ipcMain, nativeImage, screen, shell, systemPreferences } = require('electron');
+const { app, BrowserWindow, dialog, ipcMain, nativeImage, powerMonitor, screen, shell, systemPreferences } = require('electron');
 const { execFile, spawn, spawnSync } = require('node:child_process');
 const fs = require('node:fs');
+const os = require('node:os');
 const path = require('node:path');
 const readline = require('node:readline');
 const { zgodyMaca, uklad, doPrzeniesienia, NAZWY, JXA_OKNO } = require('./zgody-maca');
@@ -13,6 +14,10 @@ const teksty = require('./teksty-aplikacji');
 
 const ROZMIAR = { width: 520, height: 250 };
 const PAKIET = path.resolve(process.execPath, '..', '..', '..');
+const CHRONIONY = path.join(os.homedir(), 'Library', 'Safari'); // bez zgody na cały dysk macOS go nie pokaże i o nic nie pyta
+const BEZCZYNNOSC_S = 60; // tyle bez klawiatury i myszy: przy komputerze nikogo nie ma
+const POWROT_MS = 15 * 60_000; // po ponownym otwarciu wracamy do włączania, które trwało przed chwilą
+const ODSWIEZANIE_MS = 30_000;
 const OSASCRIPT = '/usr/bin/osascript';
 const ikona = () => nativeImage.createFromPath(path.join(__dirname, 'zasoby', 'ikona.png'));
 
@@ -24,6 +29,13 @@ async function zapomnijWpis(usluga) {
   const aplikacja = await wykonaj('/usr/bin/plutil', ['-extract', 'CFBundleIdentifier', 'raw', path.join(PAKIET, 'Contents', 'Info.plist')], 10_000);
   await wykonaj('/usr/bin/tccutil', ['reset', usluga, aplikacja], 10_000);
 }
+
+/** false, gdy Ustawienia się nie otworzyły: okienko pokazuje wtedy, gdzie wejść samemu. */
+const otworzUstawienia = (adres) =>
+  shell.openExternal(adres).then(
+    () => true,
+    (e) => (console.error('Ustawienia systemowe:', e.message), false),
+  );
 
 /** Okienko: jest na wierzchu, ale nie zabiera klawiatury Ustawieniom (tam człowiek wpisuje hasło albo przykłada palec). */
 function okienko() {
@@ -54,7 +66,8 @@ function okienko() {
   let gotowe = false;
   const wyslij = () => {
     if (!gotowe || !stan || okno.isDestroyed()) return;
-    okno.webContents.send('zgody-okno-stan', { ...stan, strzalka, bezUstawien: ustawienia === null, teksty: teksty.t().zgodyMaca });
+    const bezUstawien = ustawienia === null || Boolean(!ustawienia && stan.nieOtwarte);
+    okno.webContents.send('zgody-okno-stan', { ...stan, strzalka, bezUstawien, teksty: teksty.t().zgodyMaca });
   };
   const ustaw = () => {
     if (okno.isDestroyed()) return;
@@ -93,7 +106,7 @@ function okienko() {
     },
     // Prawdziwe przeciąganie systemu, takie jak z Findera: na listę trafia plik aplikacji.
     'zgody-okno-ciagnij': () => okno.webContents.startDrag({ file: PAKIET, icon: ikona().resize({ width: 72, height: 72 }) }),
-    'zgody-okno-ustawienia': () => stan && void shell.openExternal(stan.adres),
+    'zgody-okno-ustawienia': () => stan && void otworzUstawienia(stan.adres),
     'zgody-okno-zamknij': () => okno.close(),
   };
   const nasluch = Object.entries(kanaly).map(([k, f]) => [k, (e) => swoje(e) && f()]);
@@ -136,6 +149,22 @@ const zapiszJson = (plik, dane) => {
 };
 
 let zgody = null;
+let zamyka = false;
+
+/** Dla Kamila (src/openkamil/dostepy.py, `przejscie`): co dzieje się teraz ze zgodami na ekranie. Świeży, póki trwa. */
+function znacznikKamila(plik) {
+  let teraz = null;
+  let zegar = null;
+  const zapisz = () => zapiszJson(plik, { ...teraz, czas: Date.now() / 1000 });
+  return (stan, lista) => {
+    const nowe = { stan, zgody: Object.keys(Z_LINKU).filter((id) => lista.includes(Z_LINKU[id])) };
+    if (JSON.stringify(nowe) === JSON.stringify(teraz) && stan !== 'koniec') return;
+    teraz = nowe;
+    zapisz();
+    clearInterval(zegar);
+    zegar = stan === 'koniec' ? null : setInterval(zapisz, ODSWIEZANIE_MS);
+  };
+}
 
 /**
  * `ekran(e)`: wiadomość z ekranu aplikacji; `wyslij()`: ekran ma odczytać zgody od nowa; `pokazOkno()`; `foldery()`:
@@ -156,7 +185,16 @@ function wlacz({ ekran, wyslij, pokazOkno, foldery, wydanie, aktualizacja }) {
   });
   if (nowaWersja?.kamil) zapiszJson(plikKamila, nowaWersja.kamil);
   if (nowaWersja) zapiszJson(plik, nowaWersja.zapis);
+  const znacznik = znacznikKamila(path.join(katalog, 'dane', 'zgody-przejscie.json'));
+  // macOS właśnie otworzył aplikację od nowa w środku włączania: Kamil ma poczekać, aż je dokończymy.
+  const { wToku } = czytajJson(plik);
+  if (wToku && Date.now() - wToku.kiedy < POWROT_MS) znacznik('okno', wToku.zgody);
+  app.once('before-quit', () => (zamyka = true));
   zgody = zgodyMaca({
+    powrot: POWROT_MS,
+    znacznik,
+    konczySie: () => zamyka,
+    przyMacu: () => !['idle', 'locked'].includes(powerMonitor.getSystemIdleState(BEZCZYNNOSC_S)),
     pakiet: PAKIET,
     wydanie,
     foldery,
@@ -168,7 +206,8 @@ function wlacz({ ekran, wyslij, pokazOkno, foldery, wydanie, aktualizacja }) {
     zajrzyj: (f) => new Promise((ok) => fs.readdir(f, (e) => ok(!e || e.code === 'ENOENT'))),
     // Tylko wpis tej aplikacji i tylko w zbudowanej wersji: z kodu działa program Electron, którego nie ruszamy.
     zapomnij: (usluga) => (app.isPackaged ? zapomnijWpis(usluga).catch(() => {}) : undefined),
-    otworz: (adres) => shell.openExternal(adres).catch(() => {}),
+    wpiszDysk: () => new Promise((ok) => fs.readdir(CHRONIONY, () => ok())), // odmowa dopisuje OpenKamil do listy
+    otworz: otworzUstawienia,
     okienko,
     pamiec: { czytaj: () => czytajJson(plik), zapisz: (d) => zapiszJson(plik, d) },
     dziala(id) {
@@ -189,16 +228,16 @@ function wlacz({ ekran, wyslij, pokazOkno, foldery, wydanie, aktualizacja }) {
   ipcMain.handle('zgody-maca-zalatw', (e, lista) =>
     ekran(e) ? zgody.zalatw(Array.isArray(lista) ? lista.filter((id) => NAZWY.includes(id)) : null) : null,
   );
-  ipcMain.handle('zgody-maca-napraw', (e, id) => (ekran(e) ? zgody.napraw(id, () => zapytajONaprawe(id)) : null));
+  ipcMain.handle('zgody-maca-napraw', (e, id) => (ekran(e) ? zgody.napraw([id], zapytajONaprawe) : null));
 }
 
 /** „Później” jest domyślne: okno może wyskoczyć w środku pisania, a Enter nie ma zabrać Kamilowi zgody. */
-async function zapytajONaprawe(id) {
+async function zapytajONaprawe(lista) {
   const t = teksty.t().zgodyMaca;
   app.focus({ steal: true });
   const { response } = await dialog.showMessageBox({
     type: 'question',
-    message: t.nieDziala.replace('{co}', t.nazwy[id]),
+    message: t.nieDziala.replace('{co}', lista.map((id) => t.nazwy[id]).join(', ')),
     detail: t.nieDzialaOpis,
     buttons: [t.napraw, t.pozniej],
     defaultId: 1,
@@ -220,17 +259,33 @@ function przeniesNajpierw() {
   return true;
 }
 
-// Nazwy z linku, który podaje Kamil, gdy w trakcie pracy brakuje mu zgody (openkamil://zgoda?co=…). Z &naprawa=1: zgoda
+// Nazwy z linku, który podaje Kamil, gdy w trakcie pracy brakuje mu zgód (openkamil://zgoda?co=…,…). Z &naprawa=1: zgoda
 // jest włączona, a macOS i tak odmawia.
-const Z_LINKU = { dostepnosc: 'sterowanie', nagrywanie: 'ekran' };
+const Z_LINKU = {
+  dostepnosc: 'sterowanie',
+  nagrywanie: 'ekran',
+  dysk: 'dysk',
+  kalendarz: 'kalendarz',
+  kontakty: 'kontakty',
+  zaproszenia: 'zaproszenia',
+  pliki: 'pliki',
+};
 function zLinku(co, naprawa = false) {
   if (!zgody) return false;
   if (przeniesNajpierw()) return true;
-  if (!Object.hasOwn(Z_LINKU, co)) return false;
-  const id = Z_LINKU[co];
-  void (naprawa ? zgody.napraw(id, () => zapytajONaprawe(id)) : zgody.zalatw([id]));
+  const lista = co.split(',').filter((id) => Object.hasOwn(Z_LINKU, id)).map((id) => Z_LINKU[id]);
+  if (!lista.length) return false;
+  void zgody.poproszono(lista, { naprawa, zapytaj: zapytajONaprawe });
   return true;
 }
+
+/** Mikrofon do dyktowania: okienko macOS, a po dawnej odmowie Ustawienia. Kamil z zadania o niego nie prosi. */
+function oMikrofon() {
+  if (zgody && !przeniesNajpierw()) void zgody.zalatw(['mikrofon']);
+}
+
+/** Start aplikacji: najpierw kończymy to, co przerwało ponowne otwarcie. false: nie było czego. */
+const dokoncz = async () => (zgody ? zgody.dokoncz(zapytajONaprawe) : false);
 
 /** Po aktualizacji macOS bywa, że nie uznaje dawnych zgód. Mówimy o tym od razu, a nie w środku zlecenia. */
 async function poAktualizacji(okno) {
@@ -251,4 +306,4 @@ async function poAktualizacji(okno) {
   if (response === 0) void zgody.zalatw(lista);
 }
 
-module.exports = { wlacz, zLinku, zObrazu, przeniesNajpierw, poAktualizacji, okienko };
+module.exports = { wlacz, zLinku, zObrazu, przeniesNajpierw, poAktualizacji, dokoncz, oMikrofon, otworzUstawienia, okienko };

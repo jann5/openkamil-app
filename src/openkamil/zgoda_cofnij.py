@@ -18,6 +18,7 @@ from openkamil import (
     zgoda_dopelnienie,
     zgoda_powrot,
     zgoda_przywrocenie,
+    zgoda_z_podpowiedzi,
     zgoda_zasieg,
     zgody,
 )
@@ -115,6 +116,7 @@ def _cofnij(p: Praca, a: dict[str, Any]) -> str:
     na_start = p.slowa_na_start or p.slowa
     # Bez dawnych wiadomości z wątku; kliknięta propozycja liczy się tak samo, bo zgodę tylko cofa.
     teraz = (p.slowa[0], *(t for t in p.slowa[1:] if t not in na_start), *nastepny_krok.wybor(p))
+    teraz += tuple(calosc for _, calosc in zgoda_z_podpowiedzi.z_dopiskiem(p))
     teraz += tuple(odp for _, odp in pytania.wszystkie_pary(p.zadanie or ""))  # odpowiedź przyciskiem na karcie
     zrodlo = next((t for t in teraz if cytat and cytat in _slowa(t)), None)
     if zrodlo is None:
@@ -187,7 +189,11 @@ def _cofnij_teraz(p: Praca, a: dict[str, Any], s: zgody.Slowa, zrodlo: str) -> s
     if obce := zadania - {r["id"] for r in rutyny.lista(s.kto)}:
         raise BladPamieci(f"zadania: ta osoba nie ma stałego zadania nr {', '.join(map(str, sorted(obce)))}")
     slowa = zgody.Slowa(s.kto, zrodlo, s.rozmowa)
-    if prosby:
+    if prosby and zgoda_z_podpowiedzi.ulozone(p, zrodlo, str(a.get("cytat") or "")):
+        karta = zgoda_z_podpowiedzi.na_karte(p, "prosby", numery=sorted(prosby))
+        if not numery and not zadania:
+            return karta
+    elif prosby:
         zdjete = zasada_pytania.cofnij(s.kto, prosby)
         juz_nie = "O to już zawsze nie pytasz: " + "; ".join(f"„{z.cytat}” ({z.opis})" for z in zdjete) + "."
         juz_nie += " Zgody ani inne prośby się nie zmieniły. Powiedz jej to jednym zdaniem."

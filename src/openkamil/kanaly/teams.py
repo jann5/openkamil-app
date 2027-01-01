@@ -613,7 +613,7 @@ def tekst_postepu(w: Widok) -> str:
     """Żywa wiadomość „Kamil pracuje…”: zdania (zrobione ✓, bieżące ▸), a pod nimi stan i minuty."""
     j = slowa_kart.w_jezyku(w)
     zrobione, biezace = list(w.linie), None
-    if zrobione and w.stan in (Stan.PRACUJE, Stan.PRZERWANE):
+    if zrobione and w.stan in (Stan.PRACUJE, Stan.PRZERWANE, Stan.WSTRZYMANE):  # ▸: ten krok nie jest skończony
         biezace = zrobione.pop()
     if w.stan in (Stan.ODPOWIEDZ, Stan.GOTOWE, Stan.PYTA):  # praca skończona: teraz liczy się wynik pod spodem
         zrobione = slowa_kart.kroki_po_pracy(zrobione, j)
@@ -1059,6 +1059,10 @@ class TeamsKanal:
         if przycisk is not None:
             a["attachments"] = [karta_z_przyciskiem(przycisk)]
         return self._wyslij(miejsce, a)
+
+    def zdejmij_przycisk(self, miejsce: Miejsce, nr: str, tekst: str, wzmianka: str | None) -> None:
+        a = self.wiadomosc(tekst, wzmianka)  # bez załącznika z przyciskiem
+        self.lacze.zmien(self.adres(miejsce.rozmowa), self._rozmowa_watku(miejsce), nr, a)
 
     def napisz(self, rozmowa: str, tekst: str, przycisk: Przycisk | None = None) -> str | None:
         a = self.wiadomosc(tekst)
@@ -1511,10 +1515,7 @@ class TeamsKanal:
         a = {"type": "message", "textFormat": "markdown", "text": tekst_postepu(w)}
         if nr is None:
             return self._wyslij(miejsce, a)
-        try:
-            self.lacze.zmien(self.adres(miejsce.rozmowa), self._rozmowa_watku(miejsce), nr, a)
-        except Exception as e:  # noqa: BLE001  (postęp jest pomocniczy)
-            log.warning("wiadomość o postępie w Teams: %s", e)
+        self.lacze.zmien(self.adres(miejsce.rozmowa), self._rozmowa_watku(miejsce), nr, a)
         return nr
 
 

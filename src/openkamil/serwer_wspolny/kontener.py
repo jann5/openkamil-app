@@ -112,7 +112,7 @@ class Kontener:
         self.docker(*self.polecenie_startu(obraz))
 
     def _lista(self, *a: str) -> list[str]:
-        return self.docker(*a, "--format", "{{.Name}}").decode().split()
+        return self.docker(*a, "--format", "{{.Name}}").decode(errors="replace").split()
 
     def stan(self, nazwa: str | None = None) -> str:
         """`dziala`, `wstaje`, `nie_odpowiada`, `pada` (Docker próbuje w kółko), `zly_klucz`, `stoi` albo `brak`."""

@@ -6,6 +6,18 @@ Historia wydań aplikacji OpenKamil, prostym językiem. Najnowsze wydanie jest n
 - **Wersja testowa** trafia najpierw do testów (przycisk „Aktualizuj” w aplikacji testowej). **Wersja publiczna** trafia do wszystkich.
 - Te same nowości aplikacja pokazuje po aktualizacji w oknie „Co nowego” (plik `desktop/nowosci.json`).
 
+## 31 grudnia 2026 · wydanie 1798742228 · Mac, wersja publiczna
+
+**Nowe**
+- Kamil działa też w Microsoft Teams (wersja próbna). Otwórz Ustawienia › Komunikatory › Teams, kliknij „Dodaj do Teams” i wyślij Kamilowi gotową wiadomość z kodem. Pierwszy raz w firmie dodaje go administrator Teams.
+
+**Ulepszone**
+- Przeglądarka Kamila ma nowy silnik, więc strony takie jak Slack nie piszą już, że jest za stara.
+- Kamil pyta o zgodę także wtedy, gdy groźne polecenie jest schowane w pliku albo w PowerShellu.
+
+**Naprawione**
+- Gdy strona zniknie w trakcie robienia jej zrzutu, aplikacja już się nie zamyka.
+
 ## 30 grudnia 2026 · wydanie 1798639777 · Mac, wersja publiczna
 
 **Nowe**

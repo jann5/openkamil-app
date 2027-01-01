@@ -268,7 +268,7 @@ def test_macos_bez_zgody_na_biurko(mac, tmp_path, monkeypatch):
     monkeypatch.setattr(dysk.os, "scandir", tcc)
     r = json.loads(call(p, "lista")[0])
     assert r["foldery"] == [str(dom)] and r["bez_zgody_macos"] == [str(biurko)]
-    assert "Biurko" in r["co_dalej"] and "Prywatność i ochrona › Pliki i foldery › OpenKamil" in r["co_dalej"]
+    assert "Biurko" in r["co_dalej"] and "ekran_popros_o_zgode z zgoda=pliki" in r["co_dalej"]
     assert "Dokumenty" not in r["co_dalej"]
 
     walk = dysk.os.walk
@@ -286,7 +286,7 @@ def test_macos_bez_zgody_na_biurko(mac, tmp_path, monkeypatch):
     assert s["bez_zgody_macos"] == [str(biurko)] and "Biurko" in s["co_dalej"]
 
     wynik, blad = call(p, "lista", folder=str(biurko))
-    assert not blad and "Biurko" in wynik and "Ustawienia systemowe" in wynik
+    assert not blad and "Biurko" in wynik and "ekran_popros_o_zgode z zgoda=pliki" in wynik
 
 
 def test_dysk_lista_wprost_i_komputer_wskazuje_na_niego(mac):

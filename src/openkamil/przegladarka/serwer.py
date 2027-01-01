@@ -151,7 +151,13 @@ class OknoSerwera(Przegladarka):
         """Bez słowa „Headless” w nazwie przeglądarki: część stron odmawia wtedy nawet zwykłego logowania."""
         try:
             r = subprocess.run(  # noqa: S603 - ta sama przeglądarka i stały argument
-                [str(self.binarka), "--version"], capture_output=True, text=True, timeout=15, check=False
+                [str(self.binarka), "--version"],
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+                timeout=15,
+                check=False,
             )
         except (OSError, subprocess.TimeoutExpired):
             return []

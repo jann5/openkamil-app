@@ -173,7 +173,7 @@ export function Panele({
   onPopros,
   onLista,
   ...c
-}: Czynnosci & { stan: StanPaneli; /** Prośba idzie do Kamila od razu, jako nowe zlecenie. */ onPopros: (tekst: string) => void; onLista: (id: number) => void }) {
+}: Czynnosci & { stan: StanPaneli; /** Prośba idzie do Kamila od razu, jako nowe zlecenie. `wpisane`: co w niej napisała osoba. */ onPopros: (tekst: string, wpisane: string) => void; onLista: (id: number) => void }) {
   const { spis, blad, wybrany, dostepne } = stan;
   if (!dostepne)
     return (
@@ -212,7 +212,7 @@ export function Panele({
 
 const kluczWyboru = (w: WyborPanelu) => JSON.stringify(w);
 
-function Panel({ panel, stan, onPopros, toast, zacznij }: Czynnosci & { panel: PanelApi; stan: StanPaneli; onPopros: (tekst: string) => void }) {
+function Panel({ panel, stan, onPopros, toast, zacznij }: Czynnosci & { panel: PanelApi; stan: StanPaneli; onPopros: (tekst: string, wpisane: string) => void }) {
   const [wybor, setWybor] = useState<WyborPanelu>({ filtry: {} });
   // Zmiana panelu przez Kamila albo „Cofnij” (nowe `zmieniono` w spisie) wczytuje go od razu.
   const zmieniono = panel.zmieniono;
@@ -368,7 +368,7 @@ function Panel({ panel, stan, onPopros, toast, zacznij }: Czynnosci & { panel: P
           )}
         </div>
       </div>
-      <PoleProsby podpowiedz={t.zmienPrzyklad} etykieta={t.zmien} onWyslij={(tekst) => onPopros(t.zmienTekst(o.panel.nazwa, tekst))} />
+      <PoleProsby podpowiedz={t.zmienPrzyklad} etykieta={t.zmien} onWyslij={(tekst) => onPopros(t.zmienTekst(o.panel.nazwa, tekst), tekst)} />
     </div>
   );
 }
@@ -399,7 +399,7 @@ function PokazInnym({ onPdf, onObraz, onSlack }: { onPdf: () => void; onObraz: (
 
 // --- kafelki ---
 
-type PropsKafelka = { k: KafelekPanelu; czyta: boolean; onPonow: () => void; onPopros: (tekst: string) => void };
+type PropsKafelka = { k: KafelekPanelu; czyta: boolean; onPonow: () => void; onPopros: (tekst: string, wpisane: string) => void };
 
 function Kafelek({ k, czyta, onPonow, onPopros }: PropsKafelka) {
   const liczbowy = k.rodzaj === 'liczba' || k.rodzaj === 'postep';
@@ -423,7 +423,7 @@ function Kafelek({ k, czyta, onPonow, onPopros }: PropsKafelka) {
         k.dane === null && k.rodzaj !== 'tekst' && <p className="kpn-pusto">{t.jeszczeBezDanych}</p>
       )}
       {k.przycisk && (
-        <button type="button" className="kpn-link is-dalej" onClick={() => onPopros(k.przycisk!.prosba)}>
+        <button type="button" className="kpn-link is-dalej" onClick={() => onPopros(k.przycisk!.prosba, '')}>
           {k.przycisk.napis} <Dalej size={16} />
         </button>
       )}

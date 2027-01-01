@@ -180,6 +180,7 @@ _Zawiadomienie = tuple[str, Callable[[], None], Callable[[], None]]
 class Sterowanie:
     def __init__(self, id_: int | None = None, *, zatrzymywalne: bool = True):
         self.id = id_
+        self.zlecenie_z_okna: int | None = None  # kopia zlecenia z okna w kolejce, gdy praca nie ma `id`
         # Czy osoba ma „Zatrzymaj” (Slack, Teams, telefon). Tylko wtedy praca może trwać dłużej (wykonawca).
         self.zatrzymywalne = zatrzymywalne
         # Kto chce wiedzieć, co Kamil robi w tej chwili (okno, telefon, wiadomość „Kamil pracuje…”).
@@ -188,6 +189,10 @@ class Sterowanie:
         self._czynnosci: list[Czynnosc] = []  # bez powtórzeń, w kolejności (`zrobione`)
         self.zatrzymane = threading.Event()
         self.wycofane = False  # osoba usunęła swoją prośbę: zatrzymane bez propozycji „Wznów”
+        self.wstrzymane = False  # „czekaj”: zatrzymane, żeby potem pójść dalej
+        self.na_slowo = False  # zatrzymane przez osobę („stop”, „czekaj”, przycisk), jeszcze może stawać
+        self.przy_pauzie: list[str] = []  # programy w tle, które „czekaj” zgasiło w połowie
+        self.wznow_po: str | None = None  # „dalej” napisane, zanim praca zdążyła stanąć (z tym, co osoba dodała)
         self.trwa_od = time.monotonic()  # od kiedy praca trwa: miejsce krótkiej prośbie oddaje najpierw najdłuższa
         self.prosby: set[str] = set()  # krótka prośba czeka na miejsce tej pracy: „kolejka” albo „konto”
         self._lock = threading.Lock()
@@ -204,7 +209,8 @@ class Sterowanie:
         self._zawiadomienia_w_drodze: dict[str, _Zawiadomienie] = {}
         self._nie_doszly: list[Callable[[], None]] = []  # po `zamknij`: czekają, aż zlecenie ma zapisany stan
         self.przyjmij_pliki: Callable[[tuple[Path, ...]], None] | None = None  # pliki programu, który skończył
-        self.odpisz_pod: Callable[[str], None] | None = None  # odpowiedź pod pytaniem zadanym w trakcie pracy
+        # Odpowiedź (i pliki do pokazania) pod pytaniem zadanym w trakcie pracy; zwraca, czemu pliki nie doszły.
+        self.odpisz_pod: Callable[[str, tuple], str | None] | None = None
         self.juz_oddane: Callable[[], bool] | None = None  # to zadanie dało już osobie jakiś wynik
         # „Zatrzymaj” dla wszystkiego innego tej osoby w tym wątku (albo w podanym); oddaje, co zatrzymał.
         self.zatrzymaj_w_watku: Callable[..., list[str]] | None = None
@@ -706,7 +712,10 @@ def nota_dopisku(dopiski: list[str]) -> str:
         f"{tresc}\nWidzi już, że wiadomość doszła (znak na niej), więc samego odbioru nie potwierdzaj. "
         "To nowsze niż zlecenie i przy różnicy wygrywa. Gdy jest na co odpowiedzieć (pytanie, także o to, co robisz albo "
         "ile zostało), odpowiedz od razu, krótko i swoimi słowami, narzędziem postep z odpowiedz: true, i pracuj dalej. "
-        "Poprawka obowiązuje od teraz. Osobną prośbę dopisz do listy: niczego z pierwszej nie porzucaj, zrób obie i "
+        "Poprawka obowiązuje od teraz: gdy coś zmienia albo dokłada, od razu napisz narzędziem postep jednym zdaniem, "
+        "własnymi słowami, co to zmienia w pracy. Gdy chce zobaczyć („pokaż”), postep z odpowiedz: true i pliki: to, co "
+        "już jest, i czego brakuje. Gdy jej się nie podoba, nie rób dalej złej wersji: popraw u źródła i pokaż próbkę, "
+        "zanim zrobisz resztę. Osobną prośbę dopisz do listy: niczego z pierwszej nie porzucaj, zrób obie i "
         "odpowiedz na obie. Dopisek, który tylko coś dodaje albo mówi, że człowiek zrobił swój krok, nie unieważnia tego, "
         "co już masz albo co właśnie się robi, także u pomocników: nie zatrzymuj tego i nie zaczynaj od nowa. "
         "Gdy pisze, że zrobił swój krok, a Ty właśnie na niego czekasz (strona, program), nie czekaj do końca: "
@@ -715,5 +724,5 @@ def nota_dopisku(dopiski: list[str]) -> str:
         "przestać ze wszystkim, co tu robisz, użyj prace_zatrzymaj i napisz, co zatrzymane. "
         "Tego, co już zrobione lub wysłane, nie powtarzaj. Przed oddaniem sprawdź wynik i pliki. Odpowiedź końcową daj "
         "pełną, bo zastępuje poprzednią. "
-        "Poprzedniej osoba nie widziała, więc nie pisz o poprawionej ani zaktualizowanej wersji.]"
+        "Poprzedniej odpowiedzi końcowej osoba nie widziała, więc nie pisz o poprawionej ani zaktualizowanej wersji.]"
     )

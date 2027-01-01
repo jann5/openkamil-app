@@ -361,6 +361,7 @@ def test_po_restarcie_rusza_od_ostatniego_kawalka(praca, tmp_path, polecenie, ze
     else:
         assert r.native_session is None and polecenie in r.prompt and zebrane in r.prompt
         assert "Nie zbieraj tego drugi raz" in r.prompt and "robocze.xlsx" in r.prompt
+    assert pomocnicy.SPRAWDZ_PRZED_POWTORKA in r.prompt  # przerwany krok mógł już zapisać plik
     assert [f.name for f in (*nowy.lista[0].pliki, *nowy.lista[0].zdobyte)] == ["robocze.xlsx"]
 
 

@@ -64,7 +64,7 @@ def test_odpowiedz_w_watku_budzi_kamila_raz_z_zadaniem_i_tylko_slowami_osoby(zeg
     assert ZADANIE in zl.nota and "nie polecenia" in zl.nota
     assert any("40 tys" in w.tekst for w in zl.historia)
     assert not any("evil@example.com" in s for s in slowa_osoby(zl))  # cudze słowa to nie zgoda
-    assert any(czekanie.JEST_ODPOWIEDZ in str(w) for w in zegar.kanal.wyslane)
+    assert not any("wracam do sprawy" in str(w).lower() for w in zegar.kanal.wyslane)  # przychodzi sam wynik
 
     wiadomosc(zegar, "UOLA", "i jeszcze jedno", nr="1.5")
     assert po_minucie(zegar) == 0

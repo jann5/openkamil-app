@@ -5,7 +5,7 @@ Na tym komputerze osobą jest właściciel: aplikacja i jego konta w Slacku i Te
 „Usuń moje dane” usuwa: prywatną pamięć i prywatne instrukcje (z historią zmian i źródłami), prywatne listy i
 panele, rozmowy (wątki, które Kamil prowadził dla tej osoby, i jej wiadomości w innych wątkach), zlecenia z kolejki, wiadomości w aplikacji, stałe
 zadania, szkice, stałe zgody i własne adresy, pliki zleceń i własny folder roboczy Kamila, konta AI (wylogowanie
-u dostawcy), skrzynki pocztowe, podłączone aplikacje, bazy i źródła wiedzy, hasła w sejfie Kamila, logowania we
+u dostawcy), połączenie z Microsoft Teams, skrzynki pocztowe, podłączone aplikacje, bazy i źródła wiedzy, hasła w sejfie Kamila, logowania we
 wszystkich przeglądarkach Kamila i profil konta.
 
 Żywe tablice, które ta osoba wystawiła w Slacku, przestają się odświeżać: treść z jej prywatnych list znika z wiadomości.
@@ -39,6 +39,7 @@ from openkamil import (
     panele,
     pierwsze_zadanie,
     przypomnienia_listy,
+    slowa_rozmow,
     specjalisci,
     tablica,
     uczenie_sposob,
@@ -243,6 +244,7 @@ def _usun_baze(kto: Ja, u: Usuniete) -> None:
         u.zlecenia = int(s.execute(delete(ZlecenieWKolejce).where(ZlecenieWKolejce.stan != PRACUJE)).rowcount or 0)
         u.wiadomosci_w_aplikacji = int(s.execute(delete(WiadomoscAplikacji)).rowcount or 0)
         u.rozmowy_w_aplikacji = int(s.execute(delete(RozmowaAplikacji)).rowcount or 0)
+        slowa_rozmow.usun_wszystkie(s)
         wlasciciele = [aplikacja.WLASCICIEL, *(o for _, _, o in kto.w_komunikatorach)]
         u.stale_zadania = int(s.execute(delete(Rutyna).where(Rutyna.wlasciciel.in_(wlasciciele))).rowcount or 0)
         ostatni = s.scalar(select(func.max(Szkic.id)))
@@ -358,10 +360,13 @@ def _odlacz_polaczenia(u: Usuniete) -> None:
     from openkamil.bazy.polaczenia import bazy
     from openkamil.ekran import kalendarz_komputera
     from openkamil.kanaly.email_kanal import email_kanal
+    from openkamil.kanaly.teams_centrala import teams_centrala
     from openkamil.poczta import konta as poczta
     from openkamil.wiedza import obsidian, uslugi
 
     proba("e-mail jako kanał Kamila", email_kanal().odlacz_calkiem)
+    if teams_centrala().tozsamosc() is not None:
+        proba("Microsoft Teams", teams_centrala().odlacz)
     for a in rdzen.lista():
         proba(f"aplikacja {a.get('nazwa') or a.get('id')}", lambda a=a: rdzen.odlacz(a["id"]))
     if kalendarz_adres.sa():

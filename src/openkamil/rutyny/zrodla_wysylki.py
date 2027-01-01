@@ -38,7 +38,7 @@ ZAWSZE, TERAZ = "zawsze", "teraz"
 # chyba że działanie ma innego odbiorcę (np. zaproszenie na spotkanie).
 _U_SIEBIE = re.compile(
     r"(?:dysk_|obsidian_|mac_|wiedza_|aplikacja_|przegladarki_|baza_)|"
-    r"(?:poczta_porzadkuj|poczta_podpis|konto_ai_zgoda|zadanie_zrodla|zadanie_zgoda_karta|polecenie_zgoda|powloka_zezwol_adres|wpis_usun|ekran_zatwierdz_i_zapisz|kanal_wiedza_wlacz)$"
+    r"(?:poczta_porzadkuj|poczta_podpis|konto_ai_zgoda|zadanie_zrodla|zadanie_zgoda_karta|zgoda_podpowiedz_karta|polecenie_zgoda|powloka_zezwol_adres|wpis_usun|ekran_zatwierdz_i_zapisz|kanal_wiedza_wlacz)$"
 )
 _ZE_ZGODY = "narzedzie:"  # odbiorca w zgodzie na źródło dla całego narzędzia (zadanie ma już zgodę na całość)
 

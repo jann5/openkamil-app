@@ -433,6 +433,9 @@ class DiscordKanal:
         kanal = rozmowa.removeprefix(DM)
         self.api.wywolaj("PATCH", f"/channels/{kanal}/messages/{wiadomosc}", content=na_discorda(tekst))
 
+    def zdejmij_przycisk(self, miejsce: Miejsce, nr: str, tekst: str, wzmianka: str | None) -> None:  # noqa: ARG002
+        self.api.wywolaj("PATCH", f"/channels/{self._cel(miejsce)[0]}/messages/{nr}", components=[])
+
     def usun_wiadomosc(self, rozmowa: str, wiadomosc: str) -> None:
         self.api.wywolaj("DELETE", f"/channels/{rozmowa.removeprefix(DM)}/messages/{wiadomosc}")
 
@@ -505,10 +508,7 @@ class DiscordKanal:
         if nr is None:
             gdzie = self._wyslij_karte(miejsce, karta)
             return gdzie[1] if gdzie else None
-        try:
-            self.zmien_karte(miejsce.rozmowa, nr, karta)
-        except Exception as e:  # noqa: BLE001  (postęp jest pomocniczy)
-            log.warning("wiadomość o postępie w Discordzie: %s", e)
+        self.zmien_karte(miejsce.rozmowa, nr, karta)
         return nr
 
     def usun_postep(self, miejsce: Miejsce, nr: str) -> None:

@@ -24,6 +24,7 @@ class ZlecenieApi(BaseModel):
     utworzono: str | None = None
     zaczeto: str | None = None
     nie_przed: str | None = None  # rusza dopiero wtedy: limit konta AI albo godzina wybrana przez osobę
+    na_zgode: list[str] | None = None  # czeka na te zgody systemu i wróci sam (kolejka_zgody)
 
 
 class PrzerwaneApi(BaseModel):

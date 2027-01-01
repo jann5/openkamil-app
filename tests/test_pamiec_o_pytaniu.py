@@ -162,7 +162,14 @@ def test_ekran_mowi_tylko_to_czego_wpis_nie_mowi():
 @pytest.mark.parametrize("tekst", PYTAC)
 def test_prosba_o_pytanie_zapisuje_sie_ze_slowami_osoby(tekst):
     wynik, blad, p = narzedziem(
-        tekst, "pamiec_zapisz", tekst=tekst, rodzaj="preferencja", zakres="osoba", cytat=tekst, tylko_zgoda=False
+        tekst,
+        "pamiec_zapisz",
+        tekst=tekst,
+        rodzaj="preferencja",
+        zakres="osoba",
+        cytat=tekst,
+        tylko_zgoda=False,
+        tylko_to_polecenie=False,
     )
     assert not blad and p.zapamietane and narzedzia.NIE_POWSTAL not in wynik, wynik
     assert tekst in pamiec.historia_faktu(JA, p.zapamietane[0])["zrodla"][0]["opis"]

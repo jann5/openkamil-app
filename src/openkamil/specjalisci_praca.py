@@ -304,8 +304,8 @@ def z_zespolem(f: Callable[..., Wynik]) -> Callable[..., Wynik]:
                 razem[pole] = tuple(dict.fromkeys((*dotad, *getattr(w, pole))))
                 setattr(w, pole, razem[pole])
             if getattr(ster, "czy_zatrzymane", False):
-                if w.szkice and w.tekst == wykonawca.ZATRZYMANE:
-                    w.tekst = wykonawca.ZATRZYMANE_SZKICE
+                if w.szkice and w.tekst in (wykonawca.ZATRZYMANE, wykonawca.WSTRZYMANE):
+                    w.tekst = wykonawca.po_zatrzymaniu(ster, szkice=True)
                 return w
             if z.udzial.oddanie is None or w.pytania or z.ile >= MAX_ODDAN:
                 return _zloz(z, w, ster)

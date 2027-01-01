@@ -71,7 +71,7 @@
     box-shadow: 0 1px 3px rgb(0 0 0 / 0.3); animation: wlacza 2.4s ease-in-out infinite; }
   @keyframes wlacza { 0%, 30% { transform: none; } 50%, 90% { transform: translateX(32px); } 100% { transform: none; } }
   @keyframes wlacza-tlo { 0%, 30% { background: var(--slaby); } 50%, 90% { background: var(--ok); } 100% { background: var(--slaby); } }
-  .bez-ciagniecia .kafel { outline: 0; background: none; cursor: default; }
+  .bez-ciagniecia .kafel, .bez-ustawien .kafel { outline: 0; background: none; cursor: default; }
   .bez-ciagniecia .duch { display: none; }
 
   .ptak { display: grid; place-items: center; width: 72px; height: 72px; border-radius: 36px; background: var(--ok); color: var(--biel); animation: jest 320ms var(--ease); }
@@ -119,12 +119,13 @@
     document.body.classList.toggle('gotowe', gotowe);
     document.body.classList.toggle('bez-ustawien', bezUstawien && !gotowe);
     document.body.classList.toggle('bez-ciagniecia', !ciaga);
-    $('ikona').hidden = gotowe || !ciaga;
-    $('przelacznik').hidden = gotowe || ciaga;
+    $('ikona').hidden = gotowe || (!ciaga && !bezUstawien);
+    $('przelacznik').hidden = gotowe || ciaga || bezUstawien;
     $('ptak').hidden = !gotowe;
     $('krok').textContent = ile > 1 ? `${t.nazwy[id]} · ${t.licznik.replace('{nr}', nr).replace('{ile}', ile)}` : t.nazwy[id];
     $('tytul').textContent = gotowe ? t.gotowe : bezUstawien ? t.zamkniete : ciaga ? (strzalka === 'gora' ? t.przeciagnijGora : t.przeciagnijBok) : t.wlacz;
-    $('opis').textContent = gotowe || bezUstawien ? '' : ciaga && probaCiagniecia ? t.sprawdzPrzelacznik : ciaga ? t.haslo : zapas ? t.nieMaNaLiscie : t.wlaczOpis;
+    $('opis').textContent = gotowe ? '' : bezUstawien ? t.gdzie.replace('{miejsce}', t.miejsca[id])
+      : ciaga && probaCiagniecia ? t.sprawdzPrzelacznik : ciaga ? t.odNowa : id === 'dysk' ? t.nieMaNaLiscieDysku : zapas ? t.nieMaNaLiscie : t.wlaczOpis;
     $('opis').classList.toggle('wazne', ciaga && probaCiagniecia);
     $('otworz').hidden = gotowe || !bezUstawien;
     $('otworz').textContent = t.otworzUstawienia;

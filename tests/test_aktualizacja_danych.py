@@ -281,8 +281,8 @@ def test_pierwszy_start_konczy_przerwane_i_niczego_nie_dubluje(dane, swiat):
     assert [t.split("\n")[0] for t in zrobione] == ["policz faktury", "sprawdź cennik"]
     (o_przerwaniu,) = swiat.kanal.teksty("200.1")
     assert "nie powtarzam pracy sam" in o_przerwaniu
-    assert swiat.kanal.teksty("200.0")[1:] == swiat.kanal.teksty("200.2") == ["Gotowe: wynik."]
-    assert "Dokańczam je" in swiat.kanal.teksty("200.0")[0]
+    # Praca wraca po cichu: w wątku nie ma zapowiedzi, tylko wynik.
+    assert swiat.kanal.teksty("200.0") == swiat.kanal.teksty("200.2") == ["Gotowe: wynik."]
     assert swiat.kanal.teksty("200.3") == []
     (przypomnienie,) = swiat.kanal.w_rozmowie("D1")
     assert "zadzwoń do Zielonego Domu" in przypomnienie and "Spóźnione" in przypomnienie

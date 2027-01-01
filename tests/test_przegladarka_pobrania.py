@@ -119,6 +119,7 @@ def test_bez_folderu_okno_dziala_a_notatka_mowi_czemu(monkeypatch, tmp_path):
     monkeypatch.setattr(pobrania, "katalog_pobranych", lambda: tmp_path / "plik" / "Kamil")
     c = Chrome("")
     monkeypatch.setattr(pobrania, "Polaczenie", lambda _: c)
+    monkeypatch.setattr(Pobrania, "_sluchaj", lambda *_: None)
     x = Pobrania()
     x.wlacz("ws://a")
     assert c.polecenia[0][1] == {"behavior": "deny", "eventsEnabled": True}

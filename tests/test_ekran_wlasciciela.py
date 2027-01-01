@@ -4,6 +4,7 @@ Bez prawdziwego ekranu: system (open, zgody, bezczynność) podmieniamy, sprawdz
 te same testy podmieniają menu Start zamiast programów Maca.
 """
 
+import dataclasses
 import json
 import os
 import re
@@ -21,7 +22,6 @@ from openkamil.ekran import dostepy_mac, windows_apki
 from openkamil.ekran import narzedzia_ekranu as ne
 from openkamil.ekran import system as system_komputera
 from openkamil.ekran import zgody_mac as zm
-from openkamil.jezyk_okna import wersja
 from openkamil.pamiec import BladPamieci, Gdzie
 from openkamil.rozmowa import spoznienie
 
@@ -46,6 +46,7 @@ def _praca(osoba="wlasciciel", **kw):
 def system(monkeypatch):
     """Komputer bez prawdziwego ekranu: zapis otwartych programów i stan zgód do ustawienia w teście."""
     stan = {"zgody": {zm.DOSTEPNOSC: True, zm.NAGRYWANIE: True}, "otwarte": [], "ustawienia": [], "bezczynnosc": 0.0}
+    stan["okno"] = True  # czy Ustawienia naprawdę stoją na ekranie
     monkeypatch.setattr(ne.zm, "stan", lambda z: stan["zgody"].get(z))
     programy = system_komputera.programy_komputera()  # na Macu to `zm`, na Windowsie moduł z menu Start
 
@@ -55,7 +56,9 @@ def system(monkeypatch):
 
     monkeypatch.setattr(programy, "otworz_program", otworz)
     monkeypatch.setattr(programy, "programy", lambda: ["Calculator", PROGRAM, "Signal Beta", "LibreOffice"])
-    monkeypatch.setattr(zm, "otworz_ustawienia", lambda z, _naprawa=False: stan["ustawienia"].append(z))
+    monkeypatch.setattr(zm, "otworz_ustawienia", stan["ustawienia"].append)
+    monkeypatch.setattr(zm, "ustawienia_na_ekranie", lambda: stan["okno"])
+    monkeypatch.setattr(zm, "odmowiono", lambda _z: False)
     monkeypatch.setattr(zm, "popros_systemowo", lambda z: None)
     monkeypatch.setattr(zm, "bezczynnosc_s", lambda: stan["bezczynnosc"])
     monkeypatch.setattr(ne.time, "sleep", lambda _s: None)
@@ -189,18 +192,20 @@ def test_zgoda_juz_jest_nic_nie_pisze_i_nie_otwiera(system):
 
 
 @tylko_zgody_maca
-def test_prosba_otwiera_ustawienia_pisze_w_watku_i_czeka_na_wlaczenie(system, monkeypatch):
+@pytest.mark.parametrize("okno", [True, False])
+def test_prosba_otwiera_ustawienia_i_mowi_o_tym_tylko_gdy_naprawde_stoja(system, monkeypatch, okno):
     monkeypatch.setattr(narzedzia, "_adres", "http://127.0.0.1:47999")
-    kolejne = iter([False, False, True])
-    system["zgody"][zm.DOSTEPNOSC] = False
-    monkeypatch.setattr(ne.zm, "stan", lambda z: next(kolejne) if z == zm.DOSTEPNOSC else True)
+    system["zgody"][zm.DOSTEPNOSC], system["okno"] = False, okno
+    monkeypatch.setattr(dostepy.time, "sleep", lambda _s: system["zgody"].update({zm.DOSTEPNOSC: True}))
     wyslane = []
     p = _praca(postep=wyslane.append)
     wynik = _narzedzie("ekran_popros_o_zgode").wykonaj(p, {"zgoda": "dostepnosc"})
     assert system["ustawienia"] == ["dostepnosc"]
     assert len(wyslane) == 1 and "Dostępność" in wyslane[0] and "OpenKamil" in wyslane[0]
-    assert "http://127.0.0.1:47999/ekran/zgoda?co=dostepnosc&bilet=" in wyslane[0]
-    assert "włączona" in wynik and "Kontynuuj" in wynik
+    assert ("Otworzyłem" in wyslane[0]) is okno
+    # Link tylko wtedy, gdy okna nie ma: inaczej człowiek dostałby dwie drogi do tego samego.
+    assert ("http://127.0.0.1:47999/ekran/zgoda?co=dostepnosc&bilet=" in wyslane[0]) is not okno
+    assert ("włączona. Kontynuuj" in wynik) is okno
 
 
 def _popros(p=None, **a):
@@ -214,7 +219,7 @@ def test_prosba_gdy_nikt_nie_patrzy_nie_czeka_i_nie_otwiera_okien(system):
     wyslane = []
     wynik = _popros(_praca(postep=wyslane.append), zgoda="nagrywanie")
     assert system["ustawienia"] == [] and len(wyslane) == 1 and "Otworzyłem" not in wyslane[0]
-    assert "czekałem 0 s" in wynik and "jeszcze raz" in wynik and "Zakończ i otwórz ponownie" in wynik
+    assert "jeszcze nie ma" in wynik and "Zrób teraz wszystko" in wynik
 
 
 @tylko_zgody_maca
@@ -242,14 +247,14 @@ def test_o_zgode_prosi_raz_takze_w_nastepnym_zleceniu(system):
     _popros(_praca(postep=wyslane.append))
     for _ in range(3):  # nowe zlecenia, po drodze mógł być restart: pamięć jest w pliku
         wynik = _popros(_praca(postep=wyslane.append))
-        assert "Nie powtarzaj" in wynik and "wszystko, co się da bez tej zgody" in wynik
+        assert "nie powtarzaj prośby" in wynik and "Zrób teraz wszystko" in wynik
     assert system["ustawienia"] == ["dostepnosc"] and len(wyslane) == 1
-    with pytest.raises(BladPamieci, match="dostał już prośbę"):
+    with pytest.raises(BladPamieci, match="nie prosi drugi raz"):
         _narzedzie("ekran_drzewo").wykonaj(_praca(), {})
 
 
 @tylko_zgody_maca
-def test_zgoda_ktora_byla_i_przepadla_to_jedna_nowa_prosba(system, monkeypatch):
+def test_zgoda_ktora_byla_i_przepadla_to_jedno_zdanie_a_nie_nowa_prosba(system, monkeypatch):
     monkeypatch.setattr(ne, "_mac", lambda: pytest.fail("dalej już nie idziemy"))
     system["zgody"][zm.DOSTEPNOSC] = False
     _popros()
@@ -258,9 +263,11 @@ def test_zgoda_ktora_byla_i_przepadla_to_jedna_nowa_prosba(system, monkeypatch):
     _narzedzie("ekran_otworz_program").wykonaj(_praca(), {"nazwa": "Safari"})  # zwykła praca widzi zgodę
     monkeypatch.setattr(ne, "_mac", lambda: pytest.fail("dalej już nie idziemy"))
     system["zgody"][zm.DOSTEPNOSC] = False  # aktualizacja
-    assert "aktualizacji" in _popros()
-    _popros()
-    assert system["ustawienia"] == ["dostepnosc"] * 2
+    wyslane = []
+    for _ in range(3):
+        _popros(_praca(postep=wyslane.append))
+    assert len(wyslane) == 1 and "Nie będę o nią więcej pytać" in wyslane[0]
+    assert system["ustawienia"] == ["dostepnosc"]
 
 
 @tylko_zgody_maca
@@ -269,26 +276,29 @@ def test_stale_zadanie_nie_otwiera_okien_i_wspomina_o_zgodzie_raz(system):
     rutyna = _praca(slowa=("Co rano sprawdź kalendarz.",))
     rutyna.rutyna = 7
     assert "Napisz właścicielowi" in _popros(rutyna)
-    assert "Nie powtarzaj" in _popros(rutyna)
+    assert "nie powtarzaj prośby" in _popros(rutyna)
+    _popros()  # zwykłe zlecenie to nie powód do drugiej prośby
     assert system["ustawienia"] == []
-    _popros()  # człowiek przy Macu sam zleca pracę: teraz raz otwieramy właściwe miejsce
-    _popros()
+    _popros(pokaz=True)  # człowiek sam pyta, jak ją włączyć
     assert system["ustawienia"] == ["dostepnosc"]
 
 
 @tylko_zgody_maca
-def test_wlaczona_a_macos_odmawia_raz_podaje_wlasciwa_droge(system):
-    """Właściciel: „jest włączony przecież”. Zamiast tej samej prośby jedna wskazówka o starym wpisie na liście."""
+def test_wlaczona_a_macos_odmawia_najpierw_restart_potem_stary_wpis(system, monkeypatch):
+    """Właściciel: „jest włączony przecież”. Przełącznik i restart, a dopiero gdy to nie pomoże: stary wpis."""
     system["zgody"][zm.DOSTEPNOSC] = False
     wyslane = []
     _popros(_praca(postep=wyslane.append))
     assert "wlaczona=true" in _popros(_praca(postep=wyslane.append))
     wynik = _popros(_praca(postep=wyslane.append), wlaczona=True)
-    assert "wszystko, co się da bez tej zgody" in wynik
+    assert "Zrób teraz wszystko" in wynik
     for _ in range(2):
-        assert "Nie powtarzaj" in _popros(_praca(postep=wyslane.append), wlaczona=True)
-    assert len(wyslane) == 2 and wyslane[1] != wyslane[0]
-    assert "usuń go przyciskiem −" in wyslane[1] and "otwórz ponownie" in wyslane[1]
+        assert "nie powtarzaj prośby" in _popros(_praca(postep=wyslane.append), wlaczona=True)
+    assert len(wyslane) == 2 and "otwórz ponownie" in wyslane[1] and "przyciskiem −" not in wyslane[1]
+    monkeypatch.setattr(dostepy, "_START", dostepy.time.time())  # zrobił to, a system dalej odmawia
+    for _ in range(2):
+        _popros(_praca(postep=wyslane.append), wlaczona=True)
+    assert len(wyslane) == 3 and "usuń go przyciskiem −" in wyslane[2]
     assert system["ustawienia"] == ["dostepnosc"] * 2
 
 
@@ -301,22 +311,22 @@ def test_wlaczona_i_dziala_nie_ma_o_czym_pisac(system):
 
 def test_w_aplikacji_naprawa_to_jeden_przelacznik(monkeypatch):
     monkeypatch.setattr(zm, "w_aplikacji", lambda z: z in zm.NA_LISCIE)
-    tekst = str(dostepy.naprawa(dostepy_mac.dostep(zm.DOSTEPNOSC)))
+    tekst = str(dostepy.naprawa(dostepy_mac.dostep(zm.DOSTEPNOSC), dostepy.OKNO))
     # Wpis usuwa aplikacja, dopiero po kliknięciu człowieka: Kamil nie pisze, że już to zrobił.
     assert "„Napraw teraz”" in tekst and "Usunąłem" not in tekst and "przyciskiem −" not in tekst
-    bez = str(dostepy.naprawa(dostepy_mac.dostep(zm.DOSTEPNOSC), otwarte=False))
+    bez = str(dostepy.naprawa(dostepy_mac.dostep(zm.DOSTEPNOSC)))
     assert "Ustawienia › Dostęp do Maca" in bez and "„Nie działa?”" in bez
 
 
 @tylko_zgody_maca
 def test_link_z_biletem_nie_idzie_na_wspolny_kanal(system, monkeypatch):
     monkeypatch.setattr(narzedzia, "_adres", "http://127.0.0.1:47999")
-    system["zgody"][zm.DOSTEPNOSC] = False
+    system["zgody"][zm.DOSTEPNOSC], system["okno"] = False, False
     kanal = narzedzia.Praca(Gdzie("wlasciciel", "slack:T"), kto="slack:T:U")
     prywatna = narzedzia.Praca(Gdzie("wlasciciel", "slack:T", prywatna=True), kto="slack:T:U")
     for a in ({}, {}, {"wlaczona": True}):
         assert "bilet=" not in _popros(kanal, **a)
-    assert "bilet=" in _popros(prywatna)
+    assert "bilet=" in _popros(prywatna, pokaz=True)
 
 
 @tylko_zgody_maca
@@ -380,48 +390,55 @@ def test_link_z_czatu_otwiera_ustawienia_tylko_z_biletem(system):
 @tylko_zgody_maca
 def test_link_z_czatu_po_wskazowce_prowadzi_do_naprawy(system, monkeypatch):
     otwarte = []
-    monkeypatch.setattr(zm, "otworz_ustawienia", lambda z, naprawa: otwarte.append((z, naprawa)))
+    otworz = lambda zgody, naprawa, _ktos: otwarte.append((*zgody, naprawa)) or dostepy.OKNO  # noqa: E731
+    d = dataclasses.replace(dostepy_mac.dostep(zm.NAGRYWANIE), otworz=otworz)
+    monkeypatch.setattr(ne, "_dostepy", lambda: {d.id: d})
     api = FastAPI()
     api.include_router(ne.router)
     adres = {"co": "nagrywanie", "bilet": ne._BILET}
     TestClient(api).get(ne.SCIEZKA_ZGODY, params=adres)
     system["zgody"][zm.NAGRYWANIE] = True
     dostepy.zapisz_odmowe(dostepy_mac.dostep(zm.NAGRYWANIE))  # przełącznik mówi „jest”, a zrzut nie wyszedł
+    _popros(zgoda="nagrywanie")  # wskazówka o restarcie, który nic nie dał
+    monkeypatch.setattr(dostepy, "_START", dostepy.time.time())
     _popros(zgoda="nagrywanie")
     r = TestClient(api).get(ne.SCIEZKA_ZGODY, params=adres)
-    assert "poprzedniej wersji" in r.text
+    assert r.status_code == 200 and "przyciskiem −" in r.text
     assert otwarte == [("nagrywanie", False), ("nagrywanie", True), ("nagrywanie", True)]
 
 
-def test_w_aplikacji_prosba_prowadzi_do_okienka_z_ikona(monkeypatch):
-    polecenia, wynik = [], [0]
+def test_w_aplikacji_prosba_prowadzi_do_jednego_przejscia(monkeypatch, tmp_path):
+    polecenia = []
 
     def run(cmd, **_kw):
         polecenia.append(cmd[1])
-        return subprocess.CompletedProcess(cmd, wynik[0])
+        if cmd[1].startswith("openkamil://"):  # aplikacja pokazała okno i to zapisała
+            (tmp_path / "zgody-przejscie.json").write_text(json.dumps({"stan": okno, "czas": dostepy.time.time()}))
+        return subprocess.CompletedProcess(cmd, 0)
 
+    okno = "okno"
     monkeypatch.setattr(zm.subprocess, "run", run)
-    zm.otworz_ustawienia(zm.DOSTEPNOSC)
-    assert polecenia == [zm.ZGODY[zm.DOSTEPNOSC].adres]  # poza aplikacją zwykłe Ustawienia i zwykła instrukcja
-    assert "przycisk +" in str(dostepy.prosba(dostepy_mac.dostep(zm.DOSTEPNOSC)))
+    monkeypatch.setattr(zm, "popros_systemowo", lambda _z: None)
+    monkeypatch.setattr(zm, "ustawienia_na_ekranie", lambda: False)
+    d = dostepy_mac.dostep(zm.DOSTEPNOSC)
+    assert d.otworz((zm.DOSTEPNOSC,), False, True) == ""  # polecenie poszło, a okna nie widać
+    assert polecenia == [zm.ZGODY[zm.DOSTEPNOSC].adres]
 
     monkeypatch.setenv("OPENKAMIL_ZGODY_W_APLIKACJI", "true")
+    monkeypatch.setenv("OPENKAMIL_KATALOG_DANYCH", str(tmp_path))
     config.ustawienia.cache_clear()
     try:
         polecenia.clear()
-        zm.otworz_ustawienia(zm.NAGRYWANIE)
-        zm.otworz_ustawienia(zm.KALENDARZ)
-        assert polecenia == ["openkamil://zgoda?co=nagrywanie", zm.ZGODY[zm.KALENDARZ].adres]
-        polecenia.clear()
-        dostepy_mac.dostep(zm.NAGRYWANIE).otworz(True)
-        assert polecenia == ["openkamil://zgoda?co=nagrywanie&naprawa=1"]
-        prosba = dostepy.prosba(dostepy_mac.dostep(zm.DOSTEPNOSC))
-        assert "małe okienko OpenKamil" in str(prosba) and "przycisk +" not in str(prosba)
-        assert "small OpenKamil window" in str(wersja(prosba, True))
-        polecenia.clear()
-        wynik[0] = 1  # aplikacja nie przyjęła linku: Ustawienia otwieramy sami
-        zm.otworz_ustawienia(zm.DOSTEPNOSC)
-        assert polecenia == ["openkamil://zgoda?co=dostepnosc", zm.ZGODY[zm.DOSTEPNOSC].adres]
+        razem = (zm.DOSTEPNOSC, zm.NAGRYWANIE, zm.DYSK)
+        assert d.otworz(razem, False, True) == dostepy.OKNO
+        assert d.otworz((zm.DOSTEPNOSC,), True, True) == dostepy.OKNO
+        okno = "czeka"  # nikogo nie ma przy Macu: aplikacja trzyma prośbę do jego powrotu
+        assert d.otworz(razem, False, False) == dostepy.CZEKA
+        jedno = "openkamil://zgoda?co=dostepnosc,nagrywanie,dysk"
+        assert polecenia == [jedno, "openkamil://zgoda?co=dostepnosc&naprawa=1", jedno]
+        for stan in (dostepy.OKNO, dostepy.CZEKA, ""):
+            prosba = dostepy.prosba(d, razem, stan)
+            assert "przycisk +" not in str(prosba) and len(prosba) < 400
     finally:
         config.ustawienia.cache_clear()
 
