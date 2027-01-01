@@ -87,7 +87,8 @@ test('starsza kopia w Aplikacjach idzie do Kosza, działającej nie ruszamy', as
 
 test('bez prawa zapisu i przy nowszej kopii w Aplikacjach: bez pytania, a przeszkoda może kiedyś zniknąć', async () => {
   const cel = '/Applications/OpenKamil.app';
-  const zakaz = (gdzie) => (p) => { if (p === gdzie) throw new Error('EACCES'); };
+  // Windows składa tę samą ścieżkę z „\”, więc porównujemy po ujednoliceniu.
+  const zakaz = (gdzie) => (p) => { if (path.normalize(p) === path.normalize(gdzie)) throw new Error('EACCES'); };
   const jest = () => true;
   assert.equal(przeszkoda(cel, 5, { ...wolno, zapis: zakaz('/Applications') }), 'prawa');
   assert.equal(przeszkoda(cel, 5, { ...wolno, jest, zapis: zakaz(cel) }), 'prawa');
@@ -114,7 +115,10 @@ test('start z linku albo z logowaniem nie pyta; w Aplikacjach pytanie jest zbęd
 });
 
 test('kłopot z folderem danych nie zatrzymuje startu', async () => {
-  const p = proba({ dane: '/dev/null/nie-ma' });
+  // Folder danych „w środku” zwykłego pliku nie powstanie na żadnym systemie.
+  const plik = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'do-programow-')), 'plik');
+  fs.writeFileSync(plik, '');
+  const p = proba({ dane: path.join(plik, 'nie-ma') });
   assert.equal(await p.start(), false);
   assert.equal(p.okna.length, 0);
 });

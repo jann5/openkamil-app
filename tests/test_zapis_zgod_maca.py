@@ -75,7 +75,7 @@ def test_zapis_ze_skryptu_z_pliku_pyta(tmp_path, ile):
         if ile == "plik"
         else "import shutil, sys\nshutil.copy('n.db', sys.argv[1])\n"
     )
-    assert _pyta(f"python3 {s}" + ("" if ile == "plik" else f" '{baza}'"))
+    assert _pyta(f"python3 {s.as_posix()}" + ("" if ile == "plik" else f" '{baza}'"))
 
 
 def test_stojac_w_folderze_zgod(tmp_path):

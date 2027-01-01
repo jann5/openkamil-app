@@ -82,7 +82,6 @@ class Zdarzenie:
     # Wiadomość czekała, bo komputer z Kamilem był wyłączony: od kiedy (sekundy epoki). None: przyszła na czas.
     spoznione_od: float | None = None
     nagrania: tuple[Nagranie, ...] = ()  # głosówki i pliki dźwiękowe z tej wiadomości
-    nota: str | None = None  # co program wie o tej prośbie, dla Kamila (`Zlecenie.nota`)
 
     @property
     def miejsce(self) -> Miejsce | None:

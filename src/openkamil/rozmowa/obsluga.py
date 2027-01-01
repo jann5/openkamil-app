@@ -347,7 +347,6 @@ class Rozmowa:
                 prywatna=z.prywatna,
                 spoznienie=spoznienie.dopisek_odpowiedzi(z.spoznione_od) if z.spoznione_od else None,
                 nagrania=z.nagrania,
-                nota=z.nota,
                 przyjeto=time.time(),
             )
         if z.spoznione_od:  # o serwerze odpowiedź nie mówi; aplikacja policzy, ile próśb czekało

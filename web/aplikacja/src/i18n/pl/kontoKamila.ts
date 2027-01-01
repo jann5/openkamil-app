@@ -8,7 +8,6 @@ export const kontoKamila = {
     przyklad: 'ty@firma.pl',
     wyslij: 'Wyślij kod',
     wysylam: 'Wysyłam…',
-    zTeams: 'Masz już Kamila w Teams? Kliknij tam „Połącz z tym komputerem”, mail nie będzie potrzebny.',
     /** Propozycja, czeka na zatwierdzenie. Zmieniasz tylko tu i w angielskim; wersję warunków trzyma konto (web/konto-worker). */
     warunki: 'Wysyłając kod, przyjmujesz [warunki konta](https://openkamil.com/pl/warunki-konta/). Jak dbamy o dane, mówi [polityka prywatności](https://openkamil.com/pl/prywatnosc/).',
     zly: 'Sprawdź adres. Brakuje w nim „@” albo końcówki, na przykład „.pl”.',

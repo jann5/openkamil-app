@@ -127,7 +127,7 @@ export const kreator = {
   teams: {
     kodWygasl: 'Łączenie wygasło. Wróć i kliknij „Dodaj do Teams” jeszcze raz.',
     otworzyla: 'W przeglądarce otworzyła się strona Kamila dla Teams.',
-    dodajTam: 'Dodaj tam Kamila, kliknij „Połącz z tym komputerem” i wyślij gotową wiadomość z kodem.',
+    dodajTam: 'Dodaj tam Kamila, kliknij „Napisz do Kamila” i wyślij gotową wiadomość z kodem.',
     nieWidzisz: 'Nie widzisz strony? Otwórz jeszcze raz',
     wTeams: 'W Teams kliknij „Dodaj”, a potem „Połącz z tym komputerem”.',
     niePrzycisk: 'Przycisk nie działa?',

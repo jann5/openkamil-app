@@ -63,10 +63,7 @@ def test_wiadomosc_prywatna_to_zlecenie_i_odpowiedz_w_tej_rozmowie(t):
     assert len(wiad) == 1
     rozmowa, a = wiad[0]
     assert rozmowa == DM_ANI and a["text"] == "Gotowe." and a["textFormat"] == "markdown"
-    assert [e["type"] for e in a["entities"]] == ["https://schema.org/Message"]  # w rozmowie prywatnej bez wzmianki
-    assert a["entities"][0]["additionalType"] == [
-        "AIGeneratedContent"
-    ]  # Teams pokazuje przy niej „Wygenerowane przez AI”
+    assert "entities" not in a  # w rozmowie prywatnej bez wzmianki
     # Znak pracy: wskaźnik pisania przed odpowiedzią.
     assert any(a.get("type") == "typing" for _, a in t.atrapa.wyslane)
 
@@ -84,7 +81,7 @@ def test_kanal_tylko_po_wzmiance_i_odpowiedz_w_watku_z_wzmianka(t):
     rozmowa, a = t.atrapa.wiadomosci()[-1]
     assert rozmowa == watek  # odpowiedź w wątku posta
     assert a["text"] == "<at>Ania Nowak</at> Gotowe."
-    assert a["entities"][1:] == [
+    assert a["entities"] == [
         {"type": "mention", "text": "<at>Ania Nowak</at>", "mentioned": {"id": ANIA, "name": "Ania Nowak"}}
     ]
 

@@ -125,7 +125,7 @@ export const kreator: Slownik['kreator'] = {
   teams: {
     kodWygasl: 'Connecting timed out. Go back and click “Add to Teams” again.',
     otworzyla: 'Kamil’s Teams page opened in your browser.',
-    dodajTam: 'Add Kamil there, click “Connect to this computer” and send the ready-made message with the code.',
+    dodajTam: 'Add Kamil there, click “Message Kamil” and send the ready-made message with the code.',
     nieWidzisz: 'Don’t see the page? Open it again',
     wTeams: 'In Teams, click “Add”, then “Connect to this computer”.',
     niePrzycisk: 'Button not working?',
