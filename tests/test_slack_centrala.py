@@ -600,7 +600,16 @@ def test_zielony_slack_tylko_gdy_wiadomosci_trafiaja_na_ten_komputer(slack, monk
 
 # --- Kamil pisze pierwszy ---------------------------------------------------------------------------------------------
 def _do_powitania(s) -> bool:
-    return bool((json.loads(s.plik.read_text(encoding="utf-8")).get("instalacja") or {}).get("do_powitania"))
+    koniec = time.monotonic() + 2
+    while True:
+        try:
+            tresc = s.plik.read_text(encoding="utf-8")
+            break
+        except PermissionError:  # Windows: Kamil właśnie podmienia ten plik
+            if time.monotonic() > koniec:
+                raise
+            time.sleep(0.02)
+    return bool((json.loads(tresc).get("instalacja") or {}).get("do_powitania"))
 
 
 def _wita(tekst: str) -> bool:

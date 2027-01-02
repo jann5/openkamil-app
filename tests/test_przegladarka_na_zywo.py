@@ -1229,8 +1229,8 @@ def _karta_strony(p, b, adres: str) -> str:
 def test_kamil_loguje_sie_mimo_okienka_cookie_na_zywo(spolecznosc):
     _, adres = spolecznosc
     p = narzedzia.Praca(GDZIE, kto=ANIA, miejsce=WATEK)
-    wywolaj(p, "przegladarka_otworz", adres=f"{adres}/accounts/login/")
-    time.sleep(1)
+    odczyt, _ = wywolaj(p, "przegladarka_otworz", adres=f"{adres}/accounts/login/")
+    assert "Logujesz się sam" in _czekaj_na(p, "Logujesz się sam", odczyt)  # formularz dorysowuje skrypt
     # Okienko cookie dalej zasłania przycisk: most wpisuje w pola pod nim i wysyła formularz Enterem.
     tekst, blad = wywolaj(p, "przegladarka_zaloguj")
     assert not blad and "Zalogowano" in tekst and HASLO_SPOLECZNOSC not in tekst, tekst
@@ -1478,13 +1478,23 @@ def _stan(b, karta: str) -> dict:
     return next(k for k in b._stan()["karty"] if k["id"] == karta)
 
 
-def _czekaj_az_spi(b, karta: str, s: float = 15) -> bool:
+def _doczekaj(warunek, s: float = 15, co_ile: float = 0.3) -> bool:
     koniec = time.monotonic() + s
     while time.monotonic() < koniec:
-        if _stan(b, karta).get("spi"):
+        if warunek():
             return True
-        time.sleep(0.3)
+        time.sleep(co_ile)
     return False
+
+
+def _czekaj_az_spi(b, karta: str, s: float = 15) -> bool:
+    return _doczekaj(lambda: _stan(b, karta).get("spi"), s)
+
+
+def _wczytana(b, karta: str) -> bool:
+    """Ze stanu okna, bo skrypt na karcie liczyłby się jako jej użycie. Uśpiona była już wczytana."""
+    k = _stan(b, karta)
+    return k["spi"] or (not k["laduje"] and k["tytul"] == "Formularz testowy")
 
 
 def test_nieuzywana_karta_zasypia_i_wraca_na_zywo(usypiajace, strona):
@@ -1544,13 +1554,15 @@ def test_przy_malej_pamieci_zasypiaja_karty_ktore_kamil_tylko_przeczytal(ciasna,
         return KanalAplikacji(b.adres, b._klucz, karta).wyslij(metoda, parametry)
 
     def js(karta, wyrazenie):
-        return cdp(karta, "Runtime.evaluate", expression=wyrazenie, returnByValue=True)["result"].get("value")
+        w = cdp(karta, "Runtime.evaluate", expression=wyrazenie, returnByValue=True)
+        assert "exceptionDetails" not in w, f"{wyrazenie}: {w['exceptionDetails']}"
+        return w["result"].get("value")
 
     def spi(*numery):
         return [i for i in numery if _stan(b, karty[i]).get("spi")]
 
     karty = [b.nowa_karta(strona + f"?dluga&strona={i}") for i in range(7)]
-    time.sleep(1)
+    assert _doczekaj(lambda: all(_wczytana(b, k) for k in karty), 30, 0.1), b._stan()["karty"]
     js(karty[0], "document.title")
     js(karty[1], "document.querySelector('input').focus()")
     cdp(karty[1], "Input.insertText", text="ania@example.com")
@@ -1567,8 +1579,7 @@ def test_przy_malej_pamieci_zasypiaja_karty_ktore_kamil_tylko_przeczytal(ciasna,
     assert spi(*range(7)) == [0, 3], "zostaje wpisany tekst, klikana karta i trzy ostatnie"
 
     assert js(karty[3], "document.title") and spi(3) == []  # wraca sama
-    time.sleep(0.5)
-    assert dol > 0 and abs(js(karty[3], "scrollY") - dol) <= 5
+    assert dol > 0 and _doczekaj(lambda: abs(js(karty[3], "scrollY") - dol) <= 5, 5), "strona wraca w to samo miejsce"
 
     b.po_pracy()
     assert all(_czekaj_az_spi(b, karty[i]) for i in (3, 4, 5, 6))

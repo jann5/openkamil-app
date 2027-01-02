@@ -6,11 +6,12 @@ import time
 from types import SimpleNamespace
 
 import pytest
+from sqlalchemy import select
 
 from openkamil import dostepy, kolejka_zgody, samo_tak
 from openkamil import kolejka as kol
 from openkamil.db import sesja
-from openkamil.db.modele import ZlecenieWKolejce
+from openkamil.db.modele import ZdarzenieRozmowy, ZlecenieWKolejce
 from openkamil.rozmowa import Rozmowa
 from openkamil.rozmowa.model import Miejsce, Wpis, Zlecenie
 from openkamil.sterowanie import Sterowanie
@@ -205,6 +206,12 @@ def test_wolne_pytanie_o_zgode_nie_stawia_drugiego_watku(kolejka, monkeypatch):
     assert len(trwa) == 1
 
 
+def _zapisane(tekst: str) -> bool:
+    """Czy odpowiedź jest już w historii: Kamil zapisuje ją tam zaraz po wysłaniu."""
+    with sesja() as s:
+        return s.scalar(select(ZdarzenieRozmowy.id).where(ZdarzenieRozmowy.tekst == tekst)) is not None
+
+
 def test_w_slacku_widzi_co_osoba_napisala_pozniej_a_odwolanie_wygrywa(kolejka, system):
     k, kanal = kolejka(), Kanal()
     widzial: list[Zlecenie] = []
@@ -219,9 +226,9 @@ def test_w_slacku_widzi_co_osoba_napisala_pozniej_a_odwolanie_wygrywa(kolejka, s
     r = Rozmowa(kanal, wykonawca)
     k.zarejestruj(r)
     r.przyjmij(dm("1.1", "U_ANIA", "zrób zrzut i wyślij raport do biura"))
-    czekaj_az(lambda: PIERWSZA in kanal.teksty("1.1"))
+    czekaj_az(lambda: PIERWSZA in kanal.teksty("1.1") and _zapisane(PIERWSZA))
     r.przyjmij(w_watku("1.1", "1.5", "U_ANIA", "jednak nie wysyłaj raportu"))
-    czekaj_az(lambda: "Dobrze." in kanal.teksty("1.1"))
+    czekaj_az(lambda: "Dobrze." in kanal.teksty("1.1") and _zapisane("Dobrze."))
     system.odpowiedz = "jest"
     _zapytaj(k)
     czekaj_az(lambda: "Dokończone." in kanal.teksty("1.1"))
