@@ -14,6 +14,7 @@ import sys
 import tempfile
 import threading
 import time
+import webbrowser
 from dataclasses import replace
 from pathlib import Path
 from typing import NoReturn
@@ -382,6 +383,16 @@ def _tylko_lokalnie(self, adres):  # noqa: ANN001
         if not (ip.is_loopback or ip.is_private):
             raise RuntimeError(f"test próbował połączyć się z {host}; testy nie mogą wychodzić do sieci")
     return _polacz(self, adres)
+
+
+@pytest.fixture(autouse=True, scope="session")
+def bez_prawdziwej_przegladarki():
+    """Żaden test nie otwiera strony ani programu w systemie: okna zostawały do końca przebiegu i zabierały mysz testom
+    przeglądarki. Na cały przebieg, bo wątek z testu może dojść do tego miejsca już po jego końcu."""
+    with pytest.MonkeyPatch.context() as m:
+        m.setattr(os, "startfile", lambda *_a, **_k: None, raising=False)
+        m.setattr(webbrowser, "open", lambda *_a, **_k: True)
+        yield
 
 
 @pytest.fixture(autouse=True)

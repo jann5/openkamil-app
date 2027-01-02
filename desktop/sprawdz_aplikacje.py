@@ -155,6 +155,8 @@ def _to_logowanie(url: str, dostawca: str) -> bool:
     pola = parse_qs(u.query)
     if dostawca == "grok" and u.path == "/oauth2/device":
         return "user_code" in pola
+    if dostawca == "gemini":  # Google: dalsze strony (/v3/signin/…) to już przekierowanie w tej samej karcie
+        return u.path in ("/o/oauth2/auth", "/o/oauth2/v2/auth") and "client_id" in pola
     if dostawca == "cursor":  # adres z kluczem logowania stoi w środku drugiego adresu
         return u.path == "/api/auth/login" and "challenge=" in pola.get("redirect_uri", [""])[0]
     return u.path.endswith("/authorize") and "code_challenge" in pola

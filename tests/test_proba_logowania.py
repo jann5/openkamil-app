@@ -19,6 +19,7 @@ CURSOR = (
     "&force_authkit=1"
 )
 GROK = "https://accounts.x.ai/oauth2/device?user_code=ABCD-1234"
+GEMINI = "https://accounts.google.com/o/oauth2/auth?client_id=zmyslone&response_type=code"
 Z_ZEWNATRZ, PRZEKIEROWANIE, KONIEC = 0x10000006, 0xA0000006, 0x30000000
 
 
@@ -80,6 +81,17 @@ def test_chatgpt_przekierowany_i_odswiezony_w_tej_samej_karcie_to_jedno_otwarcie
 def test_cursor_i_grok_maja_inne_adresy_logowania(proba, dostawca, adres):
     proba.historia((adres, 0, Z_ZEWNATRZ, 5), (adres.split("?")[0], 0, Z_ZEWNATRZ, 6))
     assert proba.ile(dostawca) == 1 and proba.ile("chatgpt") == 0
+
+
+def test_gemini_to_jedno_otwarcie_z_przekierowaniem(proba):
+    """Tak zapisał to Edge na Windowsie. Samo wejście na konto Google bez prośby programu to nie logowanie."""
+    proba.historia(
+        (GEMINI, 0, Z_ZEWNATRZ, 7),
+        ("https://accounts.google.com/v3/signin/identifier?client_id=zmyslone", 1, PRZEKIEROWANIE, 7),
+        ("https://accounts.google.com/v3/signin/identifier", 0, Z_ZEWNATRZ, 8),
+        (GEMINI.split("?")[0], 0, Z_ZEWNATRZ, 9),
+    )
+    assert proba.ile("gemini") == 1 and proba.ile("claude") == 0
 
 
 def test_blad_jednego_dostawcy_nie_przerywa_proby(proba, monkeypatch, capsys):

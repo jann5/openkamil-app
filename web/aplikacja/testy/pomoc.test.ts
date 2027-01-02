@@ -98,6 +98,8 @@ test('cisza to zdanie, co zrobić, i nowe połączenie przy następnej próbie',
   const p = new Pomoc(W, 'wss://p', null, 60);
   await assert.rejects(p.klatkaOkna(W.bilet, ''), (e: Error & { koniec?: boolean }) => e.koniec === false && e.message.length > 10);
   await new Promise((r) => setTimeout(r, 1000));
+  k.gluchy = 0; // na wolnej maszynie cisza mija, zanim pierwsze pytanie w ogóle wyjdzie
+  (p as unknown as { czekajMs: number }).czekajMs = 10_000; // krótka miała być tylko cisza, a to prawdziwe połączenie
   assert.ok((await p.klatkaOkna(W.bilet, '')).obraz);
   assert.equal(k.polaczen, 2);
 });
