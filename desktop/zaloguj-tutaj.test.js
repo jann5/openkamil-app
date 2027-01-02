@@ -58,7 +58,11 @@ test('szyfrogram otwiera tylko tamten Kamil i tylko dla tej strony', () => {
   kamil.generateKeys();
   const k = { pokoj: 'p', urz: 'u', bilet: 'b', nr: 'n', klucz: kamil.getPublicKey('base64url') };
   const p = zaszyfruj(k, STRONA, Buffer.from('tajne'.repeat(60000)));
-  assert.ok(p.czesci.length > 1 && p.czesci.every((c) => c.length <= CZESC && !c.includes('tajne')));
+  assert.ok(p.czesci.length > 1 && p.czesci.every((c) => c.length <= CZESC));
+  // Samo „tajne” trafia się w 400 tys. losowych znaków raz na ok. 2000 prób, więc szukamy długiego kawałka.
+  const jawne = 'tajne'.repeat(10);
+  const razem = p.czesci.join('');
+  assert.ok(!razem.includes(jawne) && !Buffer.from(razem, 'base64url').includes(jawne));
   assert.equal(odszyfruj(kamil, k, STRONA, p), 'tajne'.repeat(60000));
   assert.throws(() => odszyfruj(kamil, k, 'https://inna.pl', p));
   assert.throws(() => odszyfruj(kamil, { ...k, urz: 'obce' }, STRONA, p));
