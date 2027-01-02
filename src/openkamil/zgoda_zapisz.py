@@ -170,7 +170,11 @@ def _nowe(p: Praca, x: Any) -> list[_Nowa]:
     zgoda = co == NIE_PYTAJ
     cytat = " ".join(str(x.get("cytat") or "").split())
     z = _zrodlo(p, cytat, zgoda=zgoda or co == KONIEC_ZAKAZU)
-    if zgoda and wlasne_slowa.zakazuje(_bez_zakazu(cytat)) and not zgoda_ze_slow.tylko_nie_pytac(cytat):
+    if (
+        zgoda
+        and wlasne_slowa.zakazuje(_bez_zakazu(zgoda_ze_slow.bez_wstepu(cytat)))
+        and not zgoda_ze_slow.tylko_nie_pytac(cytat)
+    ):
         raise BladPamieci(
             "cytat: w tych słowach osoba czegoś zabrania, a zakaz nigdy nie jest zgodą. Zakaz zapisz osobno "
             f"(decyzja={ZAKAZ}), a przy zgodzie zacytuj tylko słowa, które na coś pozwalają"

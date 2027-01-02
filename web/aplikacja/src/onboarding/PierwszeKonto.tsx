@@ -1,24 +1,29 @@
 /*
- * Ekran „Połącz swoje konto…” przy pierwszym uruchomieniu aplikacji (i na pulpicie, dopóki żadne konto nie jest połączone).
- * Kafelek na dostawcę, a pod nimi jeden przycisk: konto już zalogowane na tym komputerze łączy się od razu, a gdy go nie
- * ma, ten sam przycisk otwiera logowanie w przeglądarce. Bez pola „Nazwa konta”: przy pierwszym koncie nie ma czego odróżniać.
+ * Ekran „Którego AI używasz?” przy pierwszym uruchomieniu aplikacji (i na pulpicie, dopóki żadne konto nie jest połączone).
+ * Kafelek na dostawcę i jedno kliknięcie: konto już zalogowane na tym komputerze łączy się od razu, ale tylko gdy jego mail
+ * było widać na kafelku. Bez maila najpierw pytamy, a gdy konta nie ma, otwiera się logowanie w przeglądarce.
+ * Bez pola „Nazwa konta”: przy pierwszym koncie nie ma czego odróżniać.
  */
 import { useEffect, useRef, useState } from 'react';
 import { apiAi, type DostawcaZLogowaniem, type KontoAi, type KontoZKomputera } from './apiAi';
 import { AI_NAME } from './data';
 import { ModeleLokalne } from './ModeleLokalne';
-import { Logowanie, Spinner } from './PolaczKonto';
-import { KafelekAi, KafleAi, PotrzebneKonto } from './KafelkiAi';
+import { Logowanie } from './PolaczKonto';
+import { KafelekAi, KafleAi, PotrzebneKonto, ustawTytulLogowania } from './KafelkiAi';
 import { przyciskiKont } from '../app/pierwszeKonto';
 import { useDostawcyAi } from './dostawcyAi';
 import { T } from '../i18n';
 
-export function PierwszeKonto({ onOk }: { onOk: (k: KontoAi) => void }) {
+export function PierwszeKonto({ onOk, onPozniej }: { onOk: (k: KontoAi) => void; onPozniej?: () => void }) {
   const [lokalne, setLokalne] = useState<KontoZKomputera[] | null>(null);
   const [laczy, setLaczy] = useState<DostawcaZLogowaniem | null>(null);
-  const [wybor, setWybor] = useState<DostawcaZLogowaniem | null>(null);
   const [nieUdalo, setNieUdalo] = useState(false);
   const [logowanie, setLogowanie] = useState<DostawcaZLogowaniem | null>(null);
+  const [czeka, setCzeka] = useState(false);
+  // Konto z tego komputera, którego maila człowiek nie widział, gdy klikał: logowanie proponuje je osobnym przyciskiem.
+  const [propozycja, setPropozycja] = useState<KontoZKomputera | null>(null);
+  // „Zaloguj się innym kontem”: kafelki pomijają konta zalogowane na tym komputerze.
+  const [inne, setInne] = useState(false);
   const dostawcy = useDostawcyAi();
   // Kliknięcie, zanim Kamil sprawdzi komputer, czeka na wynik, a nie otwiera niepotrzebnego logowania.
   const sprawdzenie = useRef<Promise<KontoZKomputera[]> | null>(null);
@@ -31,6 +36,8 @@ export function PierwszeKonto({ onOk }: { onOk: (k: KontoAi) => void }) {
     if (laczy) void apiAi.anuluj(laczy).catch(() => {});
     setLaczy(null);
     setLogowanie(null);
+    setCzeka(false);
+    setPropozycja(null);
     setNieUdalo(false);
   };
 
@@ -43,20 +50,21 @@ export function PierwszeKonto({ onOk }: { onOk: (k: KontoAi) => void }) {
     };
   }, []);
 
-  const zaloguj = (d: DostawcaZLogowaniem) => {
-    setInnyWybor((n) => n + 1);
-    setNieUdalo(false);
-    setLogowanie(d);
-  };
   const polacz = async (d: DostawcaZLogowaniem) => {
+    porzuc(); // poprzedni kafelek, jeśli jeszcze się łączył
     const moj = (wybory.current += 1);
     const aktualny = () => zywy.current && wybory.current === moj;
     setInnyWybor((n) => n + 1);
-    setLogowanie(null);
-    setNieUdalo(false);
     setLaczy(d);
-    const jest = (await sprawdzenie.current)?.some((k) => k.dostawca === d);
+    const zMailem = lokalne?.some((k) => k.dostawca === d && k.tozsamosc);
+    const jest = inne ? undefined : (await sprawdzenie.current)?.find((k) => k.dostawca === d);
     if (!aktualny()) return;
+    if (jest && !zMailem) {
+      setLaczy(null);
+      setPropozycja(jest);
+      setLogowanie(d);
+      return;
+    }
     try {
       if (jest) {
         const konto = await apiAi.uzyjKomputera(d);
@@ -74,47 +82,62 @@ export function PierwszeKonto({ onOk }: { onOk: (k: KontoAi) => void }) {
 
   const P = T.kreator.pierwsze;
   const przyciski = przyciskiKont(dostawcy, lokalne ?? []);
-  // Kto ma już konto na tym komputerze, ma je od razu zaznaczone i łączy jednym kliknięciem.
-  const wybrany = przyciski.find((p) => p.dostawca === wybor) ?? (wybor ? null : przyciski.find((p) => p.lokalne)) ?? null;
-  const wybierz = (d: DostawcaZLogowaniem) => {
-    if (wybrany?.dostawca !== d) porzuc();
-    setInnyWybor((n) => n + 1);
-    setNieUdalo(false);
-    setWybor(d);
-  };
+  const maLokalne = przyciski.some((p) => p.lokalne);
+  const tytul = logowanie ? (czeka ? P.potwierdz : P.polacz(AI_NAME[logowanie])) : null;
+  useEffect(() => {
+    ustawTytulLogowania(tytul);
+    return () => ustawTytulLogowania(null);
+  }, [tytul]);
+  const pozniej = onPozniej && (
+    <button
+      type="button"
+      className="ok-later"
+      onClick={() => {
+        porzuc();
+        onPozniej();
+      }}
+    >
+      {P.pozniej}
+    </button>
+  );
+
+  if (logowanie)
+    return (
+      <div className="ok-pierwsze">
+        <div className="ok-ai-panel">
+          {nieUdalo && <p role="status">{P.nieUdaloZKomputera}</p>}
+          <Logowanie key={logowanie} ai={logowanie} bezKomputera={!propozycja} propozycja={propozycja} odRazu={!propozycja} onCzeka={setCzeka} onAnuluj={porzuc} onOk={onOk} />
+        </div>
+        {/* Gdy strona logowania jest otwarta, wraca się stąd przez „Anuluj”. */}
+        {!czeka && (
+          <div className="ok-ai-obok">
+            <button type="button" className="ok-link" onClick={porzuc}>
+              {P.inneAi}
+            </button>
+            {pozniej}
+          </div>
+        )}
+      </div>
+    );
+
   return (
     <div className="ok-pierwsze">
       <KafleAi>
-        {przyciski.map(({ dostawca: d }) => (
-          <KafelekAi key={d} ai={d} wybrany={wybrany?.dostawca === d} onClick={() => wybierz(d)} />
+        {przyciski.map(({ dostawca: d, lokalne: konto }) => (
+          <KafelekAi
+            key={d}
+            ai={d}
+            podpis={konto && !inne ? (konto.tozsamosc ?? P.zTegoKomputera) : undefined}
+            trwa={laczy === d}
+            disabled={laczy === d}
+            onClick={() => void polacz(d)}
+          />
         ))}
         <ModeleLokalne klasa="ok-ai-kafel" ikona={26} kafel innyWybor={innyWybor} onStart={porzuc} onOk={onOk} />
       </KafleAi>
       {/* Dopiero po sprawdzeniu komputera, żeby zdanie nie mignęło komuś, kto ma już konto. */}
-      {lokalne !== null && !wybrany?.lokalne && !logowanie && <PotrzebneKonto />}
-      {wybrany && (
-        <div className="ok-ai-panel" key={wybrany.dostawca}>
-          {logowanie === wybrany.dostawca ? (
-            <>
-              {nieUdalo && <p role="status">{P.nieUdaloZKomputera}</p>}
-              <Logowanie ai={wybrany.dostawca} bezKomputera odRazu onAnuluj={() => setLogowanie(null)} onOk={onOk} />
-            </>
-          ) : (
-            <>
-              {wybrany.lokalne && <p>{P.bezLogowania(wybrany.lokalne.tozsamosc)}</p>}
-              <button type="button" className="ok-small is-dark" onClick={() => void polacz(wybrany.dostawca)} disabled={laczy !== null}>
-                {laczy ? <Spinner /> : null} {P.polacz(AI_NAME[wybrany.dostawca])}
-              </button>
-              {wybrany.lokalne && laczy === null && (
-                <button type="button" className="ok-link" onClick={() => zaloguj(wybrany.dostawca)}>
-                  {P.inneKonto(AI_NAME[wybrany.dostawca])}
-                </button>
-              )}
-            </>
-          )}
-        </div>
-      )}
-      {lokalne !== null && !przyciski.some((p) => p.lokalne) && (
+      {lokalne !== null && (!maLokalne || inne) && <PotrzebneKonto />}
+      {lokalne !== null && !maLokalne && (
         <details className="ok-nie-dziala">
           <summary>{P.nieMam}</summary>
           <p>
@@ -126,6 +149,24 @@ export function PierwszeKonto({ onOk }: { onOk: (k: KontoAi) => void }) {
             </a>
           </p>
         </details>
+      )}
+      {((maLokalne && !inne) || pozniej) && (
+        <div className="ok-ai-obok">
+          {maLokalne && !inne && (
+            <button
+              type="button"
+              className="ok-link"
+              disabled={laczy !== null} // konto z komputera łączy się już na serwerze i nie da się go tu podmienić
+              onClick={() => {
+                porzuc();
+                setInne(true);
+              }}
+            >
+              {P.inneKonto}
+            </button>
+          )}
+          {pozniej}
+        </div>
       )}
     </div>
   );

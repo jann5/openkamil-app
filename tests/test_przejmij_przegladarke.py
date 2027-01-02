@@ -215,6 +215,13 @@ def test_kafelek_w_aplikacji_gotowe_daje_polecenie_wznowienia(okno):
     assert c.get("/ai/prosby/j9").status_code == 404
 
 
+@pytest.mark.parametrize(("powod", "tak"), [("logowanie", True), ("platnosc", False), ("captcha", False)])
+def test_kafelek_wie_czy_chodzi_o_samo_zalogowanie(okno, powod, tak):
+    uwaga.zapisz("j1", powod, "Pomóż mi tutaj.", "sklep.example", KTO, "", "", "")
+    okno.stany["j1"] = "czeka"
+    assert klient("localhost").get("/ai/prosby/j1").json()["logowanie"] is tak
+
+
 def test_kafelek_widzi_koniec_w_samym_oknie(okno):
     prosba(okno)
     c = klient("localhost")

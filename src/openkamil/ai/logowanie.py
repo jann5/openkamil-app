@@ -93,9 +93,7 @@ DOSTAWCY: dict[str, tuple[str, str, bool]] = {
 # człowieka, a rozmowę prowadzi Codex. Kont domyślnych nie ma, id konta to klucz z SERWERY.
 LOKALNY = "lokalny"
 # Dostawcy, których nigdzie nie widać, dopóki nie ma ich w `dodatkowe_ai` (config.py). Aplikacja na komputer włącza
-# Copilota, Gemini i Groka (desktop/main.js; na Windowsie jeszcze żadnego), każdego po próbie zamknięcia na prawdziwym
-# programie z podstawionym modelem.
-# Cursor czeka: program nie pozwala podstawić swojego serwera, więc bez konta zamknięcia nie da się pokazać.
+# wszystkich czterech (desktop/main.js), każdego po próbie zamknięcia na prawdziwym programie z podstawionym modelem.
 DODATKOWI: dict[str, tuple[str, str, bool]] = {
     "copilot": ("copilot", "GitHub Copilot", False),
     "gemini": ("gemini", "Gemini", True),

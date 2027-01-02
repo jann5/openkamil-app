@@ -95,6 +95,11 @@ _DO_CIEBIE = re.compile(  # to samo w pytaniu Kamila: „wysyłać do Ciebie mai
 _MI = re.compile(r"\b(?:mi|nam)\b", re.I)  # „usuwaj mi pliki” niczego nie zawęża, „wysyłaj mi” już tak
 _CI = re.compile(r"\bci\b", re.I)
 _NIGDY = re.compile(r"\b(?:nigdy|never)\b(?=\s*(?:$|[,.;!)]))", re.I)
+_NIGDY_O = re.compile(  # „nie pytaj mnie nigdy o wysyłanie”; „nie pytaj nigdy nie wysyłaj” to już coś innego
+    r"(?:\s+(?:mnie|mi|nas|me|us|już|juz|więcej|wiecej))*\s+(?:nigdy|ever)(?:\s+(?:już|juz|więcej|wiecej|mnie|nas|again))*"
+    r"(?=\s+(?:o|przed|przy|zanim|gdy|about|before|when)\b)",
+    re.I,
+)
 _PRZED_PROSBA = re.compile(r"\b(?:nigdy|never)\s+(?:(?:już|juz|więcej|wiecej|mnie|mi|o|nic)\s+)*$", re.I)
 
 # Rozkaz na przyszłość, bezokolicznik albo nazwa czynności. „Wysyłasz” i „wysłał” to opis, więc ich tu nie ma.
@@ -323,6 +328,8 @@ def calosc(
             for dalej in (_DO_PYTANIA, _O_ZGODE):
                 if d := dalej.match(gole, b):
                     b = d.end()
+            if wzor is zs._NIE_PYTAJ and (d := _NIGDY_O.match(gole, b)):
+                b = d.end()
             if wzor is zs._NIE_PYTAJ and (n := _PRZED_PROSBA.search(gole[:a])):
                 a = n.start()
             if (n := _KTO.search(gole[:a])) and _NIE_MUSISZ.match(m[0]):  # „you never ask me” to opis

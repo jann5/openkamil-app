@@ -64,7 +64,7 @@ from openkamil.config import ustawienia
 from openkamil.czuwanie import Czuwanie, czekaj, przerwa_po
 from openkamil.odebrane_zdarzenia import UMIE as UMIE_POTWIERDZAC
 from openkamil.odebrane_zdarzenia import Odebrane
-from openkamil.przegladarka import goscie, na_zywo, zdalnie
+from openkamil.przegladarka import goscie, logowanie_z_telefonu, na_zywo, zdalnie
 from openkamil.rozmowa import spoznienie
 from openkamil.telefon_na_zywo import UMIE as UMIE_NA_ZYWO
 from openkamil.telefon_na_zywo import NaZywo
@@ -81,7 +81,9 @@ MAX_WIDZIANYCH = 500  # identyfikatory ostatnich wiadomości z każdego urządze
 WAZNOSC_MS = 3 * 24 * 3600 * 1000  # starszych wiadomości nie wykonujemy (przekaźnik trzyma kolejkę do 2 dni)
 MAX_TEKST = 8000
 # Pytania o stan i ruchy w oknie na żywo: po restarcie nic nie znaczą, więc potwierdzamy je bez zapisu na dysk.
-ULOTNE = ("ping", "slucham", "api_dalej", "modele", "szkice", "szkic", "pobierz", "push_klucz", *zdalnie.TYPY)
+# Loginu i hasła (też zaszyfrowanych) nie zapisujemy nigdy: po restarcie człowiek wpisuje je jeszcze raz.
+OKNO = (*zdalnie.TYPY, *logowanie_z_telefonu.TYPY)
+ULOTNE = ("ping", "slucham", "api_dalej", "modele", "szkice", "szkic", "pobierz", "push_klucz", *OKNO)
 WAZNOSC_DECYZJI_MS = 10 * 60 * 1000  # zatwierdzenie, odrzucenie i poprawka szkicu z telefonu
 # Przekaźnik przyjmuje wiadomość do 256 KB; szyfrogram w base64 jest o 1/3 większy od treści, więc treść do ok. 170 KB.
 MAX_TRESC = 170_000
@@ -347,7 +349,8 @@ class Telefony:
         self._ekrany = ThreadPoolExecutor(max_workers=4, thread_name_prefix="telefon-ekran")
         # Usługa push bywa wolna (do kilkunastu sekund), więc powiadomienia mają własny wątek i nikogo nie wstrzymują.
         self._powiadomienia = ThreadPoolExecutor(max_workers=2, thread_name_prefix="telefon-push")
-        self._okno = zdalnie.Zdalnie(self._wyslij)  # „Przejmij przeglądarkę”, gdy Kamil działa na serwerze
+        self._okno = zdalnie.Zdalnie(self._wyslij)  # „Przejmij przeglądarkę” z telefonu
+        self._logowanie = logowanie_z_telefonu.Logowanie(self._wyslij, lambda: self._dane["pokoj"])
         self._goscie = goscie.Goscie()  # osoby z zespołu z jednorazowym wejściem do okna z jedną prośbą
         self.na_zywo = NaZywo(partial(self._wyslij, tylko_teraz=True), MAX_TRESC)  # zmiany w rozmowach od razu
         self._odlaczony_wyslany: dict[str, float] = {}  # urządzenie -> kiedy ostatnio dostało `odlaczony`
@@ -458,6 +461,10 @@ class Telefony:
         for czekajace in (self._wysylki, self._odpowiedzi):
             for k in [k for k in czekajace if k[0] == urz]:
                 del czekajace[k]
+
+    def sa(self) -> bool:
+        with self._lock:
+            return bool(self._dane["urzadzenia"])
 
     def wpis(self, urz: str) -> dict | None:
         """Kopia wpisu urządzenia, które ma dostęp (wstrzymane go nie ma)."""
@@ -732,7 +739,7 @@ class Telefony:
             return
         if not self._swieza(urz, tresc):
             return
-        if tresc.get("typ") not in zdalnie.TYPY:  # podgląd pyta kilka razy na sekundę: bez zapisu na dysk
+        if tresc.get("typ") not in OKNO:  # podgląd pyta kilka razy na sekundę: bez zapisu na dysk
             with self._lock:
                 wpis["ostatnio"] = _teraz()
                 self._zapisz()
@@ -803,6 +810,8 @@ class Telefony:
             umie = [*UMIE, *(["rozmowy", UMIE_NA_ZYWO] if self.rozmowy is not None else [])] if self.api else []
             if umie and zdalnie.dziala():
                 umie.append("okno")
+            if umie and logowanie_z_telefonu.dziala():
+                umie += ["logowanie", "zalogowanie"]  # hasło z telefonu i gotowe zalogowanie z innego komputera
             if umie and self._wlasciciel_serwera(urz):  # panel właściciela serwera: poczta i zgody ustawia się tutaj
                 umie.append("serwer")
                 if ustawienia().wlasny_serwer:  # maszyna człowieka: okno nie odsyła do naszego panelu serwerów
@@ -820,6 +829,9 @@ class Telefony:
         elif typ in zdalnie.TYPY:
             if self.api is not None:
                 self._okno.obsluz(urz, mid, typ, t)
+        elif typ in logowanie_z_telefonu.TYPY:
+            if self.api is not None:
+                self._logowanie.obsluz(urz, mid, typ, t)
         elif typ == "modele":
             w = czysty_wybor(t)
             if w is not None:
@@ -1511,6 +1523,11 @@ NIE_UDALO_SIE = "Nie udało się wykonać zlecenia. Spróbuj jeszcze raz."
 _telefony: Telefony | None = None
 
 
+def jest_polaczony() -> bool:
+    """Czy człowiek ma połączony telefon. Samo pytanie niczego nie uruchamia."""
+    return _telefony is not None and _telefony.sa()
+
+
 def telefony() -> Telefony:
     """Jedna instancja na serwer (aplikacja na komputer)."""
     global _telefony
@@ -1585,7 +1602,7 @@ def telefony() -> Telefony:
                 "szkice": [s.model_dump() for s in _szkice_api(wynik.szkice)],
                 "pliki": [o for p in wynik.pliki if (o := pliki_zlecen.opis(p))],
                 "formularze": formularze_okna.pod_wynikiem(getattr(wynik, "pytania", ()), praca.sterowanie),
-                # Na serwerze telefon jest jedynym miejscem, z którego człowiek może pomóc na stronie.
+                # Człowiek pisze z telefonu, więc pomaga na stronie też z niego.
                 "prosby": [p.model_dump() for p in _prosby_api(wynik.prosby, tekst)] if zdalnie.dziala() else [],
             }
 

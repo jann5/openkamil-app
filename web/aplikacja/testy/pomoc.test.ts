@@ -1,3 +1,4 @@
+import { ZerwanePolaczenie } from '../src/app/przejecieZdalnie.ts';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
@@ -22,7 +23,7 @@ test('klucz sesji jest taki sam jak u Kamila (goscie.przywitaj)', async () => {
 function kamil() {
   const aad = (k: string) => new TextEncoder().encode(`openkamil|${W.pokoj}|${W.urz}|${k}`);
   const aes = (k: string) => crypto.subtle.importKey('raw', zB64(k), 'AES-GCM', false, ['encrypt', 'decrypt']);
-  const stan = { sesja: '', pierwszy: '', typy: [] as string[], gluchy: 0, polaczen: 0, zaszyfrowane: [] as string[] };
+  const stan = { sesja: '', pierwszy: '', typy: [] as string[], gluchy: 0, polaczen: 0, zaszyfrowane: [] as string[], zerwij: () => {} };
   const odpowiedz = async (dane: string) => {
     const u8 = zB64(dane);
     for (const k of [stan.sesja, W.klucz].filter(Boolean)) {
@@ -56,6 +57,7 @@ function kamil() {
     constructor(adres: string) {
       assert.equal(adres, `wss://p/${W.pokoj}?rola=telefon&urzadzenie=${W.urz}`);
       stan.polaczen++;
+      stan.zerwij = () => this.onclose?.();
       setTimeout(() => this.onopen?.());
     }
     send(t: string) {
@@ -98,4 +100,16 @@ test('cisza to zdanie, co zrobić, i nowe połączenie przy następnej próbie',
   await new Promise((r) => setTimeout(r, 1000));
   assert.ok((await p.klatkaOkna(W.bilet, '')).obraz);
   assert.equal(k.polaczen, 2);
+});
+
+test('zerwane połączenie kończy pytanie od razu, więc ruch można ponowić z tym samym znakiem', async () => {
+  const k = kamil();
+  const p = new Pomoc(W, 'wss://p', null);
+  await p.klatkaOkna(W.bilet, '');
+  k.gluchy = 1;
+  const ruch = p.ruchOkna(W.bilet, 1, { rodzaj: 'tekst', tekst: 'x' }, 'znak');
+  setTimeout(() => k.zerwij(), 20);
+  const od = performance.now();
+  await assert.rejects(ruch, ZerwanePolaczenie);
+  assert.ok(performance.now() - od < 1000);
 });

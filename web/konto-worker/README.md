@@ -74,15 +74,32 @@ Adresy pod `https://openkamil.com/konto/`. Każde żądanie ma nagłówek `x-ope
 - **51. urządzenie** kończy sesję najdawniej używanego. To nie jest odłączenie i komputer się o nim nie dowiaduje.
 - **Adres IP:** tylko jako HMAC w limitach, sprzątany co godzinę.
 
+## Przypomnienie „25 stycznia”
+
+`POST przypomnij` z `{ mail, jezyk }` odpowiada `200 {"ok":true}` nowemu i zapisanemu adresowi tak samo, `400` złemu, `429` przy nadmiarze prób (20 na godzinę z jednej sieci, 600 razem) i `410`, gdy wysyłka już ruszyła. Zapis niczego nie wysyła, data też nie. Działa niezależnie od `KONTO`.
+
+`PRZYPOMNIENIE` ma trzy stany:
+- `wylaczone`: zbieramy adresy, nic nie wychodzi. Tak jest domyślnie i po każdym wdrożeniu bez `--var`.
+- `proba`: mail dostają tylko zapisane adresy z sekretu `TEST_ADRESY`.
+- `wlaczone`: co godzinę (17 minut po pełnej) wychodzi partia, a zapisy są zamknięte, także po późniejszym wyłączeniu.
+
+**Kolejność wdrożenia:** najpierw `npx wrangler d1 migrations apply openkamil-konto --remote` (0003), dopiero potem Worker. Bez tej tabeli przestaje działać usuwanie konta.
+
+Włączenie: `npx wrangler deploy --var KONTO:wlaczone --var MAILE_NA_GODZINE:60 --var PRZYPOMNIENIE:wlaczone`. Każde następne wdrożenie też musi mieć te zmienne. Ile osób czeka: `npx wrangler d1 execute openkamil-konto --remote --command "SELECT COUNT(*) AS razem, COUNT(wyslano) AS zalatwione FROM przypomnienia"`.
+
+- **Najwyżej raz:** znak trafia do bazy przed wysłaniem i nie ma powtórki. Po przerwaniu ktoś może nie dostać maila, ale nikt nie dostanie dwóch. Do kolejki wraca tylko adres, którego Cloudflare na pewno nie przyjął (limit, zawieszona poczta).
+- **Kody mają pierwszeństwo:** przypomnienia wychodzą, dopóki maili z ostatniej doby jest mniej niż `POCZTA_NA_DOBE` minus `DLA_KODOW` (200 − 100). Kody tego nie sprawdzają i mają swój `MAILE_NA_GODZINE`. Gdy Cloudflare podniesie dzienny limit, zmień `POCZTA_NA_DOBE` i `PRZYPOMNIENIA_NA_GODZINE`.
+- **Usuwanie:** link z maila pokazuje przycisk, kasuje dopiero kliknięcie. Adres znika też razem z kontem, 7 dni po wysyłce, a bez niej 28.02.2027.
+
 ## Testy
 
-`node --test testy/*.test.mjs`. Podgląd maila: `node testy/podglad-maila.mjs /tmp/mail.html`, pozostałych: `… /tmp/mail.html zmiany`.
+`node --test testy/*.test.mjs`. Podgląd maila: `node testy/podglad-maila.mjs /tmp/mail.html`, pozostałych: `… /tmp/mail.html zmiany`, przypomnienia: `… /tmp/mail.html przypomnienie`.
 
 ## Przed włączeniem
 
 1. Zgoda na politykę prywatności i maile o zmianach na koncie (`teksty.js`, od `mailZKodemZmiany` w dół). Mail z kodem do logowania jest zatwierdzony.
 2. `contact@openkamil.com` odbiera pocztę, bo podają go te maile.
 3. Baza w UE: `npx wrangler d1 create openkamil-konto --jurisdiction=eu`, numer do `wrangler.json`, potem migracje.
-4. `npx wrangler secret put SEKRET` (co najmniej 32 znaki). Zmiana sekretu unieważnia tylko kody w drodze.
+4. `npx wrangler secret put SEKRET` (co najmniej 32 znaki). Zmiana sekretu unieważnia kody w drodze. Nie zmieniaj go do 28.02.2027, dopóki w bazie są zapisy na przypomnienie: ta sama osoba mogłaby dostać drugiego maila, a usunięcie konta nie znalazłoby starego zapisu.
 5. Adres `/konto/*` obsługuje Worker strony i przekazuje prośby tutaj przez service binding `KONTO` do `openkamil-konto`. Binding dopisz dopiero, gdy Worker konta już istnieje, bo inaczej wdrożenie strony się nie uda.
 6. Próba: `KONTO` na `test` i `TEST_ADRESY`, na końcu `wlaczone`. Przed szerokim włączeniem sprawdzenie, że o kod prosi człowiek (Turnstile), bo limit wszystkich maili może wyczerpać ktoś z wieloma sieciami. Na `/start/` trzeba wtedy dopisać `https://challenges.cloudflare.com` do `frame-src` w `web/aplikacja/index.html`.

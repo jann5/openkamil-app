@@ -275,7 +275,7 @@ def test_wlasciciel_w_kazdym_komunikatorze_ma_swoj_link(przejecie):  # noqa: F81
 
 
 def test_kamil_nie_obiecuje_przycisku_ktorego_nie_bedzie(w_aplikacji, monkeypatch):  # noqa: F811
-    monkeypatch.setattr(zdalnie, "dziala", lambda: True)
+    monkeypatch.setattr(zdalnie, "bez_ekranu", lambda: True)
     p = zlecenie(Gdzie("teams:T1:U1", "teams:T1", autor="U1"), kto="teams:T1:U1")
     otworz(p)
     tekst, blad = wywolaj(p, "przegladarka_pokaz_czlowiekowi", co="logowanie", powod="captcha", mimo_to=True)

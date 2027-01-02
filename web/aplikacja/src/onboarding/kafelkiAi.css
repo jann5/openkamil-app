@@ -2,6 +2,7 @@
 .ok-ai-kafle {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-auto-rows: minmax(min-content, 1fr);
   gap: 12px;
   margin-top: 8px;
   text-align: center;
@@ -50,6 +51,18 @@
   line-height: 18px;
 }
 
+/* Długi mail nie rozpycha kafelka. */
+.ok-ai-kafel > small {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ok-ai-kafel > b + small {
+  margin-top: -8px;
+}
+
 .ok-ai-kafel:hover:not(:disabled) {
   border-color: var(--ink-3);
 }
@@ -89,6 +102,24 @@
 /* Tu odstęp daje już gap siatki. */
 .ok-pierwsze > .ok-ai-konto + .ok-ai-panel {
   margin-top: 0;
+}
+
+/* Cichsze drogi pod kafelkami: w jednym rzędzie, na telefonie się zawijają. */
+.ok-ai-obok {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 20px;
+}
+
+.ok-ai-obok > .ok-link:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+/* „Później” stoi tam, gdzie „Pomiń na razie” na następnym ekranie. */
+.ok-ai-obok > .ok-later {
+  margin-left: auto;
 }
 
 .ok-ai-panel > * {

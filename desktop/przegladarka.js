@@ -16,6 +16,10 @@ const bezPeku = require('./bez-peku');
 const pobrania = require('./pobrania');
 const uprawnieniaStron = require('./uprawnienia_stron');
 const logowanieOsobne = require('./logowanie_osobne');
+const zalogujTutaj = require('./zaloguj-tutaj');
+const { zmniejsz } = require('./klatka-dla-telefonu');
+const listaStrony = require('./lista-strony');
+const logowanieZTelefonu = require('./logowanie-z-telefonu');
 const przypiete = require('./przypiete');
 const przegladarki = require('./przegladarki');
 const pasekPrzegladarek = require('./pasek-przegladarek');
@@ -611,6 +615,7 @@ function zakonczPrzejecie(p, stan, { zostawOkno = false } = {}) {
   p.koniec = Date.now();
   clearTimeout(p.zegar);
   usunProsbe(p.prosba);
+  setTimeout(() => zTelefonu.oddajKarte(p.karta).catch(() => {}), 0); // hasło z telefonu nie zostaje w polu strony
   // „Anuluj” i wygaśnięcie zamykają też osobne okno logowania tej karty (po „Gotowe” zostaje, żeby dokończyć w nim).
   if (stan !== 'zrobione' && logowanieTrwa?.karta === p.karta) logowanieTrwa.okienko.zamknij();
   return oknoPrzejec.koniec(stan, trwajace().length > 0, zostawOkno);
@@ -683,8 +688,11 @@ const opisPrzejecia = (p) => ({ id: p.id, karta: p.karta, powod: p.powod, stan: 
 /** Czemu Kamil nie może teraz tego zrobić (człowiek ma okno). Null: może. */
 function blokadaPrzejecia(trasa, d) {
   const teraz = trwajace();
-  if (!teraz.length) return null;
   const karta = typeof d.karta === 'string' ? d.karta : null;
+  // Człowiek wpisał tu hasło z telefonu: do zniknięcia pól Kamil nie czyta tej karty. Po końcu prośby może z niej wyjść.
+  const zamknieta = karta && /^POST \/(cdp|pobierz|sejf\/(wpisz|zaloguj|karta-wpisz|http))$/.test(trasa) ? zTelefonu.blokada(karta) : null;
+  if (zamknieta && (przejecieKarty(karta) || d.metoda !== 'Page.navigate')) return zamknieta;
+  if (!teraz.length) return null;
   const jej = karta ? przejecieKarty(karta) : null;
   const powod = (p) => `człowiek ma teraz to okno (${dlaKamila.prosby.powody[p.powod]}). Nie klikaj i nie pisz tam; poczekaj na niego narzędziem przegladarka_czekaj_na_czlowieka`;
   if (trasa === 'POST /cdp') {
@@ -1460,9 +1468,13 @@ function okienkoPodgladu(karta) {
   return tekst ? { okienko: { id: '', typ: 'komunikat', tekst, domyslny: '', strona: hostKarty(karta) } } : null;
 }
 
-async function klatkaPodgladu(p) {
+/** `najwyzej`: limit bajtów, gdy obraz idzie do telefonu. */
+async function klatkaPodgladu(p, najwyzej) {
   const okienko = okienkoPodgladu(p.karta);
   if (okienko) return okienko;
+  p.zDaleka = najwyzej > 0; // tylko telefon umie pokazać rozwijaną listę; przy komputerze rysuje ją system
+  const lista = await listaStrony.otwarta(p, wStronie(p.karta));
+  if (lista) return { okienko: lista };
   let r;
   try {
     r = await polecenie(p.karta, 'Page.captureScreenshot', { format: 'jpeg', quality: 70 }, 10);
@@ -1471,8 +1483,12 @@ async function klatkaPodgladu(p) {
     throw e;
   }
   const wc = karty.get(p.karta).webContents;
-  return { dane: r.data, ...rozmiarKarty(p.karta), adres: wc.getURL(), tytul: wc.getTitle(), do: p.do };
+  const rozmiar = rozmiarKarty(p.karta);
+  const dane = zmniejsz(nativeImage, r.data, rozmiar.szerokosc, najwyzej);
+  return { dane, ...rozmiar, adres: wc.getURL(), tytul: wc.getTitle(), do: p.do };
 }
+
+const wStronie = (karta) => (kod) => wSwiecie(karty.get(karta).webContents, kod);
 
 async function wejscieCzlowieka(p, d) {
   const { szerokosc, wysokosc } = rozmiarKarty(p.karta);
@@ -1482,9 +1498,12 @@ async function wejscieCzlowieka(p, d) {
     if (!(fx >= 0 && fx <= 1 && fy >= 0 && fy <= 1)) throw new Error('nieprawidłowe miejsce na stronie');
     return { x: Math.round(fx * szerokosc), y: Math.round(fy * wysokosc) };
   };
+  if (d.rodzaj === 'okienko' && p.lista?.id === d.id) return listaStrony.odpowiedz(p, d.ok === true, String(d.tekst ?? ''), wStronie(p.karta));
+  p.lista = null;
   if (d.rodzaj === 'okienko') return okienka.odpowiedz(p.karta, String(d.id), d.ok === true, d.tekst);
   if (d.rodzaj === 'klik') {
     const { x, y } = punkt();
+    if (p.zDaleka && (await listaStrony.otworz(p, x, y, wStronie(p.karta)))) return undefined;
     return kliknijW(p.karta, x, y);
   }
   if (d.rodzaj === 'kolko') {
@@ -1600,11 +1619,43 @@ async function wpiszZSejfu(id, wpisId, co, { zatwierdz = false } = {}) {
 function tajneTeraz() {
   try {
     const hosty = [...karty.keys()].map(hostKarty).filter(Boolean);
-    return sejfy.sejf().tajne({ hosty, idy: [...wpisaneWpisy] });
+    return [...zTelefonu.tajne(), ...sejfy.sejf().tajne({ hosty, idy: [...wpisaneWpisy] })];
   } catch {
-    return [];
+    return zTelefonu.tajne();
   }
 }
+
+// --- logowanie z telefonu: login, hasło i kod przychodzą raz od człowieka, aplikacja wpisuje je w pola karty ----------
+const zTelefonu = logowanieZTelefonu.utworz({
+  polaJs: POLA_JS,
+  adresKarty,
+  bezpieczna: (u) => Boolean(stronaDlaHasla(u)),
+  laduje: (karta) => Boolean(karty.get(karta)?.webContents.isLoadingMainFrame()),
+  uruchom: (karta, skrypt) => wSwiecie(karty.get(karta).webContents, skrypt),
+  klawiszami: (karta, tekst, pilnuj) => klawiszami(karta, karty.get(karta).webContents, tekst, pilnuj),
+  zatwierdz: zatwierdzFormularz,
+  okienko: (karta) => okienka.otwarte(karta),
+  trwa: przejecieKarty,
+  http: (karta) => httpKarty.get(karta) || null,
+  // Zalogowanie z innego komputera: sprawdzone od nowa dla strony, która jest na karcie teraz.
+  sprawdzZalogowanie: (d, u) => logowanieOsobne.przyjmij(d, u, domenaGlowna),
+  doOtwarcia: (u) => (zalogujTutaj.adresStrony(u.href) ? u.href : ''),
+  wstawZalogowanie: async (karta, z, zrodlo) => {
+    const v = karty.get(karta);
+    await logowanieOsobne.zapiszCiastka(sesja(przegladarkaKarty.get(v)), z.ciastka);
+    if (z.magazyn.length && adresKarty(karta)?.origin === zrodlo) await wSwiecie(v.webContents, logowanieOsobne.ZAPISZ_MAGAZYN(z.magazyn));
+  },
+  odswiez: (karta) => karty.get(karta).webContents.reload(),
+  przejdz: (karta, adres) => karty.get(karta).webContents.loadURL(adres).catch(() => {}),
+  odpowiedzHttp: (karta, login, haslo) => {
+    odpowiedzHttp(karta, login, haslo);
+    httpKarty.delete(karta); // to okienko ma już odpowiedź; gdy strona pyta znowu, login albo hasło były złe
+  },
+  sejf: {
+    dziala: () => sejfy.sejf().dziala(),
+    zapisz: (karta, w) => sejfy.sejf().dodaj({ strona: domenaGlowna(w.host), login: w.login, haslo: w.haslo, ...przypiszDoTej(karta) }),
+  },
+});
 
 // --- okienko „Hasła Kamila” pod polem logowania (człowiek w pokazanym oknie) -------------------------------------------
 // Aplikacja sama patrzy na widoczną kartę: gdy jest na niej pole hasła (albo pierwszy krok logowania z samym e-mailem),
@@ -1995,6 +2046,7 @@ function porzucKarte(id) {
   nawigacjaKarty(id, '');
   adresWToku.delete(id);
   menedzerUprawnien?.zamknietaKarta(id);
+  zTelefonu.zamknieta(id);
   for (const z of zamowione.get(id)?.splice(0) || []) z.gotowe({ stan: 'przerwano', powod: 'karta została zamknięta' });
   zamowione.delete(id);
   for (const p of [...prosbyOkna.values()]) if (p.karta === id) usunProsbe(p.id);
@@ -2134,19 +2186,9 @@ ipcMain.on('http-anuluj', (e) => zOknaHttp(e) && oknoHttp.win.close());
 // --- osobne okno logowania z czystym profilem --------------------------------------------------------------------
 let logowanieTrwa = null; // { karta, okienko }
 
-async function zalogujWOsobnymOknie(karta) {
-  const id = karta && karty.has(karta) ? karta : aktywna;
-  const u = adresKarty(id);
-  if (!u || !zwyklyAdres(u.href)) throw new Error('na karcie nie ma strony, na którą można się zalogować');
-  if (logowanieTrwa) {
-    logowanieTrwa.okienko.pokaz();
-    return { ok: false, juzOtwarte: true };
-  }
-  const okienko = logowanieOsobne.otworz({
+const czysteOkno = (co) =>
+  logowanieOsobne.otworz({
     electron: require('electron'),
-    adres: u.href,
-    host: u.hostname,
-    docelowa: sesja(przegladarkaKarty.get(karty.get(id))),
     ua: uaBazowy(),
     jezyki: jezykiPrzegladarki(),
     naglowki: naglowkiZadania,
@@ -2157,7 +2199,21 @@ async function zalogujWOsobnymOknie(karta) {
     ],
     domenaGlowna,
     preferencje: PREFERENCJE_STRONY,
+    ...co,
   });
+
+/** Człowiek loguje się na tym komputerze, a Kamil pracuje na innym (main.js podłącza to pod okno aplikacji). */
+const tutaj = zalogujTutaj.utworz({ otworz: czysteOkno, domenaGlowna });
+
+async function zalogujWOsobnymOknie(karta) {
+  const id = karta && karty.has(karta) ? karta : aktywna;
+  const u = adresKarty(id);
+  if (!u || !zwyklyAdres(u.href)) throw new Error('na karcie nie ma strony, na którą można się zalogować');
+  if (logowanieTrwa) {
+    logowanieTrwa.okienko.pokaz();
+    return { ok: false, juzOtwarte: true };
+  }
+  const okienko = czysteOkno({ adres: u.href, host: u.hostname, docelowa: sesja(przegladarkaKarty.get(karty.get(id))) });
   logowanieTrwa = { karta: id, okienko };
   try {
     const w = await okienko.wynik;
@@ -2494,6 +2550,7 @@ async function obsluz(req, res, klucz, port) {
   const trasa = `${req.method} ${req.url}`;
   try {
     const d = req.method === 'POST' ? await czytajJson(req) : {};
+    if (typeof d.karta === 'string') await zTelefonu.oddajKarte(d.karta);
     const blokada = blokadaPrzejecia(trasa, d);
     if (blokada) return odpowiedz(res, 409, { blad: blokada });
     await doUzycia(trasa, d);
@@ -2593,12 +2650,18 @@ async function obsluz(req, res, klucz, port) {
         return odpowiedz(res, 200, p ? opisPrzejecia(p) : { stan: 'nie_ma' });
       }
       case 'POST /przejecie/klatka':
-        return odpowiedz(res, 200, await klatkaPodgladu(przejecieCzlowieka(d.id)));
+        return odpowiedz(res, 200, await klatkaPodgladu(przejecieCzlowieka(d.id), Number(d.najwyzej) || 0));
       case 'POST /przejecie/wejscie':
         await wejscieCzlowieka(przejecieCzlowieka(d.id), { ...d, id: d.okienko }).catch((e) => {
           if (!(e instanceof okienkaStron.Zatrzymane)) throw e; // ruch doszedł, a strona odpowiedziała okienkiem
         });
         return odpowiedz(res, 200, { ok: true });
+      case 'POST /przejecie/logowanie':
+        return odpowiedz(res, 200, await zTelefonu.stan(przejecieCzlowieka(d.id)));
+      case 'POST /przejecie/zaloguj':
+        return odpowiedz(res, 200, await zTelefonu.zaloguj(przejecieCzlowieka(d.id), d));
+      case 'POST /przejecie/zalogowanie':
+        return odpowiedz(res, 200, await zTelefonu.przenies(przejecieCzlowieka(d.id), d));
       case 'GET /przejecia':
         return odpowiedz(res, 200, { przejecia: [...przejecia.values()].map(opisPrzejecia) });
       case 'GET /obecnosc':
@@ -2884,6 +2947,7 @@ function koniec() {
 app.on('before-quit', koniec);
 
 module.exports = {
+  tutaj,
   przygotuj,
   wlacz,
   pokaz,

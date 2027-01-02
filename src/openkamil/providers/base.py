@@ -4,10 +4,12 @@ from __future__ import annotations
 
 import json
 import logging
+import os
 import re
 import subprocess
 import threading
 import time
+import uuid
 from abc import ABC, abstractmethod
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field
@@ -264,6 +266,19 @@ class ProviderAdapter(ABC):
         """Katalog, w którym rusza program. Domyślnie katalog pracy zlecenia; dostawca, którego program sam bierze
         stamtąd cudze reguły i serwery, dostaje własny pusty katalog."""
         return req.cwd
+
+    @staticmethod
+    def pusty_katalog(acct: Account) -> str:
+        """Własny pusty katalog konta: najmniejsze repozytorium, jakie programy uznają, więc nie szukają reguł i serwerów
+        także w katalogach nad nim."""
+        katalog = acct.root / "pusty"
+        for d in ("objects", "refs"):
+            (katalog / ".git" / d).mkdir(parents=True, exist_ok=True, mode=0o700)
+        if not (glowa := katalog / ".git" / "HEAD").exists():
+            tmp = glowa.with_name(f".{uuid.uuid4().hex}")  # od razu cały plik: inne zlecenie tego konta może go czytać
+            tmp.write_text("ref: refs/heads/main\n", encoding="utf-8", newline="")
+            os.replace(tmp, glowa)
+        return str(katalog)
 
     def cleanup(self, req: RunRequest, acct: Account) -> None:  # noqa: B027  (hak, domyślnie pusty)
         """Sprzątanie plików zadania (np. konfiguracji MCP z tokenem zadania)."""

@@ -158,6 +158,9 @@
       tytulHosta: (host) => `Zaloguj się na ${host}`,
       opis: 'Zaloguj się, potem kliknij Gotowe. Kamil dostanie tylko sesję, nie hasło.',
       gotowe: 'Gotowe',
+      udostepnij: 'Udostępnij Kamilowi',
+      udostepniam: 'Udostępniam…',
+      nieDoszlo: 'Nie doszło. Spróbuj jeszcze raz.',
     },
 
     prosby: {
@@ -407,6 +410,9 @@
       tytulHosta: (host) => `Sign in to ${host}`,
       opis: 'Sign in, then click Done. Kamil gets only the session, not the password.',
       gotowe: 'Done',
+      udostepnij: 'Share with Kamil',
+      udostepniam: 'Sharing…',
+      nieDoszlo: 'It didn’t get through. Try again.',
     },
 
     prosby: {

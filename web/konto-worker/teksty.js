@@ -18,6 +18,7 @@ const TEKSTY = {
     ten_sam: 'To jest obecny adres konta. Wpisz nowy.',
     zajety: 'Ten adres ma już swoje konto OpenKamil. Podaj inny.',
     czeka: 'Na tym koncie czeka już inna zmiana. Najpierw ją odwołaj.',
+    po_starcie: 'OpenKamila można już pobrać.',
     nazwy: { komputer: 'Komputer', serwer: 'Serwer', telefon: 'Telefon', przegladarka: 'Przeglądarka' },
   },
   en: {
@@ -35,6 +36,7 @@ const TEKSTY = {
     ten_sam: 'This is the current address of the account. Enter a new one.',
     zajety: 'This address already has its own OpenKamil account. Use a different one.',
     czeka: 'Another change is already waiting on this account. Cancel it first.',
+    po_starcie: 'OpenKamil is already available to download.',
     nazwy: { komputer: 'Computer', serwer: 'Server', telefon: 'Phone', przegladarka: 'Browser' },
   },
 };
@@ -114,4 +116,15 @@ export const mailCzekaNaCisze = {
 export const STRONA_ODWOLANIA = {
   pl: { tytul: 'Odwołać zmianę na koncie?', opis: 'Konto i adres zostaną takie, jak są.', przycisk: 'Odwołaj', gotowe: 'Odwołane', gotoweOpis: 'Konto i adres zostają bez zmian. Zmień jeszcze hasło do swojej skrzynki, jeśli prosił o to ktoś inny.', nie: 'Tu nie ma już czego odwołać', nieOpis: 'Ten link był użyty albo stracił ważność.' },
   en: { tytul: 'Cancel the change to the account?', opis: 'The account and the address will stay as they are.', przycisk: 'Cancel the change', gotowe: 'Cancelled', gotoweOpis: 'The account and the address stay the same. If someone else asked for this, change the password to your mailbox too.', nie: 'There is nothing left to cancel', nieOpis: 'This link was already used or has expired.' },
+};
+
+/** Jedyna wiadomość dla kogoś, kto kliknął „Przypomnij mi”. Treść zatwierdził właściciel 1.01.2027. */
+export const mailPrzypomnienie = {
+  pl: (pobierz, usun) => ({ temat: 'OpenKamila można już pobrać', powitanie: 'Cześć, tu Kamil!', tekst: ['Obiecałem dać znać, więc jestem. Możesz mnie już pobrać na Maca i Windowsa.', 'Podłącz swoje konto AI i daj mi pierwsze zadanie.'], przycisk: ['Pobierz OpenKamila', pobierz], drugi: ['Usuń mój adres', usun, 'Piszę tylko ten jeden raz, bo na openkamil.com kliknięto „Przypomnij mi”. Twój adres skasujemy za 7 dni.'] }),
+  en: (pobierz, usun) => ({ temat: 'OpenKamil is ready to download', powitanie: 'Hi, Kamil here!', tekst: ['I promised to let you know, so here I am. You can now download me for Mac and Windows.', 'Connect your AI account and give me my first task.'], przycisk: ['Download OpenKamil', pobierz], drugi: ['Delete my address', usun, 'I am writing only this once, because someone clicked “Remind me” on openkamil.com with this address. We will delete your address in 7 days.'] }),
+};
+
+export const STRONA_PRZYPOMNIENIA = {
+  pl: { tytul: 'Usunąć Twój adres?', opis: 'Skasujemy go z listy przypomnień.', przycisk: 'Usuń mój adres', gotowe: 'Usunięty', gotoweOpis: 'Twojego adresu nie ma już na liście przypomnień.', nie: 'Tego adresu już nie mamy', nieOpis: 'Nie ma go na liście przypomnień.' },
+  en: { tytul: 'Delete your address?', opis: 'We will remove it from the reminder list.', przycisk: 'Delete my address', gotowe: 'Deleted', gotoweOpis: 'Your address is no longer on the reminder list.', nie: 'We no longer have this address', nieOpis: 'It is not on the reminder list.' },
 };

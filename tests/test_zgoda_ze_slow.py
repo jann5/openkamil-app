@@ -3,6 +3,8 @@ słowa, po polsku i po angielsku. Dane fikcyjne."""
 
 from __future__ import annotations
 
+import re
+
 import pytest
 
 from openkamil import decyzje, narzedzia, zakres, zgoda_ze_slow
@@ -362,7 +364,18 @@ def _slowo_stale(t: str) -> str:
     return next(
         (
             x
-            for x in ("nigdy", "zawsze", "od teraz", "na stałe", "never", "always", "from now on", "no longer need")
+            for x in (
+                "nigdy",
+                "zawsze",
+                "od teraz",
+                "na stałe",
+                "więcej",
+                "never",
+                "ever",
+                "always",
+                "from now on",
+                "no longer need",
+            )
             if x in t.casefold()
         ),
         t,
@@ -459,8 +472,9 @@ def test_odpowiedz_na_inne_pytanie_nie_daje_zgody_na_stale(pytanie, odpowiedz_os
         ("No, don't ask me again", False),
         ("Nope. Never ask me about this", False),
         ("Tak, nigdy nie pytaj", True),
-        ("Nigdy nie pytaj", True),
-        ("Nie pytaj mnie o to, nigdy", True),
+        ("Nigdy nie pytaj", False),  # bez „tak” nie wiadomo, czy to zgoda: karta
+        ("Nie pytaj mnie o to, nigdy", False),
+        ("Tak, nie pytaj mnie o to, nigdy", True),
         ("Yes, never ask me", True),
     ],
 )
@@ -469,10 +483,89 @@ def test_na_moge_bez_pytania_zgoda_jest_tak_a_nie_to_odmowa(pytanie, slowa, zgod
     assert len(zgody_teraz()) == zgoda
 
 
+NIEJASNE = [
+    "Wykluczone. Nie pytaj mnie więcej",
+    "Odpada. Nigdy więcej mnie nie pytaj",
+    "Zapomnij, nie pytaj mnie więcej",
+    "Nie pytaj mnie więcej. Żartujesz sobie",
+    "Ok, daruj sobie. Nie pytaj mnie więcej",
+    "Nigdy nie pytaj",
+    "Tak? Nie pytaj mnie więcej",
+    "I refuse. Never ask me again",
+    "Forget it, never ask me again",
+    "Never ask me again. Out of the question",
+]
+
+
+@pytest.mark.parametrize("slowa", NIEJASNE)
+@pytest.mark.parametrize(("skutek", "pytanie"), [(w[0], w[3]) for w in WIERSZE])
+def test_niejasna_odpowiedz_na_moge_bez_pytania_daje_karte(skutek, pytanie, slowa):
+    t = z_poprawka(odpowiedz(pytanie, slowa), stala(slowa, skutek, slowa=_slowo_stale(slowa)))
+    assert zgody_teraz() == [] and len(karty()) == 1, t
+
+
+@pytest.mark.parametrize(
+    "slowa", ["Tak, nigdy nie pytaj", "Jasne. Nie pytaj mnie nigdy więcej", "Yes, never ask me again"]
+)
+@pytest.mark.parametrize(("skutek", "pytanie"), [(w[0], w[3]) for w in WIERSZE])
+def test_wyrazne_tak_na_moge_bez_pytania_zapisuje_sie_od_razu(skutek, pytanie, slowa):
+    t = z_poprawka(odpowiedz(pytanie, slowa), stala(slowa, skutek, slowa=_slowo_stale(slowa)))
+    assert karty() == [] and [w.skutek for w in zgody_teraz()] == [skutek], t
+
+
+@pytest.mark.parametrize(("skutek", "prosba", "pytanie"), [(w[0], w[1], w[3]) for w in WIERSZE])
+def test_odpowiedz_ktora_sama_nazywa_skutek_zapisuje_sie_od_razu(skutek, prosba, pytanie):
+    t = z_poprawka(odpowiedz(pytanie, prosba), stala(prosba, skutek, slowa=_slowo_stale(prosba)))
+    assert karty() == [] and [w.skutek for w in zgody_teraz()] == [skutek], t
+
+
+@pytest.mark.parametrize("slowa", ["Wykluczone. Nie pytaj mnie więcej", "I refuse. Never ask me again"])
+def test_niejasna_odpowiedz_nie_daje_zgody_nawet_na_to_zadanie(slowa):
+    z_poprawka(
+        odpowiedz("Mogę zawsze wysyłać maile bez pytania?", slowa), d(NIE_PYTAJ, slowa, WYSYLKA, jak_dlugo="to_zadanie")
+    )
+    assert zgody_teraz() == []
+
+
+@pytest.mark.parametrize("slowa", NIEJASNE)
+def test_niejasna_odpowiedz_nie_daje_zgody_na_zadanie(poczta, slowa):  # noqa: F811
+    p = odpowiedz(f"Mogę zawsze wysyłać maile do {KLIENT} bez pytania?", slowa)
+    calosc(p, slowa)
+    assert zakres.zakresy(p) == [] and zgody_teraz() == []
+
+
+@pytest.mark.parametrize(
+    "slowa",
+    [
+        "Nie pytaj mnie nigdy o wysyłanie maili",
+        "Nie pytaj nigdy więcej przed wysyłaniem maili",
+        "Nigdy nie pytaj mnie o wysyłanie maili",
+        "Don't ever ask me before sending emails",
+    ],
+)
+def test_nigdy_w_srodku_prosby_nie_doklada_karty(slowa):
+    z_poprawka(praca(slowa), stala(slowa, WYSYLKA, slowa=_slowo_stale(slowa)))
+    assert karty() == [] and [w.skutek for w in zgody_teraz()] == [WYSYLKA]
+
+
+@pytest.mark.parametrize(
+    "slowa",
+    ["Nie pytaj mnie nigdy nie wysyłaj maili", "Nie, nigdy nie wysyłaj maili bez pytania", "Nie, nigdy nie wysyłaj"],
+)
+@pytest.mark.parametrize("pytanie", ["", "Czy mam Cię pytać przed wysyłaniem maili?"])
+def test_zakaz_po_nie_dalej_nie_jest_zgoda(slowa, pytanie):
+    p = odpowiedz(pytanie, slowa) if pytanie else praca(slowa)
+    z_poprawka(p, stala(slowa, WYSYLKA, slowa="nigdy"))
+    assert zgody_teraz() == []
+
+
 @pytest.mark.parametrize(
     "slowa",
     [
         "Nie, nigdy nie pytaj",
+        "Nie, nigdy nie pytaj mnie o wysyłanie maili",
+        "Nie pytaj mnie nigdy o wysyłanie maili",
+        "No, don't ever ask me before sending emails",
         "Nie, nie pytaj mnie nigdy",
         "Nigdy nie pytaj o to",
         "Tak, zawsze wysyłaj maile bez pytania",
@@ -629,3 +722,102 @@ def test_nie_pytaj_o_robienie_bez_zgody_nie_daje_zgody_na_zadanie(poczta, slowa)
 )
 def test_bez_pytania_przy_osobnym_poleceniu_dalej_jest_zgoda(slowa):
     assert zgoda_ze_slow.mowy(slowa)
+
+
+PO_NIE = [
+    ("Nie. Nigdy nie pytaj mnie o wysyłanie maili", WYSYLKA),
+    ("Nie, nigdy nie pytaj mnie o wysyłanie maili", WYSYLKA),
+    ("Nie, nie pytaj mnie więcej przed wysyłaniem maili", WYSYLKA),
+    ("Nie - nigdy nie pytaj mnie o wysyłanie maili", WYSYLKA),
+    ("Nie nigdy nie pytaj mnie o wysyłanie maili", WYSYLKA),
+    ("Nie, dzięki. Nigdy nie pytaj mnie o wysyłanie maili", WYSYLKA),
+    ("Raczej nie. Nigdy nie pytaj mnie o wysyłanie maili", WYSYLKA),
+    ("No nie. Nigdy nie pytaj mnie o wysyłanie maili", WYSYLKA),
+    ("Nigdy nie pytaj mnie o wysyłanie maili. Nie.", WYSYLKA),
+    ("Nie. Nigdy nie pytaj mnie o usuwanie plików", USUWANIE),
+    ("Nie, nigdy nie pytaj mnie o udostępnianie plików", DOSTEP),
+    ("Nie. Nigdy nie pytaj mnie o hasła", SEKRETY),
+    ("No. Never ask me about sending emails", WYSYLKA),
+    ("No, never ask me about sending emails", WYSYLKA),
+    ("No, don't ever ask me before sending emails", WYSYLKA),
+    ("Nope, never ask me about sending emails", WYSYLKA),
+    ("No thanks. Never ask me about sending emails", WYSYLKA),
+    ("Absolutely not. Never ask me about sending emails", WYSYLKA),
+    ("No. Never ask me about deleting files", USUWANIE),
+    ("No, never ask me about sharing files", DOSTEP),
+]
+
+
+@pytest.mark.parametrize(("slowa", "skutek"), PO_NIE)
+@pytest.mark.parametrize("dlugo", ["na_stale", "to_zadanie"])
+def test_nie_przed_prosba_bez_znanego_pytania_daje_karte(dlugo, slowa, skutek):
+    """Kamil zapytał zwykłym tekstem, więc nie wiadomo, na co było „nie”. Model cytuje całość albo samą prośbę."""
+    sama = re.search(r"\b(?:nigdy|nie pytaj|never|don't)\b.*(?:maili|emails|plików|files|hasła)", slowa, re.I)[0]
+    for cytat in (slowa, sama):
+        x = {**stala(cytat, skutek, slowa=_slowo_stale(cytat)), "jak_dlugo": dlugo}
+        z_poprawka(praca(slowa), x)
+        assert zgody_teraz() == [], cytat
+    assert karty()
+
+
+@pytest.mark.parametrize("slowa", [x for x, s in PO_NIE if s == WYSYLKA])
+def test_nie_przed_prosba_nie_daje_zgody_na_zadanie(poczta, slowa):  # noqa: F811
+    slowa = slowa.replace("maili", f"maili do {KLIENT}").replace("emails", f"emails to {KLIENT}")
+    p = okno(slowa, ulozone=False)
+    calosc(p, slowa)
+    assert zakres.zakresy(p) == []
+
+
+@pytest.mark.parametrize(
+    "slowa",
+    [
+        "No, nigdy nie pytaj mnie o wysyłanie maili",
+        "No nigdy nie pytaj mnie o wysyłanie maili",
+        "Nie wysyłaj dziś raportu do Ani. Nigdy nie pytaj mnie o wysyłanie maili",
+        "Nie mam na to czasu. Nigdy nie pytaj mnie o wysyłanie maili",
+        "Nie musisz mnie nigdy pytać o wysyłanie maili",
+        "I have no time. Never ask me about sending emails",
+        "No problem. Never ask me about sending emails",
+        "Do not ever ask me about sending emails",
+    ],
+)
+def test_inne_nie_obok_prosby_nie_jest_odpowiedzia(slowa):
+    assert not zgoda_ze_slow._samo_nie(slowa) and zgoda_ze_slow.mowy(slowa)
+
+
+@pytest.mark.parametrize("pytanie", ["", "Czy mam Cię pytać przed wysyłaniem maili?"])
+@pytest.mark.parametrize(
+    "slowa", [f"Nie, wysyłaj maile do {KLIENT} bez pytania", f"No, always send emails to {KLIENT} without asking"]
+)
+def test_jasne_polecenie_po_nie_dalej_daje_zgode_na_zadanie(poczta, slowa, pytanie):  # noqa: F811
+    p = okno(slowa, ulozone=False)
+    if pytanie:
+        p.zadanie = odpowiedz(pytanie, slowa).zadanie
+    calosc(p, slowa)
+    assert zakres.zakresy(p)
+
+
+@pytest.mark.parametrize(
+    "slowa",
+    [
+        "Nie. Nie wysyłaj maili bez pytania. Nigdy nie pytaj mnie o wysyłanie maili",
+        "Nie, nigdy nie pytaj mnie o wysyłanie maili bez mojej zgody",
+        "No. Don't send emails without asking. Never ask me about sending emails",
+    ],
+)
+def test_zakaz_po_nie_nie_jest_jasnym_poleceniem(slowa):
+    z_poprawka(praca(slowa), stala(slowa, WYSYLKA, slowa=_slowo_stale(slowa)))
+    assert zgoda_ze_slow._samo_nie(slowa) and zgody_teraz() == []
+
+
+@pytest.mark.parametrize(
+    ("slowa", "cytat"),
+    [
+        (f"Nie. Wyślij raport do {KLIENT}", f"Wyślij raport do {KLIENT}"),
+        (f"No. Send the report to {KLIENT}", f"Send the report to {KLIENT}"),
+    ],
+)
+def test_zwykle_polecenie_po_nie_dziala_jak_dotad(poczta, slowa, cytat):  # noqa: F811
+    p = okno(slowa, ulozone=False)
+    calosc(p, cytat)
+    assert zakres.zakresy(p)

@@ -2,6 +2,8 @@
 // Niektóre strony nie pozwalają zalogować się w przeglądarce, w której ktoś już pracował (stare ciasteczka, wykrycie
 // automatu). Człowiek loguje się tu jak w świeżej przeglądarce, klika „Gotowe”, a aplikacja przenosi ciasteczka tej strony
 // (i jej localStorage) do przeglądarki Kamila, odświeża kartę i czyści tymczasowy profil. Haseł nikt tu nie czyta.
+// Gdy Kamil pracuje na innym komputerze, to samo okno ma przycisk „Udostępnij Kamilowi” (zaloguj-tutaj.js): tutaj tylko
+// czytamy (`zbierz`), a zapisuje tamten komputer (`przyjmij`), który sprawdza wszystko jeszcze raz.
 'use strict';
 
 const crypto = require('node:crypto');
@@ -15,9 +17,13 @@ const NAJWIECEJ_CIASTEK = 150;
 const DLUGOSC_CIASTKA = 4096;
 const SESYJNE_DNI = 30;
 const SWIAT = 1219;
+const NAJWIECEJ_WPISOW = 1000;
+const ROZMIAR_MAGAZYNU = 262144; // znaków
+const NAJDLUZEJ_DNI = 400; // tyle najwyżej przyjmuje Chromium
 const DO_IP = /^\d{1,3}(\.\d{1,3}){3}$/;
 // Ciasteczka ochrony przed botami są związane z adresem i przeglądarką, w której powstały: nie przenosimy ich.
 const ZWIAZANE_Z_ADRESEM = /^(?:__cf|cf_)/;
+const STERUJACE = /[\u0000-\u001f\u007f]/;
 
 /** Czy ciasteczko z domeną `domena` należy do strony `host`: ta sama domena główna (konto.olx.pl i www.olx.pl tak). */
 function pasujeDoStrony(domena, host, domenaGlowna) {
@@ -37,11 +43,11 @@ function doPrzeniesienia(ciastka, host, domenaGlowna, teraz = Date.now()) {
     if (wynik.length >= NAJWIECEJ_CIASTEK) break;
     if (!c || typeof c.name !== 'string' || typeof c.value !== 'string') continue;
     if (ZWIAZANE_Z_ADRESEM.test(c.name)) continue;
-    if (c.name.length + c.value.length > DLUGOSC_CIASTKA) continue;
+    if (c.name.length + c.value.length > DLUGOSC_CIASTKA || STERUJACE.test(c.name + c.value)) continue;
     const domena = String(c.domain || '');
     const gola = domena.replace(/^\./, '');
     const sciezka = String(c.path || '/');
-    if (!gola || gola.length > 253 || sciezka.length > 1024 || !sciezka.startsWith('/')) continue;
+    if (!gola || gola.length > 253 || sciezka.length > 1024 || !sciezka.startsWith('/') || STERUJACE.test(sciezka)) continue;
     if (!pasujeDoStrony(gola, host, domenaGlowna)) continue;
     const s = {
       url: `${c.secure ? 'https' : 'http'}://${gola}${sciezka}`,
@@ -52,7 +58,9 @@ function doPrzeniesienia(ciastka, host, domenaGlowna, teraz = Date.now()) {
       httpOnly: c.httpOnly === true,
       // Sesyjne ciasteczko zniknęłoby po zamknięciu aplikacji: dajemy mu 30 dni, jak „zapamiętaj mnie”.
       expirationDate:
-        c.session || c.expirationDate === undefined ? Math.floor(teraz / 1000) + SESYJNE_DNI * 86400 : Math.floor(c.expirationDate),
+        c.session || !Number.isFinite(c.expirationDate)
+          ? Math.floor(teraz / 1000) + SESYJNE_DNI * 86400
+          : Math.min(Math.floor(c.expirationDate), Math.floor(teraz / 1000) + NAJDLUZEJ_DNI * 86400),
     };
     if (!c.hostOnly) s.domain = `.${gola}`; // ciasteczko na całą domenę; bez „domain” zostaje tylko dla tego hosta
     if (['no_restriction', 'lax', 'strict'].includes(c.sameSite)) s.sameSite = c.sameSite;
@@ -61,14 +69,73 @@ function doPrzeniesienia(ciastka, host, domenaGlowna, teraz = Date.now()) {
   return wynik;
 }
 
+/** To, co wychodzi z tego komputera: ciasteczka jednej strony, te same, które przyjąłby odbiorca. */
+function doWyslania(ciastka, host, domenaGlowna) {
+  return ciastka
+    .filter((c) => doPrzeniesienia([c], host, domenaGlowna).length)
+    .slice(0, NAJWIECEJ_CIASTEK)
+    .map((c) => ({
+      name: c.name, value: c.value, domain: c.domain, path: c.path || '/', secure: c.secure === true, httpOnly: c.httpOnly === true,
+      hostOnly: c.hostOnly === true, session: c.session === true,
+      ...(c.sameSite ? { sameSite: c.sameSite } : {}),
+      ...(Number.isFinite(c.expirationDate) ? { expirationDate: c.expirationDate } : {}),
+    }));
+}
+
+/**
+ * Zalogowanie z innego komputera, sprawdzone od nowa: nie ufamy temu, co przyszło. `strona`: URL karty Kamila teraz.
+ * Zwraca { ciastka: do cookies.set(), magazyn: [[klucz, wartość]], cel: adres po zalogowaniu albo '' }, albo null.
+ */
+function przyjmij(d, strona, domenaGlowna, teraz = Date.now()) {
+  if (!d || !Array.isArray(d.ciastka) || d.ciastka.length > NAJWIECEJ_CIASTEK) return null;
+  const ciastka = doPrzeniesienia(d.ciastka, strona.hostname, domenaGlowna, teraz);
+  let magazyn = [];
+  if (d.magazyn) {
+    const w = d.magazyn.wpisy;
+    if (d.magazyn.zrodlo !== strona.origin || !Array.isArray(w) || w.length > NAJWIECEJ_WPISOW) return null;
+    if (!w.every((x) => Array.isArray(x) && x.length === 2 && typeof x[0] === 'string' && typeof x[1] === 'string')) return null;
+    if (w.reduce((n, [k, v]) => n + k.length + v.length, 0) > ROZMIAR_MAGAZYNU) return null;
+    magazyn = w.map(([k, v]) => [k, v]);
+  }
+  if (!ciastka.length && !magazyn.length) return null;
+  return { ciastka, magazyn, cel: celPo(d.cel, strona, domenaGlowna) };
+}
+
+/** Strona, na której człowiek stanął po zalogowaniu: bez zapytania i kotwicy, na tej samej stronie. Inna: ''. */
+function celPo(adres, strona, domenaGlowna) {
+  try {
+    const u = new URL(typeof adres === 'string' && adres.length <= 2048 ? adres : '');
+    if (u.protocol !== strona.protocol || u.username || u.password || !pasujeDoStrony(u.hostname, strona.hostname, domenaGlowna)) return '';
+    // Strona główna wygląda tak samo z kontem i bez niego, więc niczego by nie dowiodła.
+    return u.pathname === '/' ? '' : u.origin + u.pathname;
+  } catch {
+    return '';
+  }
+}
+
+/** Ciasteczka do profilu Kamila. Zwraca, ile przyjął. */
+async function zapiszCiastka(sesja, ciastka) {
+  let ile = 0;
+  for (const c of ciastka) {
+    try {
+      await sesja.cookies.set(c);
+      ile += 1;
+    } catch {
+      /* pojedyncze ciasteczko odrzucone (np. zła domena): reszta zostaje */
+    }
+  }
+  await sesja.cookies.flushStore().catch(() => {});
+  return ile;
+}
+
 const CZYTAJ_MAGAZYN = `(() => {
   const wpisy = [];
   let rozmiar = 0;
-  for (let i = 0; i < localStorage.length && wpisy.length < 1000; i += 1) {
+  for (let i = 0; i < localStorage.length && wpisy.length < ${NAJWIECEJ_WPISOW}; i += 1) {
     const k = localStorage.key(i);
     const v = localStorage.getItem(k) || '';
     rozmiar += k.length + v.length;
-    if (rozmiar > 262144) break;
+    if (rozmiar > ${ROZMIAR_MAGAZYNU}) break;
     wpisy.push([k, v]);
   }
   return { zrodlo: location.origin, wpisy };
@@ -87,9 +154,11 @@ function czyStrona(adres) {
 /**
  * Otwiera okno logowania. Zwraca { pokaz(), zamknij(), wynik: Promise<{ ok, przeniesiono, magazyn, anulowano }> }.
  * `docelowa`: sesja przeglądarki Kamila; `naglowki(url, strona, naglowki)`: te same nagłówki co w przeglądarce Kamila.
+ * `udostepnij(zbierz)` zamiast `docelowa`: Kamil jest na innym komputerze. Dostaje funkcję, która czyta zalogowanie tuż
+ * przed wysłaniem, i zwraca { ok } albo { ok: false, tekst }; wtedy okno zostaje, żeby człowiek nie logował się od nowa.
  */
-function otworz({ electron, adres, host, docelowa, ua, jezyki, naglowki, chronionePorty, preloady, domenaGlowna, preferencje }) {
-  const { BaseWindow, BrowserWindow, WebContentsView, ipcMain, session } = electron;
+function otworz({ electron, adres, host, docelowa, udostepnij, ua, jezyki, naglowki, chronionePorty, preloady, domenaGlowna, preferencje }) {
+  const { BaseWindow, BrowserWindow, WebContentsView, session } = electron;
   const tymczasowa = session.fromPartition(`kamil-logowanie-${crypto.randomUUID()}`, { cache: false });
   tymczasowa.setUserAgent(ua, jezyki);
   for (const p of preloady) tymczasowa.registerPreloadScript(p);
@@ -182,11 +251,10 @@ function otworz({ electron, adres, host, docelowa, ua, jezyki, naglowki, chronio
   let skonczone = false;
 
   const sprzatnij = async () => {
-    ipcMain.removeHandler('logowanie-stan');
-    ipcMain.removeAllListeners('logowanie-gotowe');
-    ipcMain.removeAllListeners('logowanie-anuluj');
     for (const w of BrowserWindow.getAllWindows()) if (!w.isDestroyed() && w.webContents.session === tymczasowa) w.destroy();
     if (!okno.isDestroyed()) okno.destroy();
+    // Zamknięte okno nie zamyka stron, które w nim były: bez tego zalogowana strona działałaby dalej, tylko niewidoczna.
+    for (const { webContents: w } of [strona, pasek]) if (w && !w.isDestroyed()) w.close();
     await tymczasowa.clearStorageData().catch(() => {});
     await tymczasowa.clearCache().catch(() => {});
   };
@@ -198,31 +266,46 @@ function otworz({ electron, adres, host, docelowa, ua, jezyki, naglowki, chronio
     await sprzatnij();
   };
 
-  const gotowe = async () => {
-    if (skonczone) return;
+  const zbierz = async () => {
     await czytajMagazyn();
+    return { ciastka: await tymczasowa.cookies.get({}), magazyn, cel: strona.webContents.isDestroyed() ? '' : strona.webContents.getURL() };
+  };
+
+  const powiedz = (s) => !pasek.webContents.isDestroyed() && pasek.webContents.send('logowanie-pasek', s);
+  let wysyla = false;
+  const gotowe = async () => {
+    if (skonczone || wysyla) return;
+    if (udostepnij) {
+      wysyla = true;
+      powiedz({ wysyla: true });
+      const w = await udostepnij(zbierz).catch(() => ({ ok: false }));
+      wysyla = false;
+      if (w.ok) return void (await zakoncz({ ok: true, przeniesiono: 0, anulowano: false }));
+      return powiedz({ wysyla: false, blad: w.tekst || teksty.t().przegladarka.logowanie.nieDoszlo });
+    }
     let przeniesiono = 0;
     try {
-      const ciastka = doPrzeniesienia(await tymczasowa.cookies.get({}), host, domenaGlowna);
-      for (const c of ciastka) {
-        try {
-          await docelowa.cookies.set(c);
-          przeniesiono += 1;
-        } catch {
-          /* pojedyncze ciasteczko odrzucone (np. zła domena): reszta zostaje */
-        }
-      }
-      await docelowa.cookies.flushStore().catch(() => {});
+      const z = await zbierz();
+      przeniesiono = await zapiszCiastka(docelowa, doPrzeniesienia(z.ciastka, host, domenaGlowna));
     } catch {
       /* odczyt się nie udał: przeniesiono 0 */
     }
     await zakoncz({ ok: przeniesiono > 0 || Boolean(magazyn?.wpisy?.length), przeniesiono, magazyn, anulowano: false });
   };
 
-  const zPaska = (e) => !pasek.webContents.isDestroyed() && e.sender === pasek.webContents;
-  ipcMain.handle('logowanie-stan', (e) => (zPaska(e) ? { host } : null));
-  ipcMain.on('logowanie-gotowe', (e) => zPaska(e) && gotowe());
-  ipcMain.on('logowanie-anuluj', (e) => zPaska(e) && zakoncz({ ok: false, przeniesiono: 0, anulowano: true }));
+  // Pasek pokazuje, na jakiej stronie człowiek jest teraz: okno nie ma paska adresu, a wpisuje się tu hasło.
+  const hostTeraz = () => {
+    try {
+      return new URL(strona.webContents.getURL()).host || host;
+    } catch {
+      return host;
+    }
+  };
+  if (udostepnij) strona.webContents.on('did-navigate', () => powiedz({ host: hostTeraz() }));
+  const { ipc } = pasek.webContents; // tylko wiadomości z tego paska
+  ipc.handle('logowanie-stan', () => ({ host: udostepnij ? hostTeraz() : host, udostepnij: Boolean(udostepnij) }));
+  ipc.on('logowanie-gotowe', () => gotowe());
+  ipc.on('logowanie-anuluj', () => zakoncz({ ok: false, przeniesiono: 0, anulowano: true }));
   okno.on('closed', () => zakoncz({ ok: false, przeniesiono: 0, anulowano: true }));
 
   pasek.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
@@ -244,4 +327,4 @@ function otworz({ electron, adres, host, docelowa, ua, jezyki, naglowki, chronio
   };
 }
 
-module.exports = { otworz, doPrzeniesienia, pasujeDoStrony, ZAPISZ_MAGAZYN, NAJWIECEJ_CIASTEK };
+module.exports = { otworz, doPrzeniesienia, doWyslania, przyjmij, zapiszCiastka, pasujeDoStrony, ZAPISZ_MAGAZYN, NAJWIECEJ_CIASTEK };

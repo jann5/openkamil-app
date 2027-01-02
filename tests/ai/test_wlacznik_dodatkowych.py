@@ -31,11 +31,10 @@ def test_wlacza_sie_tylko_to_z_listy(wlaczone):
 
 
 def test_wlacza_je_tylko_aplikacja_na_komputerze_a_serwery_nie():
-    """Konto należy do jednej osoby i jej komputera. Cursor czeka na próbę z prawdziwym kontem."""
+    """Konto należy do jednej osoby i jej komputera."""
     main = (REPO / "desktop" / "main.js").read_text("utf-8")
     wlaczone = re.findall(r"OPENKAMIL_DODATKOWE_AI: (.*),", main)
-    # Na Windowsie nie sprawdziliśmy ich jeszcze na prawdziwym komputerze, więc tam żadnego nie widać.
-    assert wlaczone == ["NA_WINDOWS ? '' : 'copilot,gemini,grok'"]
+    assert wlaczone == ["'copilot,gemini,cursor,grok'"]
     serwery = [REPO / "compose.yml", REPO / "Dockerfile", REPO / "src/openkamil/serwer_wspolny/kontener.py"]
     serwery += [p for p in (REPO / "deploy").rglob("*") if p.is_file()]
     assert not [p for p in serwery if b"DODATKOWE_AI" in p.read_bytes()]

@@ -2489,6 +2489,58 @@ a.ka-pill {
   text-align: center;
 }
 
+/* Kamil nad pytaniem. Stały rozmiar od pierwszej chwili, więc nic nie podskakuje, gdy obrazek się wczyta. */
+.ka-kamil {
+  --ka-kamil: 108px;
+  position: relative;
+  overflow: hidden;
+  width: var(--ka-kamil);
+  aspect-ratio: 108 / 106;
+  flex-shrink: 0;
+  margin: 0 auto 8px;
+  user-select: none;
+}
+
+.ka-kamil img {
+  display: block;
+  position: relative;
+  width: 100%;
+  height: 100%;
+}
+
+.ka-kamil img.ka-kamil-pas {
+  position: absolute;
+  inset: 0 auto auto 0;
+  width: 1600%;
+  max-width: none;
+  /* Znikający pasek nie może udawać nowego najechania. */
+  pointer-events: none;
+}
+
+.ka-kamil[data-ruch] img:first-child {
+  visibility: hidden;
+}
+
+/* Na ciemnym tle cień by zniknął, więc pod stopami leży słabe światło, na którym go widać. */
+.ka[data-motyw="ciemny"] .ka-kamil::before {
+  content: "";
+  position: absolute;
+  inset: auto 0 0;
+  height: 20%;
+  background: radial-gradient(closest-side, rgb(120 145 255 / 0.28), transparent);
+}
+
+@media (max-width: 768px), (max-height: 640px) {
+  .ka-kamil {
+    --ka-kamil: 81px;
+  }
+
+  /* Kamil zabiera miejsce pustemu dołowi, a nie treści. */
+  .ka-home:has(> .ka-kamil) {
+    padding-bottom: 24px;
+  }
+}
+
 /* Sprawy, które czekają na decyzję. Wzór: Background Inbox z 21st.dev. */
 .ka-inbox {
   margin-top: 32px;
@@ -6964,6 +7016,31 @@ div.kf-row:hover {
   overflow: hidden;
   border-block: 1px solid var(--k-line);
   touch-action: pan-x pan-y pinch-zoom;
+  position: relative;
+}
+.ka-podglad-dotyk {
+  position: absolute;
+  width: 32px;
+  height: 32px;
+  margin: -16px 0 0 -16px;
+  border: 2px solid var(--k-accent);
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--k-accent) 24%, transparent);
+  pointer-events: none;
+  animation: ka-dotyk 0.9s ease-in-out infinite alternate;
+}
+@keyframes ka-dotyk {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0.4;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .ka-podglad-dotyk {
+    animation: none;
+  }
 }
 .ka-podglad-ekran:focus-visible {
   outline: 2px solid var(--k-accent);

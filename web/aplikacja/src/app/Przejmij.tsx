@@ -7,8 +7,8 @@ import { ADRES_KAMILA_LOKALNIE, apiAi, kamilNaKomputerze, type ProsbaApi } from 
 import { STAN_KAFELKA, czyKoniec, odpowiedzPodgladu } from './przejecieLogika';
 import { trescBledu } from '../onboarding/bledyApi';
 import { T } from '../i18n';
-import { pilotAktywny } from '../onboarding/telefon';
-import { PrzejmijZdalnie } from './PrzejmijZdalnie';
+import { oknoLogowania, pilot, pilotAktywny, zalogujeszStad } from '../onboarding/telefon';
+import { ProsbaNaTelefonie } from './ZalogujZTelefonu';
 import { biletZAdresu } from './przejecieZdalnie';
 import { OtworzEkran, useEkranZTekstu } from './OtworzEkran';
 
@@ -80,6 +80,7 @@ export function KafelekProsby({ prosba, onWznow, onNieudane }: Props) {
   };
 
   const bilet = pilotAktywny() ? biletZAdresu(p.adres) : null;
+  const zPolami = zalogujeszStad(pilot.stan.umie); // telefon: pola zamiast obrazu strony
   const opis = STAN_KAFELKA[p.stan] ?? STAN_KAFELKA.wygaslo;
   return (
     <section className={`ka-ask is-${czeka ? (trwa ? 'trwa' : 'czeka') : p.stan === 'zrobione' ? 'tak' : 'nie'}`} aria-labelledby={tid}>
@@ -98,7 +99,7 @@ export function KafelekProsby({ prosba, onWznow, onNieudane }: Props) {
       {czeka && (
         <div className="ka-ask-body">
           {p.opis && <p style={{ whiteSpace: 'pre-wrap' }}>{p.opis}</p>}
-          <p>{zPrzegladarki ? T.przejmij.jak : T.przejmij.jakMozliwosc}</p>
+          {!(zPrzegladarki && zPolami) && <p>{zPrzegladarki ? T.przejmij.jak : T.przejmij.jakMozliwosc}</p>}
         </div>
       )}
       <div className="ka-ask-foot">
@@ -116,7 +117,7 @@ export function KafelekProsby({ prosba, onWznow, onNieudane }: Props) {
             {ekran && <OtworzEkran ekran={ekran} glowny />}
             {zPrzegladarki && (
               <button type="button" className="ka-pill" onClick={otworz} disabled={!!trwa || !p.adres}>
-                <Globus size={16} /> {T.przejmij.przejmij}
+                <Globus size={16} /> {p.logowanie && oknoLogowania(pilot.stan.umie) ? T.przejmij.zalogujTutaj.tutaj : zPolami ? T.przejmij.zTelefonu.tutaj : T.przejmij.przejmij}
               </button>
             )}
           </>
@@ -133,7 +134,7 @@ export function KafelekProsby({ prosba, onWznow, onNieudane }: Props) {
         </p>
       )}
       {podglad && bilet && (
-        <PrzejmijZdalnie
+        <ProsbaNaTelefonie
           bilet={bilet}
           onKoniec={() => {
             setPodglad(false);

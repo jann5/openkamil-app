@@ -79,6 +79,7 @@ class Prosba:
     bylo: tuple[str, ...] = ()  # co było podłączone w chwili prośby; coś nowego = człowiek właśnie podłączył
     czego: str = ""  # usługa albo narzędzie: po „Gotowe” sprawdzamy, czy już jest (także gdy karta nie ma „Połącz…”)
     rozmowa: str = ""  # rozmowa z okna aplikacji albo telefonu, z której jest prośba
+    zalogowany: bool = False  # zamknęła się sama po zalogowaniu z telefonu, bez „Gotowe”
     podlaczona: bool = False  # zamknęła się sama po podłączeniu, bez „Gotowe”
     odebrana: bool = False  # okno aplikacji wzięło już polecenie: drugie okno nie zacznie tej pracy jeszcze raz
     # Po restarcie komunikator łączy się po starcie: do tej chwili nie ma jak wrócić do zadania.
@@ -361,11 +362,12 @@ def _po_koncu(p: Prosba, wznawiaj: bool = True) -> None:
 
 
 _PO_GOTOWE = "Człowiek kliknął „Gotowe”:"  # ten początek ma też polecenie po samym podłączeniu usługi
+_PO_LOGOWANIU = "Człowiek zalogował się z telefonu:"
 
 
 def zadanie_z(tekst: str) -> str:
     """Samo zadanie z polecenia po „Gotowe” (`polecenie_wznowienia`); inny tekst bez zmian."""
-    if not tekst.startswith(_PO_GOTOWE):
+    if not tekst.startswith((_PO_GOTOWE, _PO_LOGOWANIU)):
         return tekst
     czesci = re.split(r"(?:dokończ zadanie|Zadanie): ", tekst, maxsplit=1)
     return czesci[-1]
@@ -395,7 +397,8 @@ def polecenie_wznowienia(p: Prosba) -> str:
         sprawdz = f"Pracuj dalej w tej samej (przegladarki_wybierz z nazwa=„{p.przegladarka}”), sprawdź kartę (przegladarka_odczyt)"
     else:
         gdzie += ", w przeglądarce Kamila"
-    return f"{_PO_GOTOWE} zrobił to, o co prosiłeś ({co}){gdzie}. {sprawdz} i dokończ zadanie: {p.zadanie[:3000]}"
+    poczatek = _PO_LOGOWANIU if p.zalogowany else _PO_GOTOWE
+    return f"{poczatek} zrobił to, o co prosiłeś ({co}){gdzie}. {sprawdz} i dokończ zadanie: {p.zadanie[:3000]}"
 
 
 # --- pilnowanie końca w pasku okna ------------------------------------------------------------------------------------

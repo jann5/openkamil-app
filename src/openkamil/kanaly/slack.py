@@ -87,6 +87,7 @@ AKCJA_PROSBA_GOTOWE, AKCJA_PROSBA_ANULUJ, AKCJA_PROSBA_OKNO = (
     "kamil_prosba_anuluj",
     "kamil_prosba_okno",
 )
+AKCJA_PROSBA_TELEFON = "kamil_prosba_telefon"  # to samo na telefonie właściciela
 POLE_UWAGI = "uwaga"
 # Karta pytań: przyciski odpowiedzi (wartość: ankieta, nr pytania, odpowiedź) i pole własnej odpowiedzi (Enter wysyła).
 # Identyfikatory bloków zmieniają się z każdym pytaniem, więc Slack czyści pole przy przejściu do następnego.
@@ -1161,6 +1162,15 @@ def bloki_prosby(p: prosby.Prosba) -> list[dict]:
                 "style": "primary",
             }
         )
+    if telefon := slowa_kart.telefon_prosby(p):
+        przyciski.append(
+            {
+                "type": "button",
+                "action_id": AKCJA_PROSBA_TELEFON,
+                "text": {"type": "plain_text", "text": telefon[0]},
+                "url": telefon[1],
+            }
+        )
     przyciski += [
         {
             "type": "button",
@@ -1565,6 +1575,7 @@ def zarejestruj(app: App, rozmowa: Rozmowa) -> None:
         ack()
         _prosba(body, client, prosby.ANULOWANE)
 
+    @app.action(AKCJA_PROSBA_TELEFON)
     @app.action(AKCJA_PROSBA_OKNO)
     def prosba_okno(ack):  # noqa: ANN001
         ack()  # okno otwiera link (na tym komputerze); bez potwierdzenia Slack pokazałby ostrzeżenie

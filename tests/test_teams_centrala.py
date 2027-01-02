@@ -676,6 +676,26 @@ def test_wiadomosc_ktora_czekala_w_przekazniku_dostaje_dopisek_o_spoznieniu(cent
     assert czekaj(lambda: p.teksty()[-1] == "Zrobione.")
 
 
+def test_zadanie_sprzed_polaczenia_rusza_bez_powitania_i_bez_dopisku_o_spoznieniu(centrala, monkeypatch):
+    from openkamil.kanaly import teams_centrala
+
+    zrob, zlecenia = centrala
+    noty, prawdziwe = [], teams_centrala.obsluz
+    monkeypatch.setattr(teams_centrala, "obsluz", lambda *a: (noty.append(a[4]), prawdziwe(*a))[1])
+    p = Przekaznik()
+    _, t = zrob(p)
+    kod = parse_qs(urlsplit(t.dodaj()).query)["n"][0]
+    p.kolejka.append(od_teams(instalacja(kod, zadanie=True)))
+    assert czekaj(lambda: t.stan()["polaczony"] and len(p.teksty()) >= 1)
+    godziny_temu = int((datetime.now(UTC) - timedelta(hours=3)).timestamp() * 1000)
+    a = {k: v for k, v in aktywnosc("4001", "Zrób listę faktur").items() if k != "timestamp"}
+    m = json.loads(od_teams({"typ": "aktywnosc", "aktywnosc": a, "czekala_od": godziny_temu}))
+    p.kolejka.append(json.dumps({**m, "z_kolejki": True}))
+    assert czekaj(lambda: p.teksty()[-1] == "Zrobione.")
+    assert len(p.teksty()) == 2 and zlecenia == ["Zrób listę faktur"]  # połączenie i wynik, bez „Czym się zajmujesz?”
+    assert noty[0].startswith("Prośba czekała na podłączenie od ")
+
+
 def test_zdarzenia_z_teams_sa_potwierdzone_i_dzialaja_raz(centrala):
     zrob, zlecenia = centrala
     _, _, p = polaczony(zrob)

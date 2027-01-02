@@ -163,13 +163,7 @@ class AgyAdapter(ProviderAdapter):
 
     # --- praca ------------------------------------------------------------------------------
     def katalog_procesu(self, req: RunRequest, acct: Account) -> str:  # noqa: ARG002
-        katalog = acct.root / "pusty"
-        # Najmniejsze repozytorium, jakie program uznaje: nad nie po `.agents/` już nie zagląda.
-        for d in ("objects", "refs"):
-            (katalog / ".git" / d).mkdir(parents=True, exist_ok=True, mode=0o700)
-        if not (glowa := katalog / ".git" / "HEAD").exists():
-            _zapisz(glowa, "ref: refs/heads/main\n")
-        return str(katalog)
+        return self.pusty_katalog(acct)  # w katalogu pracy program czytałby `.agents/`
 
     def prepare(self, req: RunRequest, acct: Account) -> None:
         # Osobny agent na każde zlecenie: kilka zleceń i pomocnicy na jednym koncie nie nadpisują sobie tokenu.

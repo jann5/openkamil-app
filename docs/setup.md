@@ -106,7 +106,7 @@ API (local only, 404 on a cloud gateway): `GET /ai/discord`, `POST /ai/discord` 
 
 > Preview: connecting an AI account on the Docker team server (`compose.yml`) works through `openkamil podlacz ai`, but we have not tested the whole path in Docker yet.
 
-Kamil works on a person's own subscription (Claude or ChatGPT), and his work counts toward that plan's limits. The desktop app also connects GitHub Copilot, Gemini and Grok (listed in `OPENKAMIL_DODATKOWE_AI`); we haven't tested them on real accounts yet. Cursor is ready in the code but turned off, and none of the four run on a server. Sign-in is done by the provider's official program (`claude`, `codex`, `agy`), started by Kamil. Kamil never sees the password or token and doesn't read credential files.
+Kamil works on a person's own subscription (Claude or ChatGPT), and his work counts toward that plan's limits. The desktop app also connects GitHub Copilot, Gemini, Cursor and Grok (listed in `OPENKAMIL_DODATKOWE_AI`); we haven't tested them on real accounts yet, and none of the four run on a server. Sign-in is done by the provider's official program (`claude`, `codex`, `agy`), started by Kamil. Kamil never sees the password or token and doesn't read credential files.
 
 On a team server without the desktop app, run `openkamil podlacz ai` next to the running server (in Docker: `docker compose exec kamil openkamil podlacz ai`). It uses the same data directory, connects the account with a code (`przegladarka=zdalna`; ChatGPT with `metoda=kod`), sets the owner and runs one short test task. The sign-in endpoints stay limited to localhost. The running server notices the new account by itself, checks for it every 15 seconds while tasks are waiting, and starts them.
 

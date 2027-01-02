@@ -231,7 +231,11 @@ def _wykonaj(p: Praca, a: dict) -> str:
     cytat = zgoda_w_slowach(moje, slowa, zapytana=lambda: samo_tak.dzialaj_sam(slowa, tam, p))
     if cytat is None and zgoda_ze_slow.sama_prosba(moje, slowa):
         cytat = " ".join(slowa.split())[:300]
-    if cytat is not None and (samo_tak.tylko_ta_rzecz(p, cytat) or zgoda_ze_slow.o_robienie_bez_zgody(moje, cytat)):
+    if cytat is not None and (
+        samo_tak.tylko_ta_rzecz(p, cytat)
+        or zgoda_ze_slow.o_robienie_bez_zgody(moje, cytat)
+        or zgoda_ze_slow.nie_wiadomo_na_co(moje, cytat)
+    ):
         cytat = None
     ze_slow = zgoda_czas.slowa(p, cytat) if cytat is not None else None
     if cytat is None:

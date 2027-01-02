@@ -13,12 +13,12 @@ import { apiAi, kamilNaKomputerze, ustawGdzieKamil, wAplikacji, wOknie, type Api
 import { useDostawcyAi } from './dostawcyAi';
 import { NadAplikacja } from './NadAplikacja';
 import { TeamsWKroku, TeamsWOknie } from './PytanieTeams';
-import { naLink, naTeams, odbierzLink, zapomnijLink } from './teamsLink';
+import { naLink, naTeams, czytajLink, odbierzLink, zapomnijLink } from './teamsLink';
 import { adresAplikacji, czytajDolaczenie, naZaproszenie, odbierzZaproszenie, zapomnijDolaczenie, type Dolaczenie } from './dolaczenie';
 import { naMacu, naTelefonie, SYSTEMY_APLIKACJI, UruchomKamila } from './kamilLokalnie';
 import { POBIERZ_OD_RAZU } from './prostyStart';
 import { para, pilot, pilotAktywny, przyjmijParowanie, type StanPilota } from './telefon';
-import { PrzejmijZdalnie } from '../app/PrzejmijZdalnie';
+import { ProsbaNaTelefonie } from '../app/ZalogujZTelefonu';
 import { biletZHasza } from '../app/przejecieZdalnie';
 import { przygotujTelefon } from './telefonPwa';
 import { Logowanie, Spinner, Wylogowanie } from './PolaczKonto';
@@ -37,7 +37,7 @@ import { KafelekAi, KafleAi, PotrzebneKonto, TytulKont } from './KafelkiAi';
 import { dostawcyDoWyboru, krokiAplikacji, poKolei } from '../app/pierwszeKonto';
 import { DostepMaca, WstepDostepu } from './DostepMaca';
 import { mostZgod, przerwanyKrok, zapamietajKrok } from './zgodyMaca';
-import { useKontoNaStart } from '../konto/KontoNaStart';
+import { kontoPozniej, useKontoNaStart } from '../konto/KontoNaStart';
 import Aplikacja, { IKONA_STARTU, type StartAplikacji } from '../app/Aplikacja';
 import { pierwszeZadania, zapiszPierwsze } from '../app/pierwszeZadanie';
 import { trescBledu } from './bledyApi';
@@ -48,10 +48,10 @@ import { T } from '../i18n';
 
 type StepId = 'gdzie' | 'pobierz' | 'serwer' | 'wlasny' | 'chat' | 'ai' | 'dostep' | 'gotowe' | 'aplikacja';
 
-function stepsFor(path: Path | null): StepId[] {
+function stepsFor(path: Path | null, zTeams = false): StepId[] {
   // W aplikacji na komputer: konto AI, komunikator, na Macu zgody systemu i od razu praca (bez ekranu „Gotowe”). Udostępnianie zespołowi jest w Ustawieniach
   // (domyślnie nic nie wychodzi bez zgody), więc nie dokładamy go do pierwszego uruchomienia.
-  if (wAplikacji()) return krokiAplikacji(Boolean(mostZgod()));
+  if (wAplikacji()) return krokiAplikacji(Boolean(mostZgod()), zTeams);
   if (path === 'serwer') return ['gdzie', 'serwer', 'ai', 'chat', 'gotowe'];
   return ['gdzie', 'chat', 'ai', 'gotowe'];
 }
@@ -78,7 +78,7 @@ function zapiszKonfiguracje(s: Setup) {
 }
 
 /** Kroki z numerem „1 z 3”: bez wyboru miejsca, zakupu i „Gotowe”. */
-const liczone = (path: Path | null): StepId[] => stepsFor(path).filter((k) => k === 'chat' || k === 'ai' || k === 'dostep');
+const liczone = (path: Path | null, zTeams: boolean): StepId[] => stepsFor(path, zTeams).filter((k) => k === 'chat' || k === 'ai' || k === 'dostep');
 /** Tyle czekamy na ofertę z pustym tłem, zanim powiemy, że sprawdzamy. */
 const CZEKAJ_NA_OFERTE_MS = 1200;
 
@@ -154,10 +154,20 @@ export default function Konfiguracja() {
   const [startApp] = useState<StartAplikacji | undefined>(undefined);
 
   const set: UstawSetup = (patch) => setS((old) => ({ ...old, ...(typeof patch === 'function' ? patch(old) : patch) }));
-  const list = stepsFor(s.path);
-  const i = list.indexOf(step);
   const go = (id: StepId) => setStep(id);
-  const kontoNaStart = useKontoNaStart(wAplikacji() && start.step === 'ai');
+  // Przycisk „Połącz z tym komputerem” z Teams. W trakcie startu pytanie jest krokiem „chat”, potem oknem.
+  const [linkTeams, setLinkTeams] = useState<string | null>(() => (wAplikacji() ? czytajLink() : null));
+  const nowaInstalacja = wAplikacji() && start.step === 'ai';
+  /** Start zaczęty z Teams: od razu „Połączyć z Teams?”, potem konto AI. Bez maila i kodu. */
+  const [zTeams, setZTeams] = useState(false);
+  const list = stepsFor(s.path, zTeams);
+  const i = list.indexOf(step);
+  useEffect(() => {
+    if (!linkTeams || !nowaInstalacja || s.aiOk) return; // z kontem AI pytanie jest zwykłym krokiem „chat”
+    setZTeams(true);
+    setStep((st) => (st === 'ai' ? 'chat' : st));
+  }, [linkTeams, nowaInstalacja]);
+  const kontoNaStart = useKontoNaStart(nowaInstalacja, zTeams || linkTeams !== null);
   // Ekran główny aplikacji: konfiguracja skończona, zapamiętujemy ją na kolejne uruchomienia.
   useEffect(() => {
     if (kontoNaStart || !wAplikacji() || (step !== 'aplikacja' && step !== 'dostep')) return;
@@ -213,8 +223,6 @@ export default function Konfiguracja() {
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
-  // Przycisk „Połącz z tym komputerem” z Teams. W trakcie startu pytanie czeka na krok „chat”, potem jest oknem.
-  const [linkTeams, setLinkTeams] = useState<string | null>(null);
   useEffect(() => {
     if (!wAplikacji()) return;
     let zywy = true;
@@ -286,7 +294,7 @@ export default function Konfiguracja() {
         )}
         {bilet && (
           <NadAplikacja>
-            <PrzejmijZdalnie bilet={bilet} onKoniec={() => setBilet(null)} onClose={() => setBilet(null)} />
+            <ProsbaNaTelefonie bilet={bilet} onKoniec={() => setBilet(null)} onClose={() => setBilet(null)} />
           </NadAplikacja>
         )}
       </>
@@ -324,15 +332,22 @@ export default function Konfiguracja() {
               z={linkTeams}
               onOk={() => {
                 setLinkTeams(null);
+                if (zTeams) kontoPozniej();
                 set({ chat: 'teams', chatOk: true });
                 next();
               }}
               onDalej={() => {
                 zapomnijLink(); // zgoda już jest, komputer połączy się sam
                 setLinkTeams(null);
+                if (zTeams) kontoPozniej();
                 next();
               }}
-              onWroc={() => setLinkTeams(null)}
+              onWroc={() => {
+                setLinkTeams(null);
+                if (!zTeams) return;
+                setZTeams(false); // zwykły start: konto, potem wybór AI
+                setStep('ai');
+              }}
             />
           ),
         }
@@ -346,7 +361,7 @@ export default function Konfiguracja() {
           choosePath('serwer');
         })
       : renderStep(step, s, set, next, go, choosePath, sprzedajemy));
-  const numery = liczone(s.path);
+  const numery = liczone(s.path, zTeams);
   const numer = numery.indexOf(step);
 
   return (
@@ -454,6 +469,7 @@ function renderStep(
                 set({ ...aiZKonta(k.dostawca), aiOk: true });
                 next();
               }}
+              onPozniej={next}
             />
           ),
         };

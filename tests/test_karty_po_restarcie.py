@@ -211,3 +211,18 @@ def test_po_weekendzie_pytanie_dalej_czeka_a_poza_watkiem_karty_nic_nie_zamyka_s
     assert pytania.odpowiedz_wiadomoscia(obok, ANIA, "zrób coś innego") is None
     assert a in pytania.czekaja_w_rozmowie(obok, ANIA) and a not in pytania.czekaja_w_rozmowie(M, ANIA)
     assert pytania.odpowiedz_wiadomoscia(M, ANIA, "listopad") is a
+
+
+def test_zalogowany_z_telefonu_po_restarcie_dalej_wraca_jako_zalogowany(monkeypatch, tmp_path):
+    zapis = {}
+    monkeypatch.setattr(karty_po_restarcie, "_odczytaj_okno", lambda: dict(zapis))
+    monkeypatch.setattr(karty_po_restarcie, "_podmien_okno", lambda d: (zapis.clear(), zapis.update(d)))
+    monkeypatch.setattr(karty_po_restarcie, "porzadki_okna", lambda *_: None)
+    for i, zalogowany in enumerate((True, False)):
+        p = uwaga.zapisz(f"jLogowanie{i}", "logowanie", "Zaloguj się", "sklep.example", ANIA, ANIA)
+        p.zadanie, p.usluga, p.stan, p.zalogowany = "zrób zestawienie", "sklep", uwaga.ZROBIONE, zalogowany
+        karty_po_restarcie._zapisz_okno(p)  # noqa: SLF001
+        uwaga._prosby.pop(p.id)  # noqa: SLF001
+    zapis["jLogowanie1"].pop("zalogowany")  # zapis ze starszej wersji
+    assert karty_po_restarcie._przywroc_okno() == 2  # noqa: SLF001
+    assert [uwaga.prosba(f"jLogowanie{i}").zalogowany for i in (0, 1)] == [True, False]

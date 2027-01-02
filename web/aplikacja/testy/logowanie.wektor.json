@@ -1,0 +1,26 @@
+{
+  "opis": "Klucz próbny, tylko do testów zgodności telefonu z Pythonem.",
+  "prywatny": {
+    "kty": "EC",
+    "crv": "P-256",
+    "x": "rz4v6mudMJ45dO3tJK4wajVY1k6_D6qj57TJ0oCXvY0",
+    "y": "DQ-yyuw1CTzaMD8NAysb4N1zlFGrAoTR6NX4p9WcPn8",
+    "d": "1FoKKQlwXL8MCR7u7HH5_tS7e1nAkSWskSKqRDUXjZ0"
+  },
+  "publiczny": "BK8-L-prnTCeOXTt7SSuMGo1WNZOvw-qo-e0ydKAl72NDQ-yyuw1CTzaMD8NAysb4N1zlFGrAoTR6NX4p9WcPn8",
+  "pokoj": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "urz": "bbbbbbbbbbbbbbbb",
+  "adres": "https://sklep.example",
+  "krok": "haslo",
+  "tresc": {
+    "login": "ala@example.com",
+    "haslo": "Zażółć-7",
+    "zapisz": true
+  },
+  "wysylka": {
+    "bilet": "AbC_-123456789012345678901234",
+    "nr": "numer-proby",
+    "klucz": "BH0euGnRS-Zs3Q9eiZOn9YGkdN3yzLglIq8a1x0BS7qmqCc0u6aVtbmI36IO9VCifXSyc6aYO8DmPw3klzH5gpQ",
+    "dane": "rKvveQnh8xavH7gp1Iga0M62ZJxz1P0qD0byuVduQZzwQtkQaTsBdbOIGGTXREsqkFyJnrFvulkSvGLXUgaT4ALE2z4NTjRekyiOXfknIfN7xChtwxdQEoG9YkQ"
+  }
+}

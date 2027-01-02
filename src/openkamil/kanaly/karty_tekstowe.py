@@ -177,13 +177,15 @@ def karta_prosby(p: prosby.Prosba) -> Karta:
     if okno := slowa_kart.okno_prosby(p):
         # Link w treści, nie w przycisku: adres jest na tym komputerze, a komunikatory nie przyjmują go w przycisku.
         linie.append(f"{okno[0]}: {okno[1]}")
+    if telefon := slowa_kart.telefon_prosby(p):
+        linie.append(f"{telefon[0]}: {telefon[1]}")
     if okno and p.z_przegladarki:
         linie.append(
             j(
                 "Ten link pokaże stronę Kamila na żywo: logujesz się na niej bez Kamila, więc nie zobaczy on hasła. Otwórz "
                 "go na telefonie albo komputerze, na którym masz połączonego Kamila."
             )
-            if zdalnie.dziala()
+            if zdalnie.bez_ekranu()
             else j(
                 "Ten link pokaże stronę Kamila na żywo: logujesz się na niej bez Kamila, więc nie zobaczy on hasła. Działa "
                 "na komputerze, na którym pracuje Kamil."

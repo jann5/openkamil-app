@@ -7,10 +7,10 @@
 <title data-t="logowanie.okno"></title>
 <style>
   :root { --tlo: #f3f3f3; --biel: #ffffff; --atrament: #0d0d0d; --drugi: #5d5d5d; --linia: rgb(0 0 0 / 0.1); --hover: rgb(0 0 0 / 0.05);
-    --akcent: #2340e8; --akcent-hover: #1a32c7; }
+    --akcent: #2340e8; --akcent-hover: #1a32c7; --blad: #b3261e; }
   @media (prefers-color-scheme: dark) {
     :root { --tlo: #0f0f0f; --biel: #212121; --atrament: #ececec; --drugi: #b4b4b4; --linia: rgb(255 255 255 / 0.12);
-      --hover: rgb(255 255 255 / 0.07); --akcent: #6d82ff; --akcent-hover: #8597ff; }
+      --hover: rgb(255 255 255 / 0.07); --akcent: #6d82ff; --akcent-hover: #8597ff; --blad: #ffb4ab; }
   }
   * { box-sizing: border-box; }
   html, body { margin: 0; height: 100%; overflow: hidden; background: var(--tlo); color: var(--atrament); user-select: none;
@@ -18,25 +18,44 @@
   body { display: flex; align-items: center; gap: 8px; padding: 0 10px 0 14px; border-bottom: 1px solid var(--linia); }
   #tekst { flex: 1; min-width: 0; }
   #tekst b { display: block; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  [hidden] { display: none !important; }
   #tekst span { display: block; color: var(--drugi); font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   button { font: inherit; font-weight: 500; height: 30px; padding: 0 12px; border-radius: 999px; border: 1px solid var(--linia);
     background: var(--biel); color: var(--atrament); cursor: default; white-space: nowrap; }
   button:hover { background: var(--hover); }
   button.glowny { background: var(--akcent); border-color: var(--akcent); color: #fff; }
   button.glowny:hover { background: var(--akcent-hover); }
+  button:disabled { opacity: 0.5; }
+  #blad { color: var(--blad); }
   button:focus-visible { outline: 2px solid var(--akcent); outline-offset: 1px; }
 </style>
 </head>
 <body>
-<div id="tekst"><b id="tytul" data-t="logowanie.tytul"></b><span data-t="logowanie.opis"></span></div>
+<div id="tekst"><b id="tytul" data-t="logowanie.tytul"></b><span id="opis" data-t="logowanie.opis"></span><span id="blad" role="alert" hidden></span></div>
 <button id="anuluj" data-t="anuluj"></button>
 <button id="gotowe" class="glowny" data-t="logowanie.gotowe"></button>
 <script src="teksty-przegladarki.js"></script>
 <script>
   const T = TekstyPrzegladarki.przetlumacz(document, TekstyPrzegladarki.jezykAdresu);
   const l = window.kamilLogowanie;
-  l.stan().then((s) => { if (s && s.host) document.getElementById('tytul').textContent = T.logowanie.tytulHosta(s.host); });
-  document.getElementById('gotowe').onclick = () => l.gotowe();
+  const $ = (id) => document.getElementById(id);
+  let udostepnij = false;
+  l.stan().then((s) => {
+    if (!s || !s.host) return;
+    udostepnij = s.udostepnij;
+    $('tytul').textContent = udostepnij ? s.host : T.logowanie.tytulHosta(s.host);
+    $('opis').hidden = udostepnij;
+    if (udostepnij) $('gotowe').textContent = T.logowanie.udostepnij;
+  });
+  l.naPasek((s) => {
+    if (s.host && udostepnij) $('tytul').textContent = s.host;
+    if (s.wysyla === undefined) return;
+    $('gotowe').disabled = s.wysyla;
+    $('gotowe').textContent = s.wysyla ? T.logowanie.udostepniam : T.logowanie.udostepnij;
+    $('blad').textContent = s.blad || '';
+    $('blad').hidden = !s.blad;
+  });
+  $('gotowe').onclick = () => l.gotowe();
   document.getElementById('anuluj').onclick = () => l.anuluj();
 </script>
 </body>

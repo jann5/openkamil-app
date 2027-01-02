@@ -2149,7 +2149,13 @@ def _po_czekaniu(p: Praca, b: OknoAplikacji | OknoSerwera, id_: str, stan: str) 
             except (BladCDP, BladPrzegladarki):
                 karta = b.karta()
             b.czekaj(str(karta), 10)
-            return przyciski("Człowiek kliknął „Gotowe”. Karta teraz:\n\n", p.en) + _odczytaj(p, b, str(karta))
+            pr = uwaga.prosba(id_)
+            co = (
+                "Człowiek zalogował się z telefonu."
+                if pr is not None and pr.zalogowany
+                else "Człowiek kliknął „Gotowe”."
+            )
+            return przyciski(f"{co} Karta teraz:\n\n", p.en) + _odczytaj(p, b, str(karta))
     if stan == uwaga.ANULOWANE:
         return "Człowiek kliknął „Anuluj”: nie chce teraz pomagać. Nie próbuj obejść tego kroku; napisz, czego brakuje."
     if stan == uwaga.WYGASLO:

@@ -60,7 +60,7 @@ export const naInnym = (n: string): Nakladka => {
     zgody: { tylkoWAplikacji: `You can see Kamil’s approvals ${there}.`, swoboda: { zmianaNaKomputerze: `You can change this ${there}.` } },
     poczta: { tylkoWAplikacji: `You can connect mailboxes ${there}.` },
     email: { tylkoWAplikacji: `You set up email as a way to reach Kamil ${there}.` },
-    przejmij: { zdalnie: { tylkoTam: `Kamil shows his browser on ${n}. Open the OpenKamil app there and finish this in its window.` } },
+    przejmij: { zdalnie: { tylkoTam: `To do this from here, update the OpenKamil app on ${n}.` } },
     pliki: { juzNieMa: (nazwa) => `The file ${nazwa} is no longer on ${n}.` },
     konta: { lokalny: { wylaczony: `the program is off, start it on ${n}` } },
     ustawienia: {

@@ -8,6 +8,7 @@ import {
   moje, odlaczInne, porzadki, prosba, prosbaSprawdz, prosbaToNieJa, stan, toUrzadzenie, usuniete, wejscieQr, wpust, wyloguj, wylogujWszedzie,
 } from './urzadzenia.js';
 import { mailKod, mailZmien, odwolaj, odwolajZMaila, stronaOdwolania, usunKonto, wykonajCzekajace, zgoda, zyje, zyjeNumer } from './zmiany.js';
+import { przypomnij, sprzatnijPrzypomnienia, stronaPrzypomnienia, usunPrzypomnienie, wyslijPrzypomnienia } from './przypomnienie.js';
 import { stop } from './teksty.js';
 import { zaloguj } from './dziennik.js';
 
@@ -32,10 +33,14 @@ const TRASY = {
   'POST zmiana/odwolaj': odwolaj,
   'POST zyje/numer': zyjeNumer,
   'POST zyje': zyje,
+  'POST przypomnij': przypomnij,
 };
 const LOGOWANIE = [wyslijKod, wejscie, wpust, wejscieQr, mailZmien, mailKod];
 // Otwierane z maila zwykłą przeglądarką, więc bez naszego nagłówka. Przepustką jest tajny link.
-const Z_MAILA = { 'GET odwolaj': stronaOdwolania, 'POST odwolaj': odwolajZMaila };
+const Z_MAILA = {
+  'GET odwolaj': stronaOdwolania, 'POST odwolaj': odwolajZMaila,
+  'GET przypomnienie/usun': stronaPrzypomnienia, 'POST przypomnienie/usun': usunPrzypomnienie,
+};
 
 async function trasa(req, env, teraz, jezyk) {
   const sciezka = new URL(req.url).pathname.replace(/^\/konto\//, '');
@@ -66,6 +71,8 @@ export async function obsluz(req, env, teraz) {
 export async function coGodzine(env, teraz) {
   await wykonajCzekajace(env, teraz);
   await porzadki(env, teraz);
+  // Na końcu i osobno, żeby przypomnienia nie zatrzymały konta.
+  await sprzatnijPrzypomnienia(env, teraz).then(() => wyslijPrzypomnienia(env, teraz)).catch(e => zaloguj('przypomnienia', e));
 }
 
 export default {

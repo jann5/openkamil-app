@@ -100,8 +100,8 @@ Następny etap: własny adres na `openkamil.com` przez Cloudflare Email Routing,
 > drogi w Dockerze jeszcze nie sprawdziliśmy.
 
 Kamil pracuje na subskrypcji osoby (Claude albo ChatGPT), a jego praca liczy się w limicie jej planu. Aplikacja na
-komputer łączy też GitHub Copilot, Gemini i Grok (lista w `OPENKAMIL_DODATKOWE_AI`). Na prawdziwych kontach jeszcze ich nie
-sprawdziliśmy. Cursor jest gotowy w kodzie, ale wyłączony, a na serwerze nie działa żadne z tych czterech. Logowanie robi oficjalny
+komputer łączy też GitHub Copilot, Gemini, Cursor i Grok (lista w `OPENKAMIL_DODATKOWE_AI`). Na prawdziwych kontach jeszcze
+ich nie sprawdziliśmy, a na serwerze nie działa żadne z tych czterech. Logowanie robi oficjalny
 program dostawcy (`claude`, `codex`, `agy`) uruchomiony przez Kamila. Kamil nie widzi hasła ani tokenu i nie czyta plików z poświadczeniami.
 
 Na serwerze zespołu, bez aplikacji na komputer, uruchom `openkamil podlacz ai` obok działającego serwera (w Dockerze:

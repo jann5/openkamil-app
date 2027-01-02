@@ -276,7 +276,7 @@ def _zapisz_okno(p: uwaga.Prosba) -> None:
             d = _odczytaj_okno()
             d.pop(p.id, None)
             if czeka and p.miejsce is None and p.utworzono > time.time() - uwaga.TRZYMAMY_S:
-                stan = {"stan": p.stan, "podlaczona": p.podlaczona, "rozmowa": p.rozmowa}
+                stan = {"stan": p.stan, "podlaczona": p.podlaczona, "rozmowa": p.rozmowa, "zalogowany": p.zalogowany}
                 d[p.id] = {**_zapis(p, p.slowa or ""), **stan}
             _podmien_okno(d)
     except OSError:  # prośba działa dalej z pamięci, tylko nie przetrwa restartu
@@ -388,6 +388,7 @@ def _przywroc_okno() -> int:
                 ile += 1
                 continue
             p.stan, p.podlaczona, p.rozmowa = z["stan"], z["podlaczona"], z["rozmowa"]
+            p.zalogowany = bool(z.get("zalogowany"))  # zapis ze starszej wersji tego nie ma
         except (KeyError, TypeError, ValueError):
             log.warning("prośba %s z okna aplikacji nie wróciła", id_, exc_info=True)
             continue

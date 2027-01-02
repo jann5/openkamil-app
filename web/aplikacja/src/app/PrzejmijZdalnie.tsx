@@ -1,4 +1,4 @@
-/* „Przejmij przeglądarkę”, gdy Kamil działa na serwerze. Obraz karty i ruchy człowieka idą tym samym zaszyfrowanym
+/* „Przejmij przeglądarkę” z telefonu: Kamil na serwerze i w aplikacji na Macu albo Windowsie. Obraz karty i ruchy człowieka idą tym samym zaszyfrowanym
    kanałem co rozmowa (telefon.ts), więc hasła nie zna ani przekaźnik, ani Kamil. */
 import { useEffect, useId, useRef, useState } from 'react';
 import { CircleNotch, Oko, X } from '../ui/ikony';
@@ -6,12 +6,18 @@ import { tloZamyka, useOkno } from '../onboarding/parts';
 import type { KanalOkna } from '../onboarding/pomoc';
 import { pilot } from '../onboarding/telefon';
 import { trescBledu } from '../onboarding/bledyApi';
-import { BladPrzejecia, KLAWISZE, czyLista, miejsce, zbierajLitery, type Klatka, type ListaStrony as Lista, type OkienkoStrony, type Ruch } from './przejecieZdalnie';
+import { BladPrzejecia, KLAWISZE, czyLista, kolejkaRuchow, miejsce, miernikLacza, zPonowieniem, zbierajLitery, type Klatka, type ListaStrony as Lista, type OkienkoStrony, type Ruch } from './przejecieZdalnie';
 import { ListaStrony } from './ListaStrony';
 import { T } from '../i18n';
 
 const CO_MS = 700;
 const W_TLE_MS = 3000;
+const CZEKAJ_MS = 8000; // tyle Kamil czeka na zmianę na stronie, zanim odpowie „bez zmian”
+const PRZESUNIECIE_PX = 8; // krótszy ruch palca to dotknięcie
+
+const nowyZnak = () => Array.from(crypto.getRandomValues(new Uint8Array(12)), (x) => x.toString(16).padStart(2, '0')).join('');
+/** Co człowiek widzi od razu, zanim nowy obraz dojdzie: gdzie dotknął i o ile przesunął stronę. */
+type Slad = { x: number; y: number } | { dy: number };
 
 /** `kanal`: jednorazowe wejście osoby z zespołu (pomoc.ts), inaczej sparowany telefon. */
 type Props = { bilet: string; kanal?: KanalOkna; onKoniec: (stan: 'zrobione' | 'anulowane' | null) => void; onClose: () => void; /** „Pokaż Kamilowi” (PokazKamilowi.tsx): Kamil patrzy, a człowiek może wpisać inny adres. */ pokaz?: { adres: (adres: string) => Promise<unknown> } };
@@ -37,7 +43,10 @@ export function PrzejmijZdalnie({ bilet, kanal = pilot, onKoniec, onClose: zamkn
   const zywy = useRef(true);
   const nr = useRef(0);
   const skrot = useRef('');
-  const kolejka = useRef<Promise<void>>(Promise.resolve());
+  const [slad, setSlad] = useState<Slad>();
+  const [zblizone, setZblizone] = useState(false);
+  const wysokosc = useRef(0);
+  const palec = useRef<{ id: number; y: number; dy: number } | null>(null);
   const okienko = useRef('');
   const odswiez = useRef(() => {});
 
@@ -52,22 +61,24 @@ export function PrzejmijZdalnie({ bilet, kanal = pilot, onKoniec, onClose: zamkn
     else setStan(trescBledu(e));
   };
 
-  const wyslij = (r: Ruch) => {
-    kolejka.current = kolejka.current.then(async () => {
-      if (!zywy.current) return;
-      try {
-        await kanal.ruchOkna(bilet, nr.current, r);
-        setStan(undefined);
-        odswiez.current();
-      } catch (e) {
-        if (r.rodzaj === 'okienko') okienko.current = skrot.current = ''; // odpowiedź nie doszła: zapytamy jeszcze raz
-        blad(e);
-      }
-    });
+  const wykonaj = async (r: Ruch) => {
+    if (!zywy.current) return;
+    const numer = nr.current;
+    const raz = nowyZnak();
+    try {
+      await zPonowieniem(() => kanal.ruchOkna(bilet, numer, r, raz), { zyje: () => zywy.current, onBlad: blad });
+      setStan(undefined);
+      odswiez.current();
+    } catch (e) {
+      if (r.rodzaj === 'okienko') okienko.current = skrot.current = ''; // odpowiedź nie doszła: zapytamy jeszcze raz
+      setSlad(undefined);
+      blad(e);
+    }
   };
-  const wyslijRef = useRef(wyslij);
-  wyslijRef.current = wyslij;
-  const [litery] = useState(() => zbierajLitery((r) => wyslijRef.current(r)));
+  const wykonajRef = useRef(wykonaj);
+  wykonajRef.current = wykonaj;
+  const [kolejka] = useState(() => kolejkaRuchow((r) => wykonajRef.current(r)));
+  const [litery] = useState(() => zbierajLitery(kolejka.dodaj));
 
   const pokazListe = (l: Lista) => {
     if (l.id !== okienko.current) setLista((byla) => (l.opcje ? l : byla));
@@ -82,7 +93,7 @@ export function PrzejmijZdalnie({ bilet, kanal = pilot, onKoniec, onClose: zamkn
 
   // Strona pyta w okienku (alert, confirm, prompt): pokazujemy je tak, jak zrobiłaby to przeglądarka człowieka.
   const zapytaj = (o: OkienkoStrony) => {
-    if (o.id === okienko.current) return;
+    if (o.id && o.id === okienko.current) return; // komunikat z aplikacji nie ma numeru i przychodzi raz
     okienko.current = o.id;
     const tresc = `${o.strona ? `${o.strona}:\n\n` : ''}${o.typ === 'wyjscie' ? T.przejmij.zdalnie.wyjscie : o.tekst}`;
     if (o.typ === 'komunikat') return window.alert(tresc);
@@ -100,6 +111,8 @@ export function PrzejmijZdalnie({ bilet, kanal = pilot, onKoniec, onClose: zamkn
     let zegar = 0;
     let trwa = false;
     let jeszcze = false;
+    let przerwa = CO_MS;
+    const lacze = miernikLacza();
     const klatka = async () => {
       window.clearTimeout(zegar);
       if (!zywy.current) return;
@@ -107,8 +120,11 @@ export function PrzejmijZdalnie({ bilet, kanal = pilot, onKoniec, onClose: zamkn
       trwa = true;
       jeszcze = false;
       try {
-        const nowa = await kanal.klatkaOkna(bilet, skrot.current);
+        const od = performance.now();
+        const nowa = await kanal.klatkaOkna(bilet, skrot.current, { czekaj: CZEKAJ_MS, najwyzej: lacze.najwyzej });
         if (!zywy.current) return;
+        lacze.zmierz(performance.now() - od, nowa);
+        przerwa = nowa.czekal === undefined ? CO_MS : 0;
         nr.current = nowa.nr;
         setK(nowa);
         setStan(undefined);
@@ -118,16 +134,21 @@ export function PrzejmijZdalnie({ bilet, kanal = pilot, onKoniec, onClose: zamkn
           return;
         }
         setLista(undefined);
-        if (nowa.okienko) zapytajRef.current(nowa.okienko);
-        else if (nowa.obraz) {
+        if (nowa.okienko) {
+          skrot.current = nowa.skrot ?? ''; // następna odpowiedź dopiero, gdy okienko zniknie
+          zapytajRef.current(nowa.okienko);
+        } else if (nowa.obraz) {
           skrot.current = nowa.skrot ?? '';
+          wysokosc.current = nowa.wysokosc ?? 0;
           setObraz(`data:image/jpeg;base64,${nowa.obraz}`);
+          if (!palec.current) setSlad(undefined);
         }
       } catch (e) {
+        przerwa = CO_MS;
         bladRef.current(e);
       } finally {
         trwa = false;
-        if (zywy.current) zegar = window.setTimeout(() => void klatka(), jeszcze ? 0 : document.hidden ? W_TLE_MS : CO_MS);
+        if (zywy.current) zegar = window.setTimeout(() => void klatka(), jeszcze ? 0 : document.hidden ? W_TLE_MS : przerwa);
       }
     };
     odswiez.current = () => void klatka();
@@ -154,6 +175,43 @@ export function PrzejmijZdalnie({ bilet, kanal = pilot, onKoniec, onClose: zamkn
     return () => el.removeEventListener('wheel', kolko);
   }, [litery]);
 
+  // Po przybliżeniu dwoma palcami jeden palec przesuwa powiększony obraz, a nie stronę Kamila.
+  useEffect(() => {
+    const widok = window.visualViewport;
+    if (!widok) return;
+    const zmiana = () => setZblizone(widok.scale > 1.05);
+    widok.addEventListener('resize', zmiana);
+    return () => widok.removeEventListener('resize', zmiana);
+  }, []);
+
+  // Ślad znika z nowym obrazem. Gdy strona się nie zmieniła, nowego nie będzie.
+  useEffect(() => {
+    if (!slad) return;
+    const t = window.setTimeout(() => !palec.current && setSlad(undefined), 4000);
+    return () => window.clearTimeout(t);
+  }, [slad]);
+
+  const dotknij = (e: React.MouseEvent<HTMLImageElement>) => {
+    const r = ekran.current!.getBoundingClientRect();
+    setSlad({ x: e.clientX - r.left, y: e.clientY - r.top });
+    litery.ruch({ rodzaj: 'klik', ...miejsce(e, e.currentTarget.getBoundingClientRect()) });
+  };
+  const przesun = (e: React.PointerEvent) => {
+    const p = palec.current;
+    if (!p || p.id !== e.pointerId) return;
+    p.dy = e.clientY - p.y;
+    if (Math.abs(p.dy) >= PRZESUNIECIE_PX) setSlad({ dy: p.dy });
+  };
+  const puscil = (e: React.PointerEvent, przerwany = false) => {
+    const p = palec.current;
+    if (!p || p.id !== e.pointerId) return;
+    palec.current = null;
+    const r = img.current?.getBoundingClientRect();
+    if (przerwany || !r || Math.abs(p.dy) < PRZESUNIECIE_PX) return p.dy ? setSlad(undefined) : undefined;
+    const dy = Math.round((-p.dy / (r.height || 1)) * (wysokosc.current || 800));
+    litery.ruch({ rodzaj: 'kolko', ...miejsce({ clientX: e.clientX, clientY: p.y }, { left: r.left, top: r.top - p.dy, width: r.width, height: r.height }), dy: Math.max(-3000, Math.min(3000, dy)) });
+  };
+
   const klawisz = (e: React.KeyboardEvent) => {
     if (e.nativeEvent.isComposing || e.metaKey || e.ctrlKey || e.altKey) return; // wklejanie ma osobne zdarzenie
     if (KLAWISZE.includes(e.key)) litery.ruch({ rodzaj: 'klawisz', klawisz: e.key, shift: e.shiftKey });
@@ -167,7 +225,7 @@ export function PrzejmijZdalnie({ bilet, kanal = pilot, onKoniec, onClose: zamkn
     setKonczy(true);
     litery.oproznij();
     try {
-      await kolejka.current;
+      await kolejka.pusta();
       await kanal.koniecOkna(bilet, jak);
       zywy.current = false;
       onKoniec(jak);
@@ -186,7 +244,7 @@ export function PrzejmijZdalnie({ bilet, kanal = pilot, onKoniec, onClose: zamkn
     const cel = adres.trim();
     if (!cel || !pokaz) return;
     litery.oproznij();
-    kolejka.current = kolejka.current.then(() =>
+    void kolejka.pusta().then(() =>
       pokaz.adres(cel).then(() => {
         setAdres('');
         odswiez.current();
@@ -252,6 +310,13 @@ export function PrzejmijZdalnie({ bilet, kanal = pilot, onKoniec, onClose: zamkn
               tabIndex={0}
               role="application"
               aria-label={T.przejmij.strona}
+              style={zblizone ? undefined : { touchAction: 'pinch-zoom' }}
+              onPointerDown={(e) => {
+                if (e.pointerType === 'touch' && !zblizone && obraz) palec.current = e.isPrimary ? { id: e.pointerId, y: e.clientY, dy: 0 } : null;
+              }}
+              onPointerMove={przesun}
+              onPointerUp={(e) => puscil(e)}
+              onPointerCancel={(e) => puscil(e, true)}
               onKeyDown={klawisz}
               onPaste={(e) => {
                 const wklejone = e.clipboardData.getData('text');
@@ -267,13 +332,15 @@ export function PrzejmijZdalnie({ bilet, kanal = pilot, onKoniec, onClose: zamkn
                   src={obraz}
                   alt=""
                   draggable={false}
-                  onClick={(e) => litery.ruch({ rodzaj: 'klik', ...miejsce(e, e.currentTarget.getBoundingClientRect()) })}
+                  style={slad && 'dy' in slad ? { transform: `translateY(${slad.dy}px)` } : undefined}
+                  onClick={dotknij}
                 />
               ) : (
                 <span className="ka-podglad-laczy">
                   <CircleNotch size={16} className="ka-spin" /> {t.lacze}
                 </span>
               )}
+              {slad && 'x' in slad && <i className="ka-podglad-dotyk" style={{ left: slad.x, top: slad.y }} aria-hidden="true" />}
             </div>
             <form
               className="ka-podglad-pisz"

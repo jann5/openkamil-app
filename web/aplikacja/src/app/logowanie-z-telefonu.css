@@ -1,0 +1,189 @@
+/* Logowanie z telefonu (ZalogujZTelefonu.tsx). Tytułem jest adres strony: to on mówi, komu człowiek daje hasło. */
+.ka-dlg.zlog {
+  position: relative;
+  width: min(420px, 100%);
+  padding: 32px 24px 24px;
+}
+
+.ka-modal > .zlog {
+  min-height: 0;
+}
+
+.zlog .zlog-x {
+  position: absolute;
+  top: 16px;
+  right: 16px;
+}
+
+.zlog h2 {
+  margin: 0;
+  padding-right: 48px;
+  font-family: var(--font-display);
+  font-size: 28px;
+  font-weight: 500;
+  line-height: 36px;
+  letter-spacing: -0.01em;
+  text-wrap: balance;
+  outline: 0;
+}
+
+.zlog .zlog-adres {
+  overflow-wrap: anywhere;
+  text-wrap: wrap;
+}
+
+.zlog-zdanie {
+  display: flex;
+  gap: 8px;
+  margin: 8px 0 0;
+  color: var(--k-2);
+  font-size: 15px;
+  line-height: 24px;
+}
+
+.zlog-zdanie > span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  text-wrap: pretty;
+}
+
+.zlog-zdanie svg {
+  flex: none;
+  margin-top: 4px;
+}
+
+.zlog-pola {
+  display: grid;
+  gap: 16px;
+  margin-top: 24px;
+}
+
+.zlog-pola label {
+  display: grid;
+  gap: 8px;
+  font-size: 15px;
+  line-height: 20px;
+}
+
+/* 16 px: mniejsze pismo w polu powiększa całą stronę na iPhonie. */
+.zlog-pola input {
+  box-sizing: border-box;
+  width: 100%;
+  height: 48px;
+  border: 1px solid var(--k-line);
+  border-radius: 12px;
+  padding: 0 16px;
+  background: var(--k-bg);
+  color: var(--k-text);
+  font: inherit;
+  font-size: 16px;
+  outline: 0;
+}
+
+.zlog-pola input:focus-visible {
+  border-color: var(--k-accent);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--k-accent) 16%, transparent);
+}
+
+.zlog-pola input[aria-invalid] {
+  border-color: var(--k-danger);
+}
+
+.zlog-haslo {
+  position: relative;
+}
+
+.zlog-haslo input {
+  padding-right: 52px;
+}
+
+.zlog-haslo .ka-ib {
+  position: absolute;
+  top: 2px;
+  right: 2px;
+  width: 44px;
+  height: 44px;
+}
+
+.zlog-pola .zlog-kod {
+  height: 56px;
+  font-size: 28px;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.16em;
+}
+
+.zlog-blad {
+  margin: -8px 0 0;
+  color: var(--k-danger);
+  font-size: 15px;
+  line-height: 20px;
+  overflow-wrap: anywhere;
+}
+
+.zlog-zapis {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  min-height: 32px;
+  font-size: 15px;
+  line-height: 20px;
+}
+
+.zlog-numer {
+  margin: 24px 0 0;
+  font-family: var(--font-display);
+  font-size: 72px;
+  line-height: 80px;
+  font-variant-numeric: lining-nums tabular-nums;
+}
+
+.zlog-przyciski {
+  display: grid;
+  gap: 8px;
+  margin-top: 24px;
+}
+
+.zlog-pola .zlog-przyciski {
+  margin-top: 8px;
+}
+
+.zlog-przyciski .ka-pill {
+  height: 48px;
+  font-size: 15px;
+}
+
+.zlog-strona {
+  height: 44px;
+  border: 0;
+  border-radius: 999px;
+  background: none;
+  color: var(--k-2);
+  font: inherit;
+  font-size: 15px;
+}
+
+.zlog-strona:hover {
+  color: var(--k-text);
+}
+
+.zlog-strona:focus-visible {
+  outline: 2px solid var(--k-accent);
+}
+
+/* Telefon: cały ekran i treść od góry, żeby klawiatura nie zasłaniała pól ani przycisku. */
+@media (max-width: 640px) {
+  .ka-modal > .zlog {
+    width: 100%;
+    height: 100dvh;
+    max-height: none;
+    border-radius: 0;
+    padding-top: max(24px, env(safe-area-inset-top));
+    padding-bottom: max(24px, env(safe-area-inset-bottom));
+  }
+
+  .zlog .zlog-x {
+    top: max(12px, env(safe-area-inset-top));
+    right: 12px;
+  }
+}

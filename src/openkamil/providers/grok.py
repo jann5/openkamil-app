@@ -181,6 +181,10 @@ class GrokAdapter(ProviderAdapter):
         return wynik
 
     # --- praca ------------------------------------------------------------------------------
+    def katalog_procesu(self, req: RunRequest, acct: Account) -> str:  # noqa: ARG002
+        # `.grok/config.toml` z katalogu pracy może podmienić serwer „kamil”, a wtedy model nie ma naszych narzędzi.
+        return self.pusty_katalog(acct)
+
     def prepare(self, req: RunRequest, acct: Account) -> None:
         # Polecenie w pliku: długość argumentów ogranicza system, a na wspólnym komputerze każdy widzi je w `ps`.
         katalog = acct.root / "run"
@@ -202,7 +206,7 @@ class GrokAdapter(ProviderAdapter):
             return {}
         return {"KAMIL_MCP_URL": req.mcp_url, "KAMIL_MCP_TOKEN": req.mcp_token or ""}
 
-    def run_args(self, req: RunRequest, acct: Account) -> list[str]:  # noqa: ARG002
+    def run_args(self, req: RunRequest, acct: Account) -> list[str]:
         a = [
             "--prompt-file",
             req.workdir_state["polecenie"],
@@ -210,7 +214,7 @@ class GrokAdapter(ProviderAdapter):
             "--output-format",
             "streaming-json",
             "--cwd",
-            req.cwd,
+            self.katalog_procesu(req, acct),
             "--no-plan",
             "--no-subagents",
             "--no-ask-user",

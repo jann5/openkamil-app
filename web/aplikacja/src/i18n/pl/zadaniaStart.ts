@@ -1,6 +1,6 @@
 /*
  * Gotowe zadania na ekranie głównym (app/zadaniaStart.ts ustala kolejność).
- * Każde polecenie działa od razu, bez dopisywania: nic w nim nie trzeba uzupełniać. Klik wstawia je do pola wpisu.
+ * Każde polecenie działa od razu, bez dopisywania: nic w nim nie trzeba uzupełniać. Klik od razu zleca je Kamilowi.
  */
 export const zadaniaStart = {
   naglowek: 'Zacznij od gotowego zadania',

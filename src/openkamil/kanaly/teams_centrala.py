@@ -361,7 +361,14 @@ class TeamsPrzezCentrale:
         if d.get("typ") == "instalacja":
             return partial(self._przyjmij_instalacje, d)
         if d.get("typ") == "aktywnosc":
-            return partial(self._aktywnosc, d["aktywnosc"], id_, m.get("wylaczony_od"), bool(m.get("z_kolejki")))
+            return partial(
+                self._aktywnosc,
+                d["aktywnosc"],
+                id_,
+                m.get("wylaczony_od"),
+                bool(m.get("z_kolejki")),
+                d.get("czekala_od"),
+            )
         return None
 
     def _odpowiedz(self, id_: str | None, tresc: dict) -> None:
@@ -437,7 +444,8 @@ class TeamsPrzezCentrale:
                 kanal.napisz(id_rozmowy, _w_jezyku(a, POLACZONO_OSOBA if tryb == "osoba" else POLACZONO))
             elif not powiadomiono:
                 self._popros_o_wiadomosc(id_rozmowy, kod)
-            rozmowa.powitaj(tenant, osoba, id_rozmowy)
+            if d.get("zadanie") is not True:  # osoba już zleciła pracę: zaraz przyjdzie, a pytanie by ją wstrzymało
+                rozmowa.powitaj(tenant, osoba, id_rozmowy)
         except Exception:  # noqa: BLE001  (powitanie to grzeczność; Teams działa i bez niego)
             log.info("teams-centrala: nie wysłano powitania", exc_info=True)
         return True
@@ -493,9 +501,12 @@ class TeamsPrzezCentrale:
                     return
         log.warning("teams-centrala: wiadomość o nowym komputerze nie doszła do Teams")
 
-    def _aktywnosc(self, a: dict, id_: str | None, wylaczony_od: object = None, z_kolejki: bool = False) -> None:
+    def _aktywnosc(
+        self, a: dict, id_: str | None, wylaczony_od: object = None, z_kolejki: bool = False, czekala_od: object = None
+    ) -> None:
         """`wylaczony_od`: ostatni znak życia komputera (ms), gdy aktywność czekała w kolejce przekaźnika.
-        `z_kolejki`: prośba czekała w przekaźniku (do 30 dni): nie jest „stara”, Kamil odpisuje z dopiskiem o spóźnieniu."""
+        `z_kolejki`: prośba czekała w przekaźniku (do 30 dni): nie jest „stara”, Kamil odpisuje z dopiskiem o spóźnieniu.
+        `czekala_od`: osoba napisała to (ms), zanim połączyła komputer: nikt się nie spóźnił, więc bez dopisku."""
         i = self._instalacja()
         if i is None or zespol_z(a) != i["tenant"]:
             self._odpowiedz(id_, odpowiedz_tekstem(_w_jezyku(a, NIE_POLACZONY)))
@@ -517,7 +528,10 @@ class TeamsPrzezCentrale:
                 kanal.zapamietaj(a)
                 self._odpowiedz(id_, obsluz_akcje(a, rozmowa, kanal))
                 return
-            obsluz(a, rozmowa, kanal, spoznienie.spoznione_od(_czas(a), wylaczony_od))
+            nota = None
+            if isinstance(czekala_od, int | float) and not isinstance(czekala_od, bool):
+                nota = spoznienie.po_przerwie(czekala_od / 1000) or None
+            obsluz(a, rozmowa, kanal, spoznienie.spoznione_od(_czas(a), wylaczony_od), nota)
         except Exception:  # noqa: BLE001
             log.exception("teams-centrala: błąd obsługi aktywności")
             if a.get("type") == "invoke":

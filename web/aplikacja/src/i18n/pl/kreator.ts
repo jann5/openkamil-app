@@ -127,15 +127,14 @@ export const kreator = {
   teams: {
     kodWygasl: 'Łączenie wygasło. Wróć i kliknij „Dodaj do Teams” jeszcze raz.',
     otworzyla: 'W przeglądarce otworzyła się strona Kamila dla Teams.',
-    dodajTam: 'Dodaj tam Kamila, kliknij „Napisz do Kamila” i wyślij gotową wiadomość z kodem.',
+    dodajTam: 'Dodaj tam Kamila, kliknij „Połącz z tym komputerem” i wyślij gotową wiadomość z kodem.',
     nieWidzisz: 'Nie widzisz strony? Otwórz jeszcze raz',
     wTeams: 'W Teams kliknij „Dodaj”, a potem „Połącz z tym komputerem”.',
     niePrzycisk: 'Przycisk nie działa?',
     nieDodaj: 'Nie ma przycisku „Dodaj”?',
   },
   ai: {
-    tytulDwa: 'Połącz swoje konto Claude albo ChatGPT',
-    tytulAplikacja: 'Połącz swoje konto AI',
+    tytulAplikacja: 'Którego AI używasz?',
     tytul: 'Na jakim koncie AI ma pracować?',
     kontoAi: 'Konto AI',
   },
@@ -149,8 +148,11 @@ export const kreator = {
   /** Pierwsze konto AI w aplikacji (onboarding/PierwszeKonto.tsx). */
   pierwsze: {
     polacz: (ai: string) => `Połącz ${ai}`,
-    bezLogowania: (kto: string | null) => (kto ? `${kto}, bez logowania` : 'Konto z tego komputera, bez logowania'),
-    inneKonto: (ai: string) => `Zaloguj się innym kontem ${ai}`,
+    potwierdz: 'Potwierdź w\u00a0przeglądarce',
+    zTegoKomputera: 'Konto z tego komputera',
+    inneKonto: 'Zaloguj się innym kontem',
+    inneAi: 'Wybierz inne AI',
+    pozniej: 'Później',
     nieUdaloZKomputera: 'Konto z tego komputera nie zadziałało, więc zaloguj się w przeglądarce.',
     uzyj: (ai: string) => `Użyj konta ${ai} z tego komputera`,
     alboInne: 'Albo zaloguj się innym kontem:',

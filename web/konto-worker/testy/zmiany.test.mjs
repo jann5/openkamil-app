@@ -37,6 +37,9 @@ test('usunięcie: komputer potwierdza, a w bazie nie zostaje nic poza skrótami 
   assert.ok(!limity.includes('example.com'));
   s.teraz += 61 * MIN;
   await s.porzadki();
+  assert.equal(s.ile('limity', "klucz NOT LIKE 'poczta:%'"), 0);
+  s.teraz += DOBA;
+  await s.porzadki();
   assert.equal(s.ile('limity'), 0);
 });
 

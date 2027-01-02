@@ -16,7 +16,7 @@ _polecenia: OrderedDict[str, str] = OrderedDict()
 _propozycje: OrderedDict[str, None] = OrderedDict()
 _blokada = threading.Lock()
 _STALE_ZDANIA = re.compile(
-    r"Popraw szkic „.*?” według mojej uwagi i przygotuj nowy szkic|Człowiek kliknął „Gotowe”: |"
+    r"Popraw szkic „.*?” według mojej uwagi i przygotuj nowy szkic|Człowiek kliknął „Gotowe”: |Człowiek zalogował się z telefonu: |"
     r"Człowiek odpowiedział na Twoje pytania z karty:|Dane z Twojego formularza:|"
     r"Dane z formularza „[^\n]*”:\n|Details from the form “[^\n]*”:\n|"
     r"Człowiek pokazał Ci w przeglądarce, jak robi zadanie|"

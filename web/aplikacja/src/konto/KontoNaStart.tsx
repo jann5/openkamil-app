@@ -1,4 +1,8 @@
-/* Pierwszy start nowej instalacji: najpierw konto, potem wybór AI. Kto używał Kamila wcześniej, tego ekranu nie widzi. */
+/*
+ * Pierwszy start nowej instalacji: najpierw konto, potem wybór AI. Kto używał Kamila wcześniej, tego ekranu nie widzi.
+ * Nie widzi go też ten, kto przyszedł przyciskiem z Teams: konto OpenKamil służy do telefonu i innych urządzeń, a do pracy
+ * w Teams nie jest potrzebne. Zakłada je później w Ustawieniach.
+ */
 import { useEffect, useState, type ReactNode } from 'react';
 import { apiAi } from '../onboarding/apiAi';
 import Rama from '../onboarding/Rama';
@@ -14,8 +18,14 @@ const CZEKAJ_MS = 3000;
 const uzywany = () =>
   Promise.all([apiAi.wybrane().catch(() => null), apiAi.spisRozmow('', 1, '', '0').catch(() => null)]).then(([w, r]) => !!w || !!r?.rozmowy.length);
 
-/** Ekran, który ma stać zamiast kreatora, albo null, gdy konto jest już załatwione lub nowe łączenie wyłączone. */
-export function useKontoNaStart(nowaInstalacja: boolean): ReactNode {
+/** Następne uruchomienie też nie zapyta o konto. */
+export const kontoPozniej = () => localStorage.setItem(POZNIEJ, '1');
+
+/**
+ * Ekran, który ma stać zamiast kreatora, albo null, gdy konto jest już załatwione lub nowe łączenie wyłączone.
+ * `zTeams`: aplikację otworzył przycisk Kamila z Teams, więc ekran ustępuje pytaniu „Połączyć z Teams?”.
+ */
+export function useKontoNaStart(nowaInstalacja: boolean, zTeams: boolean): ReactNode {
   const [co, setCo] = useState<'sprawdza' | 'pyta' | 'gdzie' | 'nic'>(() => (nowaInstalacja && !localStorage.getItem(POZNIEJ) ? 'sprawdza' : 'nic'));
   useEffect(() => {
     if (co !== 'sprawdza') return;
@@ -26,12 +36,12 @@ export function useKontoNaStart(nowaInstalacja: boolean): ReactNode {
     );
     return () => clearTimeout(t);
   }, [co]);
-  if (co === 'nic') return null;
+  if (co === 'nic' || zTeams) return null;
   if (co === 'sprawdza') return <Rama ekran="konto/czekam" tytul="" pusta />;
   const pozniej = () => {
-    localStorage.setItem(POZNIEJ, '1');
+    kontoPozniej();
     setCo('nic');
   };
   if (co === 'gdzie') return <WejscieMailem okno={{ tylkoGdySa: true, onTen: () => setCo('nic') }} />;
-  return <LogowanieKonta droga={drogaOkna} onGotowe={() => setCo('gdzie')} onPozniej={pozniej} />;
+  return <LogowanieKonta droga={drogaOkna} onGotowe={() => setCo('gdzie')} onPozniej={pozniej} zTeams />;
 }

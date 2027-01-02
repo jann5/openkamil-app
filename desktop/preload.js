@@ -52,6 +52,15 @@ contextBridge.exposeInMainWorld('openkamil', {
     /** Po „Usuń moje dane”: czyści profil przeglądarki Kamila; zwraca { wyczyszczone, nie_udalo_sie }. */
     wyczysc: () => ipcRenderer.invoke('przegladarka-wyczysc'),
   },
+  /** Kamil pracuje na innym komputerze: człowiek loguje się na stronie tutaj, a okno przekazuje sam szyfrogram. */
+  zalogujTutaj: {
+    otworz: (strona) => ipcRenderer.invoke('zaloguj-tutaj-otworz', strona),
+    paczka: (id, klucz) => ipcRenderer.invoke('zaloguj-tutaj-paczka', id, klucz),
+    wynik: (id, w) => ipcRenderer.send('zaloguj-tutaj-wynik', id, w),
+    pokaz: (id) => ipcRenderer.send('zaloguj-tutaj-pokaz', id),
+    zamknij: (id) => ipcRenderer.send('zaloguj-tutaj-zamknij', id),
+    na: (f) => na('zaloguj-tutaj', f),
+  },
   nowosci: {
     stan: () => ipcRenderer.invoke('nowosci-stan'),
     przeczytane: () => ipcRenderer.send('nowosci-przeczytane'),

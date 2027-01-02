@@ -7,8 +7,8 @@ import type { StanTeams } from './apiAi.ts';
 import { mostAplikacji } from './gdzie.ts';
 
 const KLUCZ = 'ok-teams-link';
-/** Centrala przyjmuje link przez pół godziny od wysłania przycisku. */
-export const WAZNY_MS = 30 * 60 * 1000;
+/** Centrala przyjmuje link przez 2 godziny od wysłania przycisku (WAZNOSC_LINKU_S w deploy/przekaznik/teams_polacz.js). */
+export const WAZNY_MS = 2 * 60 * 60 * 1000;
 const LINK = /^[0-9a-f]{64}$/;
 
 type Most = { teamsLink?: { odbierz: () => Promise<unknown>; na: (f: () => void) => () => void } };

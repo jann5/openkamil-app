@@ -167,9 +167,8 @@ function uruchomKamila() {
     OPENKAMIL_KATALOG_CLI: path.join(dane(), 'programy'),
     OPENKAMIL_INSTALUJ_PROGRAMY: 'true',
     OPENKAMIL_TRYB_DOSTAWCOW: 'client_runtime',
-    // Dodatkowe konta AI: tylko tu, na komputerze właściciela konta, nigdy na serwerze. Cursor czeka na próbę z kontem.
-    // Windows: żadnego z tych trzech programów nie sprawdziliśmy tam jeszcze na prawdziwym komputerze, więc ich nie pokazujemy.
-    OPENKAMIL_DODATKOWE_AI: NA_WINDOWS ? '' : 'copilot,gemini,grok',
+    // Dodatkowe konta AI: tylko tu, na komputerze właściciela konta, nigdy na serwerze.
+    OPENKAMIL_DODATKOWE_AI: 'copilot,gemini,cursor,grok',
     OPENKAMIL_URUCHOMIENIE: URUCHOMIENIE,
     ...(DEV ? {} : { OPENKAMIL_KATALOG_UI: zasob('ui') }),
     DISABLE_AUTOUPDATER: '1',
@@ -1087,6 +1086,12 @@ ipcMain.on('na-wierzch', (e) => {
 
 // Przycisk „Aktualizuj” w oknie: stan aktualizacji i jej uruchomienie (tylko z okna aplikacji).
 const zOkna = (e) => okno && e.sender === okno.webContents;
+// „Zaloguj się tutaj”: Kamil pracuje na innym komputerze, a człowiek loguje się na stronie przy tym (zaloguj-tutaj.js).
+ipcMain.handle('zaloguj-tutaj-otworz', (e, strona) => (zEkranu(e) ? przegladarka.tutaj.zacznij(e.sender, strona) : null));
+ipcMain.handle('zaloguj-tutaj-paczka', (e, id, klucz) => (zEkranu(e) ? przegladarka.tutaj.paczka(id, klucz) : null));
+ipcMain.on('zaloguj-tutaj-wynik', (e, id, w) => zEkranu(e) && przegladarka.tutaj.wynik(id, w));
+ipcMain.on('zaloguj-tutaj-pokaz', (e, id) => zEkranu(e) && przegladarka.tutaj.pokaz(id));
+ipcMain.on('zaloguj-tutaj-zamknij', (e, id) => zEkranu(e) && przegladarka.tutaj.zamknij(String(id)));
 ipcMain.handle('aktualizacja-stan', (e) => (zOkna(e) ? aktualizacje.stan() : null));
 ipcMain.handle('aktualizacja-sprawdz', (e) => (zOkna(e) ? aktualizacje.sprawdz() : null));
 ipcMain.handle('aktualizuj', (e) => (zOkna(e) ? aktualizacje.aktualizuj() : null));

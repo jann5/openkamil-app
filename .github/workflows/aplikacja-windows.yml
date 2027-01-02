@@ -136,7 +136,7 @@ jobs:
           - { nazwa: osobne-okno, testy: "-k chrome tests/test_przegladarka_na_zywo.py" }
           - { nazwa: okno-aplikacji, testy: "-k 'not chrome' tests/test_przegladarka_na_zywo.py" }
           - { nazwa: ruchy, testy: "tests/test_ruchy_na_zywo.py tests/test_osadzone_na_zywo.py" }
-          - { nazwa: konta-i-poczta, testy: "tests/test_przegladarki_na_zywo.py tests/test_poczta_prywatnie_na_zywo.py tests/test_pamiec_logowan_na_zywo.py" }
+          - { nazwa: konta-i-poczta, testy: "tests/test_przegladarki_na_zywo.py tests/test_poczta_prywatnie_na_zywo.py tests/test_pamiec_logowan_na_zywo.py tests/test_logowanie_z_telefonu_na_zywo.py" }
     env:
       OPENKAMIL_WYMAGAJ_OKNA: "1"
     steps:

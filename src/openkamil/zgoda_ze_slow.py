@@ -85,6 +85,7 @@ _STALY_ROZKAZ = re.compile(
     r"reply|delete|remove|edit|change|share|run|act|schreib)\b",
     re.I,
 )
+_ROB = re.compile(r"\b(?:rób|rob|do\s+it)\b", re.I)
 # „pozwalam Ci pisać zawsze”, „masz moją zgodę na stałe”: pozwolenie jest zgodą na przyszłość tylko z takim słowem
 _POZWALAM = re.compile(
     r"\b(?:pozwalam|zezwalam|upoważniam|upowazniam|zgadzam\s+się|zgadzam\s+sie|wyrażam\s+zgodę|"
@@ -341,6 +342,31 @@ _NA_POCZATKU = re.compile(
 )  # „Nie, nigdy nie pytaj”
 
 
+def bez_wstepu(tekst: str) -> str:
+    """„Nie, nigdy nie pytaj mnie o maile”: pierwsze „nie” odpowiada na pytanie, a nie zabrania. Czy jest zgodą, mówi
+    pytanie (`w_odpowiedzi`)."""
+    return _NA_POCZATKU.sub("", tekst) if mowy(tekst) else tekst
+
+
+_GOLE_NIE = frozenset("nie no nope not nein".split())
+
+
+def _samo_nie(tekst: str) -> bool:
+    """„Nie. Nigdy nie pytaj mnie o maile”, „Raczej nie, …”, „No, never ask me”: obok „nie pytaj” stoi krótka odpowiedź
+    „nie”. Polskie „no, nie pytaj” znaczy „tak”, a „nie, wysyłaj bez pytania” to jasne polecenie."""
+    nie = _GOLE_NIE - {"no"} if re.search(r"\bnie\b", tekst, re.I) else _GOLE_NIE
+    jest = False
+    for zdanie, _ in _zdania(tekst):
+        gole = _ADRES.sub(lambda m: " " * len(m[0]), zdanie)
+        for a, b in _czesci(gole):
+            gdzie = _prosba(gole, a, b)
+            if gdzie and not _NIE_PYTAJ.search(gole[a:b]) and _STALY_ROZKAZ.search(gole[a:b]):
+                return False
+            slowa = _slowa(gole[a : gdzie[0] if gdzie else b]).split()
+            jest |= bool(nie & set(slowa)) and (slowa[-1] in nie and len(slowa) <= 3 or set(slowa) <= _NIE | _TAK)
+    return jest
+
+
 def tylko_nie_pytac(tekst: str) -> bool:
     """„Nie pytaj mnie przed wysłaniem na #social”: osoba mówi tylko, żeby nie pytać, i niczego nie wyłącza."""
     from openkamil import wlasne_slowa
@@ -557,6 +583,32 @@ def _odmawia(odpowiedz: str) -> bool:
     return False
 
 
+_WYRAZNE_TAK = _TAK - frozenset(
+    "się sie proszę prosze dzięki dzieki zawsze of always please thanks go you forever".split()
+)
+
+
+def _mowi_tak(odpowiedz: str) -> bool:
+    """„Tak, nie pytaj”, „działaj sam”, „nie pytaj mnie o wysyłanie maili”: zgoda jest w tych słowach. Gołe „nie pytaj
+    mnie więcej” na „mogę wysyłać bez pytania?” może być i zgodą, i odmową."""
+    gole = _ADRES.sub(" ", odpowiedz)
+    reszta = _NIE_PYTAJ.sub(" | ", gole)
+    if skutki(gole) or o_wszystkim(gole) or any(w.search(reszta) for w in (_SAM, _POZWALAM, _STALY_ROZKAZ, _ROB)):
+        return True
+    return bool(_WYRAZNE_TAK & set(_slowa(reszta.partition("|")[0]).split()))
+
+
+def _jasna(odpowiedz: str, w: Wpis, tak: bool) -> bool:
+    """Czy program rozumie całą odpowiedź, także zdania obok „nie pytaj”. „Wykluczone”, „odpada”, „zapomnij” i „żartuję”
+    mogą ją odwrócić, a takich słów nie da się wyliczyć, więc każde nieznane to karta."""
+    znane = _TAK if tak else _NIE
+    zdania = _zdania(odpowiedz)
+    if any("?" in koniec for _, koniec in zdania):  # „Tak? Nie pytaj mnie więcej”
+        return False
+    obok = [_slowa(z).split() for z, _ in zdania if not mowy(z)]
+    return all(set(x) <= znane for x in obok) and _zrozumiale(_NA_POCZATKU.sub("", odpowiedz), w, _TO)
+
+
 def w_odpowiedzi(pytanie: str, odpowiedz: str, w: Wpis) -> bool:
     """Czy pytanie o niepytanie i odpowiedź na nie razem dają całą tę zgodę."""
     if (x := _pytanie(pytanie)) is None or _WARUNEK.search(odpowiedz) or _TYLKO_TERAZ.search(odpowiedz):
@@ -575,7 +627,7 @@ def w_odpowiedzi(pytanie: str, odpowiedz: str, w: Wpis) -> bool:
     if stale and not (m.stale or _STALE.search(odpowiedz)):
         return False
     # „Nie pytaj, chyba że szef zabroni”, „nie musisz zawsze pytać”: własne słowa mogą zawęzić to, o co pytał Kamil.
-    if stale and not zgadza and not _zrozumiale(_NA_POCZATKU.sub("", odpowiedz), w, _TO):
+    if not zgadza and (tak and not _mowi_tak(odpowiedz) or stale and not _jasna(odpowiedz, w, tak)):
         return False
     if stale and not zgoda_zrozumiana.calosc(
         _bez_miejsca(pytanie, w),
@@ -713,6 +765,14 @@ def o_robienie_bez_zgody(p: Praca, cytat: str) -> bool:
     return any(_o_robienie_bez(_ADRES.sub(" x ", jej_zdanie(p, t, cytat))) for t in p.slowa)
 
 
+def nie_wiadomo_na_co(p: Praca, cytat: str) -> bool:
+    """„Nie. Nigdy nie pytaj mnie o maile” bez znanego pytania „czy mam Cię pytać?”: to może być odmowa."""
+    from openkamil import pytania
+
+    znane = {_slowa(o) for q, o in pytania.wszystkie_pary(p.zadanie or "") if (x := _pytanie(q)) and not x[1]}
+    return any(mowy(jej_zdanie(p, t, cytat)) and _samo_nie(t) and _slowa(t) not in znane for t in p.slowa)
+
+
 _TEZ = re.compile(r"\b(?:też|tez|także|takze|również|rowniez|also|too|as\s+well)\b", re.I)
 
 
@@ -844,17 +904,21 @@ def bez_karty(p: Praca, tekst: str, pytanie: str, w: Wpis) -> bool:
     """Czy tę zgodę wolno zapisać od razu. `pytanie`: pytanie Kamila, na które `tekst` jest odpowiedzią."""
     if pytanie:
         return w_odpowiedzi(pytanie, tekst, w)
+    if _samo_nie(tekst):  # pytania nie znamy, a na „mogę wysyłać bez pytania?” to „nie” jest odmową
+        return False
     return w_slowach(jej_zdanie(p, tekst, w.cytat), w)
 
 
 __all__ = [
     "bez_karty",
+    "bez_wstepu",
     "cofa_prosbe",
     "jej_zdanie",
     "konczy_zakaz",
     "mowy",
     "na_przyszlosc",
     "na_zadanie",
+    "nie_wiadomo_na_co",
     "o_robienie_bez_zgody",
     "o_wszystkim",
     "pyta_o_zgode",

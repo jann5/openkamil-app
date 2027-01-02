@@ -16,9 +16,11 @@
  */
 import { ustawDrogeTelefonu, wAplikacji, type ApiAi, type CzyjeSlowa, type OdpowiedzSerwera, type PlikNaDysku, type RozstrzygniecieSzkicu, type SzkicApi, type WynikZlecenia } from './apiAi';
 import { T, jezyk } from '../i18n';
-import { odpowiedzOkna, type Klatka, type Ruch } from '../app/przejecieZdalnie';
+import { ZerwanePolaczenie, odpowiedzOkna, type JakiObraz, type Klatka, type Ruch } from '../app/przejecieZdalnie';
+import type { KanalLogowania, StanLogowania } from '../app/logowanieZdalnie';
 import { Nasluch, ODNOW_CO_MS, type PiszeTeraz, type ZmianaRozmowy } from './naZywo';
-import { innyKomputer } from './gdzie';
+import type { MostTutaj } from '../app/zalogujTutaj';
+import { innyKomputer, mostAplikacji } from './gdzie';
 import { schowaj, wyjmij, zmienKomputer } from './pamiecKomputera';
 import { naIos, trzymacPareWAdresie } from './telefonEkran';
 import { KAWALEK, MAKS_CIALO, b64, czyOdlaczony, kawalki, odpowiedzSerwera, odszyfruj, postepZWiadomosci, procent, szyfruj, typPliku, wynikZWiadomosci, zB64, zlecenieWLimicie, type PostepZlecenia } from './telefonProtokol';
@@ -238,6 +240,14 @@ export const przejmieszStad = (umie: string[] | null | undefined) => pilotAktywn
 /** Panel właściciela Kamila na serwerze: nie ma tam okna aplikacji, więc pocztę i zgody ustawia się stąd. */
 export const serwerWlasciciela = (umie: string[] | null | undefined) => pilotAktywny() && umie?.includes('serwer') === true;
 
+/** Kamil przyjmie z telefonu login, hasło i kod (jego przeglądarka jest w aplikacji na Macu albo Windowsie). */
+export const zalogujeszStad = (umie: string[] | null | undefined) => pilotAktywny() && umie?.includes('logowanie') === true;
+/** Kamil na innym komputerze przyjmie gotowe zalogowanie, a to okno umie otworzyć stronę tutaj (desktop/zaloguj-tutaj.js). */
+export const oknoLogowania = (umie: string[] | null | undefined): MostTutaj | undefined => (pilotAktywny() && innyKomputer && umie?.includes('zalogowanie') ? mostAplikacji<{ zalogujTutaj?: MostTutaj }>()?.zalogujTutaj : undefined);
+/** Wpisywanie na stronie trwa dłużej niż zwykłe pytanie. */
+const CZEKAJ_NA_WPISANIE_MS = 30_000;
+const CISZA_OKNA_MS = 4_000;
+
 class Pilot {
   stan: StanPilota = {
     siec: typeof navigator !== 'undefined' && navigator.onLine === false ? 'brak' : 'laczy',
@@ -264,6 +274,7 @@ class Pilot {
   private sluchaWidoku = false;
   private katalogi = new Map<string, (m: ModelNaKomputerze[]) => void>();
   private pytania = new Map<string, (o: Odpowiedz) => void>();
+  private naZerwanie = new Set<() => void>(); // pytania o okno przeglądarki: po zerwaniu ponawiamy od razu
   private odbior: Promise<void> = Promise.resolve();
   private odbiorca: OdbiorcaZmian | null = null;
   /** Zmiany w rozmowach od razu po zapisie na komputerze. */
@@ -385,6 +396,7 @@ class Pilot {
       /* już zamknięte */
     }
     this.nasluch.rozlaczony();
+    for (const zerwane of [...this.naZerwanie]) zerwane();
     const po = poZamknieciu(kod, powod, this.przerwa, navigator.onLine);
     this.ustaw({ siec: po.siec, komputer: po.komputer ?? 'nie-wiem', proby: this.stan.proby + 1 });
     if (po.siec === 'brak') for (const [mid, s] of this.sluchacze) if (!this.czekajace()[mid]?.przyjete) s.onEtap?.('brak-sieci');
@@ -698,18 +710,43 @@ class Pilot {
   };
 
   /* Szkice czekające na zgodę, prosto z komputera. Te same kształty co apiAi (Zgoda.tsx używa obu tak samo). */
-  /** Przeglądarka Kamila na serwerze (zdalnie.py): obraz karty. `mam`: skrót obrazu, który już widać. */
-  klatkaOkna = async (bilet: string, mam: string): Promise<Klatka> => {
+  /** Pytanie o okno przeglądarki. Gdy połączenie padnie, kończy się od razu, a nie po czasie na odpowiedź.
+   *  `odzewMs`: gdy tyle trwa cisza, sprawdzamy, czy połączenie w ogóle żyje (telefon zmienił sieć). */
+  private async zapytajOkno(typ: string, dane: Record<string, unknown>, czekajMs: number, odzewMs: number): Promise<Odpowiedz> {
+    await this.naPolaczenie();
+    return new Promise((gotowe, zle) => {
+      const zerwane = () => zle(new ZerwanePolaczenie(T.telefon.pytanie.lacze));
+      const t = window.setTimeout(() => this.sprawdz(), odzewMs);
+      this.naZerwanie.add(zerwane);
+      void this.zapytaj(typ, dane, czekajMs)
+        .then(gotowe, zle)
+        .finally(() => {
+          window.clearTimeout(t);
+          this.naZerwanie.delete(zerwane);
+        });
+    });
+  }
+  /** Przeglądarka Kamila (zdalnie.py): obraz karty. `mam`: skrót obrazu, który już widać. */
+  klatkaOkna = async (bilet: string, mam: string, jaki?: JakiObraz): Promise<Klatka> => {
     await this.naPolaczenie();
     if (!this.stan.umie?.includes('okno')) throw bladPilota(T.przejmij.zdalnie.tylkoTam);
-    return odpowiedzOkna<Klatka>(await this.zapytaj('okno_klatka', { bilet, mam, jezyk }, CZEKAJ_NA_PRZYJECIE_MS));
+    const czekaj = jaki?.czekaj ?? 0;
+    return odpowiedzOkna<Klatka>(await this.zapytajOkno('okno_klatka', { bilet, mam, jezyk, ...jaki }, czekaj + CZEKAJ_NA_PRZYJECIE_MS, czekaj + CISZA_OKNA_MS));
   };
   /** Klik, tekst albo klawisz. `nr`: obraz, na który patrzy człowiek; Kamil nie wykona ruchu do dawno nieaktualnego. */
-  ruchOkna = async (bilet: string, nr: number, ruch: Ruch): Promise<void> => {
-    odpowiedzOkna(await this.zapytaj('okno_ruch', { bilet, nr, ruch, jezyk }, CZEKAJ_NA_PRZYJECIE_MS));
+  ruchOkna = async (bilet: string, nr: number, ruch: Ruch, raz?: string): Promise<void> => {
+    odpowiedzOkna(await this.zapytajOkno('okno_ruch', { bilet, nr, ruch, raz, jezyk }, CZEKAJ_NA_PRZYJECIE_MS, CISZA_OKNA_MS));
   };
   koniecOkna = async (bilet: string, stan: 'zrobione' | 'anulowane'): Promise<void> => {
     odpowiedzOkna(await this.zapytaj('okno_koniec', { bilet, stan, jezyk }));
+  };
+  /** Login, hasło i kod wpisane na tym telefonie (app/ZalogujZTelefonu.tsx). Nic z tego nie zapisujemy i nie ponawiamy. */
+  logowanie: KanalLogowania = {
+    stan: async (bilet) => odpowiedzOkna<{ logowanie: StanLogowania }>(await this.zapytajOkno('login_stan', { bilet, jezyk }, CZEKAJ_NA_PRZYJECIE_MS, CISZA_OKNA_MS)).logowanie,
+    strona: async (bilet) => odpowiedzOkna(await this.zapytajOkno('login_strona', { bilet, jezyk }, CZEKAJ_NA_PRZYJECIE_MS, CISZA_OKNA_MS)),
+    klucz: async (bilet, adres, krok) => odpowiedzOkna(await this.zapytajOkno('login_klucz', { bilet, adres, krok, jezyk }, CZEKAJ_NA_PRZYJECIE_MS, CISZA_OKNA_MS)),
+    wyslij: async (w) => odpowiedzOkna(await this.zapytajOkno('login_wyslij', { ...w, jezyk }, CZEKAJ_NA_WPISANIE_MS, CISZA_OKNA_MS)),
+    para: () => para()!,
   };
   szkice = async (): Promise<SzkicApi[]> => {
     const o = await this.zapytaj('szkice', {}, CZEKAJ_NA_PRZYJECIE_MS);

@@ -321,7 +321,7 @@ test('sprzątanie usuwa kody, próby i limity po godzinie, a ślad po odłączon
   await s.zapytaj('POST', 'wyloguj', null, { sesja: tel.sesja });
   s.teraz += 61 * MIN;
   await s.porzadki();
-  assert.deepEqual(['kody', 'proby', 'limity'].map(t => s.ile(t)), [0, 0, 0]);
+  assert.deepEqual(['kody', 'proby', 'limity'].map(t => s.ile(t, t === 'limity' ? "klucz NOT LIKE 'poczta:%'" : '1')), [0, 0, 0]); // licznik maili z doby jest bez adresów
   for (let i = 0; i < 4; i++) { s.teraz += 91 * DOBA; await s.zapytaj('GET', 'stan', null, { sesja: mac.sesja }); }
   await s.porzadki();
   assert.equal(s.ile('urzadzenia'), 2);

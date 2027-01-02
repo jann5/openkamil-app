@@ -421,6 +421,7 @@ class ProsbaApi(BaseModel):
         "przegladarka", description="mozliwosc: Kamil prosi o włączenie możliwości; bez przycisku „Przejmij”"
     )
     barwa: str | None = Field(None, description="kolor przeglądarki Kamila (#rrggbb), gdy jest ich kilka")
+    logowanie: bool = Field(False, description="Kamil prosi o samo zalogowanie na stronie (nie o płatność ani zagadkę)")
     usluga: str = Field(
         "", description="co podłączyć (polaczenia.py); wtedy kafelek ma „Połącz…”, a zadanie rusza samo"
     )
@@ -1007,6 +1008,7 @@ def _wznowienie(p) -> str:  # noqa: ANN001
 def _prosba_api(id_: str) -> ProsbaApi | None:
     from openkamil import polaczenia, uwaga
     from openkamil.przegladarka import na_zywo
+    from openkamil.przegladarka.narzedzia_przegladarki import LOGOWANIA
 
     uwaga.sprawdz_usluge(id_)
     stan = na_zywo.stan(id_)
@@ -1035,6 +1037,7 @@ def _prosba_api(id_: str) -> ProsbaApi | None:
         # Prośba o usługę zamyka się sama, więc widzą to naraz wszystkie okna: polecenie bierze jedno (/wznow).
         polecenie=_wznowienie(p) if stan == uwaga.ZROBIONE and not p.usluga else None,
         barwa=p.barwa or None,
+        logowanie=p.z_przegladarki and p.powod in LOGOWANIA,
         **(
             {
                 "usluga": p.usluga,

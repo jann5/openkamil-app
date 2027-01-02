@@ -1089,7 +1089,7 @@ class EmailKanal:
         if p.usluga:
             linie += [k["polacz"].format(napis=okno[0], adres=okno[1]) if okno else k["wlacz"], k["rezygnacja"]]
         elif okno:
-            linie += [k["przejmij"].format(adres=okno[1]), k["link_zdalny" if zdalnie.dziala() else "link"]]
+            linie += [k["przejmij"].format(adres=okno[1]), k["link_zdalny" if zdalnie.bez_ekranu() else "link"]]
         elif goscie.bez_wejscia(p):
             linie += [k["bez_wejscia"], k["rezygnacja"]]
         elif p.z_przegladarki:

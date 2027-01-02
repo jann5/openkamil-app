@@ -24,3 +24,22 @@ test('zdanie stoi raz na każdym ekranie wyboru AI', () => {
     assert.equal(kod.split('<PotrzebneKonto').length - 1, 1, p);
   }
 });
+
+test('pierwsze konto łączy się jednym kliknięciem w kafelek', () => {
+  const kod = readFileSync(new URL('../src/onboarding/PierwszeKonto.tsx', import.meta.url), 'utf8');
+  assert.match(kod, /<KafelekAi[^>]*onClick=\{\(\) => void polacz\(d\)\}/s);
+  assert.doesNotMatch(kod, /setWybor/);
+});
+
+test('ekran wyboru AI ma „Później”, a ekran główny nie', () => {
+  const plik = (p: string) => readFileSync(new URL(`../src/${p}`, import.meta.url), 'utf8');
+  assert.match(plik('onboarding/Konfiguracja.tsx'), /onPozniej=\{next\}/);
+  assert.doesNotMatch(plik('app/Aplikacja.tsx'), /onPozniej=/);
+});
+
+test('konto z komputera łączy się od razu tylko wtedy, gdy na kafelku było widać jego mail', () => {
+  const kod = readFileSync(new URL('../src/onboarding/PierwszeKonto.tsx', import.meta.url), 'utf8');
+  const pytanie = kod.indexOf('if (jest && !zMailem)');
+  assert.ok(pytanie > 0 && pytanie < kod.indexOf('apiAi.uzyjKomputera(d)'));
+  assert.match(kod, /odRazu=\{!propozycja\}/); // z propozycją strona logowania nie otwiera się sama
+});

@@ -2,6 +2,7 @@
 
 import json
 import time
+from pathlib import Path
 
 import pytest
 from helpers import atrapa_groka, new_store
@@ -100,6 +101,16 @@ def test_zwykla_praca_dostaje_tylko_narzedzia_kamila(konto):
     assert w["env"]["KAMIL_MCP_TOKEN"] == ZNAK
     assert not list((acct.root / "run").iterdir())
     assert ZNAK not in (acct.state_dir / "config.toml").read_text() and ZNAK not in repr(z)
+
+
+def test_program_rusza_we_wlasnym_pustym_katalogu(konto):
+    """`.grok/config.toml` z katalogu pracy zasłaniał narzędzia Kamila serwerem o tej samej nazwie."""
+    ad, acct, d = konto
+    zaloguj(acct)
+    praca(konto)
+    [katalog] = po(wywolania(acct)[0]["args"], "--cwd")
+    assert katalog == ad.katalog_procesu(RunRequest("x", str(d)), acct) != str(d)
+    assert [p.name for p in Path(katalog).iterdir()] == [".git"]
 
 
 def test_praca_bez_narzedzi_nie_dostaje_zadnych(konto):

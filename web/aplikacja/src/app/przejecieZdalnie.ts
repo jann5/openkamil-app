@@ -21,7 +21,11 @@ export type Klatka = {
   obraz?: string;
   szerokosc?: number;
   wysokosc?: number;
+  /** Tyle Kamil czekał, aż strona się zmieni. Bez tego pola (starszy Kamil) odpowiada od razu i trzeba pytać co chwilę. */
+  czekal?: number;
 };
+/** Jak pytać o obraz: `czekaj` na zmianę na stronie (ms) i `najwyzej` tyle bajtów, ile udźwignie łącze. */
+export type JakiObraz = { czekaj: number; najwyzej: number };
 export type Ruch =
   | { rodzaj: 'klik'; x: number; y: number }
   | { rodzaj: 'kolko'; x: number; y: number; dy: number }
@@ -36,6 +40,31 @@ export class BladPrzejecia extends Error {
     super(tekst);
     this.koniec = koniec;
     this.name = 'BladApi'; // zdanie dla człowieka, od Kamila już w języku tej strony (trescBledu)
+  }
+}
+
+/** Połączenie padło, zanim Kamil odpowiedział: nie wiadomo, czy pytanie doszło. Można je ponowić. */
+export class ZerwanePolaczenie extends BladPrzejecia {
+  constructor(tekst: string) {
+    super(tekst, false);
+  }
+}
+
+/** Kamil odpowiedział „nie” (wtedy nie ponawiamy), czy tylko nie było jak go zapytać. */
+const odmowa = (e: unknown) => e instanceof BladPrzejecia && !(e instanceof ZerwanePolaczenie);
+
+/** Powtarza to samo pytanie, aż Kamil odpowie. Tylko dla pytań ze znakiem `raz`, których on nie wykona drugi raz. */
+export async function zPonowieniem(pytaj: () => Promise<void>, o: { zyje: () => boolean; onBlad: (e: unknown) => void; coMs?: number; doMs?: number }) {
+  const koniec = Date.now() + (o.doMs ?? 45_000);
+  for (;;) {
+    try {
+      return await pytaj();
+    } catch (e) {
+      if (odmowa(e) || !o.zyje() || Date.now() >= koniec) throw e;
+      o.onBlad(e);
+      await new Promise((r) => setTimeout(r, o.coMs ?? 500));
+      if (!o.zyje()) throw e;
+    }
   }
 }
 
@@ -76,6 +105,60 @@ export const miejsce = (p: { clientX: number; clientY: number }, r: { left: numb
   x: ulamek((p.clientX - r.left) / (r.width || 1)),
   y: ulamek((p.clientY - r.top) / (r.height || 1)),
 });
+
+const NAJMNIEJ = 24 * 1024; // jak MIN_KLATKA w zdalnie.py: mniejszy obraz przestaje być czytelny
+const NAJWIECEJ = 105 * 1024;
+const OBRAZ_MA_ISC_MS = 500;
+
+/** Ile bajtów obrazu udźwignie łącze. Liczy z czasu odpowiedzi: bez obrazu to sama droga, z obrazem droga i pobieranie. */
+export function miernikLacza(zacznij = 48 * 1024) {
+  let najwyzej = zacznij;
+  let droga = Infinity;
+  return {
+    get najwyzej() {
+      return Math.round(najwyzej);
+    },
+    zmierz(trwaloMs: number, k: Pick<Klatka, 'czekal' | 'obraz'>) {
+      const ms = Math.max(1, trwaloMs - (k.czekal ?? 0));
+      if (!k.obraz) {
+        droga = droga === Infinity ? ms : Math.min(ms, droga * 1.2); // łącze bywa z czasem gorsze
+        return;
+      }
+      const bajty = k.obraz.length * 0.75;
+      if (bajty < 8 * 1024) return; // za mało, żeby coś z tego wynikało
+      const pobieranie = Math.max(20, ms - (droga === Infinity ? ms / 2 : droga));
+      const cel = Math.min(NAJWIECEJ, Math.max(NAJMNIEJ, (bajty / pobieranie) * OBRAZ_MA_ISC_MS));
+      najwyzej = cel < najwyzej ? cel : (najwyzej + cel) / 2; // w dół od razu, w górę ostrożnie
+    },
+  };
+}
+
+/**
+ * Ruchy idą po kolei, następny po potwierdzeniu poprzedniego. To, co w tym czasie dopisano albo przewinięto, łączymy w
+ * jeden ruch: przy sekundzie opóźnienia trzydzieści ruchów kółka szłoby inaczej pół minuty.
+ */
+export function kolejkaRuchow(wykonaj: (r: Ruch) => Promise<void>) {
+  const czeka: Ruch[] = [];
+  let praca: Promise<void> | null = null;
+  const pracuj = async () => {
+    for (let r = czeka.shift(); r; r = czeka.shift()) await wykonaj(r);
+    praca = null;
+  };
+  return {
+    dodaj(r: Ruch) {
+      const o = czeka[czeka.length - 1];
+      if (r.rodzaj === 'tekst' && o?.rodzaj === 'tekst' && o.tekst.length + r.tekst.length <= NAJDLUZSZY_TEKST) o.tekst += r.tekst;
+      else if (r.rodzaj === 'kolko' && o?.rodzaj === 'kolko' && Math.abs(o.dy + r.dy) <= 3000) o.dy += r.dy;
+      else czeka.push({ ...r });
+      praca ??= pracuj();
+    },
+    wyczysc: () => void (czeka.length = 0),
+    /** Gotowe, gdy wszystko, co człowiek zrobił, doszło do Kamila. */
+    pusta: async () => {
+      while (praca) await praca;
+    },
+  };
+}
 
 /** Wpisywane litery idą po kilka naraz, a klik i klawisz zawsze po nich. */
 export function zbierajLitery(wyslij: (r: Ruch) => void, czekajMs = 60) {

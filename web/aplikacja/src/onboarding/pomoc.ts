@@ -3,7 +3,7 @@
  * z jej prośbą. Klucz z linku służy raz, do wymiany kluczy (ECDH P-256); obraz strony i wpisane hasło idą kluczem,
  * którego w linku nie ma. Druga strona: src/openkamil/przegladarka/goscie.py i telefon.py.
  */
-import { BladPrzejecia, odpowiedzOkna, type Klatka, type Ruch } from '../app/przejecieZdalnie.ts';
+import { ZerwanePolaczenie, odpowiedzOkna, type JakiObraz, type Klatka, type Ruch } from '../app/przejecieZdalnie.ts';
 import { jezyk, T } from '../i18n/index.ts';
 import { b64, odszyfruj, szyfruj, zB64, type KluczPary } from './telefonProtokol.ts';
 import { CZEKAJ_NA_PRZYJECIE_MS, nastepnaPrzerwa, PIERWSZA_PRZERWA_MS } from './telefonStan.ts';
@@ -11,8 +11,9 @@ import { CZEKAJ_NA_PRZYJECIE_MS, nastepnaPrzerwa, PIERWSZA_PRZERWA_MS } from './
 export type Wejscie = KluczPary & { bilet: string };
 /** Tym rozmawia okno z przeglądarką Kamila: sparowany telefon (pilot) albo jednorazowe wejście. */
 export type KanalOkna = {
-  klatkaOkna: (bilet: string, mam: string) => Promise<Klatka>;
-  ruchOkna: (bilet: string, nr: number, ruch: Ruch) => Promise<void>;
+  klatkaOkna: (bilet: string, mam: string, jaki?: JakiObraz) => Promise<Klatka>;
+  /** `raz`: znak tego ruchu. Ponowiony po zerwanym połączeniu nie wykona się drugi raz. */
+  ruchOkna: (bilet: string, nr: number, ruch: Ruch, raz?: string) => Promise<void>;
   koniecOkna: (bilet: string, stan: 'zrobione' | 'anulowane') => Promise<void>;
 };
 
@@ -37,7 +38,7 @@ export async function kluczSesji(w: KluczPary, moja: CryptoKeyPair, ich: string)
 
 /** Pamięć tej jednej karty: odświeżenie strony nie zużywa linku drugi raz. */
 type Pamiec = Pick<Storage, 'getItem' | 'setItem'>;
-type Czeka = { gotowe: (o: Record<string, unknown>) => void };
+type Czeka = { gotowe: (o: Record<string, unknown>) => void; zerwane?: () => void };
 const noweId = () => b64(crypto.getRandomValues(new Uint8Array(12)));
 
 export class Pomoc implements KanalOkna {
@@ -70,8 +71,8 @@ export class Pomoc implements KanalOkna {
     return `ok-pomoc-${this.w.urz}`;
   }
 
-  klatkaOkna = async (bilet: string, mam: string) => odpowiedzOkna<Klatka>(await this.zapytaj('okno_klatka', { bilet, mam }));
-  ruchOkna = async (bilet: string, nr: number, ruch: Ruch) => void odpowiedzOkna(await this.zapytaj('okno_ruch', { bilet, nr, ruch }));
+  klatkaOkna = async (bilet: string, mam: string, jaki?: JakiObraz) => odpowiedzOkna<Klatka>(await this.zapytaj('okno_klatka', { bilet, mam, ...jaki }));
+  ruchOkna = async (bilet: string, nr: number, ruch: Ruch, raz?: string) => void odpowiedzOkna(await this.zapytaj('okno_ruch', { bilet, nr, ruch, raz }));
   koniecOkna = async (bilet: string, stan: 'zrobione' | 'anulowane') => void odpowiedzOkna(await this.zapytaj('okno_koniec', { bilet, stan }));
 
   zamknij() {
@@ -98,6 +99,7 @@ export class Pomoc implements KanalOkna {
             this.ws = this.otwarte = null;
             this.nieWczesniej = Date.now() + this.przerwa;
             this.przerwa = nastepnaPrzerwa(this.przerwa);
+            for (const c of [...this.czekaja.values()]) c.zerwane?.();
           }
           zle(new Error('ws'));
         };
@@ -127,14 +129,16 @@ export class Pomoc implements KanalOkna {
     let zegar: ReturnType<typeof setTimeout> | undefined;
     try {
       return await new Promise<Record<string, unknown>>((gotowe, zle) => {
+        const zerwane = () => zle(new ZerwanePolaczenie(T.przejmij.zdalnie.cisza));
         zegar = setTimeout(() => {
           this.ws?.close(); // martwe połączenie wygląda jak cisza: następne pytanie otworzy nowe
-          zle(new BladPrzejecia(T.przejmij.zdalnie.cisza, false));
-        }, this.czekajMs);
-        this.czekaja.set(nr, { gotowe });
+          zerwane();
+        }, this.czekajMs + (Number(tresc.czekaj) || 0));
+        // Powitanie czeka do końca czasu: link działa raz, więc nie ponawiamy go od razu po zerwaniu.
+        this.czekaja.set(nr, { gotowe, zerwane: rodzaj === 'sesja' ? zerwane : undefined });
         this.polacz()
           .then(async (ws) => ws.send(JSON.stringify({ dane: await szyfruj({ ...this.w, klucz }, { id, czas: Date.now(), jezyk, ...tresc }) })))
-          .catch(() => zle(new BladPrzejecia(T.przejmij.zdalnie.cisza, false)));
+          .catch(zerwane);
       });
     } finally {
       clearTimeout(zegar);

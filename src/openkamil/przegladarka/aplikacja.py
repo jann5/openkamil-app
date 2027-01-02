@@ -323,14 +323,29 @@ class OknoAplikacji(Przegladarka):
     def zakoncz_przejecie(self, id_: str, stan: str) -> None:
         self._most("POST", "/przejecie/koniec", {"id": id_, "stan": stan})
 
-    def klatka_przejecia(self, id_: str) -> dict:
+    def klatka_przejecia(self, id_: str, najwyzej: int | None = None) -> dict:
         """Obraz karty trwającej prośby dla podglądu na żywo: {"dane" (JPEG w base64), "szerokosc", "wysokosc",
-        "adres", "tytul", "do"}. Tylko dla człowieka (strona „Przejmij przeglądarkę”), nigdy dla modelu."""
-        return self._most("POST", "/przejecie/klatka", {"id": id_}, czas=15)
+        "adres", "tytul", "do"}. Tylko dla człowieka (strona „Przejmij przeglądarkę” i telefon), nigdy dla modelu.
+        `najwyzej`: tyle bajtów mieści kanał do telefonu."""
+        return self._most("POST", "/przejecie/klatka", {"id": id_, "najwyzej": najwyzej}, czas=15)
 
     def wejscie_przejecia(self, id_: str, ruch: dict) -> None:
         """Ruch człowieka z podglądu na żywo na karcie prośby: klik, kółko, tekst albo klawisz (most sprawdza każdy)."""
         self._most("POST", "/przejecie/wejscie", {**ruch, "id": id_}, czas=10)
+
+    def stan_logowania(self, id_: str) -> dict:
+        """Co jest teraz do zrobienia na stronie logowania tej prośby (logowanie_z_telefonu.py). Tylko dla człowieka."""
+        return self._most("POST", "/przejecie/logowanie", {"id": id_}, czas=15)
+
+    def zaloguj_przejecie(self, id_: str, dane: dict) -> dict:
+        """Login i hasło albo kod z telefonu człowieka: most wpisuje je na stronie `dane["adres"]` i zatwierdza.
+        {"ok": True} albo {"ok": False, "powod"}. Most nie odsyła tego, co dostał."""
+        return self._most("POST", "/przejecie/zaloguj", {**dane, "id": id_}, czas=40)
+
+    def przenies_zalogowanie(self, id_: str, dane: dict) -> dict:
+        """Gotowe zalogowanie z innego komputera człowieka: most sprawdza je od nowa i wstawia dla strony `dane["adres"]`.
+        {"ok": True} albo {"ok": False, "powod"}. Most nie odsyła tego, co dostał."""
+        return self._most("POST", "/przejecie/zalogowanie", {**dane, "id": id_}, czas=40)
 
     def przejecia(self) -> list[dict]:
         return [p for p in self._most("GET", "/przejecia").get("przejecia") or [] if isinstance(p, dict)]

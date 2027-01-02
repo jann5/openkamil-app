@@ -1,8 +1,8 @@
 // Kod z maila zamiast hasła. Ten sam ekran zakłada konto i loguje, a odpowiedź nie zdradza, czy konto już jest.
 
-import { GODZINA, MINUTA, hmac, ipSkrot, jezykZ, json, limit, losowy, obiektJson, odmowa, pierwszy, skrot, sql, zaCzas, zmien } from './wspolne.js';
+import { DOBA, GODZINA, MINUTA, hmac, ipSkrot, jezykZ, json, limit, losowy, obiektJson, odmowa, pierwszy, skrot, sql, zaCzas, zmien } from './wspolne.js';
 import { naHtml, naTekst } from './wyglad-maila.js';
-import { LOGO } from './logo.js';
+import { LOGO_PNG } from './logo.js';
 import { nowaSesja, opisUrzadzenia } from './urzadzenia.js';
 import { WARUNKI, mailZKodem, stop } from './teksty.js';
 import { zaloguj } from './dziennik.js';
@@ -29,6 +29,9 @@ export function skrzynka(email) {
   return /^(gmail|googlemail)\.com$/.test(domena) ? `${bez.replace(/\./g, '')}@gmail.com` : `${bez}@${domena}`;
 }
 
+/** Klucz przypomnienia: jeden na skrzynkę, niezależnie od zapisu adresu. */
+export const znakPrzypomnienia = (env, email) => hmac(env.SEKRET, `przypomnienie:${skrzynka(email)}`);
+
 /** Zero, gdy próba mieści się w limicie, inaczej ile trzeba czekać. */
 const czekac = (...x) => limit(...x).then(() => 0, e => {
   if (e.status === 429) return Number(e.naglowki['retry-after']) * 1000;
@@ -47,16 +50,18 @@ async function czekacNaMail(env, l, teraz) {
 
 export const doCzytania = kod => `${kod.slice(0, 4)}-${kod.slice(4)}`;
 
+export const ulozMail = (env, email, jezyk, m, naglowki) => ({
+  to: email,
+  from: env.POCZTA_OD,
+  subject: m.temat,
+  text: naTekst(m),
+  html: naHtml(m, jezyk),
+  attachments: [{ filename: 'openkamil.png', type: 'image/png', disposition: 'inline', contentId: 'znak', content: LOGO_PNG }],
+  headers: { 'Auto-Submitted': 'auto-generated', ...naglowki },
+});
+
 export async function wyslij(env, email, jezyk, m) {
-  const wiadomosc = {
-    to: email,
-    from: env.POCZTA_OD,
-    subject: m.temat,
-    text: naTekst(m),
-    html: naHtml(m, jezyk),
-    attachments: [{ filename: 'openkamil.png', type: 'image/png', disposition: 'inline', contentId: 'znak', content: LOGO }],
-    headers: { 'Auto-Submitted': 'auto-generated' },
-  };
+  const wiadomosc = ulozMail(env, email, jezyk, m);
   // Człowiek czeka przy ekranie, więc bez kolejki: druga próba od razu, z tym samym kodem.
   await env.POCZTA.send(wiadomosc).catch(() => env.POCZTA.send(wiadomosc));
 }
@@ -65,9 +70,16 @@ export function tylkoTestujacy(env, email, jezyk) {
   if (env.KONTO === 'test' && !(env.TEST_ADRESY || '').toLowerCase().split(/[\s,]+/).includes(email)) throw stop(403, 'proba', jezyk);
 }
 
+/** Ile maili wyszło w ostatniej dobie, w kubełkach godzinowych. Przypomnienia sprawdzają to, żeby zostawić miejsce dla kodów. */
+export const zaliczMail = (env, teraz) => zmien(
+  env, 'INSERT INTO limity (klucz, ile, koniec) VALUES (?1, 1, ?2) ON CONFLICT (klucz) DO UPDATE SET ile = ile + 1',
+  `poczta:${Math.floor(teraz / GODZINA)}`, (Math.floor(teraz / GODZINA) + 1) * GODZINA + DOBA,
+);
+export const wDobie = async (env, teraz) => (await pierwszy(env, "SELECT COALESCE(SUM(ile), 0) AS ile FROM limity WHERE klucz LIKE 'poczta:%' AND koniec > ?1", teraz)).ile;
+
 /** Na wypadek, gdyby ktoś rozsyłał nasze maile do obcych z wielu sieci. */
 export async function bezpiecznik(env, teraz, jezyk) {
-  if (!(await czekac(env, 'maile', Number(env.MAILE_NA_GODZINE) || 300, GODZINA, teraz))) return;
+  if (!(await czekac(env, 'maile', Number(env.MAILE_NA_GODZINE) || 300, GODZINA, teraz))) return zaliczMail(env, teraz).catch(e => zaloguj('licznik maili', e)); // sam licznik nie zatrzyma kodu
   zaloguj('limit maili', { kod: 'pelny' });
   throw stop(503, 'poczta', jezyk);
 }

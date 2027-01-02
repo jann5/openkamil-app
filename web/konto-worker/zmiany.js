@@ -4,7 +4,7 @@
 // i 21 dniach ciszy tamtego komputera. Ciszę przerywa tylko jego podpis, a wtedy prośba czeka na decyzję przy nim.
 
 import { DOBA, GODZINA, MINUTA, hmac, ipSkrot, iso, jezykZ, json, limit, losowy, naszeStrony, obiektJson, odmowa, pierwszy, rowne, skrot, sql, wszystkie, zmien } from './wspolne.js';
-import { PROB, WAZNY, bezpiecznik, czystyKod, czytajEmail, doCzytania, nowyKod, skrzynka, tylkoTestujacy, wyslij } from './logowanie.js';
+import { PROB, WAZNY, bezpiecznik, czystyKod, czytajEmail, doCzytania, nowyKod, skrzynka, tylkoTestujacy, wyslij, znakPrzypomnienia } from './logowanie.js';
 import { ZALOZYCIEL, ZALOZYCIEL_NA_LISCIE, czekajaca, potwierdzajacy, zSesji } from './urzadzenia.js';
 import { STRONA_ODWOLANIA, mailCzeka, mailCzekaNaCisze, mailUsuniete, mailZKodemZmiany, mailZmieniony, stop } from './teksty.js';
 import { zaloguj } from './dziennik.js';
@@ -64,14 +64,20 @@ const powiadom = (env, email, jezyk, m) => wyslij(env, email, jezyk, m[jezyk]())
 const MAIL_KONTA = kto => `email IN (SELECT email FROM konta WHERE id IN (${kto}))`;
 
 async function wykonajUsuniecie(env, kto, ...p) {
+  // Przypomnienie mogło być zapisane innym zapisem tej samej skrzynki (`ja+1@…`), a to poznaje tylko skrót.
+  const maile = await wszystkie(env, `SELECT email FROM konta WHERE id IN (${kto})`, ...p);
+  const znaki = JSON.stringify(await Promise.all(maile.map(k => znakPrzypomnienia(env, k.email))));
   const w = await env.BAZA.batch([
-    `DELETE FROM sesje WHERE urzadzenie_id IN (SELECT id FROM urzadzenia WHERE konto_id IN (${kto}))`,
-    `DELETE FROM wpusty WHERE konto_id IN (${kto})`,
-    `DELETE FROM urzadzenia WHERE konto_id IN (${kto})`, // razem z prośbami o dostęp
-    `DELETE FROM kody WHERE ${MAIL_KONTA(kto)}`,
-    `DELETE FROM proby WHERE ${MAIL_KONTA(kto)}`,
-    `DELETE FROM konta WHERE id IN (${kto})`, // na końcu, razem z prośbą o usunięcie
-  ].map(q => sql(env, q, ...p)));
+    sql(env, `DELETE FROM przypomnienia WHERE znak IN (SELECT value FROM json_each(?${p.length + 1})) AND EXISTS (SELECT 1 FROM konta WHERE id IN (${kto}))`, ...p, znaki),
+    ...[
+      `DELETE FROM sesje WHERE urzadzenie_id IN (SELECT id FROM urzadzenia WHERE konto_id IN (${kto}))`,
+      `DELETE FROM wpusty WHERE konto_id IN (${kto})`,
+      `DELETE FROM urzadzenia WHERE konto_id IN (${kto})`, // razem z prośbami o dostęp
+      `DELETE FROM kody WHERE ${MAIL_KONTA(kto)}`,
+      `DELETE FROM proby WHERE ${MAIL_KONTA(kto)}`,
+      `DELETE FROM konta WHERE id IN (${kto})`, // na końcu, razem z prośbą o usunięcie
+    ].map(q => sql(env, q, ...p)),
+  ]);
   return w.at(-1).meta.changes > 0;
 }
 
@@ -261,7 +267,7 @@ export async function zyje(env, req, teraz, jezykOkna) {
 const esc = t => t.replace(/[&<>"]/g, z => `&#${z.charCodeAt(0)};`);
 const link = req => new URL(req.url).searchParams.get('z') || '';
 
-function strona(status, jezyk, tytul, opis, przycisk = '') {
+export function strona(status, jezyk, tytul, opis, przycisk = '') {
   return new Response(`<!doctype html><html lang="${jezyk}"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><meta name="robots" content="noindex"><title>${esc(tytul)}</title>
 <style>:root{color-scheme:light dark}body{font:17px/1.5 system-ui,sans-serif;max-width:26em;margin:18vh auto 0;padding:0 24px}h1{font-size:26px;line-height:1.2}button{font:600 17px system-ui,sans-serif;padding:12px 22px;border:0;border-radius:12px;background:#1d1d1f;color:#fff;cursor:pointer}@media(prefers-color-scheme:dark){button{background:#fff;color:#1d1d1f}}</style>
 <h1>${esc(tytul)}</h1><p>${esc(opis)}</p>${przycisk ? `<form method="post"><button>${esc(przycisk)}</button></form>` : ''}</html>`, {

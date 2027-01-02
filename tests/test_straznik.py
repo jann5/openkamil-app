@@ -20,9 +20,11 @@ from openkamil.providers.grok import GrokAdapter
 
 ADAPTERY = {"claude": ClaudeAdapter, "codex": CodexAdapter, "grok": GrokAdapter}
 
-# Udawany program AI: uruchamia „narzędzie” (osobny proces), zapisuje oba numery i długo liczy.
+# Udawany program AI: uruchamia „narzędzie” (osobny proces), zapisuje oba numery obok siebie i długo liczy. Nie w bieżącym
+# katalogu: Grok pracuje w pustym.
 CLI = """
 import os, subprocess, sys, time
+os.chdir(os.path.dirname(os.path.abspath(__file__)))
 dziecko = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(120)"])
 with open("numery.tmp", "w") as f:
     f.write(f"{os.getpid()} {dziecko.pid}")

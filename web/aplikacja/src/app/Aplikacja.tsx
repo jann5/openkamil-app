@@ -188,6 +188,7 @@ import DodajTelefon from '../konto/DodajTelefon';
 import { useLaczenie } from '../konto/laczenie';
 import KartaZmiany from '../konto/KartaZmiany';
 import { EkranLaczeniaNad, OknaLaczenia, useEkranLaczenia } from '../konto/OknaLaczenia';
+import { KamilNaStarcie } from '../maskotka/KamilNaStarcie';
 import { kolorPaska } from '../onboarding/telefonEkran';
 import { ustawKolorPaska } from '../onboarding/telefonPwa';
 import { powiedzOknu, tloAplikacji } from './tloOkna';
@@ -4534,7 +4535,10 @@ function Pulpit({
             <PierwszeKonto onOk={(k) => polaczono(k.dostawca, k.konto)} />
           </section>
         ) : (
-          <h1>{ta.pulpit.pytanie}</h1>
+          <>
+            <KamilNaStarcie />
+            <h1>{ta.pulpit.pytanie}</h1>
+          </>
         )}
         {projekt && (
           <p className="ka-home-proj">
@@ -4625,7 +4629,7 @@ function Pulpit({
             <h2>{T.zadaniaStart.naglowek}</h2>
             <div className="ka-start-lista">
               {(wszystkie ? zadania : zadania.slice(0, ILE_ZADAN)).map((t) => (
-                <button key={t.id} type="button" onClick={() => setPropozycja((p) => nastepna(p, t.polecenie))}>
+                <button key={t.id} type="button" onClick={() => onSend(t.polecenie)}>
                   {IKONA_STARTU[t.id]}
                   <span>
                     <b>{t.nazwa}</b>

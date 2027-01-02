@@ -106,7 +106,7 @@ def adres(id_prosby: str) -> str | None:
     # Link dostaje tylko ta osoba, po kliknięciu (Telefony.wpusc), a gdzie się tak nie da, nie ma go wcale.
     if p is not None and (goscie.wejdzie(p) or goscie.bez_wejscia(p)):
         return None
-    if zdalnie.dziala():  # człowiek otwiera Kamila u siebie; część po # nie trafia na żaden serwer
+    if zdalnie.bez_ekranu():  # człowiek otwiera Kamila u siebie; część po # nie trafia na żaden serwer
         if p is None or p.stan != uwaga.CZEKA or not p.z_przegladarki:
             return None
         return f"{ustawienia().strona_telefonu}#przejmij={bilet(id_prosby)}"

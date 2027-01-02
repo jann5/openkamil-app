@@ -30,6 +30,10 @@
     "KONTO": "wylaczone",
     "STRONA_URL": "https://openkamil.com",
     "POCZTA_OD": "konto@openkamil.com",
-    "MAILE_NA_GODZINE": "300"
+    "MAILE_NA_GODZINE": "300",
+    "PRZYPOMNIENIE": "wylaczone",
+    "PRZYPOMNIENIA_NA_GODZINE": "50",
+    "POCZTA_NA_DOBE": "200",
+    "DLA_KODOW": "100"
   }
 }

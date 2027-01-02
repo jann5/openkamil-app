@@ -58,7 +58,9 @@ export function Logowanie({
   konto,
   etykieta,
   bezKomputera,
+  propozycja,
   odRazu,
+  onCzeka,
   onAnuluj,
   onOk,
 }: {
@@ -67,9 +69,13 @@ export function Logowanie({
   etykieta?: string;
   /** Ekran już sam proponuje konto z tego komputera: tu zostaje tylko nowe logowanie. */
   bezKomputera?: boolean;
+  /** Konto z tego komputera, które ekran już zna: propozycja stoi od razu, a nie dopiero po ponownym sprawdzeniu. */
+  propozycja?: KontoZKomputera | null;
   /** Człowiek już kliknął „Połącz”: strona logowania otwiera się bez drugiego kliknięcia (tylko gdy Kamil jest na tym komputerze;
    *  zdalnie kartę musi otworzyć kliknięcie, inaczej zablokuje ją przeglądarka). */
   odRazu?: boolean;
+  /** Strona logowania jest otwarta i czekamy na człowieka (`true`) albo już nie (`false`). */
+  onCzeka?: (czeka: boolean) => void;
   onAnuluj?: () => void;
   onOk: (k: KontoAi) => void;
 }) {
@@ -79,7 +85,7 @@ export function Logowanie({
   const [busy, setBusy] = useState(false);
   const [val, setVal] = useState('');
   const [niedostepny, setNiedostepny] = useState<string | null>(null);
-  const [zKomputera, setZKomputera] = useState<KontoZKomputera | null>(null);
+  const [zKomputera, setZKomputera] = useState<KontoZKomputera | null>(propozycja ?? null);
   // Bramka podglądu nie wpuściła tej przeglądarki: przycisk logowania nic by nie dał, więc go nie pokazujemy.
   const [zamkniete, setZamkniete] = useState(false);
   // „Na tym komputerze”, a Kamil jeszcze tam nie działa: pokazujemy, jak go uruchomić, i co chwilę sprawdzamy, czy już wstał.
@@ -101,6 +107,8 @@ export function Logowanie({
   }, [nieMaKamila, proba]);
   // Wrócił z przeglądarki, a konta dalej nie ma: „Otwórz stronę jeszcze raz” wychodzi spod „Nie działa?”.
   const [wrocil, setWrocil] = useState(false);
+  const czeka = stan === 'czeka';
+  useEffect(() => onCzeka?.(czeka), [czeka, onCzeka]);
   const zacznijOdRazu = useRef(!!odRazu);
   const zaczete = useRef(0);
   // Logowanie zaczęte przez ten komponent i jeszcze niezakończone. Także wtedy, gdy program dostawcy dopiero się pobiera.

@@ -6,6 +6,49 @@ Historia wydań aplikacji OpenKamil, prostym językiem. Najnowsze wydanie jest n
 - **Wersja testowa** trafia najpierw do testów (przycisk „Aktualizuj” w aplikacji testowej). **Wersja publiczna** trafia do wszystkich.
 - Te same nowości aplikacja pokazuje po aktualizacji w oknie „Co nowego” (plik `desktop/nowosci.json`).
 
+## 1 stycznia 2027 · wydanie 1798841051 · Windows, wersja publiczna
+
+**Nowe**
+- Zakładka Home Kamila w Slacku od razu pokazuje, co czeka na Ciebie i co Kamil teraz robi.
+
+**Ulepszone**
+- W długiej pracy napisz Kamilowi „pokaż”, „czekaj” albo „dalej”. Pokaże, co już ma, zaczeka albo wróci do pracy.
+- Pobiera się tylko program AI, które wybierzesz, i widać postęp.
+
+**Naprawione**
+- Gdy w poleceniu dopiszesz warunek, na przykład „zapytaj mnie przed wysłaniem”, Kamil zatrzyma się i poprosi o zgodę.
+- Kliknięta podpowiedź Kamila nie zapisuje już stałej zgody. Dajesz ją własnymi słowami albo na karcie.
+- Warunek z jednego polecenia nie zostaje w pamięci jako stała zasada.
+
+## 1 stycznia 2027 · wydanie 1798841014 · Mac, wersja publiczna
+
+**Nowe**
+- Na Macu wszystkie zgody systemu włączysz na jednym ekranie. Potem Kamil sam wróci do zadania, które na nie czekało.
+- Zakładka Home Kamila w Slacku od razu pokazuje, co czeka na Ciebie i co Kamil teraz robi.
+
+**Ulepszone**
+- W długiej pracy napisz Kamilowi „pokaż”, „czekaj” albo „dalej”. Pokaże, co już ma, zaczeka albo wróci do pracy.
+- Pobiera się tylko program AI, które wybierzesz, i widać postęp.
+- Gdy otworzysz OpenKamila spoza folderu Aplikacje na Macu, sam zaproponuje, że się tam przeniesie.
+
+**Naprawione**
+- Gdy w poleceniu dopiszesz warunek, na przykład „zapytaj mnie przed wysłaniem”, Kamil zatrzyma się i poprosi o zgodę.
+- Kliknięta podpowiedź Kamila nie zapisuje już stałej zgody. Dajesz ją własnymi słowami albo na karcie.
+- Warunek z jednego polecenia nie zostaje w pamięci jako stała zasada.
+
+## 31 grudnia 2026 · wydanie 1798743725 · Windows, wersja publiczna
+
+**Nowe**
+- Kamil działa też w Microsoft Teams (wersja próbna). Otwórz Ustawienia › Komunikatory › Teams, kliknij „Dodaj do Teams” i wyślij Kamilowi gotową wiadomość z kodem. Pierwszy raz w firmie dodaje go administrator Teams.
+- Tego samego Kamila otworzysz też na telefonie, w przeglądarce i na innym komputerze. Kamil dalej pracuje na jednym komputerze.
+
+**Ulepszone**
+- Przeglądarka Kamila ma nowy silnik, więc strony takie jak Slack nie piszą już, że jest za stara.
+- Kamil pyta o zgodę także wtedy, gdy groźne polecenie jest schowane w pliku albo w PowerShellu.
+
+**Naprawione**
+- Gdy strona zniknie w trakcie robienia jej zrzutu, aplikacja już się nie zamyka.
+
 ## 31 grudnia 2026 · wydanie 1798742228 · Mac, wersja publiczna
 
 **Nowe**

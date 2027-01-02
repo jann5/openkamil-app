@@ -1,5 +1,33 @@
 [
   {
+    "id": "2027-01-logowanie-i-teams",
+    "data": "2027-01-02",
+    "nowe": [
+      "Gdy Kamil trafi na stronę z logowaniem, login, hasło i kod wpiszesz na telefonie. Kamil dokończy resztę.",
+      "Kamil pracuje na innym komputerze? Kliknij „Zaloguj się tutaj”, zaloguj się u siebie i udostępnij mu samo zalogowanie, bez hasła.",
+      "Możesz podłączyć też konto Cursor, a na Windowsie również GitHub Copilot, Gemini i Grok. Zrobisz to w Ustawienia › Konta AI.",
+      "Na ekranie startowym wita Cię Kamil. Najedź na niego albo go dotknij, a Ci pomacha."
+    ],
+    "ulepszone": [
+      "Gdy zaczynasz od „Połącz z tym komputerem” w Teams, nie podajesz już maila ani kodu. Wybierasz tylko AI i wracasz do rozmowy.",
+      "Wiadomości Kamila w Teams mają oznaczenie, że napisała je AI.",
+      "Konto AI łączysz jednym kliknięciem, a gotowe zadanie rusza od razu."
+    ],
+    "en": {
+      "nowe": [
+        "When Kamil reaches a sign-in page, you can enter the login, password and code on your phone. Kamil does the rest.",
+        "Is Kamil working on another computer? Click “Sign in here”, sign in on yours and share just the sign-in with him, not your password.",
+        "You can now connect a Cursor account too, and on Windows also GitHub Copilot, Gemini and Grok. You’ll find it in Settings › AI accounts.",
+        "Kamil now greets you on the start screen. Hover over him or tap him, and he waves."
+      ],
+      "ulepszone": [
+        "When you start from “Connect to this computer” in Teams, you no longer need an email or a code. Just choose your AI and go back to the chat.",
+        "Kamil’s messages in Teams are now marked as written by AI.",
+        "Connect your AI account in one click, and ready-made tasks start right away."
+      ]
+    }
+  },
+  {
     "id": "2027-01-zgody-i-dluga-praca",
     "data": "2027-01-01",
     "nowe": [

@@ -56,7 +56,7 @@ def bez_wejscia(p: uwaga.Prosba) -> bool:
 def _z_zespolu(p: uwaga.Prosba) -> bool:
     from openkamil.przegladarka import zdalnie
 
-    return p.z_przegladarki and p.osoba not in ("", WLASCICIEL) and zdalnie.dziala()
+    return p.z_przegladarki and p.osoba not in ("", WLASCICIEL) and zdalnie.bez_ekranu()
 
 
 class Goscie:

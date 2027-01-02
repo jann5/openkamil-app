@@ -293,6 +293,22 @@ def okno_prosby(p: Prosba) -> tuple[str, str] | None:
     return None
 
 
+def telefon_prosby(p: Prosba) -> tuple[str, str] | None:
+    """Drugi przycisk karty (napis, link), gdy Kamil działa na komputerze: to samo na telefonie właściciela. Część
+    adresu po # nie trafia na żaden serwer, a link działa tylko na urządzeniu połączonym z tym Kamilem."""
+    from openkamil import telefon
+    from openkamil.config import ustawienia
+    from openkamil.pamiec import WLASCICIEL
+    from openkamil.przegladarka import logowanie_z_telefonu, na_zywo
+    from openkamil.uwaga import CZEKA
+
+    if not p.z_przegladarki or p.stan != CZEKA or p.osoba not in ("", WLASCICIEL):
+        return None
+    if not (logowanie_z_telefonu.dziala() and telefon.jest_polaczony()):
+        return None
+    return w_jezyku(p)("Zrób to na telefonie"), f"{ustawienia().strona_telefonu}#przejmij={na_zywo.bilet(p.id)}"
+
+
 def wskazowka_prosby(p: Prosba, okno: bool) -> str:
     """Co kliknąć, po kolei. `okno`: czy na karcie jest główny przycisk (`okno_prosby`)."""
     from openkamil.przegladarka import goscie, zdalnie
@@ -312,10 +328,15 @@ def wskazowka_prosby(p: Prosba, okno: bool) -> str:
             "bez instalowania czegokolwiek. Kamil nie zobaczy Twojego hasła, a logowanie zostaje tylko dla Twoich zadań. "
             "Masz na to 10 minut."
         )
-    if zdalnie.dziala():
+    if zdalnie.bez_ekranu():
         return j(
             "Kliknij „Przejmij przeglądarkę” na telefonie albo komputerze, na którym masz połączonego Kamila, zrób to, o "
             "co prosi, i kliknij „Gotowe”. Kamil nie zobaczy Twojego hasła. Masz na to 10 minut."
+        )
+    if okno and telefon_prosby(p):
+        return j(
+            "„Przejmij przeglądarkę” kliknij na komputerze, na którym działa Kamil. Z daleka wybierz „Zrób to na "
+            "telefonie”. Kamil nie zobaczy Twojego hasła. Masz na to 10 minut."
         )
     if okno:
         return j(
