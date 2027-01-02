@@ -165,6 +165,7 @@ class ProviderAdapter(ABC):
     # Czy CLI chowa narzędzia MCP przed modelem (model musi je sam wyszukać). Taki dostawca dostaje w instrukcji ich spis.
     narzedzia_odroczone = False
     # Pierwsze zdanie tego spisu: jak w tym programie woła się narzędzie i skąd wziąć jego pola
+    menu_logowania = ""  # program pyta najpierw o sposób logowania: tytuł i pierwsza pozycja, którą Kamil zatwierdza
     naglowek_spisu = ""
     # Czy każdy tekst to cała wiadomość, a ostatnia jest odpowiedzią (wcześniejsze to komunikaty o postępie)
     cale_wiadomosci = False

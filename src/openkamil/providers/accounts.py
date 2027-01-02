@@ -231,12 +231,20 @@ class AccountStore:
             env.update(extra)
         return env
 
+    def strone_otwiera_kamil(self, acct: Account) -> bool:
+        """Windows: programu, którego konta rozdziela tylko profil, nie da się wpuścić do profilu człowieka. Stronę
+        logowania otwiera wtedy Kamil, który działa w zwykłym profilu."""
+        return NA_WINDOWS and not acct.system and not self.STATE_ENV[acct.provider]
+
     def do_logowania(self, acct: Account, env: dict[str, str]) -> dict[str, str]:
         """Środowisko samego logowania. Program dostawcy otwiera wtedy przeglądarkę, a na Windows ona i wszystko, co z
         niej ruszy, bierze profil z tych zmiennych. Z katalogiem konta byłaby pusta: bez haseł i zalogowanych stron
         człowieka. Dlatego logowanie dostaje prawdziwy profil, a konta rozdziela katalog stanu dostawcy, tak jak przy
-        Claude na Macu. Dostawca bez takiego katalogu zostaje w swoim profilu."""
-        if not NA_WINDOWS or acct.system or not self.STATE_ENV[acct.provider]:
+        Claude na Macu. Dostawca bez takiego katalogu zostaje w swoim profilu i nie otwiera strony sam: bez folderów
+        systemu w PATH nie znajdzie `rundll32`, zapisze to w dzienniku i dalej czeka na powrót z przeglądarki."""
+        if self.strone_otwiera_kamil(acct):
+            return env | {"PATH": str(acct.home)}
+        if not NA_WINDOWS or acct.system:
             return env
         wynik = {k: v for k, v in env.items() if k != "HOME" and k not in PROFIL_WINDOWS}
         return wynik | {k: os.environ[k] for k in ("HOME", *PROFIL_WINDOWS) if k in os.environ}

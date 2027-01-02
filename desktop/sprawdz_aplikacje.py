@@ -7,6 +7,8 @@
 4. Windows: strona logowania otwiera się raz, w zwykłej przeglądarce człowieka (nie z pustym profilem w folderze
    konta), a anulowanie nie zamyka tej przeglądarki i sprząta folder konta.
 
+Błąd u jednego dostawcy nie przerywa próby: sprawdzeni są wszyscy, a na końcu jest lista wszystkich błędów.
+
 Użycie: python sprawdz_aplikacje.py [--tylko-zdrowie]
 """
 
@@ -40,8 +42,22 @@ LOGOWANIE = {
     "chatgpt": ("auth.openai.com",),
     "copilot": ("github.com",),
     "gemini": ("accounts.google.com",),
+    "grok": ("accounts.x.ai", "auth.x.ai"),
     "cursor": ("cursor.com",),
 }
+BEZ_LOGOWANIA = {"lokalny"}  # model na własnym serwerze: nie ma strony logowania
+BLEDY: list[str] = []
+NIESPRAWDZONE: list[str] = []
+
+
+def blad(opis: str) -> None:
+    print(f"BŁĄD  {opis}", flush=True)
+    BLEDY.append(opis)
+
+
+def niesprawdzone(opis: str) -> None:
+    print(f"NIESPRAWDZONE  {opis}", flush=True)
+    NIESPRAWDZONE.append(opis)
 
 
 def zapytanie(metoda: str, sciezka: str, naglowki: dict | None = None, limit: float = 300) -> tuple[int, dict, bytes]:
@@ -134,12 +150,14 @@ def _to_logowanie(url: str, dostawca: str) -> bool:
     """Strona, od której zaczyna się logowanie u dostawcy. Adresu z programu nie porównujemy: nowy Claude wypisuje
     człowiekowi krótki link, a w przeglądarce otwiera pełny, i nie mają wspólnego pola."""
     u = urlsplit(url)
-    return (
-        u.scheme == "https"
-        and (u.hostname or "").endswith(LOGOWANIE.get(dostawca, ""))
-        and u.path.endswith("/authorize")
-        and "code_challenge" in parse_qs(u.query)
-    )
+    if u.scheme != "https" or not (u.hostname or "").endswith(LOGOWANIE.get(dostawca, "")):
+        return False
+    pola = parse_qs(u.query)
+    if dostawca == "grok" and u.path == "/oauth2/device":
+        return "user_code" in pola
+    if dostawca == "cursor":  # adres z kluczem logowania stoi w środku drugiego adresu
+        return u.path == "/api/auth/login" and "challenge=" in pola.get("redirect_uri", [""])[0]
+    return u.path.endswith("/authorize") and "code_challenge" in pola
 
 
 def _wpisy(dostawca: str, od: float) -> list[Wpis]:
@@ -219,7 +237,7 @@ def sprawdz_przegladarke(dane: dict, od: float) -> set[str]:
     """Po starcie logowania na Windowsie. Zwraca działające przeglądarki."""
     dostawca, folder = dane["dostawca"], _folder_konta(dane)
     if not folder.is_dir():
-        sys.exit(f"BŁĄD  {dostawca}: nie ma folderu konta {folder}")
+        blad(f"{dostawca}: nie ma folderu konta {folder}")
     koniec, wpisy = time.time() + 45, []
     while time.time() < koniec and not _ile_otwarc(wpisy):
         time.sleep(3)
@@ -234,43 +252,47 @@ def sprawdz_przegladarke(dane: dict, od: float) -> set[str]:
             print(f"      {w}")
     profile = [p for wzor in ("User Data", "Firefox") for p in (folder / "home").rglob(wzor)]
     if profile:
-        sys.exit(f"BŁĄD  {dostawca}: przeglądarka ruszyła z pustym profilem w folderze konta: {profile[0]}")
+        blad(f"{dostawca}: przeglądarka ruszyła z pustym profilem w folderze konta: {profile[0]}")
     if ile > 1:
-        sys.exit(f"BŁĄD  {dostawca}: strona logowania otworzyła się {ile} razy")
+        blad(f"{dostawca}: strona logowania otworzyła się {ile} razy")
     dzialaja = _przegladarki()
+    if profile or ile > 1:
+        return dzialaja
     if ile:
         print(f"OK  {dostawca}: strona logowania otwarta raz, w zwykłym profilu człowieka")
     else:
         z_adresem = "ruszyła z adresem logowania" if _ruszyla_z_logowaniem(dostawca) else "bez adresu logowania"
-        print(
-            f"NIESPRAWDZONE  {dostawca}: brak strony w historii; działa: {', '.join(sorted(dzialaja)) or 'nic'}"
-            f" ({z_adresem})"
+        niesprawdzone(
+            f"{dostawca}: brak strony w historii; działa: {', '.join(sorted(dzialaja)) or 'nic'} ({z_adresem})"
         )
     return dzialaja
 
 
 def sprawdz_anulowanie(dane: dict, przedtem: set[str]) -> None:
     if zamkniete := przedtem - _przegladarki():
-        sys.exit(f"BŁĄD  {dane['dostawca']}: anulowanie zamknęło przeglądarkę człowieka: {', '.join(zamkniete)}")
-    if _folder_konta(dane).exists():
-        sys.exit(f"BŁĄD  {dane['dostawca']}: po anulowaniu został folder konta")
-    print(f"OK  {dane['dostawca']}: po anulowaniu przeglądarka działa dalej, folder konta posprzątany")
+        blad(f"{dane['dostawca']}: anulowanie zamknęło przeglądarkę człowieka: {', '.join(zamkniete)}")
+    if zostal := _folder_konta(dane).exists():
+        blad(f"{dane['dostawca']}: po anulowaniu został folder konta")
+    if not zamkniete and not zostal:
+        print(f"OK  {dane['dostawca']}: po anulowaniu przeglądarka działa dalej, folder konta posprzątany")
 
 
 def sprawdz_logowanie(dostawca: str) -> None:
     t0 = time.time()
     dane, dzialaja = {}, set()
-    kod, _, cialo = zapytanie("POST", f"/ai/{dostawca}/logowanie?przegladarka=lokalna")
     try:
+        kod, _, cialo = zapytanie("POST", f"/ai/{dostawca}/logowanie?przegladarka=lokalna")
         if kod != 200:
-            sys.exit(f"BŁĄD  {dostawca}: logowanie nie ruszyło (kod {kod}): {cialo[:300].decode(errors='replace')}")
+            return blad(f"{dostawca}: logowanie nie ruszyło (kod {kod}): {cialo[:300].decode(errors='replace')}")
         dane = json.loads(cialo)
-        host = urlsplit(dane["adres"]).hostname or ""
-        if urlsplit(dane["adres"]).scheme != "https" or not host.endswith(LOGOWANIE.get(dostawca, "")):
-            sys.exit(f"BŁĄD  {dostawca}: nieoczekiwana strona logowania: {host}")
+        adres = urlsplit(dane["adres"])
+        host = adres.hostname or ""
+        if zly_host := adres.scheme != "https" or not host.endswith(LOGOWANIE[dostawca]):
+            blad(f"{dostawca}: nieoczekiwana strona logowania: {host}")
         if dane.get("wymaga_kodu"):
-            sys.exit(f"BŁĄD  {dostawca}: logowanie lokalne wymaga kodu")
-        print(f"OK  {dostawca}: program pobrany, logowanie bez kodu na {host} ({time.time() - t0:.0f} s)")
+            blad(f"{dostawca}: logowanie lokalne wymaga kodu")
+        elif not zly_host:
+            print(f"OK  {dostawca}: program pobrany, logowanie bez kodu na {host} ({time.time() - t0:.0f} s)")
         if NA_WINDOWS:
             dzialaja = sprawdz_przegladarke(dane, t0)
     finally:
@@ -279,8 +301,31 @@ def sprawdz_logowanie(dostawca: str) -> None:
         sprawdz_anulowanie(dane, dzialaja)
 
 
+def sprawdz_logowania() -> None:
+    """Wszyscy włączeni dostawcy po kolei, także po błędzie któregoś z nich."""
+    for dostawca in wlaczeni():
+        if dostawca in BEZ_LOGOWANIA:
+            continue
+        if dostawca not in LOGOWANIE:
+            niesprawdzone(f"{dostawca}: próba nie zna jego strony logowania")
+            continue
+        try:
+            sprawdz_logowanie(dostawca)
+        except Exception as e:  # noqa: BLE001 (próba ma dojść do ostatniego dostawcy)
+            blad(f"{dostawca}: próba przerwana: {type(e).__name__}: {e}")
+
+
+def podsumuj() -> None:
+    for opis in NIESPRAWDZONE:
+        print(f"NIESPRAWDZONE  {opis}")
+    if BLEDY:
+        sys.exit("\n".join([f"Błędów: {len(BLEDY)}", *(f"BŁĄD  {b}" for b in BLEDY)]))
+    print("Bez błędów, ale nie wszystko sprawdzone." if NIESPRAWDZONE else "Wszystko działa.")
+
+
 if __name__ == "__main__":
-    sys.stdout.reconfigure(encoding="utf-8")  # konsola Windows (cp1252) nie ma polskich liter
+    for wyjscie in (sys.stdout, sys.stderr):  # konsola Windows (cp1252) nie ma polskich liter
+        wyjscie.reconfigure(encoding="utf-8")
     czekaj_na_kamila()
     if "--tylko-zdrowie" in sys.argv:
         sys.exit(0)
@@ -288,7 +333,5 @@ if __name__ == "__main__":
     if zapytanie("GET", "/ai/slack")[0] != 200:
         sys.exit("BŁĄD  /ai/slack nie działa (brak pliku w paczce?)")
     print("OK  Slack w aplikacji gotowy do podłączenia")
-    # Dostawca bez wpisu w LOGOWANIE (Grok) nie jest sprawdzany.
-    for d in (d for d in wlaczeni() if d in LOGOWANIE):
-        sprawdz_logowanie(d)
-    print("Wszystko działa.")
+    sprawdz_logowania()
+    podsumuj()

@@ -17,6 +17,8 @@ from .grok import SERWER, GrokAdapter
 
 class CursorAdapter(GrokAdapter):
     name = "cursor"
+    # Pierwsza pozycja to konto Cursora, druga konto xAI. Sprawdzone na 2.0.30.
+    menu_logowania = "Choose a sign-in method: Sign in with Grok Build"
     naglowek_spisu = (
         f"Twoje narzędzia (wołasz je przez `CallMcpTool`: w `server` podaj `{SERWER}`, w `toolName` nazwę z listy, pola w "
         "`arguments`). To skrót: pełny opis i pola pokaże `GetMcpTools`, przeczytaj je przed pierwszym użyciem narzędzia."
@@ -33,7 +35,7 @@ class CursorAdapter(GrokAdapter):
         return {"GROK_AGENT_HOST_RUNTIME_DIR": str(program.parent.parent / "cursor-srodowisko")}
 
     def login_args(self) -> list[str]:
-        return ["login", "--device-auth"]  # otwiera albo wypisuje adres i sam czeka na koniec logowania na stronie
+        return ["login", "--device-auth"]  # wypisuje adres, otwiera go i sam czeka na koniec
 
     def status_args(self) -> list[str]:
         return ["whoami", "--format", "json"]

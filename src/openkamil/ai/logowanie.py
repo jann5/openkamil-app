@@ -185,6 +185,14 @@ def _wywolaj_zwrotke(port: int, sciezka: str, przekierowania: int = 3) -> int:
     return kod_http
 
 
+def _otworz_strone(adres: str) -> None:
+    """Strona logowania w przeglądarce człowieka (tylko Windows, `AccountStore.strone_otwiera_kamil`)."""
+    try:
+        os.startfile(adres)  # type: ignore[attr-defined]  # noqa: S606
+    except OSError as e:  # np. brak domyślnej przeglądarki: okno Kamila dalej pokazuje odnośnik
+        log.warning("logowanie: system nie otworzył strony (%s)", type(e).__name__)
+
+
 def normalizuj_kod_claude(tekst: str) -> str:
     """Claude oczekuje „kod#state”. Ludzie często wklejają zamiast tego cały adres strony z kodem
     (…/oauth/code/callback?code=…&state=…) albo kod ze spacjami czy przełamaniem linii z telefonu.
@@ -1191,7 +1199,7 @@ class LogowanieAi:
             # Gemini (agy) bez ekranu przechodzi na wklejanie kodu. Przeglądarki na serwerze nie otwieramy (agy tylko
             # zgłosi, że nie umie), adres i tak dostaje aplikacja na komputerze człowieka.
             env = {**env, "DISPLAY": env.get("DISPLAY") or ":0"}
-        login = PtyLogin(argv, env, str(acct.home))
+        login = PtyLogin(argv, env, str(acct.home), ad.menu_logowania)
         sesja = Sesja(
             login=login,
             start=time.time(),
@@ -1260,6 +1268,8 @@ class LogowanieAi:
                     sesja.stan_oauth, sesja.adres_logowania = stan, adres
                     self._bilety[sesja.bilet_skrot] = klucz
         self._zapisz_etykiete(acct, etykieta)
+        if lokalna and self.store.strone_otwiera_kamil(acct):
+            _otworz_strone(adres)
         log.info("logowanie %s: rozpoczęte (przeglądarka %s)", klucz, gdzie)
         return {
             "dostawca": dostawca,

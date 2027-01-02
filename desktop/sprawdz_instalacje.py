@@ -281,7 +281,7 @@ class Proba:
 
     def konta(self) -> None:
         """Pobranie programów włączonych dostawców AI i początek logowania w przeglądarce człowieka, bez Gita w systemie."""
-        self.polecenie(sys.executable, TU / "sprawdz_aplikacje.py", limit=900)
+        self.polecenie(sys.executable, TU / "sprawdz_aplikacje.py", limit=1500)
 
     def narzedzia(self) -> None:
         dane = self.wyniki.parent / "dane próby"

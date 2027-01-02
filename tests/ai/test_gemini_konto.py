@@ -5,13 +5,14 @@ from types import SimpleNamespace
 
 import pytest
 from test_copilot_konto import bez_konta_i_po_przerwanym_logowaniu
-from test_wykonawca import srodowisko, zaloguj  # noqa: F401  (fikstura)
+from test_wykonawca import H, srodowisko, zaloguj  # noqa: F401  (fikstura)
 
 from openkamil import przerwanie
 from openkamil import wykonawca as w
 from openkamil.__main__ import migruj
 from openkamil.ai import logowanie
 from openkamil.jezyk_okna import po_angielsku
+from openkamil.providers import accounts
 
 
 @pytest.fixture
@@ -24,6 +25,19 @@ def gemini(srodowisko, monkeypatch):  # noqa: F811
     monkeypatch.setattr(w, "domyslna_usluga", lambda: u)
     monkeypatch.setattr(logowanie, "domyslna_usluga", lambda: u)
     return SimpleNamespace(c=c, u=u, d=d)
+
+
+@pytest.mark.parametrize("windows", [True, False])
+def test_na_windowsie_strone_gemini_otwiera_raz_kamil(gemini, monkeypatch, windows):
+    """Program nie ma tam drogi do przeglądarki człowieka. Claude i każdy program na Macu otwierają stronę same."""
+    monkeypatch.setattr(accounts, "NA_WINDOWS", windows)
+    otwarte = []
+    monkeypatch.setattr(logowanie, "_otworz_strone", otwarte.append)
+    adresy = {
+        d: gemini.c.post(f"/ai/{d}/logowanie?przegladarka=lokalna", headers=H).json()["adres"]
+        for d in ("gemini", "claude")
+    }
+    assert otwarte == ([adresy["gemini"]] if windows else [])
 
 
 def praca(s, tekst="cześć", dostawca="gemini", **reszta):

@@ -29,6 +29,7 @@ _LONG = re.compile(r"[A-Za-z0-9_\-\.]{24,}")
 # „That doesn't look like the full code” i „That code wasn't accepted”: słowa Claude od wersji 2.1.355.
 _ODRZUCONY = re.compile(r"invalid|incorrect|try again|expired|full code|wasn.t accepted", re.I)
 _KOD_URZADZENIA = re.compile(r"\b[A-Z0-9]{4,6}-[A-Z0-9]{4,6}\b")
+PONOW_ENTER_S = 2.0
 CZEKA_NA_KONIEC_S = 1.5  # po odmowie: czy CLI czeka na kolejny kod, czy właśnie się kończy
 LIMIT_ZAMKNIECIA_S = 5.0  # tyle `cancel()` czeka na koniec procesu; dłużej odbiera go wątek w tle
 LIMIT_ODBIORU_W_TLE_S = 120.0
@@ -53,8 +54,9 @@ def _odbierz_w_tle(pid: int) -> None:
 
 
 class PtyLogin:
-    def __init__(self, argv: list[str], env: dict[str, str], cwd: str):
+    def __init__(self, argv: list[str], env: dict[str, str], cwd: str, menu: str = ""):
         self.argv, self.env, self.cwd = argv, env, cwd
+        self.menu = re.sub(r"\W", "", menu)  # tytuł i pierwsza pozycja, którą zatwierdza `wait_for_url`
         self.pid: int | None = None
         self.fd: int | None = None
         self._buf = ""
@@ -139,13 +141,24 @@ class PtyLogin:
             return None
 
     def wait_for_url(self, timeout: float = 20) -> str | None:
-        end = time.time() + timeout
+        end, enter_od = time.time() + timeout, 0.0
         while time.time() < end and self.url is None:
             self._pump(0.2)
+            # Ten sam Enter drugi raz po chwili: program rysuje menu, zanim zacznie czytać klawisze.
+            if self.menu and time.time() > enter_od and self.menu in re.sub(r"\W", "", self._buf):
+                self._enter()
+                enter_od = time.time() + PONOW_ENTER_S
             m = _URL.search(self._buf)
             if m:
                 self.url = m.group(0).rstrip(".,)")
         return self.url
+
+    def _enter(self) -> None:
+        with contextlib.suppress(EOFError, OSError):
+            if NA_WINDOWS:
+                self._win.write("\r")
+            elif self.fd is not None:
+                os.write(self.fd, b"\r")
 
     def device_code(self) -> str | None:
         """Jednorazowy kod urządzenia, który CLI pokazuje do wpisania na stronie dostawcy (Codex: `login --device-auth`).

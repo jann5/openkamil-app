@@ -17,7 +17,13 @@ from openkamil.ai.logowanie import PROGRAMY, zbuduj_adaptery  # noqa: E402
 from openkamil.providers.accounts import AccountStore  # noqa: E402
 from openkamil.providers.login import PtyLogin  # noqa: E402
 
-STRONY = {"claude": ("claude.ai", "claude.com", "anthropic.com"), "codex": ("auth.openai.com",)}
+STRONY = {
+    "claude": ("claude.ai", "claude.com", "anthropic.com"),
+    "codex": ("auth.openai.com",),
+    "gemini": ("accounts.google.com",),
+    "grok": ("accounts.x.ai",),
+    "cursor": ("cursor.com",),
+}
 
 
 @pytest.fixture(autouse=True)
@@ -46,7 +52,7 @@ def test_pobranie_stan_i_logowanie(folder, dostawca, monkeypatch):
     acct = store.account(dostawca, "proba", "wlasciciel")
     stan = ad.status(acct, 60)
     assert not stan.logged_in, stan
-    login = PtyLogin(ad.exe + ad.login_args_local(), ad.login_env(acct), str(acct.home))
+    login = PtyLogin(ad.exe + ad.login_args_local(), ad.login_env(acct), str(acct.home), ad.menu_logowania)
     login.start()
     try:
         adres = login.wait_for_url(60)
