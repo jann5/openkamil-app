@@ -44,7 +44,7 @@ def argumenty(ad, acct, d, **reszta):
 def test_tylko_narzedzia_kamila(konto):
     a = argumenty(*konto, mcp_url="http://127.0.0.1:9/mcp")
     assert po(a, "--tools") == ["mcp__kamil"] and po(a, "--permission-mode") == ["dontAsk"]
-    assert po(a, "--allow") == ["MCPTool(kamil__gdzie_jest)"]
+    assert po(a, "--allow") == ["MCPTool(kamil__*)"]
     assert po(a, "--disallowed-tools") == ["ListMcpResources,FetchMcpResource"]
     assert "tajne" not in " ".join(a)
 

@@ -56,6 +56,11 @@ except ImportError:
 BAZA_TESTOWA = os.environ.get("OPENKAMIL_TEST_BAZA_URL")
 DOM_CZLOWIEKA = Path.home()
 
+if BAZA_TESTOWA:
+    # Na cały przebieg, także między testami: wątek, który został po poprzednim teście, otwierałby wtedy pusty plik
+    # SQLite, a tak otwarta baza potrafi trafić do następnego testu („no such table: meta”).
+    os.environ["OPENKAMIL_BAZA_URL"] = BAZA_TESTOWA
+
 if hasattr(time, "tzset"):
     # Przed wczytaniem testów, bo część z nich liczy godziny już na górze pliku. Sama zmienna nie wystarcza: Mac i Linux
     # czytają ją dopiero na to wezwanie.
@@ -419,11 +424,13 @@ def czyste_ustawienia(tmp_path, monkeypatch):
     """Każdy test ma własny katalog danych, czystą bazę i świeże ustawienia, bez tokenów z otoczenia ani z .env."""
     monkeypatch.chdir(tmp_path)
     monkeypatch.setenv("OPENKAMIL_KATALOG_DANYCH", str(tmp_path / "dane"))
-    for zmienna in ("OPENKAMIL_BAZA_URL", "SLACK_BOT_TOKEN", "SLACK_APP_TOKEN"):
+    for zmienna in ("SLACK_BOT_TOKEN", "SLACK_APP_TOKEN"):
         monkeypatch.delenv(zmienna, raising=False)
     if BAZA_TESTOWA:
-        _wyczysc_postgres(BAZA_TESTOWA)
         monkeypatch.setenv("OPENKAMIL_BAZA_URL", BAZA_TESTOWA)
+        _wyczysc_postgres(BAZA_TESTOWA)
+    else:
+        monkeypatch.delenv("OPENKAMIL_BAZA_URL", raising=False)
     config.ustawienia.cache_clear()
     sesja_mod.silnik.cache_clear()
     yield

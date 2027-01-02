@@ -219,6 +219,7 @@ import { mozeDokonczyc, msgZPilota, odtworz, ROZMOWY_USUNIETE, szkiceWWatkach } 
 import type { PamiecSynchronizacji, SynchronizacjaRozmow } from './synchronizacjaRozmow';
 import { corazMniej } from '../onboarding/pamiecKomputera';
 import { ROZMOWY_NA_TELEFONIE, useWspolneRozmowy } from './wspolneRozmowy';
+import { usePoDecyzji } from './usePoDecyzji';
 import { IKONA_WIEDZY, stronaWiedzy, WIEDZA_NAV, WiedzaNav, WiedzaStrona, type StronaWiedzy } from './Wiedza';
 import { CoDalej, zapamietajDoCoDalej, zapomnijCoDalej } from './CoDalej';
 import { useMiejsceCzytania } from './miejsceCzytania';
@@ -691,10 +692,12 @@ export default function Aplikacja({ s, set, start }: { s: Setup; set: UstawSetup
       window.clearInterval(zegar);
     };
   }, []);
-  const [zlecenia, setZlecenia] = useState<Zlecenie[]>(() => {
+  const [zapisane, setZlecenia] = useState<Zlecenie[]>(() => {
     oddajKolejki();
     return poczatek(s);
   });
+  // Decyzja w karcie, skądkolwiek przyszła, zdejmuje „Czeka na Ciebie”.
+  const zlecenia = usePoDecyzji(zapisane);
   // Zaraz po konfiguracji widać pierwsze zadanie. Przy kolejnych wejściach decyduje ustawienie „Na start otwieraj”.
   const [aktywne, setAktywne] = useState<string | null>(() => {
     let pokazane = false;
@@ -986,7 +989,7 @@ export default function Aplikacja({ s, set, start }: { s: Setup; set: UstawSetup
   const rozmowyWspolne = wAplikacji() || (ekranyGotowe && !!stanPilota?.umie?.includes('rozmowy'));
   const [pamiecStartowa] = useState(() => (pilotAktywny() ? pamiecTelefonu().pamiec : null));
   const rozmowy = useWspolneRozmowy<Zlecenie>({
-    watki: zlecenia,
+    watki: zapisane,
     ustaw: setZlecenia,
     telefon: !wAplikacji(),
     gotowe: rozmowyWspolne,
@@ -1241,8 +1244,8 @@ export default function Aplikacja({ s, set, start }: { s: Setup; set: UstawSetup
   useEffect(() => {
     if (!pilotAktywny()) return;
     pilot.epoka = rozmowy.sync.epoka;
-    zapamietajNaTelefonie(zlecenia, rozmowy.sync);
-  }, [zlecenia, rozmowy.uzgodnione, rozmowy.sync]);
+    zapamietajNaTelefonie(zapisane, rozmowy.sync);
+  }, [zapisane, rozmowy.uzgodnione, rozmowy.sync]);
   // Odpowiedź przyszła razem z rozmową z komputera: na osobny wynik z przekaźnika już nie czekamy.
   useEffect(() => {
     if (!pilotAktywny() || !rozmowyWspolne) return;
@@ -4938,7 +4941,7 @@ function Watek({
                   />
                 ))}
                 {m.formularze?.map((f) => <KafelekFormularza key={f} id={f} zlecenie={z.id} onKoniec={onFormularz} />)}
-                {(!pilotAktywny() || przejmieszStad(pilot.stan.umie)) && m.prosby?.filter((p) => !pilotAktywny() || naSerwerze || !p.usluga).map((p) => (p.usluga ? <KafelekPolacz key={p.id} prosba={p} onZmiana={(nowa) => zmien(z.id, (x) => ({ msgs: zProsba(x.msgs, nowa) }))} /> : <KafelekProsby key={p.id} prosba={p} onWznow={onWznow} />))}
+                {(!pilotAktywny() || przejmieszStad(pilot.stan.umie)) && m.prosby?.filter((p) => !pilotAktywny() || naSerwerze || !p.usluga).map((p) => (p.usluga ? <KafelekPolacz key={p.id} prosba={p} onZmiana={(nowa) => zmien(z.id, (x) => ({ msgs: zProsba(x.msgs, nowa) }))} /> : <KafelekProsby key={p.id} prosba={p} onWznow={onWznow} onKoniec={onFormularz} />))}
                 {pilotAktywny() && !naSerwerze && (m.polacz || m.poczta || m.prosby?.some((p) => p.stan === 'czeka' && (p.usluga || !przejmieszStad(pilot.stan.umie)))) && <p className="ka-side-empty">{ta.dokonczNaKomputerze}</p>}
                 {mozeDokonczyc(z, m.id) && (
                   <div className="ka-ask-foot">
@@ -4976,7 +4979,7 @@ function Watek({
                 {typeof m.poczta === 'object' && (!pilotAktywny() || naSerwerze) && (
                   <div className="ka-ask-foot kp-zaloguj">
                     {(['gmail', 'outlook'] as const).map((u) => (
-                      <ZalogujPoczte key={u} usluga={u} zadanie={(m.poczta as { zadanie: string }).zadanie} onWznow={onWznow} onOauth={onPoczta} />
+                      <ZalogujPoczte key={u} usluga={u} zadanie={(m.poczta as { zadanie: string }).zadanie} rozmowa={z.id} onWznow={onWznow} onKoniec={onFormularz} onOauth={onPoczta} />
                     ))}
                   </div>
                 )}

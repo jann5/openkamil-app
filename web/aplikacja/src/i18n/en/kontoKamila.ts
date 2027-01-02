@@ -2,10 +2,12 @@ import type { Slownik } from '../pl/index.ts';
 
 export const kontoKamila: Slownik['kontoKamila'] = {
   jezyk: 'Language',
+  start: { tytul: 'Create a free account', intro: 'Already have one? Enter its email.' },
   mail: {
     tytul: 'Sign in with your email',
     intro: 'First time? Your account is created for you.',
     pole: 'Your email',
+    poleZ: (ai: string) => `Email from your ${ai} account`,
     przyklad: 'you@company.com',
     wyslij: 'Send code',
     wysylam: 'Sending…',

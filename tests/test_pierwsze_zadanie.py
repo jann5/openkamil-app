@@ -1,13 +1,14 @@
-"""„Czym się zajmujesz?” i trzy zadania na jedno kliknięcie (pierwsze_zadanie.py, kanaly/slack_start.py) na prawdziwej
-ścieżce Slacka: powitanie, odpowiedź osoby, przyciski i zlecenie w trwałej kolejce, z lokalną atrapą jego API."""
+"""Powitanie z trzema zadaniami na jedno kliknięcie (pierwsze_zadanie.py, kanaly/slack_start.py) na prawdziwej
+ścieżce Slacka: powitanie, opis pracy osoby, przyciski i zlecenie w trwałej kolejce, z lokalną atrapą jego API."""
 
+import contextlib
 import json
 import threading
 import time
 
 import pytest
 
-from openkamil import biurko, co_dalej, dane_osoby, poprawka, pytania
+from openkamil import biurko, biurko_start, co_dalej, dane_osoby, poprawka, pytania, zadania_start
 from openkamil import kolejka as kol
 from openkamil import pierwsze_zadanie as pz
 from openkamil.db import sesja
@@ -65,7 +66,12 @@ class Start(Biuro):
         return self.teksty()[-1]
 
     def z_zadaniami(self) -> list[dict]:
-        return [a for a in self.klient.wyslane() if self.guziki(a)]
+        """Zadania dobrane do opisu pracy, bez tych z powitania."""
+        return [a for a in self.klient.wyslane() if self.guziki(a) and not wita(a["text"])]
+
+    def powitanie(self) -> tuple[dict, list[dict]]:
+        a = next(a for a in self.klient.wyslane() if wita(a["text"]))
+        return a, self.guziki(a)
 
     @staticmethod
     def guziki(a: dict) -> list[dict]:
@@ -77,6 +83,10 @@ class Start(Biuro):
         czekaj_az(lambda: not self.k.w_toku())
         a = self.z_zadaniami()[-1]
         return a, self.guziki(a)
+
+
+def wita(tekst: str, kogo: str = ANIA) -> bool:
+    return tekst.startswith((pz.POWITANIE.format(f"<@{kogo}>"), f"Hi <@{kogo}>, where should we start?"))
 
 
 def wlasciciel(osoba: str) -> None:
@@ -95,9 +105,72 @@ def stan() -> pz.Stan | None:
     return pz._stan("slack", ZESPOL, ANIA)
 
 
+# --- powitanie ----------------------------------------------------------------------------------------------------------
+def test_powitanie_ma_od_razu_trzy_zadania_i_jedno_klikniecie_daje_wynik(start):
+    assert wita(start.otworz())
+    wiad, guziki = start.powitanie()
+    widac = json.dumps(bloki(wiad), ensure_ascii=False)
+    assert [g["text"]["text"] for g in guziki] == [pz.ZROB] * 3 and pz.STOPKA_POWITANIA in widac
+    assert [json.loads(g["value"])["n"] for g in guziki] == [zadania_start.PL[i][0] for i in pz.NA_POWITANIE]
+    assert start.pytano == [] and stany() == []  # bez pytania modelu i bez żadnej pracy przed kliknięciem
+
+    start.klik(wiad, guziki[0], watek=None)
+    gotowe(1)
+    (z,) = start.zlecenia
+    assert (z.tekst, z.zlecajacy, z.wlasne) == (zadania_start.PL["przypomnienie"][2], ANIA, "")
+    assert start.wynik in start.teksty()
+    zmiana = next(a for a in start.zmiany() if start.guziki(a))
+    assert [g["action_id"][-1] for g in start.guziki(zmiana)] == ["1", "2"]
+    # Po kliknięciu następna wiadomość to zwykła rozmowa.
+    start.pisz("2.1", "Dla palarni kawy")
+    gotowe(2)
+    assert start.pytano == [] and start.zlecenia[1].tekst == "Dla palarni kawy"
+
+
+def test_zadanie_z_powitania_mozna_wybrac_slowami(start):
+    start.otworz()
+    start.model = odpowiedz(rodzaj="zadanie")
+    start.pisz("1.1", "zrób to drugie")
+    gotowe(1)
+    tlo = "\n".join(w.tekst for w in start.zlecenia[0].tlo)
+    assert f"2. {zadania_start.PL['porownanie'][0]}" in tlo
+
+
+def test_opis_pracy_zastepuje_zadania_z_powitania(start):
+    start.otworz()
+    stare, guziki = start.powitanie()
+    start.pisz("1.1", PRACA)
+    start.pokazane_zadania()
+    start.klik(stare, guziki[0], watek=None)
+    assert start.dla_osoby() == [pz.NIEAKTUALNE] and stany() == []
+
+
+def test_na_powitanie_najpierw_to_co_podlaczone_i_nic_z_pustym_wynikiem(monkeypatch):
+    def nazwy(poczta: bool, *aplikacje: str) -> list[str]:
+        lista = [{"nazwa": a.title(), "polaczona": True, "katalog": a} for a in aplikacje]
+        gotowe_ = zadania_start.dostepne(poczta, lista, False, None, zespol=True, kalendarz=True)
+        monkeypatch.setattr(biurko_start, "zadania", lambda k, en: gotowe_)
+        return [z.nazwa for z in pz._na_powitanie(None, False)]
+
+    PL = zadania_start.PL
+    assert nazwy(False) == [PL[i][0] for i in pz.NA_POWITANIE]
+    assert nazwy(True) == [PL[i][0] for i in ("przeglad", "odpowiedzi", "faktury")]
+    assert nazwy(False, "linear") == ["Moje zadania: Linear", *(PL[i][0] for i in pz.NA_POWITANIE[:2])]
+
+
+def test_niewyslane_powitanie_wita_przy_nastepnym_otwarciu(start):
+    start.klient.bledy["chat.postMessage"] = "service_unavailable"
+    with contextlib.suppress(AssertionError):  # Slack dostaje błąd i zgłosi otwarcie jeszcze raz
+        start.otworz()
+    assert stan() is None
+    del start.klient.bledy["chat.postMessage"]
+    przed = len(start.klient.wyslane())  # atrapa liczy też próby zakończone błędem
+    assert wita(start.otworz()) and len(start.klient.wyslane()) == przed + 1
+
+
 # --- od powitania do wyniku ------------------------------------------------------------------------------------------
-def test_od_powitania_do_wyniku_jednym_kliknieciem(start):
-    assert start.otworz() == pz.POWITANIE
+def test_od_opisu_pracy_do_wyniku_jednym_kliknieciem(start):
+    start.otworz()
     start.pisz("1.1", PRACA)
     wiad, guziki = start.pokazane_zadania()
     assert "thread_ts" not in wiad and wiad["channel"] == "D1"
@@ -361,7 +434,9 @@ def test_model_dostaje_to_co_podlaczone_a_obcy_nie_widzi_cudzych_aplikacji(monke
 # --- po angielsku i dane osoby ------------------------------------------------------------------------------------------------
 def test_wszystko_po_angielsku(start):
     start.klient.osoby[ANIA] = {"id": ANIA, "tz": "America/New_York", "locale": "en-US", "profile": {}}
-    assert start.otworz() == pz.POWITANIE.en
+    assert start.otworz().startswith(f"Hi <@{ANIA}>, where should we start?")
+    powitanie = json.dumps(bloki(start.powitanie()[0]), ensure_ascii=False)
+    assert "Write an invoice reminder" in powitanie and not any(z in powitanie for z in "ąćęłńóśźż")
     en = [
         zadanie(
             i,
@@ -403,7 +478,19 @@ def test_zadania_w_zlym_jezyku_model_pisze_jeszcze_raz(monkeypatch):
 
 @pytest.mark.parametrize(
     "nazwa",
-    ["WSTEP", "STOPKA", "ZROB", "ZLECONE", "NOTA_ZLECENIA", "JUZ_BIORE", "NIEAKTUALNE", "NIE_TWOJE", "NIE_WYSZLO"],
+    [
+        "POWITANIE",
+        "STOPKA_POWITANIA",
+        "WSTEP",
+        "STOPKA",
+        "ZROB",
+        "ZLECONE",
+        "NOTA_ZLECENIA",
+        "JUZ_BIORE",
+        "NIEAKTUALNE",
+        "NIE_TWOJE",
+        "NIE_WYSZLO",
+    ],
 )
 def test_zdania_maja_angielski(nazwa):
     tekst = getattr(pz, nazwa)

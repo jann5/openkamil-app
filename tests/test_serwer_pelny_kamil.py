@@ -196,7 +196,7 @@ def zlec(tryb, tmp_path, monkeypatch):
         w = wykonaj_tekst(f"DUMPENV:{zrzut}", usluga=usluga, katalog_pracy=tmp_path / "praca", **kontekst)
         assert w.ok, w.tekst
         d = json.loads(zrzut.read_text())
-        return {"argv": " ".join(d["argv"]), "prompt": d["prompt"]}
+        return {"argv": " ".join(d["argv"]), "lista": d["pliki"].get("--settings", ""), "prompt": d["prompt"]}
 
     yield f
     for u in uslugi:
@@ -207,8 +207,8 @@ def zlec(tryb, tmp_path, monkeypatch):
 @pytest.mark.parametrize("kto", ["wlasciciel", "inna_osoba"])
 def test_zlecenie_na_serwerze_ma_narzedzia_pamiec_i_internet(zlec, gdzie, kto):
     w = zlec(gdzie, INNYCH["slack_kanal"]() if kto == "inna_osoba" else None)
-    assert "mcp__kamil__pamiec_zapisz" in w["argv"] and "--mcp-config" in w["argv"]
-    assert "WebSearch,WebFetch" in w["argv"]
+    assert "mcp__kamil__pamiec_zapisz" in w["lista"] and "--mcp-config" in w["argv"]
+    assert "WebSearch,WebFetch" in w["argv"] and '"WebSearch", "WebFetch"' in w["lista"]
     assert "pracujesz na serwerze" in w["prompt"] and "wrzucił go w panelu Kamila albo w Slacku" in w["prompt"]
     for klamstwo in ("nie masz narzędzi", "po zainstalowaniu aplikacji", "Pełny Kamil"):
         assert klamstwo not in w["prompt"]
@@ -217,11 +217,16 @@ def test_zlecenie_na_serwerze_ma_narzedzia_pamiec_i_internet(zlec, gdzie, kto):
 @pytest.mark.parametrize("gdzie", WSPOLNE)
 def test_wspolny_serwer_zostaje_zamkniety(zlec, gdzie):
     w = zlec(gdzie, WLASCICIELA["slack_prywatnie"]())
-    assert "mcp__kamil__" not in w["argv"] and "--mcp-config" not in w["argv"] and "WebFetch" not in w["argv"]
+    assert (
+        w["lista"] == ""
+        and "--settings" not in w["argv"]
+        and "--mcp-config" not in w["argv"]
+        and "WebFetch" not in w["argv"]
+    )
     assert "nie masz narzędzi, pamięci, plików ani internetu" in w["prompt"]
     assert not ustawienia().pelny_kamil
 
 
 def test_w_aplikacji_nie_ma_dopisku_o_serwerze(zlec):
     w = zlec("aplikacja")
-    assert "mcp__kamil__pamiec_zapisz" in w["argv"] and "pracujesz na serwerze" not in w["prompt"]
+    assert "mcp__kamil__pamiec_zapisz" in w["lista"] and "pracujesz na serwerze" not in w["prompt"]

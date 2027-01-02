@@ -6,7 +6,7 @@ import shutil
 import unittest
 from pathlib import Path
 
-from helpers import HERE, new_store
+from helpers import HERE, argumenty, new_store
 
 from openkamil import komputer, pomocnicy
 from openkamil.ekran import narzedzia_ekranu
@@ -116,7 +116,8 @@ class Commands(unittest.TestCase):
     def args(self, cls, **kw):
         store = new_store()
         acct = store.account(cls.name if cls.name != "gemini" else "gemini", "ania", owner="U_A")
-        return cls(store).run_args(RunRequest(prompt="zadanie", cwd="/tmp/w", mcp_url="https://k.test/mcp", **kw), acct)
+        req = RunRequest(prompt="zadanie", cwd="/tmp/w", mcp_url="https://k.test/mcp", **kw)
+        return argumenty(cls(store), req, acct)[0]
 
     def test_claude(self):
         a = self.args(ClaudeAdapter, model="sonnet", native_session="S1")

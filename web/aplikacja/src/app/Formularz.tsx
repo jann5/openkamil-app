@@ -7,6 +7,7 @@ import { trescBledu } from '../onboarding/bledyApi';
 import { pilot, pilotAktywny } from '../onboarding/telefon';
 import { T } from '../i18n';
 import { czesci, doWyslania, KILKA, koniec, naStart, przelacz, samoHaslo } from './formularzLogika';
+import { zglosStan } from './poDecyzji';
 import { PoleHasla, zapomnijHasla, type ZapisHasla } from './PoleHasla';
 import './formularz.css';
 
@@ -38,6 +39,7 @@ export function KafelekFormularza({ id, zlecenie, onKoniec }: Props) {
   const przyjmij = (nowy: FormularzApi) => {
     if (znane.get(id)?.stan === 'czeka' && nowy.stan !== 'czeka') onKoniec();
     znane.set(id, nowy);
+    zglosStan(id, nowy.stan === 'czeka');
     if (nowy.stan !== 'czeka') {
       wpisane.delete(id);
       zapomnijHasla(id);
@@ -55,7 +57,7 @@ export function KafelekFormularza({ id, zlecenie, onKoniec }: Props) {
       if (document.hidden) return;
       void apiAi.formularz(id).then(
         (n) => zyje && przyjmijRef.current(n),
-        (e: unknown) => zyje && e instanceof BladApi && e.kod === 404 && setNieMa(true),
+        (e: unknown) => zyje && e instanceof BladApi && e.kod === 404 && (setNieMa(true), zglosStan(id, false)),
       );
     };
     pytaj();

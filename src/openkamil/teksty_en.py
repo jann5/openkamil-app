@@ -1140,7 +1140,7 @@ ZDANIA: dict[str, str] = {
     "Widać, co czeka na Ciebie i co Kamil robi: w Slacku w zakładce Home, a w Teams po napisaniu „biurko”.": "See what’s waiting for you and what Kamil is doing: in Slack on the Home tab, in Teams when you write “desk”.",
     "Trzy kropki przy dowolnej wiadomości w Slacku i Kamil się nią zajmuje.": "Click the three dots on any Slack message and Kamil takes care of it.",
     "Krótkie przyciski pod odpowiedzią Kamila i przy zadaniu, które czeka w kolejce.": "Short buttons under Kamil’s answer and on a task that’s waiting in line.",
-    "Na powitanie Kamil pyta, czym się zajmujesz, i pokazuje 3 zadania, które może zrobić od razu.": "In the welcome message, Kamil asks what you do and shows 3 tasks he can do right away.",
+    "Na powitanie Kamil pokazuje 3 zadania, które może zrobić od razu.": "In the welcome message, Kamil shows 3 tasks he can do right away.",
     "Gdy przyjdzie mail, który uznasz za ważny, dostajesz prywatnie kartę z przyciskiem „Przygotuj odpowiedź”.": "When an email you consider important arrives, you privately get a card with a “Prepare a Reply” button.",
     "Nie udało się zapisać właściciela.": "Couldn’t save the owner.",
     "Nie udało się zapisać właściciela. Spróbuj jeszcze raz.": "Couldn’t save the owner. Try again.",
@@ -3010,7 +3010,10 @@ KARTY: dict[str, str] = {
     "Nie udało się włączyć „{}”. Kliknij jeszcze raz za chwilę.": "I couldn’t turn on “{}”. Click again in a moment.",
     "Zrób to najpierw": "Do This First",
     "Już się tym zajmuję.": "I’m already on it.",
-    # --- trzy zadania po „Czym się zajmujesz?” (pierwsze_zadanie.py) ---
+    # --- trzy zadania na powitanie i po opisie pracy (pierwsze_zadanie.py) ---
+    "Cześć, {}. Od czego zaczynamy?": "Hi {}, where should we start?",
+    "Cześć! Od czego zaczynamy?": "Hi! Where should we start?",
+    "Nic nie wyślę bez Twojej zgody. Wolisz coś innego? Napisz, co mam zrobić albo czym się zajmujesz.": "I won’t send anything without your approval. Want something else? Tell me what to do, or what your job is.",
     "Od czego zaczynamy? Kliknij, a wynik przyjdzie w tej rozmowie.": "Where should we start? Click one and the result will arrive in this conversation.",
     "Nic nie wyślę bez Twojej zgody. Wolisz coś innego? Napisz to własnymi słowami.": "I won’t send anything without your approval. Want something else? Tell me in your own words.",
     "Zrób to": "Do This",

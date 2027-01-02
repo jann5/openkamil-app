@@ -798,6 +798,7 @@ async def zlecenie(z: NoweZlecenie, u: Usluga):
                 wysilek=z.wysilek,
                 skad=skad,
                 slowa=slowa,
+                zadanie=polecenie,
                 zalaczniki=zalaczniki,
                 aplikacja=z.zlecenie or "",
                 postep=praca.postep,
@@ -840,7 +841,7 @@ def czeka_na_konto(w) -> float | None:
 
 def wynik_pracy(w, u: LogowanieAi, praca: _PracaOkna, zadanie: str, wybor: dict) -> WynikZlecenia:
     """Wynik pracy Kamila w kształcie dla aplikacji (ten sam w oknie i na telefonie)."""
-    from openkamil import formularze_okna, historia_pracy, pliki_zlecen, slowa_rozmow
+    from openkamil import formularze_okna, historia_pracy, pliki_zlecen, prosby_okna, slowa_rozmow
     from openkamil.projekty import pokaz
     from openkamil.rozmowa.postep import po_skonczeniu
 
@@ -867,6 +868,8 @@ def wynik_pracy(w, u: LogowanieAi, praca: _PracaOkna, zadanie: str, wybor: dict)
         )
     )
     polacz = w.ok and not w.prosby and _polacz_poczte(slowa_rozmow.z_rozmowy(praca.zid, zadanie), w.tekst)
+    if praca.sterowanie.okno is not None and not praca.sterowanie.czy_zatrzymane:
+        prosby_okna.po_pracy(praca.sterowanie.okno(), w.prosby, bool(polacz))
     return WynikZlecenia(
         przebieg=przebieg,
         zatrzymane=praca.sterowanie.czy_zatrzymane,
@@ -1034,8 +1037,8 @@ def _prosba_api(id_: str) -> ProsbaApi | None:
         opis=p.opis,
         stan=stan,
         adres=na_zywo.sciezka(p.id) if stan == uwaga.CZEKA else None,
-        # Prośba o usługę zamyka się sama, więc widzą to naraz wszystkie okna: polecenie bierze jedno (/wznow).
-        polecenie=_wznowienie(p) if stan == uwaga.ZROBIONE and not p.usluga else None,
+        # Koniec widzą naraz wszystkie okna: do zadania wraca serwer (prosby_okna) albo jedno z nich (/wznow).
+        polecenie=_wznowienie(p) if uwaga.dla_okna(p) and not p.usluga else None,
         barwa=p.barwa or None,
         logowanie=p.z_przegladarki and p.powod in LOGOWANIA,
         **(
@@ -1055,7 +1058,7 @@ def _prosby_api(ids, zadanie: str) -> list[ProsbaApi]:
     from openkamil import karty_po_restarcie, uwaga
 
     for i in ids:
-        uwaga.ustaw_zadanie(i, zadanie)
+        uwaga.ustaw_zadanie(i, uwaga.zadanie_z(zadanie))
         karty_po_restarcie.zapamietaj_okno(i)
     return [pa for i in ids if (pa := _prosba_api(i)) is not None]
 
@@ -1103,7 +1106,8 @@ def polacz_z_prosby(id_: Annotated[str, Path(max_length=40)], w: PolaczUsluge, r
 
 @router.post("/prosby/{id_}/wznow", response_model=WznowienieProsby)
 def wznow_po_podlaczeniu(id_: Annotated[str, Path(max_length=40)]):
-    """Usługa podłączona: polecenie, którym okno samo wraca do zadania. Tylko dla pierwszego, kto zapyta."""
+    """Usługa podłączona albo pomoc na stronie skończona: polecenie, którym okno samo wraca do zadania. Tylko dla
+    pierwszego, kto zapyta."""
     from openkamil import uwaga
 
     p = uwaga.prosba(id_)
@@ -2303,11 +2307,13 @@ def _po_kliknieciu(id_: int, r, uwaga: str | None = None) -> None:
     if not wygrany(r):
         return
     try:
+        from openkamil import kopie_karty
         from openkamil.kanaly import karty_tekstowe, teams
 
         odswiez_karte(_klient_slacka(), id_, WLASCICIEL, uwaga)
         teams.odswiez_karte(id_, WLASCICIEL, uwaga)  # szkic z Teams: karta tam
         karty_tekstowe.odswiez_karte(id_, WLASCICIEL, uwaga)  # szkic z Telegrama albo Discorda
+        kopie_karty.zgas_reszte(id_, WLASCICIEL, uwaga)
     except Exception:  # noqa: BLE001  (karta w komunikatorze to dodatek; decyzja już zapisana)
         import logging
 
@@ -3178,6 +3184,7 @@ class StanPocztyWPrzegladarce(BaseModel):
 
 class LogowaniePoczty(BaseModel):
     zadanie: str = Field("", max_length=3000, description="zlecenie z czatu: po „Gotowe” Kamil je dokańcza")
+    rozmowa: str = Field("", max_length=64, description="z której rozmowy: Kamil wróci do niej także bez okna")
 
 
 class WynikLogowaniaPoczty(BaseModel):
@@ -3201,6 +3208,7 @@ def poczta_w_przegladarce():
 )
 def poczta_zaloguj_w_przegladarce(usluga: Literal["gmail", "outlook"], dane: LogowaniePoczty | None = None):
     """„Zaloguj się do Gmaila / Outlooka”: poczta na karcie Kamila i kafelek przejęcia, gdy trzeba się zalogować."""
+    from openkamil import jezyk_okna, prosby_okna
     from openkamil.pamiec import BladPamieci
     from openkamil.poczta import w_przegladarce
     from openkamil.przegladarka.cdp import BladCDP
@@ -3210,6 +3218,8 @@ def poczta_zaloguj_w_przegladarce(usluga: Literal["gmail", "outlook"], dane: Log
         r = w_przegladarce.zacznij(usluga, (dane or LogowaniePoczty()).zadanie)
     except (BladPamieci, BladPrzegladarki, BladCDP) as e:
         raise HTTPException(503, str(e)) from None
+    if r["prosba"] and dane is not None and dane.rozmowa:
+        prosby_okna.logowanie_do_poczty(r["prosba"], dane.rozmowa, bool(jezyk_okna.OKNO_PO_ANGIELSKU.get()))
     return WynikLogowaniaPoczty(zalogowana=r["zalogowana"], prosba=_prosba_api(r["prosba"]) if r["prosba"] else None)
 
 

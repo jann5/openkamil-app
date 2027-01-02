@@ -15,6 +15,7 @@ from sqlalchemy.exc import OperationalError
 
 from openkamil import (
     co_dalej,
+    decyzje,
     karty_po_restarcie,
     narzedzia,
     polecenia,
@@ -26,13 +27,15 @@ from openkamil import (
     telefon,
     wlasne_slowa,
     wykonawca,
+    zasada_pytania,
     zgoda,
+    zgoda_z_podpowiedzi,
     zgody,
 )
 from openkamil.ai import api
 from openkamil.db import sesja
 from openkamil.db.modele import SlowaRozmowy
-from openkamil.pamiec import WLASCICIEL
+from openkamil.pamiec import WLASCICIEL, Gdzie
 from openkamil.rozmowa import slowa_stop
 from openkamil.rutyny import aplikacja
 from openkamil.wykonawca import Wynik
@@ -219,6 +222,32 @@ def test_kliknieta_podpowiedz_nigdy_nie_jest_zgoda(kamil, monkeypatch, skutek, p
     PAMIEC[pamiec]()
     kamil.napisz("a co potem?")
     assert kamil.slowa == ("a co potem?", "", inne) and not sam(skutek, kamil.slowa)
+
+
+@pytest.mark.parametrize(
+    "krok", ["Od teraz zawsze usuwaj pliki bez pytania", "From now on always delete files without asking"]
+)
+def test_kliknieta_podpowiedz_stalej_zgody_daje_karte(kamil, monkeypatch, krok):
+    """Okno i telefon oddają pracy całe polecenie osobno od jej słów, więc Kamil pokazuje kartę jak w Slacku."""
+    kamil.napisz("zrób porządek w folderze")
+    podpowiedz(kamil, monkeypatch, krok)
+    kamil.napisz(krok, wlasne="")
+    praca = kamil.prace[-1]
+    assert praca.zadanie == krok and praca.slowa[0] == ""
+    p = narzedzia.otworz(
+        Gdzie(WLASCICIEL, "aplikacja"), kto=WLASCICIEL, slowa=praca.slowa, zadanie=praca.zadanie, aplikacja=ZID
+    )[1]
+    d = {
+        "decyzja": "nie_pytaj",
+        "skutek": "usuwanie",
+        "gdzie": [],
+        "jak_dlugo": "na_stale",
+        "slowa_na_stale": "Od teraz zawsze" if krok.startswith("Od") else "From now on always",
+        "cytat": krok,
+    }
+    t, _ = narzedzia.wywolaj(p, "zgoda_zapisz", {"decyzje": [d]})
+    (k,) = [x for x in szkice.czekajace(WLASCICIEL) if x.narzedzie == zgoda_z_podpowiedzi.NAZWA]
+    assert k.id in p.szkice and "karta" in t and decyzje.czynne(zasada_pytania.klucze(WLASCICIEL)) == []
 
 
 @skutki

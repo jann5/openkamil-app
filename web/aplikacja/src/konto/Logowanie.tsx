@@ -14,6 +14,9 @@ import { kawalki } from './warunki';
 import { czystyKod, wyjscieZLogowania, ZNAKI_KODU, type BladLogowania } from './typy';
 import './konto.css';
 
+/** Mail z konta AI i nazwa tego AI, np. „Claude”. */
+export type MailZAi = { mail: string; ai: string };
+
 const Blad = ({ children, id }: { children: ReactNode; id?: string }) => (
   <p role="alert" className="ok-err" id={id}>
     {children}
@@ -21,7 +24,7 @@ const Blad = ({ children, id }: { children: ReactNode; id?: string }) => (
 );
 
 /** Zamiast osobnego ekranu z pytaniem o język: okno zna język systemu, a tu można go zmienić. */
-const WyborJezyka = ({ onZmien }: { onZmien: (j: Jezyk) => void }) => (
+export const WyborJezyka = ({ onZmien }: { onZmien: (j: Jezyk) => void }) => (
   <span className="kn-jezyk" role="group" aria-label={T.kontoKamila.jezyk}>
     {JEZYKI.map((j) => (
       <button key={j} type="button" lang={j} aria-pressed={j === jezyk} onClick={() => onZmien(j)}>
@@ -32,7 +35,7 @@ const WyborJezyka = ({ onZmien }: { onZmien: (j: Jezyk) => void }) => (
 );
 
 /** `onTutaj`: wyjście do rozmów tego komputera, zawsze na ekranie. `onPozniej`: tylko gdy logowanie nie działa. */
-export function EkranMaila({ poczatkowy = '', intro, wysyla, blad, telefon, zTeams, onWyslij, onPozniej, onTutaj, onWstecz }: { poczatkowy?: string; intro?: string; wysyla?: boolean; blad?: BladLogowania | null; telefon?: boolean; zTeams?: boolean; onWyslij: (mail: string) => void; onPozniej?: () => void; onTutaj?: () => void; onWstecz?: () => void }) {
+export function EkranMaila({ poczatkowy = '', zAi, pierwszy, intro, wysyla, blad, telefon, zTeams, onWyslij, onPozniej, onTutaj, onWstecz }: { poczatkowy?: string; /** Mail podpowiedziany przez połączone konto AI. */ zAi?: MailZAi | null; /** Pierwsze uruchomienie: język był do wyboru na ekranie przed tym. */ pierwszy?: boolean; intro?: string; wysyla?: boolean; blad?: BladLogowania | null; telefon?: boolean; zTeams?: boolean; onWyslij: (mail: string) => void; onPozniej?: () => void; onTutaj?: () => void; onWstecz?: () => void }) {
   const M = T.kontoKamila.mail;
   const [mail, setMail] = useState(poczatkowy);
   // Nasza awaria nie może zatrzymać pierwszego uruchomienia. Literówkę w adresie człowiek poprawi sam.
@@ -48,10 +51,10 @@ export function EkranMaila({ poczatkowy = '', intro, wysyla, blad, telefon, zTea
     if (!wysyla && mail.trim()) onWyslij(mail.trim());
   };
   return (
-    <Rama ekran="konto/mail" tytul={M.tytul} intro={intro ?? M.intro} rog={<WyborJezyka onZmien={naJezyk} />} wstecz={onWstecz} komputer auto>
+    <Rama ekran="konto/mail" tytul={pierwszy ? T.kontoKamila.start.tytul : M.tytul} intro={intro ?? (pierwszy ? T.kontoKamila.start.intro : M.intro)} rog={pierwszy ? undefined : <WyborJezyka onZmien={naJezyk} />} wstecz={onWstecz} komputer auto>
       <form className="ok-form" onSubmit={wyslij} noValidate>
         <label className="ok-field">
-          {M.pole}
+          {zAi && mail.trim() === zAi.mail ? M.poleZ(zAi.ai) : M.pole}
           <input
             type="email"
             inputMode="email"

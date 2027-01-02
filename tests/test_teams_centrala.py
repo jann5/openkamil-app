@@ -14,6 +14,7 @@ from urllib.parse import parse_qs, urlsplit
 import pytest
 
 from openkamil import kolejka as kol
+from openkamil import nowosci
 from openkamil.__main__ import migruj
 from openkamil.config import ustawienia
 from openkamil.db import sesja
@@ -203,6 +204,7 @@ def test_obca_instalacja_jest_odrzucana(centrala):
 
 
 def test_polaczenie_kodem_potwierdza_wita_i_odpowiada_przez_centrale(centrala):
+    nowosci.ustaw("pierwsze_zadanie", False)  # zwykłe powitanie, bez trzech zadań (test_teams_start.py)
     zrob, zlecenia = centrala
     _, t, p = polaczony(zrob)
     st = t.stan()
@@ -237,6 +239,7 @@ W_USA = {"locale": "en-US", "localTimezone": "America/New_York"}
 )
 @pytest.mark.parametrize("tryb", ["zespol", "osoba"])
 def test_pierwsze_wiadomosci_po_polaczeniu_w_jezyku_osoby(centrala, tekst, teams, en, tryb):
+    nowosci.ustaw("pierwsze_zadanie", False)  # zwykłe powitanie, bez trzech zadań (test_teams_start.py)
     zrob, _ = centrala
     _, _, p = polaczony(zrob, tryb=tryb, aktywnosc=aktywnosc("p1", tekst, **teams))
     polaczono, powitanie = p.teksty()[:2]
@@ -248,6 +251,26 @@ def test_pierwsze_wiadomosci_po_polaczeniu_w_jezyku_osoby(centrala, tekst, teams
     else:
         assert polaczono.startswith("Gotowe, połączyłem się z Twoim komputerem.")
         assert powitanie.startswith("Cześć, jestem Kamil")
+
+
+@pytest.mark.parametrize(
+    ("tekst", "teams", "wstep"),
+    [
+        ("Połącz ABCD-EFGH", W_USA, "Cześć, Ania. Od czego zaczynamy?"),
+        ("Connect ABCD-EFGH", W_POLSCE, "Hi Ania, where should we start?"),
+    ],
+)
+def test_kto_polaczyl_dostaje_na_powitanie_trzy_zadania(centrala, monkeypatch, tekst, teams, wstep):
+    from openkamil.kanaly.teams import START
+    from openkamil.zespol import Zespol
+
+    # Jak w działającej aplikacji: właścicielem w Teams jest osoba, która napisała „Połącz KOD”.
+    monkeypatch.setattr(Zespol, "pracuje_dla", lambda self, kanal, zespol, osoba: osoba == ANIA)
+    zrob, zlecenia = centrala
+    _, _, p = polaczony(zrob, aktywnosc=aktywnosc("p1", tekst, **teams))
+    karty = [d["aktywnosc"] for d in p.do_teams if (d.get("aktywnosc") or {}).get("attachments")]
+    assert [k["summary"] for k in karty] == [wstep]
+    assert json.dumps(karty).count(f'"verb": "{START}"') == 3 and zlecenia == []
 
 
 @pytest.mark.parametrize(

@@ -53,6 +53,16 @@ def atrapa_copilota(katalog: Path) -> list[str]:
     return [str(plik)]
 
 
+def argumenty(ad, req, acct) -> tuple[list[str], str]:
+    """(argumenty programu, treść plików, które program z nich wczyta) dla jednego przebiegu."""
+    ad.prepare(req, acct)
+    try:
+        args = ad.run_args(req, acct)
+        return args, "\n".join(Path(p).read_text("utf-8") for p in req.workdir_state.get("pliki", []))
+    finally:
+        ad.cleanup(req, acct)
+
+
 def atrapa_groka() -> list[str]:
     return program_atrapy("fake_grok.py", "-I")
 

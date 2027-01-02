@@ -11,7 +11,7 @@ from __future__ import annotations
 import copy
 import json
 import re
-from collections.abc import Collection, Iterator
+from collections.abc import Collection, Iterable, Iterator
 from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass, field, replace
@@ -164,11 +164,34 @@ def ulozone(p: Praca, tekst: str, cytat: str = "", nazwy: Collection[str] = ()) 
     return not any(o_zgode(q) for q, o in pytania.wszystkie_pary(p.zadanie or "") if _slowa(o) == t)
 
 
+def zdjecie_na_karte(p: Praca, tekst: str, cytat: str, wpisy: Collection[Wpis]) -> bool:
+    """To samo, gdy osoba wskazuje zasady do zdjęcia (`wpisy`). Jej „zapomnij zasadę, że masz pytać przed mailem”
+    wystarcza bez karty, którekolwiek zdanie zacytował model. Inna albo szersza zasada niż opisana idzie na kartę."""
+    from openkamil import decyzje_dawne, zdjecie_zasady, zgoda_ze_slow
+
+    moje = wlasne(p, tekst)
+    if not any(map(zdjecie_zasady.jest, moje)):
+        return ulozone(p, tekst, cytat)
+    klucze, watek = zasada_pytania.klucze(p.zlecajacy), zgody.watek_pracy(p) or ""
+    te = {(w.zgoda, w.id) for w in wpisy}
+    wszystkie = (*decyzje.czynne(klucze), *decyzje_dawne.widoki(klucze))
+    inne = [w for w in wszystkie if w.decyzja != NIE_PYTAJ and w.zadanie in ("", watek) and (w.zgoda, w.id) not in te]
+    if any(zdjecie_zasady.wprost(k, wpisy, inne) for k in moje):
+        return False
+    jej = zgoda_ze_slow.jej_zdanie(p, tekst, cytat)
+    # „Zapomnij zasadę o mailach. O #social też nie pytaj”: drugie zdanie jest osobną prośbą i liczy się jak dotąd
+    osobna = bool(jej) and not zdjecie_zasady.jest(jej) and zgoda_ze_slow.cofa_prosbe(jej)
+    return not osobna or ulozone(p, tekst, cytat)
+
+
 def z_kroku(p: Praca, cytat: str) -> bool:
     """Czy model cytuje podpowiedź: wtedy zgodę może dać tylko karta."""
     c = f" {_slowa(cytat)} "
     znane = {_slowa(k) for k in (*nastepny_krok.wybor(p), *(k for w in _z_podpowiedzia(p) for k in w.kroki))}
     return bool(c.strip()) and any(c in f" {k} " or f" {k} " in c for k in znane if k)
+
+
+_PRZESTAJE, _ZNOWU = "Przestaje obowiązywać: ", "Znowu obowiązuje: "
 
 
 # --- co zmieni karta --------------------------------------------------------------------------------------------------
@@ -245,6 +268,25 @@ def _widac(p: Praca, x: dict[str, Any]) -> list[str]:
         return [_znowu(t) for t in zgoda_przywrocenie.ktore(kto, x["numery"], x["zadania"])]
     wraca, przestaje = zgoda_powrot.co_wroci(kto, x["wybor"])
     return [*map(_znowu, wraca), *map(_przestaje, przestaje)]
+
+
+def _bez_powtorek(grupy: Iterable[Iterable[str]]) -> list[list[str]]:
+    """Kilka zapisów z tym samym zakresem przestaje obowiązywać w jednej linii karty."""
+    byly: set[str] = set()
+    wynik = []
+    for wiersze in grupy:
+        nowe = []
+        for t in wiersze:
+            if str(t) not in byly:
+                nowe.append(t)
+            if str(t).startswith((_PRZESTAJE, _ZNOWU)):
+                byly.add(str(t))
+        wynik.append(nowe)
+    return [x for x in wynik if x]
+
+
+def _plasko(grupy: Iterable[Iterable[str]]) -> list[str]:
+    return [str(t) for w in _bez_powtorek(grupy) for t in w]
 
 
 def _czynna(kto: str, nr: int) -> Wpis | None:
@@ -335,8 +377,8 @@ def _rzeczy(lista: Any) -> list[dict[str, Any]]:
     ]
 
 
-def _bylo(p: Praca, lista: list[dict[str, Any]]) -> str | None:
-    """Stan takiej samej karty z tej rozmowy: czeka albo osoba ją przed chwilą odrzuciła."""
+def _bylo(p: Praca, lista: list[dict[str, Any]]) -> szkice.WidokSzkicu | None:
+    """Taka sama karta: czeka, gdziekolwiek stoi, albo osoba przed chwilą odrzuciła ją w tej rozmowie."""
     teraz = datetime.now(UTC)
     with sesja() as s:
         q = select(Szkic).where(
@@ -351,11 +393,13 @@ def _bylo(p: Praca, lista: list[dict[str, Any]]) -> str | None:
         if _rzeczy(k.argumenty.get(_LISTA)) != _rzeczy(lista) or (k.stan == szkice.ODRZUCONY and _rozmowa(k) != tu):
             continue
         if k.stan == szkice.CZEKA:
-            return k.stan
+            if _rozmowa(k) != tu and k.id not in p.szkice:
+                p.szkice.append(k.id)  # stoi gdzie indziej, więc osoba dostaje ją i tutaj; decyzja gasi obie
+            return k
         kiedy = zgody._utc(k.rozstrzygnieto) or teraz
         # Kliknięcie tej samej podpowiedzi już po odrzuceniu to nowa prośba, a praca wznowiona po karcie nie.
         if teraz - kiedy < _ODRZUCONA and (p.napisano is None or p.napisano <= kiedy):
-            return k.stan
+            return k
     return None
 
 
@@ -365,34 +409,34 @@ def _karta(p: Praca, lista: list[dict[str, Any]]) -> str:
     wiersze = [_widac(p, x) for x in lista]
     if not all(wiersze):
         raise BladPamieci("nie ma już tego, co ta podpowiedź miała zmienić. Listę daje zgody_lista")
-    stan = _bylo(p, lista)
-    if stan == szkice.ODRZUCONY:
+    jest = _bylo(p, lista)
+    if jest is not None and jest.stan == szkice.ODRZUCONY:
         return ODRZUCONA
     podglad = _podglad(lista, wiersze)
-    if stan is None:
+    if jest is None:
         argumenty = {
             _LISTA: lista,
-            _WIDAC: [str(t) for w in wiersze for t in w],
+            _WIDAC: _plasko(wiersze),
             _ROZMOWA: p.aplikacja,
             **powtorki.znacznik(p.zlecenie, f"{NAZWA}:{json.dumps(lista, sort_keys=True)}", p.aplikacja),
         }
         sz = szkice.zapisz(p.gdzie, p.zlecajacy, NAZWA, argumenty, podglad, p.miejsce, en=p.en)
         narzedzia._na_karte(p, narzedzia._po_nazwie(NAZWA), sz, "", podglad)
     p.pytaj_teraz = False
-    co = "; ".join(str(t) for w in wiersze for t in w)
+    co = "; ".join(_plasko(wiersze))
     return CZEKA.format(co=co[:1500]) + (_POZNIEJ if p.miejsce is not None and p.miejsce.watek else _TERAZ)
 
 
 def _podglad(lista: list[dict[str, Any]], wiersze: list[list[str]]) -> Podglad:
     zgoda = any(x["co"] not in ("koniec", "prosby") for x in lista)
     tytul = dwa("Czy mam to robić bez pytania?") if zgoda else dwa("Czy mam to zmienić?")
-    return Podglad(tytul, polacz(*(polacz(*w, sep="\n") for w in wiersze), sep="\n\n"))
+    return Podglad(tytul, polacz(*(polacz(*w, sep="\n") for w in _bez_powtorek(wiersze)), sep="\n\n"))
 
 
 def _wykonaj(p: Praca, a: dict[str, Any]) -> str:
     """Osoba kliknęła kartę: robimy dokładnie to, co na niej stało."""
     lista = list(a[_LISTA])
-    if [str(t) for x in lista for t in _widac(p, x)] != a.get(_WIDAC):
+    if _plasko(_widac(p, x) for x in lista) != _plasko([a.get(_WIDAC) or ()]):
         raise BladPamieci(NIEAKTUALNA)
     teraz = datetime.now(UTC)
     for x in lista:

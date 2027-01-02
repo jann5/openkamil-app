@@ -475,7 +475,7 @@ class DiscordKanal:
         gdzie = self._wyslij_karte(miejsce, kt.karta_zgody(sz, MAX_TEKST))
         if gdzie is None:
             return None
-        zgoda.zapamietaj_karte(id_, gdzie[0], gdzie[1])
+        zgoda.zapamietaj_karte(id_, gdzie[0], gdzie[1], KANAL)
         return gdzie[1]
 
     def karta_prosby(self, miejsce: Miejsce, p: prosby.Prosba) -> str | None:

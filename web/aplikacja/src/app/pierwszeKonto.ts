@@ -7,12 +7,27 @@ import { T } from '../i18n/index.ts';
 /** Kroki konfiguracji w oknie aplikacji: najpierw konto AI (bez niego Kamil nic nie zrobi, także w Slacku i Teams), potem
  *  komunikator i od razu ekran główny z polem na zlecenie. Udostępnianie zespołowi jest w Ustawieniach (domyślnie nic nie wychodzi bez zgody), nie w pierwszym starcie. */
 export const KROKI_APLIKACJI = ['ai', 'chat'] as const;
-/** Na Macu na koniec jeszcze zgody systemu (sterowanie, ekran, pliki…), żeby Kamil nie prosił o nie w środku zlecenia. */
-export const krokiAplikacji = (mac: boolean, zTeams = false): ('ai' | 'chat' | 'dostep')[] => [
-  // Kto zaczął w Teams, najpierw potwierdza połączenie, na które czeka tam jego zadanie, a dopiero potem wybiera konto AI.
-  ...(zTeams ? (['chat', 'ai'] as const) : KROKI_APLIKACJI),
-  ...(mac ? (['dostep'] as const) : []),
-];
+/** Kto zaczął w Teams, najpierw potwierdza połączenie, na które czeka tam jego zadanie, a dopiero potem wybiera konto AI.
+ *  O dostęp do Maca Kamil prosi dopiero przy zadaniu, które go potrzebuje (backend: dostepy_mac.py). */
+export const krokiAplikacji = (zTeams = false): ('ai' | 'chat')[] => (zTeams ? ['chat', 'ai'] : [...KROKI_APLIKACJI]);
+
+export type KrokDrogi = 'konto' | 'ai' | 'chat' | 'zadanie';
+/** Pasek drogi na górze startu: co już jest, gdzie teraz jesteśmy i co zostało. Bez konta, gdy tego kroku tu nie ma:
+ *  jest odłożone, niedostępne albo start zaczął się w Teams. */
+export function drogaStartu(teraz: KrokDrogi, zKontem: boolean, zTeams = false): { krok: KrokDrogi; stan: 'juz' | 'teraz' | 'potem' }[] {
+  const kroki: KrokDrogi[] = [...krokiAplikacji(zTeams).flatMap((k) => (k === 'chat' && zKontem && !zTeams ? (['konto', k] as const) : [k])), 'zadanie'];
+  const tu = kroki.indexOf(teraz);
+  return kroki.map((krok, i) => ({ krok, stan: i < tu ? 'juz' : i === tu ? 'teraz' : 'potem' }));
+}
+
+/** Mail do konta OpenKamil z właśnie połączonego konta AI. Nie każdy dostawca go podaje, a bywa tam też sama nazwa. */
+export function mailZKontaAi<K extends { zalogowany: boolean; tozsamosc: string | null }>(konta: K[]): { konto: K; mail: string } | null {
+  for (const konto of konta) {
+    const mail = konto.tozsamosc?.trim() ?? '';
+    if (konto.zalogowany && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(mail)) return { konto, mail };
+  }
+  return null;
+}
 
 type Dostawca = 'claude' | 'chatgpt' | 'gemini' | 'copilot' | 'cursor' | 'grok';
 type Konto = { id: string; kontoId?: string };

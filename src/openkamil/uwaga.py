@@ -78,10 +78,10 @@ class Prosba:
     usluga: str = ""  # czego brakuje (polaczenia.py: „poczta”, „notion”, „aplikacja:<id>”): karta ma „Połącz…”
     bylo: tuple[str, ...] = ()  # co było podłączone w chwili prośby; coś nowego = człowiek właśnie podłączył
     czego: str = ""  # usługa albo narzędzie: po „Gotowe” sprawdzamy, czy już jest (także gdy karta nie ma „Połącz…”)
-    rozmowa: str = ""  # rozmowa z okna aplikacji albo telefonu, z której jest prośba
+    rozmowa: str = ""  # rozmowa z okna aplikacji albo telefonu, z której jest prośba (bez karty na czacie)
     zalogowany: bool = False  # zamknęła się sama po zalogowaniu z telefonu, bez „Gotowe”
     podlaczona: bool = False  # zamknęła się sama po podłączeniu, bez „Gotowe”
-    odebrana: bool = False  # okno aplikacji wzięło już polecenie: drugie okno nie zacznie tej pracy jeszcze raz
+    odebrana: bool = False  # ktoś już wraca do zadania (serwer albo jedno z okien): nikt nie zacznie go drugi raz
     # Po restarcie komunikator łączy się po starcie: do tej chwili nie ma jak wrócić do zadania.
     mozna_wznowic: Callable[[], bool] | None = None
 
@@ -139,6 +139,8 @@ def zapisz(
         p = _prosby.get(id_)
         if p is not None and p.stan == CZEKA:  # ta sama karta, nowa prośba: most zostawia jedno przejęcie
             p.powod, p.opis, p.strona, p.przegladarka, p.barwa, p.en = powod, opis, strona, przegladarka, barwa, en
+            if p.miejsce is None:
+                p.wznow = None  # pyta nowa praca: sama doczeka końca albo podłączy się na nowo
             return p
         p = Prosba(id_, powod, opis, strona, kto, osoba, time.time(), przegladarka=przegladarka, barwa=barwa, en=en)
         _prosby[id_] = p
@@ -258,6 +260,47 @@ def przypisz(
     return p
 
 
+def przypisz_rozmowie(
+    id_: str, *, rozmowa: str, zadanie: str, slowa: str, wznow: Callable[[Prosba], None], en: bool | None = None
+) -> None:
+    """Prośba z rozmowy w aplikacji, której Kamil sam już nie doczeka: jej końca pilnujemy tak jak karty na czacie."""
+    with _blokada:
+        p = _prosby.get(id_)
+        if p is None or not p.z_przegladarki or p.miejsce is not None or p.stan not in (CZEKA, ZROBIONE) or p.odebrana:
+            return
+        p.rozmowa, p.zadanie, p.slowa, p.wznow = rozmowa, zadanie, slowa, wznow
+        p.en = p.en if en is None else en
+        juz = p.stan == ZROBIONE  # człowiek skończył, zanim Kamil oddał wynik
+        _zajmij(p)
+    if juz:
+        _wroc_do_zadania(p)
+    else:
+        _pilnuj()
+
+
+def _zajmij(p: Prosba) -> None:
+    """Pod blokadą, razem z końcem prośby: od tej chwili okno nie dostanie polecenia, które wykonuje już serwer."""
+    if p.stan == ZROBIONE and p.miejsce is None and p.wznow is not None:
+        p.odebrana = True
+
+
+def dla_okna(p: Prosba) -> bool:
+    """Do zadania ma wrócić okno i nikt jeszcze tego nie zrobił."""
+    return p.stan == ZROBIONE and _wraca_okno(p) and not p.odebrana
+
+
+def _wraca_okno(p: Prosba) -> bool:
+    """Prośba bez karty na czacie albo kafelek stałego zadania w aplikacji, gdy kolejka nie dała rady do niego wrócić."""
+    return p.miejsce is None or p.wznow is None
+
+
+def _kafelek(p: Prosba) -> bool:
+    """Prośba stałego zadania z wynikiem w aplikacji: kartą jest kafelek w oknie."""
+    from openkamil.rutyny import aplikacja
+
+    return p.miejsce is not None and p.miejsce.kanal == aplikacja.KANAL
+
+
 def ustaw_zadanie(id_: str, zadanie: str) -> None:
     """Prośba z okna aplikacji (bez karty na czacie): treść zlecenia do wznowienia po „Gotowe”."""
     with _blokada:
@@ -313,6 +356,21 @@ def _nadal_brakuje(p: Prosba) -> str:
 def rozstrzygnij(id_: str, stan: str, kto: str) -> Wynik:
     """Klik „Gotowe” albo „Anuluj” na karcie czatu. Działa raz i tylko dla osoby, która zleciła zadanie. „Gotowe” bez
     podłączenia niczego nie zamyka: karta czeka dalej, a człowiek czyta, czego nie widać."""
+    p = prosba(id_)
+    if p is None or not p.usluga or not _kafelek(p):
+        return _rozstrzygnij(id_, stan, kto)
+    with _przebieg:  # inaczej pętla mogłaby w tej chwili wrócić do zadania po drugiej usłudze
+        w = _rozstrzygnij(id_, stan, kto, po=False)
+        if w.ok:
+            for x in _o_usluge():
+                # Druga usługa z tego samego zadania jest już podłączona: praca rusza raz, za obie.
+                if p.stan == ZROBIONE and _praca(x) == _praca(p) and _podlaczona(x):
+                    _po_koncu(x, wznawiaj=False)
+            _po_koncu(p)
+        return w
+
+
+def _rozstrzygnij(id_: str, stan: str, kto: str, po: bool = True) -> Wynik:
     stan = ZROBIONE if stan == ZROBIONE else ANULOWANE
     with _blokada:
         p = _prosby.get(id_)
@@ -324,12 +382,14 @@ def rozstrzygnij(id_: str, stan: str, kto: str) -> Wynik:
         if (nie := _nie_twoja(p, kto)) is not None:  # w tym czasie prośbę mogło zamknąć samo podłączenie
             return nie
         p.stan, p.rozstrzygnal = stan, kto
+        _zajmij(p)
     if _koniec_mostu is not None and p.z_przegladarki:
         try:
             _koniec_mostu(id_, stan)
         except Exception:  # noqa: BLE001 - aplikacja mogła się zamknąć; karta i tak się zamyka
             log.warning("nie udało się zamknąć przejęcia %s w aplikacji", id_)
-    _po_koncu(p)
+    if po:
+        _po_koncu(p)
     return Wynik(True, STAN_PO_LUDZKU[stan], p)
 
 
@@ -353,12 +413,20 @@ def _po_koncu(p: Prosba, wznawiaj: bool = True) -> None:
         except Exception:
             log.exception("karta prośby %s", p.id)
     if p.stan == ZROBIONE and p.wznow is not None and wznawiaj:
-        try:
-            p.wznow(p)
-        except Exception:
-            log.exception("wznowienie po prośbie %s", p.id)
+        _wroc_do_zadania(p)
     if p.zapis is not None:
         p.zapis()  # po wznowieniu: praca jest już w kolejce, zanim karta zniknie z zapisu
+
+
+def _wroc_do_zadania(p: Prosba) -> None:
+    try:
+        p.wznow(p)
+    except Exception:
+        log.exception("wznowienie po prośbie %s", p.id)
+        if p.miejsce is None:
+            p.odebrana = False  # zostaje okno
+        elif _kafelek(p):
+            p.wznow = None  # tak samo
 
 
 _PO_GOTOWE = "Człowiek kliknął „Gotowe”:"  # ten początek ma też polecenie po samym podłączeniu usługi
@@ -404,11 +472,15 @@ def polecenie_wznowienia(p: Prosba) -> str:
 # --- pilnowanie końca w pasku okna ------------------------------------------------------------------------------------
 def _z_karta() -> list[Prosba]:
     with _blokada:
-        return [p for p in _prosby.values() if p.stan == CZEKA and p.miejsce is not None and p.z_przegladarki]
+        return [
+            p
+            for p in _prosby.values()
+            if p.stan == CZEKA and p.z_przegladarki and (p.miejsce is not None or p.wznow is not None)
+        ]
 
 
 def sprawdz_teraz() -> int:
-    """Raz pyta most o prośby z kartą; zamyka te, które człowiek skończył w pasku okna. Zwraca, ile dalej czeka."""
+    """Raz pyta most o prośby, po których wracamy do zadania; zamyka te, które człowiek skończył w pasku okna. Zwraca, ile dalej czeka."""
     teraz = _z_karta()
     if _stan_mostu is None:
         return len(teraz)
@@ -425,6 +497,7 @@ def sprawdz_teraz() -> int:
             if p.stan != CZEKA:
                 continue
             p.stan = s if s in STAN_PO_LUDZKU else WYGASLO
+            _zajmij(p)
         _po_koncu(p)
     return len(_z_karta())
 
@@ -432,6 +505,11 @@ def sprawdz_teraz() -> int:
 def _o_usluge() -> list[Prosba]:
     with _blokada:
         return [p for p in _prosby.values() if p.stan == CZEKA and p.usluga and p.miejsce is not None]
+
+
+def _praca(p: Prosba) -> tuple[str, str, str]:
+    """Zadanie, do którego wraca karta: dwie z tą samą pracą wznawiają ją razem raz."""
+    return p.kto, str(p.miejsce), zadanie_z(p.zadanie)
 
 
 def _podlaczona(p: Prosba) -> bool:
@@ -467,14 +545,14 @@ def odbierz_wznowienie(id_: str) -> bool:
     """Okno aplikacji wraca do zadania po podłączeniu. Prawda tylko raz na zadanie, choćby pytały dwa okna albo dwie
     prośby z tego samego zadania były gotowe naraz."""
     p = prosba(id_)
-    if p is None or p.stan != ZROBIONE or p.miejsce is not None:
+    if p is None or p.stan != ZROBIONE or not _wraca_okno(p):
         return False
 
     def praca(x: Prosba) -> tuple[str, str, str]:
         return x.kto, x.rozmowa, zadanie_z(x.zadanie)
 
     with _blokada:
-        razem = [x for x in _prosby.values() if x.usluga and x.miejsce is None and praca(x) == praca(p)]
+        razem = [x for x in _prosby.values() if x.usluga and _wraca_okno(x) and praca(x) == praca(p)]
     for x in razem:
         if x.stan == CZEKA:
             _podlaczona(x)
@@ -506,7 +584,7 @@ def _sprawdz_uslugi(polaczenia) -> int:  # noqa: ANN001
         if not _podlaczona(p):
             continue
         # Dwie karty z jednego zadania o tę samą usługę: praca rusza raz, inaczej zrobiłaby wszystko podwójnie.
-        praca = (p.kto, str(p.miejsce), zadanie_z(p.zadanie))
+        praca = _praca(p)
         _po_koncu(p, wznawiaj=praca not in wznowione)
         wznowione.add(praca)
     return len(_o_usluge())

@@ -41,7 +41,18 @@ from typing import Any, Protocol
 
 from sqlalchemy.exc import IntegrityError
 
-from openkamil import nagrania, nazwy_plikow, nowosci, obrazy, po_zgodzie, pytania, szkice, wysylka_plikow, zgoda
+from openkamil import (
+    kopie_karty,
+    nagrania,
+    nazwy_plikow,
+    nowosci,
+    obrazy,
+    po_zgodzie,
+    pytania,
+    szkice,
+    wysylka_plikow,
+    zgoda,
+)
 from openkamil import pliki as pl
 from openkamil import pliki_rozmowy as pr
 from openkamil import uwaga as prosby
@@ -674,6 +685,7 @@ NAPRAW = "kamil.napraw"  # „Napraw” przy tym, co się rozłączyło; dane: c
 PROJEKT = "kamil.projekt"  # „Otwórz na komputerze: …” na kanale; dane: id projektu
 ZADANIE = "kamil.zadanie"  # „Zmień” i „Zatrzymaj” pod zgodą na całe zadanie; dane: numer zgody, akcja
 WAZNY = "kamil.wazny"  # karta „Ważny mail”; dane: wazny_mail.Mail i co zrobić
+START = "kamil.start"  # trzy zadania na powitanie (teams_start.py); dane: zadania i numer klikniętego
 POLE_UWAGI, POLE_ODPOWIEDZI = "uwaga", "odpowiedz"
 
 
@@ -1444,7 +1456,7 @@ class TeamsKanal:
         j = slowa_kart.w_jezyku(sz)
         nr = self._wyslij_karte(miejsce, karta_zgody(sz), f"{j('Czeka na Twoją zgodę:')} {slowa_kart.tytul(sz)}")
         if nr:
-            zgoda.zapamietaj_karte(id_, self._rozmowa_watku(miejsce), nr)
+            zgoda.zapamietaj_karte(id_, self._rozmowa_watku(miejsce), nr, KANAL)
         return nr
 
     def karta_prosby(self, miejsce: Miejsce, p: prosby.Prosba) -> str | None:
@@ -1503,21 +1515,44 @@ class TeamsKanal:
         nr = self._wyslij_karte(Miejsce(KANAL, zespol, rozmowa, ""), teams_wazny.karta(mail), wazny_mail.tresc(mail))
         return (rozmowa, nr) if nr else None
 
+    def zawolaj(self, osoba: str) -> str:
+        """Samo imię do powitania. Puste, gdy go nie znamy albo firma zapisuje osoby jako „Nowak, Ania”."""
+        imie = self.nazwa_osoby(osoba) or ""
+        return "" if "," in imie else next(iter(imie.split()), "")
+
+    def pokaz_zadania(
+        self, rozmowa: str, watek: str | None, osoba: str, zadania: tuple, en: bool, powitanie: bool = False
+    ) -> str | None:
+        from openkamil.kanaly import teams_start
+
+        kogo = self.zawolaj(osoba)
+        karta = teams_start.karta(osoba, kogo, zadania, en, powitanie)
+        gdzie = Miejsce(KANAL, "", rozmowa, watek or "")
+        return self._wyslij_karte(gdzie, karta, teams_start.streszczenie(kogo, en, powitanie))
+
     def pokaz_rozstrzygniecie(self, sz: WidokSzkicu, kto: str | None, uwaga: str | None = None) -> dict | None:
         """Karta zgody po decyzji (w Teams albo w aplikacji): bez przycisków, z wynikiem. Zwraca nową kartę."""
         gdzie = zgoda.karta(sz.id)
         karta = karta_rozstrzygnieta(sz, kto, uwaga, self.nazwa_osoby)
         if gdzie is None:
             return karta
-        j = slowa_kart.w_jezyku(sz)
         try:
-            self.zmien_karte(gdzie[0], gdzie[1], karta, f"{j(zgoda.stan_karty(sz))}: {slowa_kart.tytul(sz)}")
+            self.pokaz_rozstrzygniete(*gdzie, sz, kto, uwaga)
         except Exception as e:  # noqa: BLE001  (decyzja już zapisana)
             log.warning("karta zgody w Teams: %s", e)
+            kopie_karty.zgas(sz, kto, uwaga)
             return karta
         if sz.stan in szkice.BEZ_PRZYCISKOW:
             zgoda.zamknij_karte(sz.id)
+            kopie_karty.zgas(sz, kto, uwaga, poza=gdzie)
         return karta
+
+    def pokaz_rozstrzygniete(
+        self, rozmowa: str, nr: str, sz: WidokSzkicu, kto: str | None, uwaga: str | None = None
+    ) -> None:
+        """Jedna wiadomość z kartą: wynik zamiast przycisków."""
+        karta, j = karta_rozstrzygnieta(sz, kto, uwaga, self.nazwa_osoby), slowa_kart.w_jezyku(sz)
+        self.zmien_karte(rozmowa, nr, karta, f"{j(zgoda.stan_karty(sz))}: {slowa_kart.tytul(sz)}")
 
     def pokaz_postep(self, miejsce: Miejsce, w: Widok, nr: str | None) -> str | None:
         """Jedna wiadomość „Kamil pracuje…”: pierwsza w wątku, potem edytowana w miejscu. Usuwania nie ma: przekaźnik
@@ -1575,7 +1610,7 @@ def _karta_kliknieta(czasownik: str, dane: dict) -> object | None:
         from openkamil import zakres_przyciski
 
         return zakres_przyciski.jezyk(dane.get("id"))
-    if czasownik in (RUTYNA, APLIKACJA, WAZNY):
+    if czasownik in (RUTYNA, APLIKACJA, WAZNY, START):
         return slowa_kart.Lista(bool(dane.get("en")))
     return pytania.ankieta(str(dane.get("a") or "")) if czasownik == PYTANIE else None
 
@@ -1673,6 +1708,11 @@ def _obsluz_akcje(a: dict, rozmowa: Rozmowa, kanal: TeamsKanal) -> dict:
 
         rozm = str((a.get("conversation") or {}).get("id") or "")
         return teams_wazny.klik(dane, zespol, osoba, rozm, str(a.get("replyToId") or ""), rozmowa)
+    if czasownik == START:
+        from openkamil.kanaly import teams_start
+
+        rozm = str((a.get("conversation") or {}).get("id") or "")
+        return teams_start.klik(dane, zespol, osoba, rozm, str(a.get("replyToId") or ""), rozmowa, kanal)
     if czasownik == APLIKACJA:
         from openkamil.aplikacje import teams_aplikacji
 
@@ -1759,7 +1799,7 @@ def _klik_szkicu(
             sz is not None
             and kto in (sz.kto, sz.osoba)
             and sz.stan in szkice.BEZ_PRZYCISKOW
-            and not zgoda.karta_zamknieta(sz.id)
+            and (not zgoda.karta_zamknieta(sz.id) or zgoda.ma_kopie(sz.id))
         ):
             kanal.pokaz_rozstrzygniecie(sz, None)
         return odpowiedz_tekstem(r.tekst)

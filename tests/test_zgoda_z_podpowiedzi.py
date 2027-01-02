@@ -3,6 +3,7 @@ powstaje dopiero po kliknięciu i jest dokładnie taki, jak na karcie. Dane fikc
 
 from __future__ import annotations
 
+import json
 import threading
 from datetime import UTC, datetime, timedelta
 
@@ -19,6 +20,8 @@ from openkamil import (
     zasada_pytania,
     zgoda_z_podpowiedzi,
 )
+from openkamil.db import sesja
+from openkamil.db.modele import Szkic
 from openkamil.decyzje import DOSTEP, NIE_PYTAJ, PYTAJ, USUWANIE, WSZEDZIE, WYSYLKA, ZAKAZ
 from openkamil.pamiec import WLASCICIEL, BladPamieci, Gdzie
 from openkamil.sterowanie import Zmiana
@@ -282,6 +285,58 @@ def test_przywrocenie_po_numerze_czeka_na_karte():
     assert "Znowu obowiązuje" in karty()[0].podglad and "Przestaje obowiązywać" in karty()[0].podglad
     kliknij(karty()[0])
     assert len(moje()) == len(zgody_teraz()) == 1
+
+
+# --- jedna linia na zakres, jedna decyzja na wszystkie kopie ---------------------------------------------------
+def trzy_prosby() -> list[int]:
+    """Ta sama prośba z trzech zadań: trzy zapisy, a dla osoby jeden zakres."""
+    slowa = "W tym zadaniu pytaj przed wysłaniem na #social"
+    for watek in ("2001.1", "2002.1", "2003.1"):
+        zapisz(praca(slowa, watek), d(PYTAJ, slowa, WYSYLKA, SOC, jak_dlugo="to_zadanie"))
+    return [w.id for w in moje()]
+
+
+def zdejmij(p: narzedzia.Praca, krok: str, numery: list[int]) -> str:
+    return zapisz(p, cofnij=[{"nr": f"d{n}", "cytat": krok, "powod": "odwolanie"} for n in numery])
+
+
+@pytest.mark.parametrize("dawna", [False, True])
+def test_ten_sam_zakres_to_jedna_linia_karty(dawna):
+    numery = trzy_prosby()
+    assert len(numery) == 3
+    krok = "Nie pytaj już o wysyłanie na #social"
+    zdejmij(komunikator(krok), krok, numery)
+    (k,) = karty()
+    assert k.podglad.count("Przestaje obowiązywać") == 1 == len(k.argumenty["_widac"])
+    if dawna:  # karta sprzed tej zmiany czeka z powtórzonymi liniami i dalej działa
+        with sesja() as s:
+            s.get(Szkic, k.id).argumenty = json.dumps({**k.argumenty, "_widac": k.argumenty["_widac"] * 3})
+    assert kliknij(k).stan == szkice.WYKONANY and moje() == []
+
+
+def test_ta_sama_prosba_w_innej_rozmowie_pokazuje_te_sama_karte():
+    zapisz(komunikator(NIGDY, "1900.1"), stala(*ZGODY[0]))
+    (k,) = karty()
+    p = komunikator(NIGDY, "1950.1")
+    zapisz(p, stala(*ZGODY[0]))
+    zapisz(p, stala(*ZGODY[0]))
+    assert [x.id for x in karty()] == [k.id] == p.szkice
+    szkice.odrzuc(k.id, KTO)
+    assert karty() == [] and moje() == []
+
+
+def test_zgoda_z_okna_dotyczy_slacka_do_ktorego_pojdzie_wpis(monkeypatch):
+    """Karta z okna zapisuje to samo miejsce, o które potem pyta wysyłka."""
+    krok = "Od teraz zawsze wysyłaj na #social bez pytania"
+    zapisz(komunikator(krok), stala(krok, WYSYLKA, [SOC], "Od teraz zawsze"))
+    kliknij(karty()[0])
+    (ze_slacka,) = moje()
+    decyzje.cofnij(ze_slacka.id, KTO, decyzje.ODWOLANIE, "sprzątam")
+    for w in moje():
+        decyzje.cofnij(w.id, KTO, decyzje.ODWOLANIE, "sprzątam")
+    zapisz(okno(krok), stala(krok, WYSYLKA, [SOC], "Od teraz zawsze"))
+    kliknij(karty()[0])
+    assert [w.miejsce for w in zgody_teraz()] == [ze_slacka.miejsce]
 
 
 # --- karta mówi prawdę ------------------------------------------------------------------------------------------------

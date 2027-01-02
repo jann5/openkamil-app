@@ -6,13 +6,14 @@
 import { createContext, useContext, useEffect, useId, useState, useSyncExternalStore } from 'react';
 import { CaretDown, CaretUp, Check, CircleNotch, EnvelopeSimple, PencilSimple, X } from '../ui/ikony';
 import { BrandColor } from '../ui/Brand';
-import { apiAi, wAplikacji, type SzkicApi } from '../onboarding/apiAi';
+import { apiAi, BladApi, wAplikacji, type SzkicApi } from '../onboarding/apiAi';
 import { trescBledu, wJezykuOkna } from '../onboarding/bledyApi';
 import { pilot, pilotAktywny } from '../onboarding/telefon';
 import { jezyk, slownik, T } from '../i18n';
 import { useTrwaDyktowanie } from './Dyktowanie';
 import { OtworzEkran, useEkranZTekstu } from './OtworzEkran';
 import { PoleGlosem } from './PoleGlosem';
+import type { Czeka } from './poDecyzji';
 import { mowiWiecej, pozycje, tylkoWAplikacji, type Pozycja, type Rozmowa } from './czekaWAplikacji';
 
 const Z = T.zgody;
@@ -41,26 +42,74 @@ const subskrybuj = (f: () => void) => {
   return () => sluchacze.delete(f);
 };
 
+const WAZNOSC_MS = 7 * 24 * 3600_000; // tyle karta czeka na decyzję (szkice.py)
+const PROBY = 3;
+const zapisana = new Map<number, number>(); // karta -> kiedy ją zapisano, w kolejności zapisów
+let zapisy = 0;
+const nieMa = new Map<number, number>(); // karta, której serwer nie oddał -> ile razy z rzędu
+const dopytaj = new Set<number>();
+
 /** Szkice z odpowiedzi serwera (zlecenie, lista, decyzja) trafiają do wspólnego stanu. */
 export function zapiszSzkice(lista: (SzkicApi | null | undefined)[]) {
   let zmiana = false;
-  for (const s of lista) if (s) (szkice.set(s.id, s), (zmiana = true));
+  for (const s of lista)
+    if (s) {
+      szkice.set(s.id, s);
+      zapisana.set(s.id, ++zapisy);
+      nieMa.delete(s.id);
+      zmiana = true;
+    }
   if (zmiana) zmienione();
 }
 
+const poTerminie = (s: SzkicApi) => Date.now() - Date.parse(s.utworzono) >= WAZNOSC_MS;
+
+/** Czy karta czeka na decyzję człowieka. undefined: serwer jeszcze o niej nie powiedział. */
+export function kartaCzeka(id: number): Czeka {
+  const s = szkice.get(id);
+  if (s && s.stan !== 'czeka') return false;
+  if (czekajace.includes(id)) return true;
+  if ((nieMa.get(id) ?? 0) >= PROBY) return false;
+  return s && !poTerminie(s);
+}
+
+/** Karty z rozmów, o których serwer jeszcze nic nie powiedział (telefon nie pobiera wszystkich). */
+export function dopytajOKarty(ids: readonly number[]) {
+  const nowe = ids.filter((id) => !dopytaj.has(id));
+  for (const id of nowe) dopytaj.add(id);
+  if (nowe.length) void odswiezSzkice();
+}
+
 let odswiezanie: Promise<void> | null = null;
-/** Lista czekających z serwera; szkice, które zniknęły z listy, a karta ich jeszcze nie zna, pobieramy pojedynczo. */
+/** Lista czekających z serwera. O karty, których na niej nie ma, a tu nadal czekają, pytamy pojedynczo: ktoś zdecydował
+ *  gdzie indziej albo minął ich termin. */
 export function odswiezSzkice(): Promise<void> {
   if (!sa()) return Promise.resolve();
   const z = zrodlo();
+  const od = zapisy;
   odswiezanie ??= z
     .szkice()
     .then(async (lista) => {
+      // Decyzja zapadła, zanim przyszła odpowiedź: karta nie wraca na chwilę do „czeka”.
+      const swieze = (s: SzkicApi | null, odKiedy: number) => !!s && (zapisana.get(s.id) ?? 0) <= odKiedy;
       const nowe = new Set(lista.map((s) => s.id));
-      const zniknely = czekajace.filter((id) => !nowe.has(id) && szkice.get(id)?.stan === 'czeka');
-      czekajace = lista.map((s) => s.id);
-      zapiszSzkice(lista);
-      zapiszSzkice(await Promise.all(zniknely.map((id) => z.szkic(id).catch(() => null))));
+      czekajace = lista.filter((s) => swieze(s, od) || szkice.get(s.id)?.stan === 'czeka').map((s) => s.id);
+      zapiszSzkice(lista.filter((s) => swieze(s, od)));
+      const brakuje = new Set([...szkice.values()].filter((s) => s.stan === 'czeka').map((s) => s.id));
+      for (const id of dopytaj) if (szkice.has(id)) dopytaj.delete(id);
+      for (const id of dopytaj) brakuje.add(id);
+      const pytane = [...brakuje].filter((id) => !nowe.has(id) && (nieMa.get(id) ?? 0) < PROBY).slice(-30);
+      zmienione();
+      const odTeraz = zapisy;
+      // Telefon nie dostaje kodu błędu: gdy lista przychodzi, a karty trzy razy z rzędu nie ma, to jej nie ma.
+      const jeden = (id: number) =>
+        z.szkic(id).catch((e: unknown) => {
+          const kod = e instanceof BladApi ? e.kod : undefined;
+          if (kod === 404) nieMa.set(id, PROBY);
+          else if (!wAplikacji() && !kod) nieMa.set(id, (nieMa.get(id) ?? 0) + 1);
+          return null;
+        });
+      zapiszSzkice((await Promise.all(pytane.map(jeden))).filter((s) => swieze(s, odTeraz)));
       zmienione();
     })
     .catch(() => undefined)
@@ -69,6 +118,9 @@ export function odswiezSzkice(): Promise<void> {
     });
   return odswiezanie;
 }
+
+/** Zmienia się z każdą zmianą kart. */
+export const useWersjaSzkicow = () => useSyncExternalStore(subskrybuj, () => wersja);
 
 function useSzkice() {
   useSyncExternalStore(subskrybuj, () => wersja);

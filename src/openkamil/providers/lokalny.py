@@ -415,6 +415,7 @@ class LokalnyAdapter(CodexAdapter):
             raise BladLokalny(SERWERY[serwer].bez_modelu, SERWERY[serwer].pobierz, odpowiada=True)
         nazwa, okno = self._wlacz(serwer, model)
         req.workdir_state["lokalny"] = {"serwer": serwer, "model": nazwa, "okno": okno}
+        super().prepare(req, acct)
 
     def run_env(self, req: RunRequest) -> dict[str, str]:
         a = self.adresy.get(req.workdir_state["lokalny"]["serwer"])

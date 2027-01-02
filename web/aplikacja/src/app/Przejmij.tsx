@@ -3,7 +3,8 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import { Check, CircleNotch, Globus, X } from '../ui/ikony';
 import { tloZamyka, useOkno } from '../onboarding/parts';
-import { ADRES_KAMILA_LOKALNIE, apiAi, kamilNaKomputerze, type ProsbaApi } from '../onboarding/apiAi';
+import { ADRES_KAMILA_LOKALNIE, apiAi, BladApi, kamilNaKomputerze, type ProsbaApi } from '../onboarding/apiAi';
+import { prosbaCzeka, zglosStan } from './poDecyzji';
 import { STAN_KAFELKA, czyKoniec, odpowiedzPodgladu } from './przejecieLogika';
 import { trescBledu } from '../onboarding/bledyApi';
 import { T } from '../i18n';
@@ -17,9 +18,11 @@ type Props = {
   onWznow: (polecenie: string) => void;
   /** „Gotowe”, ale strona nadal chce logowania: kto umie zacząć od nowa, przejmuje to zdanie zamiast wznawiać. */
   onNieudane?: (zdanie: string) => void;
+  /** Prośba się skończyła: w rozmowie mogła właśnie ruszyć praca. */
+  onKoniec?: () => void;
 };
 
-export function KafelekProsby({ prosba, onWznow, onNieudane }: Props) {
+export function KafelekProsby({ prosba, onWznow, onNieudane, onKoniec }: Props) {
   const [p, setP] = useState(prosba);
   const [trwa, setTrwa] = useState<'zrobione' | 'anulowane' | null>(null);
   const [komunikat, setKomunikat] = useState<string>();
@@ -30,20 +33,40 @@ export function KafelekProsby({ prosba, onWznow, onNieudane }: Props) {
   const zPrzegladarki = p.rodzaj !== 'mozliwosc';
   const ekran = useEkranZTekstu(zPrzegladarki ? null : p.opis);
 
-  // Po „Gotowe” (tu, w podglądzie albo w samym oknie Kamila) zlecenie wraca do Kamila dokładnie raz.
+  // Po „Gotowe” (tu, w podglądzie albo w samym oknie Kamila) do zadania wraca serwer. Gdy nie może, daje polecenie, a
+  // z kilku otwartych okien i telefonów bierze je jedno.
+  const wznow = async (nowa: ProsbaApi, polecenie: string) => {
+    wznowiono.current = true;
+    let moje: string | null;
+    try {
+      moje = (await apiAi.wznowProsbe(nowa.id)).polecenie;
+    } catch (e) {
+      // Kamil na komputerze w starszej wersji nie zna tej drogi z telefonu.
+      if (!(e instanceof BladApi && e.kod === 403)) {
+        wznowiono.current = false;
+        return;
+      }
+      moje = polecenie;
+    }
+    setP({ ...nowa, polecenie: null });
+    zglosStan(nowa.id, false);
+    if (moje) onWznow(moje);
+  };
+
   const przyjmij = (nowa: ProsbaApi) => {
+    if (wznowiono.current) return;
     setP(nowa);
+    zglosStan(nowa.id, prosbaCzeka(nowa));
     if (nowa.blad && onNieudane) {
-      if (!wznowiono.current) onNieudane(nowa.blad);
+      onNieudane(nowa.blad);
       wznowiono.current = true;
       return;
     }
-    if (nowa.stan === 'zrobione' && nowa.polecenie && !wznowiono.current) {
-      wznowiono.current = true;
+    if (czyKoniec(nowa.stan)) {
       setPodglad(false);
-      onWznow(nowa.polecenie);
+      if (czeka) onKoniec?.();
     }
-    if (czyKoniec(nowa.stan)) setPodglad(false);
+    if (nowa.stan === 'zrobione' && nowa.polecenie) void wznow(nowa, nowa.polecenie);
   };
 
   const przyjmijRef = useRef(przyjmij);
@@ -51,13 +74,14 @@ export function KafelekProsby({ prosba, onWznow, onNieudane }: Props) {
   const sprawdz = () => apiAi.prosba(p.id).then((n) => przyjmijRef.current(n), () => undefined);
 
   // Człowiek mógł skończyć w samym oknie Kamila: sprawdzamy co kilka sekund, póki prośba czeka.
+  const pytac = czeka || (p.stan === 'zrobione' && !!p.polecenie);
   useEffect(() => {
-    if (!czeka) return;
+    if (!pytac) return;
     const t = setInterval(() => {
       if (!document.hidden) void apiAi.prosba(p.id).then((n) => przyjmijRef.current(n), () => undefined);
     }, 4000);
     return () => clearInterval(t);
-  }, [czeka, p.id]);
+  }, [pytac, p.id]);
 
   const zakoncz = async (stan: 'zrobione' | 'anulowane') => {
     setTrwa(stan);

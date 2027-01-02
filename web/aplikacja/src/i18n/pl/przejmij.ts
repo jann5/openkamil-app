@@ -5,7 +5,7 @@ export const przejmij = {
     czeka: 'Wymaga uwagi',
     zrobione: 'Gotowe. Kamil dokańcza zlecenie.',
     anulowane: 'Anulowano. Kamil napisze, czego mu brakuje.',
-    wygaslo: 'Prośba wygasła (minęło 10 minut). Gdy trzeba, Kamil poprosi jeszcze raz.',
+    wygaslo: 'Minęło 10 minut, więc prośba wygasła. Napisz do Kamila, gdy chcesz wrócić do tej strony.',
     nie_ma: 'Tej prośby już nie ma. Jeśli to już zrobione, napisz „dokończ”.',
   } as Record<string, string>,
   /** Wiadomość człowieka w wątku po „Gotowe”. */

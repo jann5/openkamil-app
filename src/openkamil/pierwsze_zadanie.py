@@ -1,11 +1,13 @@
-"""Pierwsze zadanie: Kamil pyta na powitanie „Czym się zajmujesz?” i daje trzy zadania na jedno kliknięcie.
+"""Pierwsze zadanie: Kamil wita trzema zadaniami na jedno kliknięcie, a kto powie, czym się zajmuje, dostaje dobrane.
 
-Kto pierwszy raz pisze do Kamila, zwykle nie wie, o co można go poprosić. Tu jest część wspólna: kiedy pytać, co jest
-odpowiedzią, jakie zadania z niej wynikają i co robi kliknięcie. Jak je narysować, wie komunikator (`pokaz_zadania` i
-`jezyk_osoby`; kanaly/slack_start.py). Komunikator bez tych metod wita po staremu.
+Kto pierwszy raz pisze do Kamila, zwykle nie wie, o co można go poprosić. Tu jest część wspólna: co pokazać na
+powitanie, co jest odpowiedzią o pracy, jakie zadania z niej wynikają i co robi kliknięcie. Jak je narysować, wie
+komunikator (`pokaz_zadania`, `zawolaj` i `jezyk_osoby`; kanaly/slack_start.py, kanaly/teams_start.py). Bez tych metod
+wita po staremu.
 
-- Zadania układa tani model z tego, co osoba napisała, i z tego, co ma podłączone. W kodzie nie ma listy zawodów.
-- Pytanie nic nie blokuje: kto od razu napisze zadanie, dostaje je zrobione zwykłą drogą. Tak samo, gdy modelu nie da się
+- Na powitanie idą gotowe zadania z Biurka, które na pewno kończą się wynikiem, bez pytania modelu.
+- Dobrane zadania układa tani model z tego, co osoba napisała, i z tego, co ma podłączone. W kodzie nie ma listy zawodów.
+- Powitanie nic nie blokuje: kto od razu napisze zadanie, dostaje je zrobione zwykłą drogą. Tak samo, gdy modelu nie da się
   zapytać: wiadomość idzie do Kamila z informacją, o co pytał.
 - Wiadomość na czas oceny leży w trwałej kolejce, więc restart jej nie gubi.
 - Polecenie ułożył model, więc kliknięcie nie jest zgodą na wysyłkę ani zapis (`zlec_gotowe`): te idą przez zwykłą kartę.
@@ -28,7 +30,6 @@ from openkamil import nowosci, pamiec, poprawka, pytania
 from openkamil.db import sesja
 from openkamil.db.modele import Meta
 from openkamil.jezyk import W_JEZYKU_OSOBY, nie_ten_jezyk, pisze_po_angielsku
-from openkamil.jezyk_okna import z_przekladem
 from openkamil.rozmowa import dziennik
 from openkamil.rozmowa.model import Miejsce, Zdarzenie, Zlecenie
 
@@ -44,15 +45,17 @@ MAX_NAZWY, MAX_WYNIKU, MAX_POLECENIA = 75, 140, 1000
 MAX_ZAPISU = 1800  # nazwa i polecenie jako JSON: przycisk w Slacku niesie najwyżej 2000 znaków
 MIN_POLECENIA = 20
 WAZNE_S = 14 * 24 * 3600
-PROBY = 3  # tyle wiadomości czytamy jako możliwą odpowiedź; potem pytanie jest zamknięte
+PROBY = 3  # tyle wiadomości po powitaniu czytamy jako możliwy opis pracy
 _WIERSZ = "start:"
 WYLACZNIK = "nowosc:pierwsze_zadanie"  # zapis przełącznika „pierwsze_zadanie” z nowosci.py
 
-# Jedyne miejsce z tym tekstem: bierze go powitanie w Slacku i pierwszy ekran aplikacji.
-POWITANIE = z_przekladem(
-    "Cześć, jestem Kamil. Czym się zajmujesz? Napisz jednym zdaniem, a pokażę 3 rzeczy, które mogę zrobić od razu.",
-    "Hi, I’m Kamil. What do you do? Tell me in one sentence and I’ll show you 3 things I can do right now.",
-)
+POWITANIE = "Cześć, {}. Od czego zaczynamy?"
+POWITANIE_BEZ_IMIENIA = "Cześć! Od czego zaczynamy?"
+STOPKA_POWITANIA = "Nic nie wyślę bez Twojej zgody. Wolisz coś innego? Napisz, co mam zrobić albo czym się zajmujesz."
+# Pierwszego dnia tych zadań nie proponujemy: bez rozmów na kanałach i bez spotkań wynik byłby pusty.
+NIE_NA_POWITANIE = frozenset({"ominelo", "spotkanie"})
+# Gdy nic nie jest podłączone. Każde kończy się gotowym wynikiem bez danych osoby.
+NA_POWITANIE = ("przypomnienie", "porownanie", "wolne")
 WSTEP = "Od czego zaczynamy? Kliknij, a wynik przyjdzie w tej rozmowie."
 STOPKA = "Nic nie wyślę bez Twojej zgody. Wolisz coś innego? Napisz to własnymi słowami."
 ZROB = "Zrób to"
@@ -65,18 +68,20 @@ NIE_WYSZLO = "Nie udało mi się tego zacząć. Kliknij jeszcze raz za chwilę."
 
 # Informacja od programu, gdy zadań nie dało się ułożyć obok: Kamil ma wtedy wiedzieć, o co sam pytał.
 NOTA = (
-    "Na powitanie Kamil zapytał tę osobę „Czym się zajmujesz?”. Jeśli ta wiadomość na to odpowiada, a nie prosi o nic "
-    "konkretnego, zaproponuj trzy krótkie zadania dobrane do jej pracy i do tego, co ma podłączone, i zapytaj, od "
-    "którego zacząć. Propozycje pisz bezosobowo, bez zgadywania płci. Jeśli prosi o coś, po prostu to zrób i do tamtego "
-    "pytania nie wracaj."
+    "Na powitanie Kamil pokazał tej osobie gotowe zadania i zaproponował, żeby napisała, co ma zrobić albo czym się "
+    "zajmuje. Jeśli ta wiadomość mówi tylko, czym się zajmuje, a nie prosi o nic konkretnego, zaproponuj trzy krótkie "
+    "zadania dobrane do jej pracy i do tego, co ma podłączone, i zapytaj, od którego zacząć. Propozycje pisz "
+    "bezosobowo, bez zgadywania płci. Jeśli prosi o coś, po prostu to zrób i do tamtych propozycji nie wracaj."
 )
 
-SYSTEM = """Kamil, pracownik AI, przywitał nową osobę i zapytał: „Czym się zajmujesz?”. Dostajesz jej wiadomość i \
-listę tego, co ma podłączone. Osoba nie jest techniczna i nie wie jeszcze, co Kamil potrafi.
+SYSTEM = """Kamil, pracownik AI, przywitał nową osobę trzema gotowymi zadaniami i dodał: „Wolisz coś innego? Napisz, \
+co mam zrobić albo czym się zajmujesz”. Dostajesz jej wiadomość i listę tego, co ma podłączone. Osoba nie jest \
+techniczna i nie wie jeszcze, co Kamil potrafi.
 
 Najpierw ustal rodzaj wiadomości:
 - "praca": mówi, czym się zajmuje (zawód, firma, rola, nauka, dom, cokolwiek robi na co dzień), i o nic nie prosi;
-- "zadanie": prosi o zrobienie czegoś albo o coś pyta, także gdy przy okazji mówi, czym się zajmuje;
+- "zadanie": prosi o zrobienie czegoś, wybiera któreś z pokazanych zadań albo o coś pyta, także gdy przy okazji mówi, \
+czym się zajmuje;
 - "inne": samo powitanie, podziękowanie albo coś, z czego nie wynika, czym się zajmuje.
 
 Tylko dla "praca" ułóż dokładnie 3 zadania, które tej osobie naprawdę oszczędzą dziś czasu:
@@ -186,23 +191,50 @@ def wlaczone() -> bool:
     return nowosci.wlaczona("pierwsze_zadanie")
 
 
-def powitanie(kanal: object, zespol: str, osoba: str) -> str | None:
-    """Powitanie z pytaniem; od tej chwili czekamy na odpowiedź. None: komunikator wita po swojemu, bo nie umie pokazać
-    zadań albo prośby tej osoby zatwierdza ktoś inny i „jestem księgową” poszłoby do niego jako prośba o zgodę."""
+def _na_powitanie(k: biurko.Kto, en: bool) -> tuple[Zadanie, ...]:
+    """Najpierw to, co pasuje do podłączonej poczty i aplikacji, potem zadania, które udadzą się każdemu."""
+    from openkamil import biurko_start, zadania_start  # jak w `ocen`
+
+    gotowe = {z.id: z for z in biurko_start.zadania(k, en)}
+    ogolne = {*zadania_start.ZAWSZE, *zadania_start.Z_ZESPOLEM, *NIE_NA_POWITANIE}
+    kolejno = [*(i for i in gotowe if i not in ogolne), *NA_POWITANIE]
+    return tuple(Zadanie(z.nazwa, z.wynik, z.polecenie) for z in (gotowe[i] for i in kolejno[:ILE]))
+
+
+def wstep(kogo: str, en: bool) -> str:
+    """`kogo`: tak komunikator woła osobę po imieniu; puste, gdy go nie zna."""
+    from openkamil.kanaly import slowa_kart
+
+    j = slowa_kart.w_jezyku(slowa_kart.Lista(en))
+    return j(POWITANIE, kogo) if kogo else j(POWITANIE_BEZ_IMIENIA)
+
+
+def przywitaj(rozmowa: Rozmowa, zespol: str, osoba: str, gdzie: str) -> bool:
+    """Powitanie z trzema zadaniami; od tej chwili czytamy też, czym ta osoba się zajmuje. False: komunikator wita po
+    swojemu, bo nie umie pokazać zadań albo prośby tej osoby zatwierdza ktoś inny i „jestem księgową” poszłoby do niego
+    jako prośba o zgodę. Wyjątek: nic nie doszło."""
+    from openkamil import biurko
     from openkamil.zespol import zespol as zespol_
 
-    nazwa = getattr(kanal, "nazwa", "")
+    kanal = rozmowa.kanal
     if not hasattr(kanal, "pokaz_zadania"):
-        return None
+        return False
     try:
-        if not wlaczone() or not zespol_().pracuje_dla(nazwa, zespol, osoba):
-            return None
-        tekst = POWITANIE.en if kanal.jezyk_osoby(zespol, osoba) else str(POWITANIE)
-        _zapisz(nazwa, zespol, Stan(osoba, int(time.time())))
-        return tekst
+        if not wlaczone() or not zespol_().pracuje_dla(kanal.nazwa, zespol, osoba):
+            return False
+        en = bool(kanal.jezyk_osoby(zespol, osoba))
+        zadania = _na_powitanie(biurko.kto(kanal.nazwa, zespol, osoba), en)
+        # Przed pokazaniem: szybkie kliknięcie ma już do czego trafić.
+        _zapisz(kanal.nazwa, zespol, Stan(osoba, int(time.time()), odciski=tuple(x.odcisk for x in zadania)))
     except Exception:  # noqa: BLE001 (zwykłe powitanie jest lepsze niż żadne)
-        log.warning("powitanie bez pytania o pracę", exc_info=True)
-        return None
+        log.warning("powitanie bez gotowych zadań", exc_info=True)
+        return False
+    nr = kanal.pokaz_zadania(gdzie, None, osoba, zadania, en, powitanie=True)
+    if not nr:
+        raise RuntimeError("powitanie z zadaniami nie wyszło")
+    tu = Miejsce(kanal.nazwa, zespol, gdzie, nr)
+    _do_historii(rozmowa, tu, nr, osoba, wstep(kanal.zawolaj(osoba), en), zadania, en, STOPKA_POWITANIA)
+    return True
 
 
 def cofnij(kanal: str, zespol: str, osoba: str) -> None:
@@ -212,7 +244,7 @@ def cofnij(kanal: str, zespol: str, osoba: str) -> None:
 
 
 def czeka(m: Miejsce, osoba: str) -> bool:
-    """Kamil zapytał tę osobę, czym się zajmuje, i jeszcze nie wie."""
+    """Kamil przywitał tę osobę i nie wie jeszcze, czym się zajmuje."""
     st = _stan(m.kanal, m.zespol, osoba)
     return st is not None and st.proby > 0 and wlaczone()
 
@@ -325,7 +357,7 @@ def _zapamietaj(m: Miejsce, osoba: str, slowa: str) -> None:
     kto = f"{m.kanal}:{m.zespol}:{osoba}"
     czyja = osoba_klikajacego(kto)
     g = pamiec.Gdzie(czyja, f"{m.kanal}:{m.zespol}", autor=osoba, prywatna=True)
-    zrodlo = pamiec.Zrodlo(kanal=m.kanal, miejsce=m.rozmowa, autor=osoba, opis="odpowiedź na „Czym się zajmujesz?”")
+    zrodlo = pamiec.Zrodlo(kanal=m.kanal, miejsce=m.rozmowa, autor=osoba, opis="opis pracy po powitaniu")
     pamiec.zapisz_fakt(
         g, f"Czym się zajmuje, własnymi słowami: „{slowa[:300]}”", "osoba", temat="czym się zajmuje", zrodlo=zrodlo
     )
@@ -392,12 +424,27 @@ def _pokaz(rozmowa: Rozmowa, z: Zdarzenie, m: Miejsce, osoba: str, o: Ocena) -> 
     nr = rozmowa.kanal.pokaz_zadania(m.rozmowa, watek, osoba, o.zadania, o.en)
     if not nr:
         raise RuntimeError("wiadomość z zadaniami nie wyszła")
-    # Do historii: „zrób to drugie, ale po niemiecku” ma się do czego odnosić.
-    j = slowa_kart.w_jezyku(slowa_kart.Lista(o.en))
-    lista = "\n".join(f"{i}. {x.nazwa}: {x.wynik}. ({x.polecenie})" for i, x in enumerate(o.zadania, 1))
+    tekst = slowa_kart.w_jezyku(slowa_kart.Lista(o.en))(WSTEP)
+    _do_historii(rozmowa, replace(m, watek=watek or nr), nr, osoba, tekst, o.zadania, o.en)
+
+
+def _do_historii(
+    rozmowa: Rozmowa,
+    tu: Miejsce,
+    nr: str,
+    osoba: str,
+    poczatek: str,
+    zadania: tuple[Zadanie, ...],
+    en: bool,
+    koniec: str = "",
+) -> None:
+    """„Zrób to drugie, ale po niemiecku” ma się do czego odnosić."""
+    from openkamil.kanaly import slowa_kart
+
+    j = slowa_kart.w_jezyku(slowa_kart.Lista(en))
+    lista = [f"{i}. {x.nazwa}: {x.wynik}. ({x.polecenie})" for i, x in enumerate(zadania, 1)]
     try:
-        tu = replace(m, watek=watek or nr)
-        rozmowa._zapisz_kamila(tu, nr, f"{j(WSTEP)}\n{lista}")
+        rozmowa._zapisz_kamila(tu, nr, "\n".join([poczatek, *lista, *([j(koniec)] if koniec else [])]))
         with sesja() as s:
             dziennik.prowadz(s, tu, osoba, zamkniety=True)
     except Exception:  # noqa: BLE001 (zadania są już na ekranie i działają)
@@ -421,7 +468,8 @@ def _dopisz_zlecone(kanal: str, zespol: str, osoba: str, odcisk: str, nr: int) -
             return Klik(False, NIEAKTUALNE, zniknij=True)
         if nr in st.zlecone:
             return Klik(False, JUZ_BIORE, st.zlecone)
-        if _zmien(kanal, zespol, st, replace(st, zlecone=(*st.zlecone, nr))):
+        # Kliknięcie to też odpowiedź: następna wiadomość jest zwykłą rozmową, a nie opisem pracy.
+        if _zmien(kanal, zespol, st, replace(st, proby=0, zlecone=(*st.zlecone, nr))):
             return None
     return Klik(False, NIE_WYSZLO)
 

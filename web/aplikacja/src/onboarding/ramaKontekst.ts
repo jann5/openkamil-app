@@ -13,6 +13,9 @@ export type Nad = {
 };
 export const NadAplikacja = createContext<Nad | null>(null);
 
+/** Kroki pierwszego uruchomienia nad tytułem karty. null: ekran poza startem. */
+export const DrogaStartu = createContext<{ nazwa: string; stan: 'juz' | 'teraz' | 'potem' }[] | null>(null);
+
 const systemowy = () => matchMedia('(prefers-color-scheme: dark)');
 const sluchaj = (f: () => void) => {
   const m = systemowy();

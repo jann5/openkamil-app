@@ -136,6 +136,7 @@ def test_wraca_z_rozmowa_kontem_modelem_i_wynikiem_w_tym_samym_miejscu(droga, sy
     assert "Wyszło 1234 zł." in druga.historia and PIERWSZA in druga.historia and ZLECENIE in druga.historia
     assert druga.tekst.startswith(kolejka_zgody.NOTA) and ZLECENIE in druga.tekst
     assert druga.slowa == pierwsza.slowa == (ZLECENIE, "policz sprzedaż")  # nota Kamila to nie słowa człowieka
+    assert ZLECENIE in druga.zadanie and ZLECENIE in pierwsza.zadanie  # z nim kliknięta podpowiedź daje kartę
     for pole in ("dostawca", "konto_ai", "model", "wysilek", "aplikacja", "skad", "zlecenie"):
         assert getattr(druga, pole) == getattr(pierwsza, pole), pole
     assert (druga.dostawca, druga.konto_ai, druga.model, druga.wysilek) == ("claude", "firma", "opus", "high")

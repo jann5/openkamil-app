@@ -17,7 +17,7 @@ import time
 from datetime import datetime
 from typing import TYPE_CHECKING, Any
 
-from openkamil import decyzje, trwala_odmowa, wlasne_slowa, zasada_pytania, zgody
+from openkamil import decyzje, decyzje_opis, trwala_odmowa, wlasne_slowa, zasada_pytania, zdjecie_zasady, zgody
 from openkamil.db import sesja
 from openkamil.db.modele import Meta
 from openkamil.jezyk_okna import dwa, polacz, wersja
@@ -61,6 +61,9 @@ def zaciska(tekst: str) -> bool:
     """Czy dotychczasowe rozpoznanie widzi tu cofnięcie zgody albo prośbę, żeby pytać."""
     from openkamil.zgoda_dopelnienie import bez_dopowiedzen
 
+    if zdjecie_zasady.zgody(_tresc(tekst)):
+        return True  # „zapomnij zasadę, że wysyłasz bez pytania”: to cofnięcie zgody
+    tekst = zdjecie_zasady.bez_zdjec(tekst)
     z = zgody.rozpoznaj(bez_dopowiedzen(tekst))
     return (z is not None and z.intencja == zgody.COFNIJ) or bool(zasada_pytania.zasady(_tresc(tekst)))
 
@@ -75,6 +78,9 @@ def o_pytaniu(tekst: str) -> bool:
     """Czy w tych słowach osoby jest mowa o tym, o co pytać albo czego na razie nie robić."""
     if not (t := _tresc(tekst)).strip():
         return zaciska(tekst)
+    if zdjecie_zasady.zgody(t):
+        return True
+    t, tekst = zdjecie_zasady.bez_zdjec(t), zdjecie_zasady.bez_zdjec(tekst)
     if _O_PYTANIU.search(t) or _WSTRZYMAJ.search(t) or trwala_odmowa.jest(t):
         return True
     if _NA_RAZIE.search(t) and wlasne_slowa.zakazuje(t):
@@ -113,7 +119,9 @@ def zauwaz(p: Praca, tekst: str | None = None, *, reszta: str | None = None) -> 
     if not zapisuje(p):  # tu nikt nie zapisze decyzji osoby, więc zostaje samo zawężenie
         return _zawez(p, t)
     try:
-        if not o_pytaniu(t if reszta is None else reszta) or _juz_zapisana(p, t):
+        if not o_pytaniu(t if reszta is None else reszta):
+            return _zdejmij(p) if zdjecie_zasady.o_zasadzie(_tresc(t)) else ""
+        if _juz_zapisana(p, t):
             return ""
         zaciska_ = zaciska(t)
     except Exception:  # noqa: BLE001  (zlecenie idzie dalej)
@@ -129,9 +137,21 @@ def zauwaz(p: Praca, tekst: str | None = None, *, reszta: str | None = None) -> 
         f"\n\n[OpenKamil: w tej wiadomości osoba mówi, o co ją pytać albo czego nie robić. Zacznij od {NAZWA}: zapisz to "
         "jej słowami, każdą rzecz i każdy wyjątek osobno. Zgodę na jedno całe zadanie z listą odbiorców zapisuje "
         "zadanie_zgoda. Gdy to nie jest decyzja o pytaniu, podaj nic=true. Bez zapisu niczego nie obiecuj."
+        + (_JAK_ZDJAC if zdjecie_zasady.o_zasadzie(_tresc(t)) else "")
         + _obowiazuje(p)
         + "]"
     )
+
+
+_JAK_ZDJAC = (
+    f" Zasadę, której osoba już nie chce, tylko zdejmij: {NAZWA} z cofnij i jej numerem, powod=odwolanie, a gdy stoi w "
+    "pamięci, także pamiec_zmien z pustą treścią. Nowej zasady ani odwrotnej z tych słów nie zapisuj."
+)
+
+
+def _zdejmij(p: Praca) -> str:
+    """Osoba tylko zdejmuje zasadę: nie ma czego zapisywać, więc nic tu nie czeka na zapis."""
+    return f"\n\n[OpenKamil: osoba chce zapomnieć zasadę.{_JAK_ZDJAC} O to nie pytaj.{_obowiazuje(p)}]"
 
 
 def _obowiazuje(p: Praca) -> str:
@@ -259,7 +279,25 @@ def _zawez(p: Praca, t: str) -> str:
         return trwala(p, t, wszystko=True)[0]
     p.sprawa_cofnieta = False
     cofniete = narzedzia._cofnij_slowami(p, t)
+    for opis in zdjecie_zasady.zdjete_zgody(_tresc(t)):  # „zapomnij zasadę, że publikujesz na #social bez pytania”
+        cofam = f"Cofam zgodę na: {opis}"
+        zdjete = _zdejmij_zgody(p, t) + narzedzia._cofnij_slowami(p, cofam)
+        cofniete += zdjete or zasada_pytania.ze_slow(p, cofam)  # żadna nie pasuje: lepiej zapytać niż przeoczyć
     return cofniete + zasada_pytania.ze_slow(p, t, razem=bool(cofniete))
+
+
+def _zdejmij_zgody(p: Praca, t: str) -> str:
+    """Kończy zgody, które osoba opisała w „zapomnij zasadę…”. To tylko zawęża, więc nie czeka na kartę."""
+    moje = decyzje.czynne(zasada_pytania.klucze(p.zlecajacy))
+    te = [w for w in moje if w.decyzja == decyzje.NIE_PYTAJ and zdjecie_zasady.kaze(wlasne_slowa.wlasne(t), [w])]
+    opisy = [
+        str(decyzje_opis.opis(w))
+        for w in te
+        if decyzje.cofnij(w.id, p.zlecajacy, decyzje.ODWOLANIE, t[:300], sama=True) is not None
+    ]
+    if not opisy:
+        return ""
+    return f"\n\n[OpenKamil: już nie obowiązuje: {'; '.join(opisy)}. To już zrobione. Powiedz to jednym zdaniem.]"
 
 
 def po_odpowiedzi(p: Praca | None, odpowiedz: str) -> str:

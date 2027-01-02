@@ -345,7 +345,8 @@ def po_odpowiedzi(p: Praca | None, odpowiedz: str, pytaj: Callable[[str, str], s
 
 def _o_kartach(p: Praca, zdanie: tuple[str, str], karty: Iterable[WidokSzkicu]) -> str:
     """Kamil mógł napisać, że sprawa jest zamknięta, albo przemilczeć kartę, która właśnie straciła przyciski."""
-    return "\n".join(zdanie[p.en].format(co=" ".join(sz.tytul.split())) for sz in list(karty)[-MAX_ZDAN:])
+    zdania = dict.fromkeys(zdanie[p.en].format(co=" ".join(sz.tytul.split())) for sz in karty)
+    return "\n".join(list(zdania)[-MAX_ZDAN:])
 
 
 # --- odpowiedź na pytanie napisana poza jego wątkiem ------------------------------------------------------------------

@@ -306,7 +306,7 @@ def test_projekt_zatrzymaj_juz_nie_usuwa():
 
 
 # --- nazwy w zleceniu -------------------------------------------------------------------------------------------------
-_DZIS, _WCZORAJ = (f"{d.isoformat()} 10:00" for d in (date.today(), date.today() - timedelta(1)))
+_DZIS, _WCZORAJ = 0, 1  # ile dni temu; datę liczy sam test, bo zestaw bywa wczytany przed północą, a rusza po niej
 APLIKACJE = (("kawa Kolejka do kawy", _DZIS), ("quiz Quiz o firmie", _DZIS), ("remonty Remonty", _WCZORAJ), ("rezerwacje Rezerwacja salki", _WCZORAJ))  # fmt: skip
 DWIE_KAWY = (("kawa", _DZIS), ("kawa-2", _DZIS))
 PLIKI = (("raport.xlsx", _DZIS), ("kawa.pdf", _DZIS), ("oferta-2026.docx", _WCZORAJ))
@@ -532,7 +532,8 @@ LISTY = (("Lista zakupów", _DZIS), ("Goście", _WCZORAJ))
     ],
 )
 def test_co_osoba_nazwala(rzeczy, slowa, cel, nazwane):
-    wpisy = [(f"r{i}", {"nazwa": n, "czas": c}) for i, (n, c) in enumerate(rzeczy)]
+    dzis = date.today()
+    wpisy = [(f"r{i}", {"nazwa": n, "czas": f"{dzis - timedelta(dni)} 10:00"}) for i, (n, dni) in enumerate(rzeczy)]
     n = nazwane_wpisy.nazwy((slowa,), wpisy, {f"r{i}" for i in cel}, czas_osobno=True, rzeczy=True)
     assert bool(n and zgody.zlecone(zgody.usuwa(n), (slowa,))) is nazwane
 

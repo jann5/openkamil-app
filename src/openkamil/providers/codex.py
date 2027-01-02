@@ -6,13 +6,27 @@ Kamila (kamil_hosted) tylko w kontenerze dedykowanym jednej osobie, patrz policy
 
 from __future__ import annotations
 
+import contextlib
 import json
+import time
 from pathlib import Path
 
 from . import opisy
 from .accounts import Account
 from .base import ProviderAdapter, RunRequest, Status
 from .events import Event, classify, error_event
+
+# Plik ustawień jednego zlecenia w katalogu Codexa, wczytywany przez `--profile` na wierzch config.toml.
+PROFIL, KONIEC_PROFILU = "kamil-", ".config.toml"
+
+
+def _usun_stare(dom: Path) -> None:
+    """Pliki zleceń, których nikt nie posprzątał, bo aplikacja padła. Zlecenie nie trwa doby."""
+    for plik in dom.glob(f"{PROFIL}*{KONIEC_PROFILU}"):
+        with contextlib.suppress(OSError):
+            if time.time() - plik.stat().st_mtime > 86400:
+                plik.unlink()
+
 
 # Funkcje Codexa wyłączane przy każdym zleceniu. Sprawdzone na żywo (codex 0.177.3, konto ChatGPT, 12.12.2026): bez tego
 # Codex dokłada ok. 170 narzędzi z aplikacji połączonych z kontem ChatGPT (np. zapytania SQL, wdrożenia, płatności),
@@ -115,14 +129,36 @@ class CodexAdapter(ProviderAdapter):
         return {"KAMIL_MCP_TOKEN": req.mcp_token} if req.mcp_token else {}
 
     def katalog_obrazow(self, acct: Account) -> Path:
-        """Tu Codex zapisuje obrazy, w podkatalogu z numerem rozmowy (źródła 0.177.3: ext/image-generation). Konto z tego
-        komputera nie ma CODEX_HOME, więc pracuje w domyślnym ~/.codex."""
+        """Tu Codex zapisuje obrazy, w podkatalogu z numerem rozmowy (źródła 0.177.3: ext/image-generation)."""
+        return self._dom_programu(acct) / "generated_images"
+
+    def _dom_programu(self, acct: Account) -> Path:
+        """Konto z tego komputera nie ma CODEX_HOME, więc pracuje w domyślnym ~/.codex."""
         env = self._env(acct)
-        return Path(env.get("CODEX_HOME") or Path(env["HOME"]) / ".codex") / "generated_images"
+        return Path(env.get("CODEX_HOME") or Path(env["HOME"]) / ".codex")
+
+    def prepare(self, req: RunRequest, acct: Account) -> None:
+        profil = []
+        if req.system:
+            # Napis z json.dumps jest poprawnym napisem TOML (sprawdzone na żywo, codex 0.177), poza znakiem DEL.
+            profil.append(
+                "developer_instructions = " + json.dumps(req.system, ensure_ascii=False).replace("\x7f", "\\u007f")
+            )
+        if req.mcp_url:
+            # Tylko lista; adres i reszta serwera zostają w argumentach i łączą się z tym wpisem.
+            lista = ", ".join(f'"{t}"' for t in req.mcp_tools)
+            profil += ["", "[mcp_servers.kamil]", f'url = "{req.mcp_url}"', f"enabled_tools = [{lista}]"]
+        if not profil:
+            return
+        dom = self._dom_programu(acct)
+        _usun_stare(dom)
+        plik = self.plik_przebiegu(req, acct, PROFIL + "{}" + KONIEC_PROFILU, "\n".join(profil) + "\n", dom)
+        req.workdir_state["profil"] = Path(plik).name.removesuffix(KONIEC_PROFILU)
 
     def run_args(self, req: RunRequest, acct: Account) -> list[str]:
         a = [
             "exec",
+            *(["--profile", req.workdir_state["profil"]] if req.system or req.mcp_url else []),
             "--json",
             "--skip-git-repo-check",
             "--sandbox",
@@ -153,16 +189,11 @@ class CodexAdapter(ProviderAdapter):
                 "-c",
                 # Narzędzia Kamila pracują do 10 min (czekanie na program na komputerze, na pomocników).
                 "mcp_servers.kamil.tool_timeout_sec=660",
-                "-c",
-                "mcp_servers.kamil.enabled_tools=[" + ",".join(f'"{t}"' for t in req.mcp_tools) + "]",
                 # codex exec nie ma kogo zapytać o zgodę i bez tego odrzuca każde wywołanie naszego MCP. Nasze narzędzia
                 # zmieniają tylko pamięć Kamila (z historią wersji), więc zatwierdzamy je z góry (sprawdzone, codex 0.177).
                 "-c",
                 'mcp_servers.kamil.default_tools_approval_mode="approve"',
             ]
-        if req.system:
-            # Wartość -c to TOML; napis z json.dumps jest poprawnym napisem TOML (sprawdzone na żywo, codex 0.177).
-            a += ["-c", "developer_instructions=" + json.dumps(req.system, ensure_ascii=False)]
         if req.model:
             a += ["-m", req.model]
         if req.effort:

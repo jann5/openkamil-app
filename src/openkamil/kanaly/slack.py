@@ -25,6 +25,7 @@ from slack_sdk.errors import SlackApiError, SlackRequestError
 
 from openkamil import (
     karta_zbiorcza,
+    kopie_karty,
     nagrania,
     nazwy_plikow,
     po_zgodzie,
@@ -352,10 +353,15 @@ class SlackKanal:
 
         slack_krok.schowaj(self.client, miejsce, nr, tekst, wzmianka)
 
-    def pokaz_zadania(self, rozmowa: str, watek: str | None, osoba: str, zadania: tuple, en: bool) -> str | None:
+    def pokaz_zadania(
+        self, rozmowa: str, watek: str | None, osoba: str, zadania: tuple, en: bool, powitanie: bool = False
+    ) -> str | None:
         from openkamil.kanaly import slack_start
 
-        return slack_start.pokaz(self.client, rozmowa, watek, osoba, zadania, en)
+        return slack_start.pokaz(self.client, rozmowa, watek, osoba, zadania, en, powitanie)
+
+    def zawolaj(self, osoba: str) -> str:
+        return f"<@{osoba}>"
 
     def pokaz_wazny(self, zespol: str, rozmowa: str, mail: Mail) -> tuple[str, str] | None:  # noqa: ARG002
         from openkamil.kanaly import slack_wazny
@@ -494,7 +500,7 @@ class SlackKanal:
         ts = r.get("ts")
         if ts:
             gdzie = r.get("channel") or miejsce.rozmowa
-            zgoda.zapamietaj_karte(id_, gdzie, ts)
+            zgoda.zapamietaj_karte(id_, gdzie, ts, KANAL)
             if slack_rozmowa.to_osoba(sz.rozmowa) and gdzie != sz.rozmowa:
                 szkice.przenies(id_, gdzie)
         return ts
@@ -1090,19 +1096,28 @@ def zmien_karte(
     if not rozmowa:  # kliknięcie w zakładce głównej: karta stoi w rozmowie, a odpowiedź na Biurku
         slack_biurko.po_decyzji(client, sz, kto, uwaga)
         return
-    j = slowa_kart.w_jezyku(sz)
     try:
-        client.chat_update(
-            channel=rozmowa,
-            ts=wiadomosc,
-            text=f"{j(zgoda.stan_karty(sz))}: {_w_slacku(sz, slowa_kart.tytul(sz))}",
-            blocks=bloki_rozstrzygniete(sz, kto, uwaga),
-        )
+        pokaz_rozstrzygniete(client, rozmowa, wiadomosc, sz, kto, uwaga)
     except SlackApiError as e:
         log.warning("karta zgody w Slacku: %s", e.response.get("error"))
+        kopie_karty.zgas(sz, kto, uwaga, slack=client)  # ta jedna się nie zmieniła, a pozostałe mają stracić przyciski
         return
     if sz.stan in szkice.BEZ_PRZYCISKOW:
         zgoda.zamknij_karte(sz.id)
+        kopie_karty.zgas(sz, kto, uwaga, poza=(rozmowa, wiadomosc), slack=client)
+
+
+def pokaz_rozstrzygniete(
+    client: WebClient, rozmowa: str, wiadomosc: str, sz: WidokSzkicu, kto: str | None, uwaga: str | None = None
+) -> None:
+    """Jedna wiadomość z kartą: wynik zamiast przycisków."""
+    j = slowa_kart.w_jezyku(sz)
+    client.chat_update(
+        channel=rozmowa,
+        ts=wiadomosc,
+        text=f"{j(zgoda.stan_karty(sz))}: {_w_slacku(sz, slowa_kart.tytul(sz))}",
+        blocks=bloki_rozstrzygniete(sz, kto, uwaga),
+    )
 
 
 # --- karta „Wymaga uwagi” ---------------------------------------------------------------------------------------------
@@ -1518,7 +1533,7 @@ def zarejestruj(app: App, rozmowa: Rozmowa) -> None:
             sz is not None
             and kto in (sz.kto, sz.osoba)
             and sz.stan in szkice.BEZ_PRZYCISKOW
-            and not zgoda.karta_zamknieta(sz.id)
+            and (not zgoda.karta_zamknieta(sz.id) or zgoda.ma_kopie(sz.id))
         ):
             zmien_karte(client, rozmowa_, karta_, sz, None)
 
@@ -1714,7 +1729,7 @@ def zarejestruj(app: App, rozmowa: Rozmowa) -> None:
     slack_ustawienia.zarejestruj(app, rozmowa)  # okno `/kamil ustawienia`
     slack_krok.zarejestruj(app, rozmowa)  # następny krok pod odpowiedzią i przyciski kolejki
     slack_ponow.zarejestruj(app, rozmowa)  # „Wyślij plik jeszcze raz”, gdy załącznik nie doszedł
-    slack_start.zarejestruj(app, rozmowa)  # trzy zadania po „Czym się zajmujesz?”
+    slack_start.zarejestruj(app, rozmowa)  # trzy zadania na powitanie
     slack_wazny.zarejestruj(app, rozmowa)  # „Przygotuj odpowiedź” i „Pomiń” na karcie ważnego maila
 
     @app.event("reaction_added")

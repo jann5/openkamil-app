@@ -233,6 +233,10 @@ def _podlacz(w: ZlecenieWKolejce, k: Karta, z: dict) -> None:
             )
     zapamietaj(replace(zl, sterowanie=Sterowanie(w.id)), k, od_razu=False)
     (pytania if ankieta else uwaga).przywroc(k)
+    if not ankieta:
+        from openkamil.rutyny import aplikacja
+
+        aplikacja.przywroc_prosbe(k)
 
 
 # --- okno aplikacji -----------------------------------------------------------------------------------------------------

@@ -401,7 +401,7 @@ class TelegramKanal:
             return None
         nr = self._wyslij_karte(miejsce, kt.karta_zgody(sz, MAX_TEKST))
         if nr:
-            zgoda.zapamietaj_karte(id_, miejsce.rozmowa, nr)
+            zgoda.zapamietaj_karte(id_, miejsce.rozmowa, nr, KANAL)
         return nr
 
     def karta_prosby(self, miejsce: Miejsce, p: prosby.Prosba) -> str | None:

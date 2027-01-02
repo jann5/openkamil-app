@@ -61,6 +61,8 @@ export const kreator: Slownik['kreator'] = {
   },
   wrocKrok: 'Back to the previous step',
   krok: (n: number, z: number) => `${n} of ${z}`,
+  krokDrogi: (n: number, z: number) => `Step ${n} of ${z}`,
+  droga: { konto: 'Your account', ai: 'AI account', chat: 'Slack or Teams', zadanie: 'First task' },
   doChat: { slack: 'Slack', teams: 'Teams' },
   gdzie: {
     tytul: 'Where should Kamil work?',

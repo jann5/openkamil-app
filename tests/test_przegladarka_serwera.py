@@ -117,10 +117,10 @@ def test_na_komputerze_z_oknem_telefon_nie_dostaje_przegladarki(przejecie, monke
 
 
 def test_prosby_z_telefonu_tylko_na_serwerze(na_serwerze, monkeypatch):
-    for m, s in (("GET", "/prosby/j1"), ("POST", "/prosby/j1/koniec")):
+    for m, s in (("GET", "/prosby/j1"), ("POST", "/prosby/j1/koniec"), ("POST", "/prosby/j1/wznow")):
         assert telefon_api.dozwolone(m, s)
     monkeypatch.setattr(pamiec_procesow, "LINUX", False)
-    for m, s in (("GET", "/prosby/j1"), ("POST", "/prosby/j1/koniec")):
+    for m, s in (("GET", "/prosby/j1"), ("POST", "/prosby/j1/koniec"), ("POST", "/prosby/j1/wznow")):
         assert not telefon_api.dozwolone(m, s)
 
 

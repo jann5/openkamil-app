@@ -136,9 +136,9 @@ def _tutaj(p: Praca) -> Miejsce:
 def _komunikator(p: Praca) -> tuple[str, str]:
     if p.miejsce is not None and p.miejsce.kanal != "aplikacja":
         return p.miejsce.kanal, p.miejsce.zespol
-    from openkamil.kanaly import slack_wpis
+    from openkamil import narzedzia
 
-    return "slack", slack_wpis._zespol_z(p.zlecajacy) or ""
+    return "slack", narzedzia._tozsamosc(p, "slack")[0]  # z okna i telefonu: ten sam Slack, do którego pójdzie wpis
 
 
 def _klasa(p: Praca, rodzaj: str) -> str:

@@ -13,7 +13,6 @@ import re
 import uuid
 from collections.abc import Iterator
 from contextlib import closing
-from pathlib import Path
 
 from .accounts import Account
 from .base import ProviderAdapter, RunRequest, Status
@@ -187,19 +186,12 @@ class GrokAdapter(ProviderAdapter):
 
     def prepare(self, req: RunRequest, acct: Account) -> None:
         # Polecenie w pliku: długość argumentów ogranicza system, a na wspólnym komputerze każdy widzi je w `ps`.
-        katalog = acct.root / "run"
-        katalog.mkdir(mode=0o700, exist_ok=True)
-        plik = katalog / f"polecenie-{uuid.uuid4().hex}.txt"
-        with open(os.open(plik, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "w", encoding="utf-8", newline="") as f:
-            f.write(req.prompt)
-        req.workdir_state["polecenie"] = str(plik)
+        req.workdir_state["polecenie"] = self.plik_przebiegu(req, acct, "polecenie-{}.txt", req.prompt)
+        if req.system:
+            req.workdir_state["zasady"] = self.plik_przebiegu(req, acct, "zasady-{}.txt", req.system)
         # Numer nowej rozmowy nadajemy sami: program podaje go dopiero na końcu, a praca ucięta limitem czasu ma być
         # wznowiona w tej samej rozmowie.
         req.workdir_state["rozmowa"] = req.native_session or str(uuid.uuid4())
-
-    def cleanup(self, req: RunRequest, acct: Account) -> None:  # noqa: ARG002
-        if plik := req.workdir_state.pop("polecenie", None):
-            Path(plik).unlink(missing_ok=True)
 
     def run_env(self, req: RunRequest) -> dict[str, str]:
         if not req.mcp_url:
@@ -230,11 +222,13 @@ class GrokAdapter(ProviderAdapter):
             f"mcp__{SERWER}",
         ]
         if req.mcp_url:
-            a += [x for n in req.mcp_tools for x in ("--allow", f"MCPTool({SERWER}__{n})")]
+            # Reguły program przyjmuje tylko w argumentach albo we wspólnym pliku konta, więc tu jest jedna na cały serwer
+            # Kamila. Których narzędzi wolno użyć w tym zleceniu, pilnuje sam serwer (narzedzia.dolacz, Praca.dozwolone).
+            a += ["--allow", f"MCPTool({SERWER}__*)"]
         if odciete := (*self.zawsze_odciete, *(() if req.mcp_url else self.posrednicy)):
             a += ["--disallowed-tools", ",".join(odciete)]
         if req.system:
-            a += ["--system-prompt-override", req.system]
+            a += ["--system-prompt-file", req.workdir_state["zasady"]]
         if req.model:
             a += ["--model", req.model]
         if req.effort:

@@ -120,7 +120,7 @@ NOWOSCI: tuple[Nowosc, ...] = (
         "pierwsze_zadanie",
         True,
         "Pierwsze zadanie",
-        "Na powitanie Kamil pyta, czym się zajmujesz, i pokazuje 3 zadania, które może zrobić od razu.",
+        "Na powitanie Kamil pokazuje 3 zadania, które może zrobić od razu.",
     ),
     Nowosc(
         "wazny_mail",

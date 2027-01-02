@@ -1578,6 +1578,7 @@ def telefony() -> Telefony:
                         w_kolejce=praca.w_kolejce,
                         zaczynam=praca.zaczynam,
                         slowa=slowa,
+                        zadanie=polecenie,
                         sterowanie=praca.sterowanie,
                         zalaczniki=praca.zalaczniki,
                         aplikacja=r.zlecenie if r is not None else "",

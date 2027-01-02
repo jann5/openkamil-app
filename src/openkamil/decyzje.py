@@ -795,6 +795,14 @@ class Cofniete:
     teraz: Wpis | None = None  # przy odwołaniu: zapisana prośba „pytaj”
 
 
+def _inna_zgoda(s: Any, moje: Collection[str], w: Wpis) -> bool:
+    """Czy po zdjęciu `w` coś z tego dalej szłoby bez pytania."""
+    from openkamil import decyzje_dawne
+
+    wszystkie = (*map(_widok, _czynne(s, moje)), *decyzje_dawne.widoki(moje, s))
+    return any(x.decyzja == NIE_PYTAJ and (x.zgoda or w.id not in (x.id, x.razem)) and _styka(w, x) for x in wszystkie)
+
+
 def cofnij(
     nr: int,
     kto: str,
@@ -803,10 +811,12 @@ def cofnij(
     *,
     kiedy: datetime | None = None,
     wyczerpana: Callable[[Wpis], bool] = lambda w: False,
+    sama: bool = False,
 ) -> Cofniete | None:
     """`pomylka`: kończy ten zapis i wznawia to, co zastąpił, jeśli nadal jest ważne. `odwolanie`: kończy go i odtąd
     Kamil pyta w tym miejscu; żadna starsza ani szersza zgoda się nie włącza. None: to nie jest czynna decyzja osoby.
-    `kiedy`: chwila słów, którymi osoba o to prosi."""
+    `kiedy`: chwila słów, którymi osoba o to prosi. `sama`: osoba każe tylko zapomnieć tę zasadę, więc nowa prośba
+    „pytaj” powstaje jedynie wtedy, gdy bez niej działałaby dalej inna jej zgoda na to samo."""
     if powod not in (POMYLKA, ODWOLANIE):
         raise ValueError(f"nieznany powód: {powod}")
     from openkamil import zasada_pytania
@@ -818,7 +828,12 @@ def cofnij(
             return None
         widok = _widok(w)
         nowa = None
-        if powod == ODWOLANIE and widok.decyzja == NIE_PYTAJ and not widok.cale:
+        if (
+            powod == ODWOLANIE
+            and widok.decyzja == NIE_PYTAJ
+            and not widok.cale
+            and not (sama and not _inna_zgoda(s, moje, widok))
+        ):
             pytaj = Wpis(
                 widok.kto, widok.skutek, widok.miejsce, PYTAJ, widok.nazwa, widok.zadanie, widok.temat,
                 {"odwolana": True}, cytat, udzielil=kto, zespol=widok.zespol, utworzono=teraz,

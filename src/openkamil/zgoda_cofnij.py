@@ -10,10 +10,13 @@ from typing import TYPE_CHECKING, Any
 
 from openkamil import cofniecie_o_czym as o_czym
 from openkamil import (
+    decyzje_dawne,
     ktora_zgoda,
     nastepny_krok,
     pytania,
+    wlasne_slowa,
     zasada_pytania,
+    zdjecie_zasady,
     zgoda_a_czekajace,
     zgoda_dopelnienie,
     zgoda_powrot,
@@ -189,7 +192,9 @@ def _cofnij_teraz(p: Praca, a: dict[str, Any], s: zgody.Slowa, zrodlo: str) -> s
     if obce := zadania - {r["id"] for r in rutyny.lista(s.kto)}:
         raise BladPamieci(f"zadania: ta osoba nie ma stałego zadania nr {', '.join(map(str, sorted(obce)))}")
     slowa = zgody.Slowa(s.kto, zrodlo, s.rozmowa)
-    if prosby and zgoda_z_podpowiedzi.ulozone(p, zrodlo, str(a.get("cytat") or "")):
+    cytat = str(a.get("cytat") or "")
+    te = [w for w in decyzje_dawne.widoki(zasada_pytania.klucze(s.kto)) if w.zgoda in prosby] if prosby else []
+    if prosby and zgoda_z_podpowiedzi.zdjecie_na_karte(p, zrodlo, cytat, te):
         karta = zgoda_z_podpowiedzi.na_karte(p, "prosby", numery=sorted(prosby))
         if not numery and not zadania:
             return karta
@@ -199,6 +204,12 @@ def _cofnij_teraz(p: Praca, a: dict[str, Any], s: zgody.Slowa, zrodlo: str) -> s
         juz_nie += " Zgody ani inne prośby się nie zmieniły. Powiedz jej to jednym zdaniem."
         if not numery and not zadania:
             return juz_nie
+    if not numery and not zadania and zdjecie_zasady.sam_opis(zrodlo, cytat):
+        if not zdjecie_zasady.zgody(wlasne_slowa.wlasne(zrodlo)):
+            raise BladPamieci(
+                "cytat: w tych słowach osoba tylko zdejmuje zasadę, więc żadnej zgody nie cofaj i nowej prośby nie "
+                "zapisuj. Podaj numer tej zasady z zgody_lista, a wpis w pamięci usuń pamiec_zmien z pustą treścią"
+            )
     if (x := _zasada(a, zrodlo)) is not None and not numery and not zadania and not a.get("wszystkie"):
         z = zasada_pytania.zapisz_dla(p, s.kto, zrodlo, [x])
         return zasada_pytania.nota(*z).strip() if z else "Ta prośba jest już zapisana i działa. Powiedz jej to."

@@ -1,9 +1,19 @@
 /* Ustawienia › Dostęp do Maca: zgody macOS, które Kamil ma na tym Macu, i włączenie brakujących. Tylko w aplikacji na Macu. */
-import { IKONY_ZGOD } from '../onboarding/DostepMaca';
+import type { ReactNode } from 'react';
 import { useDostepMaca } from '../onboarding/useDostepMaca';
-import { jestCoZalatwic, NA_LISCIE } from '../onboarding/zgodyMaca';
+import { jestCoZalatwic, NA_LISCIE, type ZgodaMaca } from '../onboarding/zgodyMaca';
+import { Desktop, Folder, Kalendarz, Kursor, Mikrofon, Osoba } from '../ui/ikony';
 import { T } from '../i18n';
 import { UstGrupa, UstStrona, UstWiersz } from './czesci';
+
+const IKONY_ZGOD: Record<ZgodaMaca, ReactNode> = {
+  sterowanie: <Kursor size={20} />,
+  dysk: <Folder size={20} />,
+  ekran: <Desktop size={20} />,
+  kalendarz: <Kalendarz size={20} />,
+  kontakty: <Osoba size={20} />,
+  mikrofon: <Mikrofon size={20} />,
+};
 
 export function DostepWUstawieniach() {
   const D = T.dostepMaca;

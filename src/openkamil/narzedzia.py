@@ -326,6 +326,8 @@ class Praca:
     # Długie wyniki podane w częściach programowi, który sam by je uciął (wynik_w_czesciach.py).
     dlugie_wyniki: dict[str, list[str]] = field(default_factory=dict, init=False, repr=False)
     numer_wyniku: int = field(default=0, init=False, repr=False)
+    # Jedyne narzędzia, które program AI może zobaczyć i zawołać wprost (`dolacz`). None: bez listy.
+    dozwolone: frozenset[str] | None = field(default=None, init=False, repr=False)
     # Polecenia na Macu, na które przestaliśmy czekać, bo osoba coś napisała (id „mac-N”).
     polecenia_maca: dict[str, Any] = field(default_factory=dict, init=False, repr=False)
     plan: dict = field(default_factory=dict)  # plan długiego zadania (plan_zadania.py)
@@ -6719,6 +6721,7 @@ def pokaz_wynik_na_karcie(id_: int, kto: str) -> None:
     """Karta szkicu w komunikatorze traci przyciski i pokazuje wynik (jak po kliknięciu w aplikacji). Puste `kto`:
     nie wiadomo, kto kliknął, więc karta o tym nie mówi."""
     try:
+        from openkamil import kopie_karty
         from openkamil.ai.api import _klient_slacka
         from openkamil.kanaly import karty_tekstowe, teams
         from openkamil.kanaly.slack import odswiez_karte
@@ -6726,6 +6729,7 @@ def pokaz_wynik_na_karcie(id_: int, kto: str) -> None:
         odswiez_karte(_klient_slacka(), id_, kto)
         teams.odswiez_karte(id_, kto)
         karty_tekstowe.odswiez_karte(id_, kto)  # Telegram, Discord
+        kopie_karty.zgas_reszte(id_, kto)
     except Exception:  # noqa: BLE001  (karta to dodatek; decyzja już zapisana)
         log.warning("nie odświeżono karty szkicu %s", id_, exc_info=True)
 
@@ -8796,6 +8800,9 @@ def dolacz(
     if adres and (limit := getattr(ad, "limit_wyniku", None)):
         r.mcp_url = wynik_w_czesciach.adres(adres, limit)
         r.mcp_tools += (wynik_w_czesciach.NAZWA,)
+    # Pilnuje tego serwer, a nie argumenty programu: długa lista nie zmieściłaby się w poleceniu na Windowsie.
+    if (p := _praca(token)) is not None:
+        p.dozwolone = frozenset(r.mcp_tools)
     if r.system and getattr(ad, "narzedzia_odroczone", False):
         r.system = "\n\n".join(x for x in (r.system, spis(token, r.mcp_tools, ad.naglowek_spisu)) if x)
 
@@ -8868,6 +8875,8 @@ def _wywolaj_raz(p: Praca, nazwa: str, argumenty: Any) -> tuple[str | tuple[str,
                 if nie_ma
                 else f"nieznane narzędzie {nazwa}; katalog: narzedzia_szukaj"
             ), True
+        if p.dozwolone is not None and n.nazwa not in p.dozwolone:
+            return f"narzędzie {n.nazwa} jest wyłączone w tym zleceniu", True
         p.uzyte.append(n.nazwa)
         p.w_narzedziu.append(n.nazwa)
         try:
@@ -8978,7 +8987,7 @@ async def _obsluz(m: Any, p: Praca, request: Request | None = None) -> dict | No
                 "inputSchema": _schemat(p, n),
             }
             for n in _teraz(NARZEDZIA)
-            if not n.w_katalogu and n.dostepne(p)
+            if not n.w_katalogu and n.dostepne(p) and (p.dozwolone is None or n.nazwa in p.dozwolone)
         ]
         if wynik_w_czesciach.limit(request):
             lista.append(wynik_w_czesciach.OPIS)

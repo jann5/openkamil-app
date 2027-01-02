@@ -10,7 +10,7 @@ import { Mark } from '../ui/Logo';
 import { T } from '../i18n';
 import { wOknie } from './apiAi';
 import PasekStrony from './PasekStrony';
-import { NadAplikacja, useCiemny } from './ramaKontekst';
+import { DrogaStartu, NadAplikacja, useCiemny } from './ramaKontekst';
 
 let ostatniEkran: string | null = null;
 
@@ -66,24 +66,34 @@ export default function Rama({ ekran, tytul, intro, children, wstecz, licznik, r
   const ciemny = useCiemny();
   // Ekrany konta mają jedno pole albo jedno pytanie, więc ich karta jest węższa (konto/konto.css).
   const konto = ekran.startsWith('konto/');
+  const droga = useContext(DrogaStartu);
   const cofnij = wstecz ?? nad?.zamknij;
   return (
     <main className={`ok-screen${auto || nad ? ` ok-auto${ciemny ? ' ok-ciemny' : ''}` : ''}`}>
       <Tlo komputer={komputer} />
       {!nad && !wOknie() && <PasekStrony />}
       {!pusta && (
-        <section className={`ok-setup${konto ? ' is-konto' : ''}`} key={ekran} aria-labelledby="ok-title">
+        <section className={`ok-setup${konto ? ' is-konto' : ''}${droga ? ' is-start' : ''}`} key={ekran} aria-labelledby="ok-title">
           <header className="ok-header">
-            <div className="ok-account-row">
+            {droga && (
+              <ol className="ok-etapy" aria-label={T.kreator.krokDrogi(droga.findIndex((k) => k.stan === 'teraz') + 1, droga.length)}>
+                {droga.map((k) => (
+                  <li key={k.nazwa} className={`is-${k.stan}`} aria-current={k.stan === 'teraz' ? 'step' : undefined}>
+                    {k.nazwa}
+                  </li>
+                ))}
+              </ol>
+            )}
+            {(!droga || cofnij || rog) && <div className="ok-account-row">
               {cofnij ? (
                 <button type="button" className="ok-back" onClick={cofnij} aria-label={T.kreator.wrocKrok}>
                   <CaretLeft size={18} />
                 </button>
               ) : (
-                <Mark size={30} />
+                !droga && <Mark size={30} />
               )}
               {(rog || licznik) && <span className="ok-count">{rog || licznik}</span>}
-            </div>
+            </div>}
             <h1 id="ok-title" ref={h} tabIndex={-1}>
               {tytul}
             </h1>

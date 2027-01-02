@@ -14,6 +14,8 @@ test('zlecenie zatrzymane przyciskiem nie jest gotowe ani nie czeka na człowiek
   // Karta do zgody pod przerwaną pracą nadal czeka na decyzję.
   assert.equal(stanZlecenia({ status: 'czeka', msgs: [{ ...przerwana, szkice: [1] }] }), 'czeka');
   assert.equal(stanZlecenia({ status: 'czeka', msgs: [{ ...przerwana, formularze: ['f1'] }] }), 'czeka');
+  // Po decyzji nic już nie czeka (poDecyzji.ts), więc to znowu zwykła przerwana praca.
+  assert.equal(stanZlecenia({ status: 'gotowe', msgs: [{ ...przerwana, szkice: [1] }] }), 'zatrzymane');
   // Następna prośba w tej samej rozmowie: liczy się ostatnia odpowiedź.
   assert.equal(stanZlecenia({ status: 'w-toku', msgs: [przerwana, { kto: 'ty' }, { kto: 'pracuje' }] }), 'w-toku');
   assert.equal(stanZlecenia({ status: 'gotowe', msgs: [przerwana, { kto: 'ty' }, { kto: 'kamil', przebieg: { zatrzymane: false } }] }), 'gotowe');

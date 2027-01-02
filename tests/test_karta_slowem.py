@@ -230,6 +230,15 @@ def wszystkie_numery(_system, tresc):
     return ", ".join(re.findall(r"^(\d+): ", tresc, re.M)) or "NIC"
 
 
+def test_dwie_takie_same_karty_to_jedno_zdanie_ze_czeka(slad):
+    for rozmowa in ("D1", "D5"):
+        osobny_wpis("poniedziałek", zlecenie("zrób wpis na kanał", rozmowa=rozmowa))
+    karty = [x for x in szkice.czekajace(OLA_DM.osoba) if x.tytul == "Wpis: poniedziałek"]
+    assert len(karty) == 2
+    zdanie = karta_slowem._o_kartach(zlecenie("nie"), karta_slowem.DALEJ_CZEKA, karty)
+    assert zdanie.count("dalej czeka") == 1
+
+
 @pytest.mark.parametrize(
     "slowa",
     [

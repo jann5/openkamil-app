@@ -228,7 +228,7 @@ def test_zgoda_w_slacku_podlacza_kamila_wita_i_odpowiada(slack, koniec):
     assert "serwer=1" not in p.adresy[0]  # aplikacja na komputerze: przekaźnik dopisze plany serwera
     # Kamil pisze pierwszy do osoby, która go dodała.
     assert czekaj(lambda: atrapa.wyslane())
-    assert atrapa.wyslane()[0]["channel"] == "D" + ANIA and "Kamil" in atrapa.wyslane()[0]["text"]
+    assert atrapa.wyslane()[0]["channel"] == "D" + ANIA and "Od czego zaczynamy?" in atrapa.wyslane()[0]["text"]
     # Otwarcie karty Kamila po instalacji nie wita drugi raz.
     otwarcie = {
         "type": "event_callback",
@@ -615,7 +615,7 @@ def _do_powitania(s) -> bool:
 def _wita(tekst: str) -> bool:
     from openkamil.pierwsze_zadanie import POWITANIE
 
-    return tekst == str(POWITANIE)
+    return tekst.startswith(POWITANIE.format(f"<@{ANIA}>"))
 
 
 def _czeka_na_odpowiedz() -> bool:
@@ -634,7 +634,7 @@ def wlasciciel_ze_slacka(monkeypatch):
 
 
 @pytest.mark.usefixtures("wlasciciel_ze_slacka")
-def test_po_dodaniu_kamil_pyta_czym_sie_zajmujesz_i_czeka_na_odpowiedz(slack):
+def test_po_dodaniu_kamil_wita_zadaniami_i_czeka_na_odpowiedz(slack):
     zrob, atrapa, _ = slack
     p = PrzekaznikOtwarty()
     s = podlaczony(zrob, p)

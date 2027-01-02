@@ -6,6 +6,33 @@ Historia wydań aplikacji OpenKamil, prostym językiem. Najnowsze wydanie jest n
 - **Wersja testowa** trafia najpierw do testów (przycisk „Aktualizuj” w aplikacji testowej). **Wersja publiczna** trafia do wszystkich.
 - Te same nowości aplikacja pokazuje po aktualizacji w oknie „Co nowego” (plik `desktop/nowosci.json`).
 
+## 2 stycznia 2027 · wydanie 3 · numer po zbudowaniu
+
+**Nowe**
+- Kamil wita w Slacku i Teams trzema zadaniami do zrobienia jednym kliknięciem.
+
+**Ulepszone**
+- Pierwsze uruchomienie jest krótsze. Zaczynasz od swojego AI, widzisz, ile kroków zostało, a o dostęp do Maca Kamil prosi dopiero przy zadaniu.
+- Gdy skończysz pomagać Kamilowi na stronie, od razu pracuje dalej, nawet przy zamkniętym oknie. Tak samo w stałych zadaniach.
+- Gdy każesz Kamilowi zapomnieć całą zasadę, zapomina ją od razu, bez dodatkowej karty.
+- Logowanie do konta Cursor działa.
+
+**Naprawione**
+- Gdy zdecydujesz, zlecenie od razu znika z „Czeka na Ciebie”.
+
+## 2 stycznia 2027 · wydanie 1798865343 · Mac, wersja publiczna
+
+**Nowe**
+- Gdy Kamil trafi na stronę z logowaniem, login, hasło i kod wpiszesz na telefonie. Kamil dokończy resztę.
+- Kamil pracuje na innym komputerze? Kliknij „Zaloguj się tutaj”, zaloguj się u siebie i udostępnij mu samo zalogowanie, bez hasła.
+- Możesz podłączyć też konto Cursor, a na Windowsie również GitHub Copilot, Gemini i Grok. Zrobisz to w Ustawienia › Konta AI.
+- Na ekranie startowym wita Cię Kamil. Najedź na niego albo go dotknij, a Ci pomacha.
+
+**Ulepszone**
+- Gdy zaczynasz od „Połącz z tym komputerem” w Teams, nie podajesz już maila ani kodu. Wybierasz tylko AI i wracasz do rozmowy.
+- Wiadomości Kamila w Teams mają oznaczenie, że napisała je AI.
+- Konto AI łączysz jednym kliknięciem, a gotowe zadanie rusza od razu.
+
 ## 1 stycznia 2027 · wydanie 1798841051 · Windows, wersja publiczna
 
 **Nowe**

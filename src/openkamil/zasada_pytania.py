@@ -16,7 +16,7 @@ from typing import TYPE_CHECKING, Any
 
 from sqlalchemy import select
 
-from openkamil import cofniecie_o_czym, wlasne_slowa, zgody
+from openkamil import cofniecie_o_czym, wlasne_slowa, zdjecie_zasady, zgody
 from openkamil.db import sesja
 from openkamil.db.modele import Fakt, ZgodaStala
 from openkamil.zdania_serwera import tu
@@ -184,6 +184,7 @@ _COFA_ZGODE = re.compile(
 
 def gdzie_prosi(tekst: str) -> list[tuple[int, int]]:
     """Słowa, po których osoba mówi, przed czym pytać: „pytaj mnie”, „cofam zgodę”, „nie […] bez pytania”."""
+    tekst = zdjecie_zasady.bez_tresci(tekst)
     wynik = [(od, do) for od, do, _ in _prosby_o_pytanie(tekst)]
     wynik += [m.span() for m in _COFA_ZGODE.finditer(tekst)]
     for m in _BEZ_ZGODY.finditer(tekst):
@@ -204,7 +205,7 @@ def zasady(tekst: str) -> list[Zasada]:
     from openkamil import zgoda_ze_slow
     from openkamil.zgoda_dopelnienie import bez_dopowiedzen
 
-    caly, tekst = tekst, bez_dopowiedzen(tekst)
+    caly, tekst = tekst, bez_dopowiedzen(zdjecie_zasady.bez_tresci(tekst))
     if zgoda_ze_slow.tylko_nie_pytac(tekst):
         return []  # „don't ask me before sending to #social” to zgoda, a nie prośba o pytanie
     if (x := zasada_pytania(tekst)) is None:
@@ -283,7 +284,7 @@ def zasada_pytania(tekst: str, *, _czlon: bool = False) -> Zasada | None:
     from openkamil.zgoda_dopelnienie import bez_dopowiedzen
 
     cytat = " ".join(tekst.split())[:300]
-    tekst = f"Zawsze pytaj mnie {tekst}" if _czlon else bez_dopowiedzen(tekst)
+    tekst = f"Zawsze pytaj mnie {tekst}" if _czlon else bez_dopowiedzen(zdjecie_zasady.bez_tresci(tekst))
     z = zgody.rozpoznaj(tekst)
     if z is not None and z.intencja == STALA:
         z = z.cofa

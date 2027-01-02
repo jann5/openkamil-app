@@ -346,7 +346,7 @@ def test_kamil_przedstawia_sie_raz_przy_pierwszym_otwarciu_rozmowy(slack):
     wyslane = slack.klient.wyslane()
     assert len(wyslane) == 1
     assert wyslane[0]["channel"] == "D1" and "thread_ts" not in wyslane[0]
-    assert wyslane[0]["text"] == POWITANIE
+    assert wyslane[0]["text"].startswith(POWITANIE.format(f"<@{ANIA}>"))
 
 
 def test_powitanie_raz_takze_gdy_instalacja_i_otwarcie_przychodza_naraz(slack):

@@ -23,7 +23,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, replace
 from typing import Protocol
 
-from openkamil import pytania, szkice, zgoda
+from openkamil import kopie_karty, pytania, szkice, zgoda
 from openkamil import uwaga as prosby
 from openkamil.kanaly import slowa_kart
 from openkamil.kanaly.slowa_kart import (
@@ -421,6 +421,7 @@ def _klik(
 def _po_decyzji(sz: WidokSzkicu, kto: str | None, uwaga: str | None, nazwa: Nazwa | None) -> Karta:
     if sz.stan in szkice.BEZ_PRZYCISKOW:
         zgoda.zamknij_karte(sz.id)
+        kopie_karty.zgas(sz, kto, uwaga, poza=kopie_karty.KLIKNIETA)
     return karta_rozstrzygnieta(sz, kto, uwaga, nazwa)
 
 
@@ -452,7 +453,7 @@ def _klik_szkicu(
         return Klik(karta=karta_zgody(sz, limit, r.tekst))
     # Szkic rozstrzygnięty gdzie indziej (np. w aplikacji), a karta jeszcze z przyciskami: pokaż jego stan.
     if sz is not None and kto in (sz.kto, sz.osoba) and sz.stan in szkice.BEZ_PRZYCISKOW:
-        if not zgoda.karta_zamknieta(sz.id):
+        if not zgoda.karta_zamknieta(sz.id) or zgoda.ma_kopie(sz.id):
             return Klik(r.tekst, _po_decyzji(sz, None, None, nazwa))
     return Klik(r.tekst)
 
@@ -506,6 +507,15 @@ def odswiez_karte(id_: int, kto: str | None, uwaga: str | None = None) -> None:
         k.zmien_karte(gdzie[0], gdzie[1], _po_decyzji(sz, kto, uwaga, k.nazwa_osoby))
     except Exception:  # noqa: BLE001  (decyzja już zapisana; karta to dodatek)
         log.warning("karta zgody w %s", NAZWY.get(sz.kanal or "", sz.kanal), exc_info=True)
+
+
+def pokaz_rozstrzygniete(
+    nazwa: str, rozmowa: str, wiadomosc: str, sz: WidokSzkicu, kto: str | None, uwaga: str | None = None
+) -> None:
+    """Jedna wiadomość z kartą: wynik zamiast przycisków."""
+    if (k := _kanaly.get(nazwa)) is None:
+        raise ConnectionError(f"{NAZWY.get(nazwa, nazwa)} nie jest podłączony")
+    k.zmien_karte(rozmowa, wiadomosc, karta_rozstrzygnieta(sz, kto, uwaga, k.nazwa_osoby))
 
 
 # --- długie wiadomości --------------------------------------------------------------------------------------------------

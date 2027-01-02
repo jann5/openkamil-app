@@ -191,14 +191,13 @@ def test_polecenie_ma_kontekst_historie_i_zlecenie():
 
 
 def test_stale_reguly_ida_promptem_systemowym(srodowisko):
-    """Claude dostaje reguły przez --append-system-prompt (tekst stały między zleceniami, działa pamięć podręczna)."""
+    """Claude dostaje reguły z pliku --append-system-prompt-file (tekst stały między zleceniami, działa pamięć podręczna)."""
     c, u, d = srodowisko
     zaloguj(c, u, "claude")
     zrzut = d / "zrzut.json"
     wykonaj_tekst(f"DUMPENV:{zrzut}", usluga=u, katalog_pracy=d)
     dane = json.loads(zrzut.read_text())
-    argv = dane["argv"]
-    assert argv[argv.index("--append-system-prompt") + 1] == zachowanie.PROMPT
+    assert dane["pliki"]["--append-system-prompt-file"] == zachowanie.PROMPT
     assert dane["prompt"].startswith("<kamil_kontekst>")
 
 
@@ -307,11 +306,11 @@ def test_dostawca_bez_zapisu_nie_dostaje_narzedzi_zapisujacych(srodowisko, monke
     zaloguj(c, u, "claude")
     zrzut = d / "zrzut.json"
     wykonaj_tekst(f"DUMPENV:{zrzut}", usluga=u, katalog_pracy=d)
-    assert "mcp__kamil__plik_dopisz" in " ".join(json.loads(zrzut.read_text())["argv"])
+    assert "mcp__kamil__plik_dopisz" in json.loads(zrzut.read_text())["pliki"]["--settings"]
     monkeypatch.setattr(w, "BEZ_ZAPISU", frozenset({"claude"}))
     wykonaj_tekst(f"DUMPENV:{zrzut}", usluga=u, katalog_pracy=d)
-    argv = " ".join(json.loads(zrzut.read_text())["argv"])
-    assert "mcp__kamil__pamiec_zapisz" in argv and "plik_dopisz" not in argv
+    lista = json.loads(zrzut.read_text())["pliki"]["--settings"]
+    assert "mcp__kamil__pamiec_zapisz" in lista and "plik_dopisz" not in lista
 
 
 def test_na_serwerze_bez_maca_kamil_wie_czego_brakuje_i_jak_to_odblokowac(srodowisko, monkeypatch):
@@ -363,7 +362,7 @@ def test_z_serwerem_narzedzi_kamil_dostaje_pamiec_i_mcp(srodowisko, monkeypatch)
     wykonaj_tekst(f"DUMPENV:{zrzut}", usluga=u, katalog_pracy=d)
     dane = json.loads(zrzut.read_text())
     argv, prompt = dane["argv"], dane["prompt"]
-    assert "--mcp-config" in argv and "mcp__kamil__pamiec_zapisz" in " ".join(argv)
+    assert "--mcp-config" in argv and "mcp__kamil__pamiec_zapisz" in dane["pliki"]["--settings"]
     assert "(zespół) Faktury wysyłamy do Oli" in prompt and zachowanie.PAMIEC_TAK in prompt
     assert set(narzedzia._sesje) == przed  # token wygasł razem ze zleceniem
 
@@ -440,9 +439,9 @@ def test_zalaczniki_w_kontekscie_a_gotowe_pliki_w_wyniku(srodowisko, monkeypatch
     zrzut = d / "zrzut.json"
     w = wykonaj_tekst(f"DUMPENV:{zrzut}", usluga=u, katalog_pracy=d, zalaczniki=wejscie)
     dane = json.loads(zrzut.read_text())
-    argv, prompt = dane["argv"], dane["prompt"]
+    lista, prompt = dane["pliki"]["--settings"], dane["prompt"]
     assert "Załączniki w tym zleceniu: faktury.csv" in prompt and zachowanie.PLIKI_TAK in prompt
-    assert "mcp__kamil__xlsx_utworz" in " ".join(argv) and "mcp__kamil__pdf_oferta" in " ".join(argv)
+    assert "mcp__kamil__xlsx_utworz" in lista and "mcp__kamil__pdf_oferta" in lista
     assert sesje[0].wejscie == wejscie
     assert len(w.pliki) == 1 and w.pliki[0].name == "wynik.xlsx" and w.pliki[0].is_file()
     # Następna wiadomość w tej rozmowie: Kamil wie, że to jego plik i że ma zostać taki sam poza poprawką.

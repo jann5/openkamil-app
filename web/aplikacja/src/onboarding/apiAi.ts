@@ -1032,7 +1032,7 @@ export const apiAi = {
   zakonczProsbe: (id: string, stan: 'zrobione' | 'anulowane') => zapytanie<ProsbaApi>('POST', `/prosby/${encodeURIComponent(id)}/koniec`, { stan }),
   /** „Połącz…” na kafelku: adres logowania dostawcy, do otwarcia w przeglądarce człowieka. */
   polaczZProsby: (id: string, usluga: string) => zapytanie<{ adres: string }>('POST', `/prosby/${encodeURIComponent(id)}/polacz`, { usluga }),
-  /** Usługa podłączona: polecenie powrotu do zadania. Dostaje je tylko pierwsze okno, które zapyta. */
+  /** Usługa podłączona albo pomoc na stronie skończona: polecenie powrotu do zadania. Dostaje je tylko pierwsze okno, które zapyta. */
   wznowProsbe: (id: string) => zapytanie<{ polecenie: string | null }>('POST', `/prosby/${encodeURIComponent(id)}/wznow`),
   /** Formularz w rozmowie: stan, wysłanie („Zdecyduj sam”: decyduj) i znak, że ktoś właśnie wypełnia. */
   formularz: (id: string) => zapytanie<FormularzApi>('GET', `/formularze/${encodeURIComponent(id)}`),
@@ -1236,8 +1236,8 @@ export const apiAi = {
   emailUsunSkrzynke: () => zapytanie<StanEmail>('DELETE', '/email/skrzynka'),
   /** Poczta w przeglądarce Kamila: logowanie jak zwykle (kod z telefonu, passkey), bez hasła do aplikacji. */
   pocztaWPrzegladarce: () => zapytanie<{ dostepna: boolean; zalogowane: PocztaWPrzegladarce[] }>('GET', '/poczta/przegladarka'),
-  zalogujPoczteWPrzegladarce: (u: UslugaPoczty, zadanie = '') =>
-    zapytanie<{ zalogowana?: PocztaWPrzegladarce | null; prosba?: ProsbaApi | null }>('POST', `/poczta/przegladarka/${u}`, { zadanie }),
+  zalogujPoczteWPrzegladarce: (u: UslugaPoczty, zadanie = '', rozmowa = '') =>
+    zapytanie<{ zalogowana?: PocztaWPrzegladarce | null; prosba?: ProsbaApi | null }>('POST', `/poczta/przegladarka/${u}`, { zadanie, rozmowa }),
   zapomnijPoczteWPrzegladarce: (u: UslugaPoczty) => zapytanie<{ ok: boolean }>('DELETE', `/poczta/przegladarka/${u}`),
   /** „Pokaż Kamilowi”: człowiek robi zadanie w przeglądarce Kamila, a `polecenie` zaczyna rozmowę, w której Kamil się go uczy. */
   zacznijPokaz: (adres: string) => zapytanie<{ id: string }>('POST', '/pokaz', { adres }),

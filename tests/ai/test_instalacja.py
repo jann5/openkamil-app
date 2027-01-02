@@ -566,16 +566,19 @@ def test_czytanie_stron_w_argumentach_dostawcow(katalog):
     from openkamil.providers.codex import CodexAdapter
 
     store = new_store()
-    acct = None  # run_args nie czyta konta
+    acct = None  # bez zasad i narzędzi run_args nie czyta konta
     req = RunRequest(prompt="p", cwd=str(katalog), internet=True)
     arg = CodexAdapter(store).run_args(req, acct)
     assert 'web_search="live"' in arg and "read-only" in arg and "features.shell_tool=false" in arg
     assert 'web_search="disabled"' in CodexAdapter(store).run_args(RunRequest(prompt="p", cwd="."), acct)
-    c = ClaudeAdapter(store).run_args(req, acct)
+    claude = ClaudeAdapter(store)
+    claude.prepare(req, store.account("claude", "ania", "U_A"))
+    c = claude.run_args(req, acct)
     assert c[c.index("--tools") + 1] == "WebSearch,WebFetch"
-    assert c[c.index("--allowedTools") + 1] == "WebSearch,WebFetch"
+    lista = json.loads(Path(c[c.index("--settings") + 1]).read_text())
+    assert lista == {"permissions": {"allow": ["WebSearch", "WebFetch"]}}
     bez = ClaudeAdapter(store).run_args(RunRequest(prompt="p", cwd="."), acct)
-    assert bez[bez.index("--tools") + 1] == "" and "--allowedTools" not in bez
+    assert bez[bez.index("--tools") + 1] == "" and "--settings" not in bez
 
 
 def paczka_copilota(system: str, nazwa: str):

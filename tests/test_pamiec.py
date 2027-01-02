@@ -297,7 +297,9 @@ def test_codex_zatwierdza_z_gory_tylko_narzedzia_kamila(tmp_path):
     store = AccountStore(tmp_path)
     ad = CodexAdapter(store, ["codex"])
     req = RunRequest(prompt="x", cwd=str(tmp_path), mcp_url="http://127.0.0.1:1/kamil/mcp")
-    args = ad.run_args(req, store.account("codex", "a", "o"))
+    acct = store.account("codex", "a", "o")
+    ad.prepare(req, acct)
+    args = ad.run_args(req, acct)
     assert 'mcp_servers.kamil.default_tools_approval_mode="approve"' in args
     assert "approval_policy" not in " ".join(args)  # nie zmieniamy zasad dla innych narzędzi
     assert "default_tools_approval_mode" not in " ".join(

@@ -174,7 +174,7 @@ def ma_plik(a: pytania.Ankieta) -> bool:
 
 def _wznow(a: pytania.Ankieta) -> None:
     """Dane do pracy, która trwa albo czeka na kolej, a gdy jej nie ma, nowa. Błąd: formularz czeka dalej."""
-    from openkamil import pliki_zlecen, zlecenia_okna
+    from openkamil import pliki_zlecen, polecenia, zlecenia_okna
     from openkamil.ai import api
 
     okno = _konteksty[a.id]
@@ -185,24 +185,19 @@ def _wznow(a: pytania.Ankieta) -> None:
         if katalog is not None and praca.sterowanie.przyjmij_katalog is not None:
             praca.sterowanie.przyjmij_katalog(katalog)
         if praca.sterowanie.dopisz(dane):
-            _dopisz_banke(a, zid)
+            dopisz_banke(zid, banka_z_danymi(a))
             return
     if zlecenia_okna.dopisz(zid, dane, katalog):
-        _dopisz_banke(a, zid)
+        dopisz_banke(zid, banka_z_danymi(a))
         return
-    _nowa_praca(a, okno)
+    slowa = pytania.slowa_czlowieka(a, okno.get("wlasne") or "")
+    tekst = polecenia.zapamietaj(pytania.polecenie_wznowienia(a), slowa)
+    nowa_praca(okno, tekst, slowa, banka_z_danymi(a), a.wznowienie)
 
 
-def _nowa_praca(a: pytania.Ankieta, okno: dict) -> None:
-    from openkamil import (
-        dlugie,
-        kolejka,
-        pliki_zlecen,
-        polecenia,
-        rozmowy_aplikacji,
-        usuniete_wiadomosci,
-        zlecenia_okna,
-    )
+def nowa_praca(okno: dict, tekst: str, slowa: str, banka: str, wznowienie: pytania.Wznowienie | None = None) -> None:
+    """Dalszy ciąg zlecenia `okno` w tej samej rozmowie, przez kolejkę. `banka`: co widać w niej jako słowa osoby."""
+    from openkamil import dlugie, kolejka, pliki_zlecen, rozmowy_aplikacji, usuniete_wiadomosci, zlecenia_okna
 
     zid = okno["zid"]
     k = kolejka.aktywna()
@@ -210,9 +205,7 @@ def _nowa_praca(a: pytania.Ankieta, okno: dict) -> None:
         raise RuntimeError("kolejka zleceń jeszcze nie działa")
     msgs = rozmowy_aplikacji.wiadomosci(zid)
     if not msgs:
-        raise RuntimeError("nie ma rozmowy z tym formularzem")
-    slowa = pytania.slowa_czlowieka(a, okno.get("wlasne") or "")
-    tekst = polecenia.zapamietaj(pytania.polecenie_wznowienia(a), slowa)
+        raise RuntimeError("nie ma już tej rozmowy")
     wpisy = ((m.get("id"), (m["kto"], str(m.get("tekst") or ""))) for m in msgs if m.get("kto") in ("ty", "kamil"))
     nr = _numer()
     id_ = zlecenia_okna.do_kolejki(
@@ -224,11 +217,11 @@ def _nowa_praca(a: pytania.Ankieta, okno: dict) -> None:
         zalaczniki=pliki_zlecen.wejscie(zid, tekst, True),
         skad=okno["skad"],
         wybor=okno["wybor"],
-        wznowienie=a.wznowienie,
+        wznowienie=wznowienie,
     )
     try:
-        banka = [{"id": nr, "kto": "ty", "tekst": t}] if (t := banka_z_danymi(a)) else []
-        rozmowy_aplikacji.dopisz_zlecenie(zid, {"msgs": [*banka, {"id": nr + 1, "kto": "pracuje", "tekst": ""}]})
+        moja = [{"id": nr, "kto": "ty", "tekst": banka}] if banka else []
+        rozmowy_aplikacji.dopisz_zlecenie(zid, {"msgs": [*moja, {"id": nr + 1, "kto": "pracuje", "tekst": ""}]})
     except Exception:
         zlecenia_okna.wycofaj_z_kolejki(id_)
         raise
@@ -252,15 +245,15 @@ def banka_z_danymi(a: pytania.Ankieta) -> str:
     return "\n".join([(DANE_EN if a.en else DANE_PL).format(a.tytul), *pola])
 
 
-def _dopisz_banke(a: pytania.Ankieta, zid: str) -> None:
-    """Dane już ma praca, więc kłopot z zapisem wiadomości niczego nie cofa."""
+def dopisz_banke(zid: str, tekst: str) -> None:
+    """Wiadomość osoby nad „Kamil pracuje…”. Dane już ma praca, więc kłopot z zapisem wiadomości niczego nie cofa."""
     from openkamil import rozmowy_aplikacji
 
-    if tekst := banka_z_danymi(a):
+    if tekst:
         try:
             rozmowy_aplikacji.wstaw_przed_praca(zid, {"id": _numer(), "kto": "ty", "tekst": tekst})
         except Exception:  # noqa: BLE001
-            log.exception("dane z formularza %s w rozmowie", a.id)
+            log.exception("wiadomość osoby w rozmowie %s", zid)
 
 
 # --- usunięte rozmowy i wiadomości ----------------------------------------------------------------------------------------

@@ -1,4 +1,4 @@
-"""Trzy zadania na jedno kliknięcie po „Czym się zajmujesz?” w Slacku (pierwsze_zadanie.py).
+"""Trzy zadania na jedno kliknięcie w Slacku: na powitanie i po opisie pracy (pierwsze_zadanie.py).
 
 Każde zadanie to osobny wiersz z przyciskiem „Zrób to”. Kliknięte traci przycisk, reszta zostaje: można zlecić wszystkie.
 Zakresy i manifest bez zmian."""
@@ -29,18 +29,25 @@ def _tekst(z: pz.Zadanie) -> str:
 
 
 def pokaz(
-    client: WebClient, rozmowa: str, watek: str | None, osoba: str, zadania: tuple[pz.Zadanie, ...], en: bool
+    client: WebClient,
+    rozmowa: str,
+    watek: str | None,
+    osoba: str,
+    zadania: tuple[pz.Zadanie, ...],
+    en: bool,
+    powitanie: bool = False,
 ) -> str | None:
     from openkamil.kanaly.slack_biurko import _drobne, _guzik, _sekcja
 
     j = slowa_kart.w_jezyku(slowa_kart.Lista(en))
-    bloki = [_sekcja(j(pz.WSTEP))]
+    wstep = pz.wstep(f"<@{osoba}>", en) if powitanie else j(pz.WSTEP)
+    bloki = [_sekcja(wstep)]
     for i, z in enumerate(zadania):
         wartosc = json.dumps({"o": osoba, "n": z.nazwa, "p": z.polecenie, "e": int(en)}, ensure_ascii=False)
         bloki.append({**_sekcja(_tekst(z), _guzik(f"{AKCJA}:{i}", j(pz.ZROB), wartosc)), "block_id": f"{BLOK}{i}"})
-    bloki.append(_drobne(j(pz.STOPKA)))
+    bloki.append(_drobne(j(pz.STOPKA_POWITANIA if powitanie else pz.STOPKA)))
     # Sam tekst widać w powiadomieniu i u czytnika ekranu.
-    tekst = "\n".join([j(pz.WSTEP), *(f"• {_tekst(z).replace(chr(10), ': ')}" for z in zadania)])
+    tekst = "\n".join([wstep, *(f"• {_tekst(z).replace(chr(10), ': ')}" for z in zadania)])
     pola = {"thread_ts": watek} if watek else {}
     r = client.chat_postMessage(channel=rozmowa, text=tekst, blocks=bloki, **pola, **slack.BEZ_PODGLADOW)
     return r.get("ts")

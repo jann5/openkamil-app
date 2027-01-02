@@ -31,6 +31,14 @@ import time
 
 kind = sys.argv[1]
 args = sys.argv[2:]
+PLIKI = {}  # zasady i ustawienia zlecenia, które prawdziwy program wczytuje z plików podanych w argumentach
+for _opcja, _wartosc in zip(args, args[1:], strict=False):
+    if _opcja == "--profile":
+        _dom = os.environ.get("CODEX_HOME") or os.path.join(os.environ["HOME"], ".codex")
+        _wartosc = os.path.join(_dom, f"{_wartosc}.config.toml")
+    if _opcja in ("--settings", "--append-system-prompt-file", "--profile"):
+        with open(_wartosc, encoding="utf-8") as _f:
+            PLIKI[_opcja] = _f.read()
 
 
 def cred_path():
@@ -508,7 +516,7 @@ def sedzia():
 
 SEDZIA = "sędzią końca zlecenia"
 KAMIL_WZNAWIA = ("[OpenKamil:", "Człowiek odpowiedział")
-if SEDZIA in prompt or any(SEDZIA in a for a in args):
+if SEDZIA in prompt or any(SEDZIA in a for a in (*args, *PLIKI.values())):
     sedzia()
 elif "STAJE_" in prompt and "stanęła w połowie" in prompt:  # Kamil wrócił do przerwanej pracy
     if "--resume" in args or "resume" in args:
@@ -552,7 +560,17 @@ elif "PRZERWIJ" in prompt and kind == "claude":
 elif prompt.startswith("DUMPENV:") or "DUMPENV:" in prompt:
     path = prompt.split("DUMPENV:", 1)[1].split()[0]
     with open(path, "w") as f:
-        json.dump({"env": dict(os.environ), "argv": sys.argv, "prompt": prompt, "cwd": os.getcwd(), "umask": None}, f)
+        json.dump(
+            {
+                "env": dict(os.environ),
+                "argv": sys.argv,
+                "pliki": PLIKI,
+                "prompt": prompt,
+                "cwd": os.getcwd(),
+                "umask": None,
+            },
+            f,
+        )
     emit("zapisano")
 elif "SIEC:" in prompt:  # łączy się tak, jak prawdziwy program: pośrednika i wyjątki bierze ze środowiska
     import urllib.request

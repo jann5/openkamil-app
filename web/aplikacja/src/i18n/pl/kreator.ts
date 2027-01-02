@@ -62,6 +62,8 @@ export const kreator = {
   },
   wrocKrok: 'Wróć do poprzedniego kroku',
   krok: (n: number, z: number) => `${n} z ${z}`,
+  krokDrogi: (n: number, z: number) => `Krok ${n} z ${z}`,
+  droga: { konto: 'Twoje konto', ai: 'Konto AI', chat: 'Slack lub Teams', zadanie: 'Pierwsze zadanie' },
   /** „Dodaj do Slacka”, „Otwórz Slacka”. */
   doChat: { slack: 'Slacka', teams: 'Teams' },
   gdzie: {

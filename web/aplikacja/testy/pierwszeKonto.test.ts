@@ -1,17 +1,31 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { DOSTAWCY_PODGLADU, KROKI_APLIKACJI, dostawcyDoWyboru, kontaNaStart, krokiAplikacji, napisModelu, powodPrzerwania, przyciskiKont, pytajONazwe, trzebaPolaczyc } from '../src/app/pierwszeKonto.ts';
+import { DOSTAWCY_PODGLADU, KROKI_APLIKACJI, dostawcyDoWyboru, drogaStartu, kontaNaStart, mailZKontaAi, krokiAplikacji, napisModelu, powodPrzerwania, przyciskiKont, pytajONazwe, trzebaPolaczyc } from '../src/app/pierwszeKonto.ts';
 
 test('aplikacja zaczyna od „Połącz swoje konto”, potem Slack albo Teams i od razu praca, bez ekranu „Gotowe”', () => {
   assert.deepEqual([...KROKI_APLIKACJI], ['ai', 'chat']);
-  assert.deepEqual(krokiAplikacji(false), ['ai', 'chat']);
-  assert.deepEqual(krokiAplikacji(true), ['ai', 'chat', 'dostep']); // na Macu jeszcze zgody systemu
+  assert.deepEqual(krokiAplikacji(), ['ai', 'chat']); // także na Macu: o dostęp Kamil prosi przy zadaniu
 });
 
 test('kto zaczął w Teams, najpierw potwierdza połączenie, a potem i tak trafia na wybór konta AI', () => {
-  assert.deepEqual(krokiAplikacji(false, true), ['chat', 'ai']);
-  assert.deepEqual(krokiAplikacji(true, true), ['chat', 'ai', 'dostep']);
+  assert.deepEqual(krokiAplikacji(true), ['chat', 'ai']);
+});
+
+test('droga startu pokazuje, co już jest, gdzie jesteśmy i co zostało', () => {
+  const d = (...a: Parameters<typeof drogaStartu>) => drogaStartu(...a).map((k) => `${k.krok}:${k.stan}`);
+  assert.deepEqual(d('konto', true), ['ai:juz', 'konto:teraz', 'chat:potem', 'zadanie:potem']);
+  assert.deepEqual(d('chat', true), ['ai:juz', 'konto:juz', 'chat:teraz', 'zadanie:potem']);
+  assert.deepEqual(d('ai', false), ['ai:teraz', 'chat:potem', 'zadanie:potem']); // konto odłożone albo niedostępne
+  assert.deepEqual(d('ai', false, true), ['chat:juz', 'ai:teraz', 'zadanie:potem']);
+  assert.deepEqual(d('ai', true, true), ['chat:juz', 'ai:teraz', 'zadanie:potem']); // start z Teams nie pyta o konto
+});
+
+test('mail do konta bierzemy z połączonego AI tylko wtedy, gdy to naprawdę mail', () => {
+  const k = (tozsamosc: string | null, zalogowany = true) => ({ zalogowany, tozsamosc });
+  assert.equal(mailZKontaAi([k(null), k('ola-lipa'), k('ola@lipa-przyklad.pl')])?.mail, 'ola@lipa-przyklad.pl');
+  assert.equal(mailZKontaAi([k('ola@lipa-przyklad.pl', false)]), null); // wylogowane konto nie podpowiada
+  assert.equal(mailZKontaAi([k('Ola @ praca')]), null);
 });
 
 test('prawdziwy Kamil nie startuje z udawanym kontem „Claude · Firmowe”', () => {

@@ -14,7 +14,7 @@ import time
 import unittest
 from pathlib import Path
 
-from helpers import new_store
+from helpers import argumenty, new_store
 
 from openkamil.providers import AgyAdapter, ClaudeAdapter, CodexAdapter, RunRequest
 
@@ -57,9 +57,15 @@ class Base:
     def test_flags_used_by_adapter_exist(self):
         text = self.help(self.help_args)
         req = RunRequest(
-            prompt="x", cwd="/tmp", model="m", native_session="S", mcp_url="https://k.test/mcp", mcp_token="T"
+            prompt="x",
+            cwd="/tmp",
+            model="m",
+            native_session="S",
+            mcp_url="https://k.test/mcp",
+            mcp_token="T",
+            system="Z",
         )
-        used = flags_in(self.ad.run_args(req, self.acct))
+        used = flags_in(argumenty(self.ad, req, self.acct)[0])
         missing = sorted(f for f in used if not re.search(re.escape(f) + r"(?![\w-])", text))
         self.assertEqual(
             missing, [], f"flagi użyte w adapterze, a nieobecne w `{self.name} {' '.join(self.help_args)} --help`"
@@ -120,13 +126,28 @@ class LiveClaude(unittest.TestCase):
             ad.exe + ["--help"], env=ad._env(acct), cwd=str(acct.home), capture_output=True, text=True, timeout=60
         )
         req = RunRequest(
-            prompt="x", cwd="/tmp", model="m", native_session="S", mcp_url="https://k.test/mcp", mcp_token="T"
+            prompt="x",
+            cwd="/tmp",
+            model="m",
+            native_session="S",
+            mcp_url="https://k.test/mcp",
+            mcp_token="T",
+            system="Z",
         )
-        ad.prepare(req, acct)
-        used = flags_in(ad.run_args(req, acct))
-        ad.cleanup(req, acct)
+        used = flags_in(argumenty(ad, req, acct)[0])
         missing = sorted(f for f in used if not re.search(re.escape(f) + r"(?![\w-])", p.stdout))
-        self.assertEqual(missing, [])
+        # Tej opcji nie ma w spisie --help, ale jest w dokumentacji i działa: program szuka podanego pliku.
+        self.assertEqual(missing, ["--append-system-prompt-file"])
+        p = subprocess.run(
+            [*ad.exe, "-p", missing[0], "/nie/ma/takiego"],
+            env=ad._env(acct),
+            cwd=str(acct.home),
+            capture_output=True,
+            text=True,
+            timeout=60,
+            stdin=subprocess.DEVNULL,
+        )
+        self.assertIn("prompt file not found", p.stdout + p.stderr)
 
 
 if __name__ == "__main__":

@@ -1,5 +1,35 @@
 [
   {
+    "id": "2027-01-start-i-powitanie",
+    "data": "2027-01-02",
+    "nowe": [
+      "Kamil wita w Slacku i Teams trzema zadaniami do zrobienia jednym kliknięciem."
+    ],
+    "ulepszone": [
+      "Pierwsze uruchomienie jest krótsze. Zaczynasz od swojego AI, widzisz, ile kroków zostało, a o dostęp do Maca Kamil prosi dopiero przy zadaniu.",
+      "Gdy skończysz pomagać Kamilowi na stronie, od razu pracuje dalej, nawet przy zamkniętym oknie. Tak samo w stałych zadaniach.",
+      "Gdy każesz Kamilowi zapomnieć całą zasadę, zapomina ją od razu, bez dodatkowej karty.",
+      "Logowanie do konta Cursor działa."
+    ],
+    "naprawione": [
+      "Gdy zdecydujesz, zlecenie od razu znika z „Czeka na Ciebie”."
+    ],
+    "en": {
+      "nowe": [
+        "Kamil welcomes you in Slack and Teams with three tasks you can start in one click."
+      ],
+      "ulepszone": [
+        "Getting started is shorter. You begin with your AI, see how many steps are left, and Kamil asks for Mac access only when a task needs it.",
+        "When you finish helping Kamil on a page, he carries on right away, even with the window closed. The same goes for scheduled tasks.",
+        "Tell Kamil to forget a whole rule and it’s gone right away, no extra card.",
+        "Signing in to a Cursor account now works."
+      ],
+      "naprawione": [
+        "Once you decide, the task leaves “Waiting for you” right away."
+      ]
+    }
+  },
+  {
     "id": "2027-01-logowanie-i-teams",
     "data": "2027-01-02",
     "nowe": [

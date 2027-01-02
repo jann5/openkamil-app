@@ -17,6 +17,8 @@ type Props = {
   usluga: UslugaPoczty;
   /** Zlecenie z czatu: po „Gotowe” Kamil je dokańcza. */
   zadanie?: string;
+  /** Rozmowa z tym zleceniem: Kamil wraca do niej także wtedy, gdy nikt na nią nie patrzy. */
+  rozmowa?: string;
   /** Polecenie wznowienia po „Gotowe” (czat wysyła je Kamilowi). */
   onWznow?: (polecenie: string) => void;
   /** Logowanie skończone („Gotowe” albo przeglądarka już była zalogowana): odśwież listę skrzynek. */
@@ -26,7 +28,7 @@ type Props = {
   klasa?: string;
 };
 
-export function ZalogujPoczte({ usluga, zadanie, onWznow, onKoniec, klasa = 'ka-pill' }: Props) {
+export function ZalogujPoczte({ usluga, zadanie, rozmowa, onWznow, onKoniec, klasa = 'ka-pill' }: Props) {
   const [trwa, setTrwa] = useState(false);
   const [blad, setBlad] = useState('');
   const [prosba, setProsba] = useState<ProsbaApi | null>(null);
@@ -36,7 +38,7 @@ export function ZalogujPoczte({ usluga, zadanie, onWznow, onKoniec, klasa = 'ka-
     setTrwa(true);
     setBlad('');
     try {
-      const r = await apiAi.zalogujPoczteWPrzegladarce(usluga, zadanie);
+      const r = await apiAi.zalogujPoczteWPrzegladarce(usluga, zadanie, rozmowa);
       if (r.zalogowana) {
         setGotowa(r.zalogowana);
         onKoniec?.();
@@ -56,10 +58,8 @@ export function ZalogujPoczte({ usluga, zadanie, onWznow, onKoniec, klasa = 'ka-
           setProsba(null);
           setBlad(zdanie);
         }}
-        onWznow={(polecenie) => {
-          onKoniec?.();
-          onWznow?.(polecenie);
-        }}
+        onKoniec={onKoniec}
+        onWznow={(polecenie) => onWznow?.(polecenie)}
       />
     );
   if (gotowa)

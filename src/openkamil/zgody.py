@@ -33,6 +33,7 @@ from openkamil import (
     klasy_slowa,
     opis_wyjatku,
     wlasne_slowa,
+    zdjecie_zasady,
     zgoda_czyja,
     zgoda_en,
     zgoda_o_czym,
@@ -554,9 +555,11 @@ def rozpoznaj(slowa: Slowa | str, *, czyjakolwiek: bool = False) -> Zamiar | Non
     Pytanie („czy wysłałeś to bez pytania?”), pretensja i cudze słowa zgodą nie są; `czyjakolwiek=True` widzi także
     je, dla kodu, który pyta tylko, czy tekst jest o zgodzie."""
     tekst = slowa.tekst if isinstance(slowa, Slowa) else str(slowa or "")
+    cytat = " ".join(tekst.split())[:300]
+    if not czyjakolwiek:  # „zapomnij zasadę, że masz pytać”: opis zdejmowanej zasady nie jest nową prośbą ani zgodą
+        tekst = zdjecie_zasady.bez_tresci(tekst)
     miejsca = _wyrazy(tekst)
     w = [x[0] for x in miejsca]
-    cytat = " ".join(tekst.split())[:300]
     cofniecia_en, zakresy_en = cofniecie_en.cofniecia(tekst), zgoda_en.zakresy(tekst)
     if not zakresy_en and (z := _zlacz(cofniecia_en, cytat, _rodzaje_en)):
         return z
@@ -1227,9 +1230,10 @@ def nie_pytaj(slowa: Slowa | str | None) -> NiePytaj | None:
     if slowa is None:
         return None
     tekst = slowa.tekst if isinstance(slowa, Slowa) else str(slowa)
+    cytat = " ".join(tekst.split())[:300]
+    tekst = zdjecie_zasady.bez_tresci(tekst)
     if (z := rozpoznaj(tekst)) is not None and z.intencja == COFNIJ and not z.rzecz:
         return None
-    cytat = " ".join(tekst.split())[:300]
     miejsca = _wyrazy(tekst)
     wynik: NiePytaj | None = None
     w = [x[0] for x in miejsca]
@@ -1446,7 +1450,7 @@ def skutek_rodzaju(d: Dzialanie) -> Skutek | None:
 
 def wylacz_ryzyko(slowa: Slowa) -> list[str]:
     """„Pytaj mnie przed usuwaniem”: zgody „nie pytaj” zostają, ale bez tego skutku. Oddaje jego nazwy."""
-    tekst, znane = slowa.tekst, set()
+    tekst, znane = zdjecie_zasady.bez_tresci(slowa.tekst), set()
     for i, (s, _od, do) in enumerate(miejsca := _wyrazy(tekst)):
         if s in _PYTAJ and not s.startswith(("pytał", "pytal")) and not _nie_pytaj(tekst, miejsca, i):
             reszta = cofniecie_o_czym.GRANICA.split(tekst[do : do + cofniecie_o_czym.ZASIEG])[0]

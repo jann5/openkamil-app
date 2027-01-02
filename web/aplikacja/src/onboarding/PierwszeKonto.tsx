@@ -17,6 +17,8 @@ import { T } from '../i18n';
 export function PierwszeKonto({ onOk, onPozniej }: { onOk: (k: KontoAi) => void; onPozniej?: () => void }) {
   const [lokalne, setLokalne] = useState<KontoZKomputera[] | null>(null);
   const [laczy, setLaczy] = useState<DostawcaZLogowaniem | null>(null);
+  // Konto z komputera łączy się na serwerze i nie da się tego przerwać: do wyniku nie ma innego wyboru.
+  const [zajete, setZajete] = useState(false);
   const [nieUdalo, setNieUdalo] = useState(false);
   const [logowanie, setLogowanie] = useState<DostawcaZLogowaniem | null>(null);
   const [czeka, setCzeka] = useState(false);
@@ -35,6 +37,7 @@ export function PierwszeKonto({ onOk, onPozniej }: { onOk: (k: KontoAi) => void;
     wybory.current += 1;
     if (laczy) void apiAi.anuluj(laczy).catch(() => {});
     setLaczy(null);
+    setZajete(false);
     setLogowanie(null);
     setCzeka(false);
     setPropozycja(null);
@@ -67,6 +70,7 @@ export function PierwszeKonto({ onOk, onPozniej }: { onOk: (k: KontoAi) => void;
     }
     try {
       if (jest) {
+        setZajete(true);
         const konto = await apiAi.uzyjKomputera(d);
         if (aktualny()) onOk(konto);
         return;
@@ -75,7 +79,10 @@ export function PierwszeKonto({ onOk, onPozniej }: { onOk: (k: KontoAi) => void;
       // Konto z komputera nie działa (np. wygasło): nie zostawiamy człowieka z błędem, tylko otwieramy zwykłe logowanie.
       if (aktualny()) setNieUdalo(true);
     } finally {
-      if (aktualny()) setLaczy(null);
+      if (aktualny()) {
+        setLaczy(null);
+        setZajete(false);
+      }
     }
     if (aktualny()) setLogowanie(d);
   };
@@ -129,11 +136,11 @@ export function PierwszeKonto({ onOk, onPozniej }: { onOk: (k: KontoAi) => void;
             ai={d}
             podpis={konto && !inne ? (konto.tozsamosc ?? P.zTegoKomputera) : undefined}
             trwa={laczy === d}
-            disabled={laczy === d}
+            disabled={zajete || laczy === d}
             onClick={() => void polacz(d)}
           />
         ))}
-        <ModeleLokalne klasa="ok-ai-kafel" ikona={26} kafel innyWybor={innyWybor} onStart={porzuc} onOk={onOk} />
+        <ModeleLokalne klasa="ok-ai-kafel" ikona={26} kafel zajete={zajete} innyWybor={innyWybor} onStart={porzuc} onOk={onOk} />
       </KafleAi>
       {/* Dopiero po sprawdzeniu komputera, żeby zdanie nie mignęło komuś, kto ma już konto. */}
       {lokalne !== null && (!maLokalne || inne) && <PotrzebneKonto />}
@@ -150,19 +157,19 @@ export function PierwszeKonto({ onOk, onPozniej }: { onOk: (k: KontoAi) => void;
           </p>
         </details>
       )}
-      {((maLokalne && !inne) || pozniej) && (
+      {(maLokalne || pozniej) && (
         <div className="ok-ai-obok">
-          {maLokalne && !inne && (
+          {maLokalne && (
             <button
               type="button"
               className="ok-link"
-              disabled={laczy !== null} // konto z komputera łączy się już na serwerze i nie da się go tu podmienić
+              disabled={laczy !== null}
               onClick={() => {
                 porzuc();
-                setInne(true);
+                setInne(!inne);
               }}
             >
-              {P.inneKonto}
+              {inne ? P.zTegoKomputera : P.inneKonto}
             </button>
           )}
           {pozniej}

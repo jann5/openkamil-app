@@ -112,7 +112,7 @@ def _czy_stop(tekst: str) -> bool:
 
 
 def _moze_byc_opisem(z: Zdarzenie, zl: Zlecenie) -> bool:
-    """Czy wiadomość może być odpowiedzią na „Czym się zajmujesz?”: same jej słowa, poza wątkiem i nie „stop”."""
+    """Czy wiadomość może być opisem pracy po powitaniu: same jej słowa, poza wątkiem i nie „stop”."""
     w_watku = any(w.wiadomosc != z.wiadomosc for w in zl.historia)
     return not (w_watku or z.pliki or not zl.tekst or przytoczone.bez(zl.tekst) != zl.tekst or _czy_stop(zl.tekst))
 
@@ -274,16 +274,15 @@ class Rozmowa:
             except IntegrityError:
                 log.info("powitanie %s już wysłane", klucz)
                 return False
-        # Komunikator może mieć własne słowa powitania (np. jak dodać Kamila na kanał w Teams).
-        pytanie = pierwsze_zadanie.powitanie(self.kanal, zespol, osoba)
         try:
-            self.kanal.napisz(rozmowa, pytanie or self._zwykle_powitanie(zespol, osoba))
+            if not pierwsze_zadanie.przywitaj(self, zespol, osoba, rozmowa):
+                # Komunikator może mieć własne słowa powitania (np. jak dodać Kamila na kanał w Teams).
+                self.kanal.napisz(rozmowa, self._zwykle_powitanie(zespol, osoba))
         except Exception:
-            # Nic nie doszło, więc nikt nie został przywitany ani o nic zapytany: następna próba albo otwarcie rozmowy wita.
+            # Nic nie doszło, więc nikt nie został przywitany: następna próba albo otwarcie rozmowy wita.
             with sesja() as s:
                 s.execute(delete(Meta).where(Meta.klucz == klucz))
-            if pytanie:
-                pierwsze_zadanie.cofnij(self.kanal.nazwa, zespol, osoba)
+            pierwsze_zadanie.cofnij(self.kanal.nazwa, zespol, osoba)
             raise
         return True
 
@@ -357,8 +356,8 @@ class Rozmowa:
         return Decyzja.ZLECENIE
 
     def _moze_opis_pracy(self, z: Zdarzenie, zl: Zlecenie) -> bool:
-        """Pierwsza wiadomość po powitaniu z pytaniem „Czym się zajmujesz?”. True: osobno ustalimy, czy to odpowiedź na
-        nie (wtedy osoba dostaje trzy zadania do kliknięcia), czy zwykłe zlecenie (wtedy rusza)."""
+        """Pierwsza wiadomość po powitaniu. True: osobno ustalimy, czy osoba pisze, czym się zajmuje (wtedy dostaje trzy
+        dobrane zadania do kliknięcia), czy to zwykłe zlecenie (wtedy rusza)."""
         from openkamil import kolejka
 
         k = kolejka.aktywna() if self._przez_kolejke else None
@@ -433,7 +432,7 @@ class Rozmowa:
         opis: bool = False,
     ) -> None:
         """Zmiana: znika wstrzymane zlecenie `nowe`, a słowa idą do pracy w toku. Inaczej `nowe` rusza; przy `opis`
-        najpierw sprawdzamy, czy to odpowiedź na „Czym się zajmujesz?”."""
+        najpierw sprawdzamy, czy to opis pracy osoby."""
         informacja, dopisane, zabrane, niepewne = "", [], None, False
         znaki: list[str] = []  # np. „?” dopisane w czasie oceny: ich znak pracy przechodzi dalej razem ze słowami
         try:
@@ -1457,8 +1456,7 @@ class Rozmowa:
                     p.wiadomosc = karta(self._jako(zl.miejsce, nadawca), p)
             except Exception:
                 log.exception("nie udało się pokazać karty prośby %s", id_)
-            if p.wznow is not None:  # kafelek w oknie aplikacji wraca do zadania sam
-                karty_po_restarcie.zapamietaj(zl, p)
+            karty_po_restarcie.zapamietaj(zl, p)
 
 
 def _zakoncz_z_kartami(postep: Postep, wynik: str | Odpowiedz) -> None:

@@ -223,6 +223,8 @@ class Sterowanie:
         self.przy_sesji: Callable[[object], None] | None = None
         # Formularz (id ankiety) pokazany człowiekowi od razu, a praca idzie dalej (formularz.py). False: nie da się.
         self.przy_formularzu: Callable[[str], bool] | None = None
+        # Zapis zlecenia z rozmowy w aplikacji, żeby wrócić do niej po pomocy na stronie (prosby_okna.py):
+        self.okno: Callable[[], dict] | None = None
         self.daj_pliki: Callable[[Path], None] | None = None  # pliki z formularza do załączników tej pracy
         # Załączniki rozmowy z aplikacji dla pracy, która zaczęła się bez nich (formularze_okna.py):
         self.przyjmij_katalog: Callable[[Path], None] | None = None

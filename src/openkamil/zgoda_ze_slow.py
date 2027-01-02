@@ -13,7 +13,7 @@ from collections.abc import Collection, Iterable
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
-from openkamil import zgoda_czyja, zgoda_zrozumiana
+from openkamil import zdjecie_zasady, zgoda_czyja, zgoda_zrozumiana
 from openkamil.decyzje import (
     DOSTEP,
     POLECENIA,
@@ -308,6 +308,7 @@ def _o_robienie_bez(zdanie: str) -> bool:
 def mowy(tekst: str) -> list[Mowa]:
     """Każde „nie pytaj” z tych słów osobno, z tym, co nazywa. Pusto: te słowa nie mówią o niepytaniu."""
     wynik = []
+    tekst = zdjecie_zasady.bez_tresci(tekst)
     if _NAJPIERW.search(tekst):
         return []
     for zdanie, koniec in _zdania(tekst):
@@ -739,7 +740,7 @@ def jej_zdanie(p: Praca, tekst: str, cytat: str) -> str:
     from openkamil import zgoda_z_podpowiedzi
 
     kawalki = zgoda_z_podpowiedzi.wlasne(p, tekst)
-    return "" if any(map(_NAJPIERW.search, kawalki)) else _zdanie_z(kawalki, cytat)
+    return "" if any(_NAJPIERW.search(zdjecie_zasady.bez_tresci(k)) for k in kawalki) else _zdanie_z(kawalki, cytat)
 
 
 def _zdanie_z(kawalki: Iterable[str], cytat: str) -> str:

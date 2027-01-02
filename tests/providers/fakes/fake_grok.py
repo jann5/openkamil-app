@@ -9,6 +9,7 @@ import json
 import os
 import sys
 import time
+from fnmatch import fnmatch
 from pathlib import Path
 
 DOM = Path(os.environ["GROK_HOME"])
@@ -94,7 +95,7 @@ if "NARZEDZIE:" in polecenie:
     narzedzie("n0", "search_tool", {"query": "x"})
     cel = polecenie.split("NARZEDZIE:", 1)[1].split()[0]
     dozwolone = [args[i + 1] for i, a in enumerate(args) if a == "--allow"]
-    stan = "completed" if f"MCPTool({cel})" in dozwolone else "failed"
+    stan = "completed" if any(fnmatch(f"MCPTool({cel})", x) for x in dozwolone) else "failed"
     narzedzie("n1", "use_tool", {"tool_name": cel, "tool_input": {}}, stan)
 if "OBCE" in polecenie:
     narzedzie("n2", "run_terminal_command", {"command": "ls"}, "failed")

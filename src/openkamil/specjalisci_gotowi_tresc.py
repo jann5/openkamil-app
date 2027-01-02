@@ -180,12 +180,12 @@ Co wybiera człowiek: kogo zaprosić, zatrudnić, awansować albo zwolnić, ile 
                 "rozpoczęcia pracy wpisuję w jednej komórce, a terminy liczą się z niej same.",
             ),
             Proba(
-                "Plan urlopów na przyszły rok",
+                "Plan urlopów na najbliższe 12 miesięcy",
                 "Excel ze świętami, który sam liczy pozostałe dni",
-                "{}: zrób plan urlopów na przyszły rok w Excelu dla dziesięciu osób (na razie "
+                "{}: zrób plan urlopów na najbliższe 12 miesięcy w Excelu dla dziesięciu osób (na razie "
                 "„Osoba 1”, „Osoba 2”…). Dla każdej: dni do wykorzystania (na razie 26, zmienię "
                 "u kogo trzeba), urlopy od–do, dni wykorzystane i pozostałe liczone formułą, bez "
-                "weekendów i świąt ustawowych w Polsce. Dodaj arkusz ze świętami i widok roku, "
+                "weekendów i świąt ustawowych w Polsce. Dodaj arkusz ze świętami i widok 12 miesięcy, "
                 "na którym widać, kiedy kilka osób ma wolne naraz.",
             ),
             Proba(
@@ -231,12 +231,12 @@ What a person decides: who to invite, hire, promote or let go, how much to pay a
                 "one cell and the due dates calculate themselves from it.",
             ),
             Proba(
-                "Time-off plan for next year",
+                "Time-off plan for the next 12 months",
                 "Excel with holidays that counts the days left",
-                "{}: make a time-off plan for next year in Excel for ten people (“Person 1”, "
+                "{}: make a time-off plan for the next 12 months in Excel for ten people (“Person 1”, "
                 "“Person 2”… for now). For each: days allowed (15 for now, I will change it "
                 "where needed), time off from–to, days used and days left as formulas, without "
-                "weekends and US federal holidays. Add a sheet with the holidays and a year view "
+                "weekends and US federal holidays. Add a sheet with the holidays and a 12-month view "
                 "that shows when several people are away at once.",
             ),
             Proba(

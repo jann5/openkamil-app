@@ -724,6 +724,7 @@ def test_przelaczone_w_trakcie(b):
 
 @pytest.mark.parametrize("dziala", [True, False])
 def test_powitanie_mowi_o_biurku_tylko_gdy_dziala(b, dziala):
+    nowosci.ustaw("pierwsze_zadanie", False)  # zwykłe powitanie, bez trzech zadań (test_teams_start.py)
     nowosci.ustaw("biurko", dziala)
     b.wyslij(aktywnosc(b.atrapa, "45", "", typ="installationUpdate", action="add"))
     (tekst,) = teksty(b)
@@ -732,6 +733,7 @@ def test_powitanie_mowi_o_biurku_tylko_gdy_dziala(b, dziala):
 
 @pytest.mark.parametrize("dziala", [True, False])
 def test_powitanie_po_angielsku_podaje_angielskie_slowo_biurka(b, dziala):
+    nowosci.ustaw("pierwsze_zadanie", False)  # zwykłe powitanie, bez trzech zadań (test_teams_start.py)
     nowosci.ustaw("biurko", dziala)
     w_usa = {"locale": "en-US", "localTimezone": "America/New_York"}
     b.wyslij(aktywnosc(b.atrapa, "46", "", typ="installationUpdate", action="add", **w_usa))

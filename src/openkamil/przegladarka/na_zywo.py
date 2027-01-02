@@ -391,10 +391,10 @@ def _skonczona_w_oknie(id_prosby: str) -> bool:
         return False
     if s == uwaga.CZEKA:
         return False
-    uwaga.sprawdz_teraz()  # prośba z kartą na czacie: karta się odświeży, a „Gotowe” wznowi zlecenie
+    uwaga.sprawdz_teraz()  # karta na czacie się odświeży, a „Gotowe” wznowi zlecenie (także to z rozmowy w aplikacji)
     p = uwaga.prosba(id_prosby)
     if p is not None and p.stan == uwaga.CZEKA:
-        uwaga.zakonczona(id_prosby, s)  # bez karty: Kamil sam doczeka końca w narzędziu
+        uwaga.zakonczona(id_prosby, s)  # Kamil jeszcze pracuje i sam doczeka końca w narzędziu
     with _blokada:
         for k in [k for k, p in _podglady.items() if p.prosba == id_prosby]:
             del _podglady[k]

@@ -19,9 +19,7 @@ from __future__ import annotations
 
 import base64
 import json
-import os
 import re
-import uuid
 from pathlib import Path
 
 from . import opisy
@@ -124,24 +122,23 @@ class ClaudeAdapter(ProviderAdapter):
 
     # --- zadanie --------------------------------------------------------------------------
     def prepare(self, req: RunRequest, acct: Account) -> None:
-        if not req.mcp_url:
-            return
-        run_dir = acct.root / "run"
-        run_dir.mkdir(mode=0o700, exist_ok=True)
-        cfg = {"mcpServers": {"kamil": {"type": "http", "url": req.mcp_url, "timeout": CZAS_NARZEDZIA_MS}}}
+        dozwolone = NARZEDZIA_INTERNETU.split(",") if req.internet else []
+        if req.mcp_url:
+            dozwolone += [f"mcp__kamil__{t}" for t in req.mcp_tools]
+            req.workdir_state["mcp_path"] = self.plik_przebiegu(req, acct, "mcp-{}.json", self._mcp(req))
+        if dozwolone:
+            # To samo co --allowedTools; plik z --settings działa też przy pustym --setting-sources (sprawdzone na żywo).
+            ustawienia = json.dumps({"permissions": {"allow": dozwolone}})
+            req.workdir_state["ustawienia"] = self.plik_przebiegu(req, acct, "ustawienia-{}.json", ustawienia)
+        if req.system:
+            req.workdir_state["zasady"] = self.plik_przebiegu(req, acct, "zasady-{}.txt", req.system)
+
+    @staticmethod
+    def _mcp(req: RunRequest) -> str:
+        cfg: dict = {"mcpServers": {"kamil": {"type": "http", "url": req.mcp_url, "timeout": CZAS_NARZEDZIA_MS}}}
         if req.mcp_token:
             cfg["mcpServers"]["kamil"]["headers"] = {"Authorization": f"Bearer {req.mcp_token}"}
-        # Osobny plik na zadanie: na jednym koncie może pracować kilka zleceń naraz, każde z własnym tokenem.
-        path = run_dir / f"mcp-{uuid.uuid4().hex}.json"
-        fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-        with os.fdopen(fd, "w", encoding="utf-8") as f:
-            json.dump(cfg, f)
-        req.workdir_state["mcp_path"] = str(path)
-
-    def cleanup(self, req: RunRequest, acct: Account) -> None:
-        p = req.workdir_state.pop("mcp_path", None)
-        if p:
-            Path(p).unlink(missing_ok=True)
+        return json.dumps(cfg)
 
     def run_args(self, req: RunRequest, acct: Account) -> list[str]:
         a = [
@@ -158,14 +155,12 @@ class ClaudeAdapter(ProviderAdapter):
             "",
             "--disable-slash-commands",
         ]
-        dozwolone = [NARZEDZIA_INTERNETU] if req.internet else []
-        if req.workdir_state.get("mcp_path"):
+        if req.mcp_url:
             a += ["--mcp-config", req.workdir_state["mcp_path"]]
-            dozwolone += [f"mcp__kamil__{t}" for t in req.mcp_tools]
-        if dozwolone:
-            a += ["--allowedTools", ",".join(dozwolone)]
+        if req.internet or req.mcp_url:
+            a += ["--settings", req.workdir_state["ustawienia"]]
         if req.system:
-            a += ["--append-system-prompt", req.system]
+            a += ["--append-system-prompt-file", req.workdir_state["zasady"]]
         if req.model:
             a += ["--model", req.model]
         if req.effort:

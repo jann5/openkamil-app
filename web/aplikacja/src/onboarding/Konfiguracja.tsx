@@ -8,7 +8,7 @@ import { useEffect, useState, type ReactNode } from 'react';
 import { ArrowRight, Check, Desktop } from '@phosphor-icons/react';
 import { BrandColor } from '../ui/Brand';
 import { Tile } from '../ui/Logo';
-import { EMPTY, TEAMS_GOTOWY, type Chat, type Path, type Setup, type UstawSetup } from './data';
+import { AI_NAME, EMPTY, TEAMS_GOTOWY, type Chat, type Path, type Setup, type UstawSetup } from './data';
 import { apiAi, kamilNaKomputerze, ustawGdzieKamil, wAplikacji, wOknie, type ApiAi, type DostawcaZLogowaniem, type StanSlacka, type StanTeams } from './apiAi';
 import { useDostawcyAi } from './dostawcyAi';
 import { NadAplikacja } from './NadAplikacja';
@@ -34,24 +34,24 @@ import WlasnySerwer, { Polecenie } from './WlasnySerwer';
 import WyborMiejsca, { Route } from './WyborMiejsca';
 import { PierwszeKonto } from './PierwszeKonto';
 import { KafelekAi, KafleAi, PotrzebneKonto, TytulKont } from './KafelkiAi';
-import { dostawcyDoWyboru, krokiAplikacji, poKolei } from '../app/pierwszeKonto';
-import { DostepMaca, WstepDostepu } from './DostepMaca';
-import { mostZgod, przerwanyKrok, zapamietajKrok } from './zgodyMaca';
-import { kontoPozniej, useKontoNaStart } from '../konto/KontoNaStart';
+import { dostawcyDoWyboru, drogaStartu, krokiAplikacji, poKolei, type KrokDrogi } from '../app/pierwszeKonto';
+import { DrogaStartu } from './ramaKontekst';
+import { useKontoNaStart } from '../konto/KontoNaStart';
 import Aplikacja, { IKONA_STARTU, type StartAplikacji } from '../app/Aplikacja';
 import { pierwszeZadania, zapiszPierwsze } from '../app/pierwszeZadanie';
 import { trescBledu } from './bledyApi';
 import { odpytuj } from '../app/odpytuj';
 import { pilnujPowrotu } from '../app/powrot';
 import { etapDodawania, prosbaWyslana, zapamietajProsbe, zapomnijProsbe } from '../app/dodajSlacka';
-import { T } from '../i18n';
+import { T, zmienJezyk } from '../i18n';
+import { WyborJezyka } from '../konto/Logowanie';
 
-type StepId = 'gdzie' | 'pobierz' | 'serwer' | 'wlasny' | 'chat' | 'ai' | 'dostep' | 'gotowe' | 'aplikacja';
+type StepId = 'gdzie' | 'pobierz' | 'serwer' | 'wlasny' | 'chat' | 'ai' | 'gotowe' | 'aplikacja';
 
 function stepsFor(path: Path | null, zTeams = false): StepId[] {
-  // W aplikacji na komputer: konto AI, komunikator, na Macu zgody systemu i od razu praca (bez ekranu „Gotowe”). Udostępnianie zespołowi jest w Ustawieniach
+  // W aplikacji na komputer: konto AI, komunikator i od razu praca (bez ekranu „Gotowe”). Udostępnianie zespołowi jest w Ustawieniach
   // (domyślnie nic nie wychodzi bez zgody), więc nie dokładamy go do pierwszego uruchomienia.
-  if (wAplikacji()) return krokiAplikacji(Boolean(mostZgod()), zTeams);
+  if (wAplikacji()) return krokiAplikacji(zTeams);
   if (path === 'serwer') return ['gdzie', 'serwer', 'ai', 'chat', 'gotowe'];
   return ['gdzie', 'chat', 'ai', 'gotowe'];
 }
@@ -77,8 +77,19 @@ function zapiszKonfiguracje(s: Setup) {
   }
 }
 
+/** AI jest już wybrane albo odłożone. Okno zamknięte w połowie startu otwiera się dalej, a nie od początku. */
+const KLUCZ_PO_AI = 'ok-start-po-ai';
+const zapiszPoAi = (trwa: boolean) => {
+  try {
+    if (trwa) localStorage.setItem(KLUCZ_PO_AI, '1');
+    else localStorage.removeItem(KLUCZ_PO_AI);
+  } catch {
+    /* bez pamięci okna start zacznie się od początku */
+  }
+};
+
 /** Kroki z numerem „1 z 3”: bez wyboru miejsca, zakupu i „Gotowe”. */
-const liczone = (path: Path | null, zTeams: boolean): StepId[] => stepsFor(path, zTeams).filter((k) => k === 'chat' || k === 'ai' || k === 'dostep');
+const liczone = (path: Path | null, zTeams: boolean): StepId[] => stepsFor(path, zTeams).filter((k) => k === 'chat' || k === 'ai');
 /** Tyle czekamy na ofertę z pustym tłem, zanim powiemy, że sprawdzamy. */
 const CZEKAJ_NA_OFERTE_MS = 1200;
 
@@ -109,8 +120,7 @@ function fromUrl(): { s: Setup; step: StepId; /** Tylko ten jeden krok, potem z 
   if (wAplikacji()) {
     // Po skończonej konfiguracji aplikacja przy kolejnym starcie otwiera się od razu na zleceniach.
     const zapis = wczytajKonfiguracje();
-    const krok = mostZgod() && przerwanyKrok() ? 'dostep' : 'aplikacja';
-    return zapis ? { s: { ...EMPTY, ...zapis, path: 'komputer' }, step: krok } : { s: { ...EMPTY, path: 'komputer' }, step: 'ai' };
+    return zapis ? { s: { ...EMPTY, ...zapis, path: 'komputer' }, step: 'aplikacja' } : { s: { ...EMPTY, path: 'komputer' }, step: 'ai' };
   }
   const sciezka = q.get('sciezka');
   if (sciezka === 'serwer') return { s: { ...EMPTY, path: 'serwer' }, step: 'serwer' };
@@ -146,7 +156,8 @@ export default function Konfiguracja() {
   const [s, setS] = useState<Setup>(start.s);
   // „Na tym komputerze”: konto AI łączymy z Kamilem u użytkownika, nie z naszym serwerem.
   ustawGdzieKamil(s.path === 'komputer' ? 'komputer' : 'serwer');
-  const [step, setStep] = useState<StepId>(start.step);
+  const [wTrakcie] = useState(() => wAplikacji() && start.step === 'ai' && localStorage.getItem(KLUCZ_PO_AI) !== null);
+  const [step, setStep] = useState<StepId>(wTrakcie ? 'chat' : start.step);
   const oferta = useOferta();
   const [klient] = useState(klientSerwera);
   const [odWejscia, setOdWejscia] = useState(false);
@@ -167,12 +178,17 @@ export default function Konfiguracja() {
     setZTeams(true);
     setStep((st) => (st === 'ai' ? 'chat' : st));
   }, [linkTeams, nowaInstalacja]);
-  const kontoNaStart = useKontoNaStart(nowaInstalacja, zTeams || linkTeams !== null);
+  const konto = useKontoNaStart(nowaInstalacja, zTeams || linkTeams !== null, wTrakcie, step === 'chat' ? () => setStep('ai') : undefined);
+  /** Najpierw AI, konto zaraz po nim: wtedy znamy już mail, a człowiek nie zaczyna od formularza. */
+  const kontoNaStart = step === 'ai' && !konto.sprawdza ? null : konto.ekran;
+  useEffect(() => {
+    if (nowaInstalacja && !zTeams && step === 'chat') zapiszPoAi(true);
+  }, [nowaInstalacja, zTeams, step]);
   // Ekran główny aplikacji: konfiguracja skończona, zapamiętujemy ją na kolejne uruchomienia.
   useEffect(() => {
-    if (kontoNaStart || !wAplikacji() || (step !== 'aplikacja' && step !== 'dostep')) return;
-    zapiszKonfiguracje(s); // na „dostep” też: macOS może w tym kroku zamknąć i otworzyć aplikację
-    zapamietajKrok(step === 'dostep');
+    if (kontoNaStart || !wAplikacji() || step !== 'aplikacja') return;
+    zapiszKonfiguracje(s);
+    zapiszPoAi(false);
   }, [step, s, kontoNaStart === null]);
   // Konto AI na serwerze połączone: od teraz ta przeglądarka otwiera się od razu na Kamilu. Zapis jest tutaj, a nie w kroku
   // z kontem, bo gdy konto było połączone wcześniej, tamten krok znika, zanim zdąży cokolwiek zapisać.
@@ -212,7 +228,7 @@ export default function Konfiguracja() {
         return;
       }
       set({ ...aiZKonta(k.dostawca), aiOk: true, ...(slack?.polaczony ? { chat: 'slack' as const, chatOk: true, firma: slack.nazwa_zespolu ?? '' } : {}) });
-      setStep((st) => (st === 'gdzie' || st === 'ai' || st === 'chat' ? (mostZgod() ? 'dostep' : 'aplikacja') : st));
+      setStep((st) => (st === 'gdzie' || st === 'ai' || (st === 'chat' && (!wTrakcie || slack?.polaczony)) ? 'aplikacja' : st));
     };
     const sprawdz = () => void wejscie().catch(() => {});
     sprawdz();
@@ -282,7 +298,19 @@ export default function Konfiguracja() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [bezSprzedazy]);
 
-  if (kontoNaStart) return kontoNaStart;
+  /** Ta sama droga na ekranach konta i kreatora: ile zostało i co będzie dalej. */
+  const wDrodze = (krok: KrokDrogi, ekran: ReactNode) => (
+    <DrogaStartu.Provider
+      value={drogaStartu(krok, konto.stan !== 'brak', zTeams).map((k) => ({
+        // „Później” to nie połączone konto, a konto założone wcześniej zostaje założone także po cofnięciu do AI.
+        stan: k.krok === 'ai' && k.stan === 'juz' && !s.aiOk ? 'potem' : k.krok === 'konto' && k.stan === 'potem' && konto.stan === 'jest' ? 'juz' : k.stan,
+        nazwa: k.krok === 'ai' && k.stan === 'juz' && s.aiOk && s.ai ? AI_NAME[s.ai] : k.krok === 'chat' && zTeams ? T.kreator.doChat.teams : T.kreator.droga[k.krok],
+      }))}
+    >
+      {ekran}
+    </DrogaStartu.Provider>
+  );
+  if (kontoNaStart) return wDrodze('konto', kontoNaStart);
   if (step === 'aplikacja')
     return (
       <>
@@ -332,20 +360,20 @@ export default function Konfiguracja() {
               z={linkTeams}
               onOk={() => {
                 setLinkTeams(null);
-                if (zTeams) kontoPozniej();
+                if (zTeams || konto.stan === 'krok') konto.odloz(); // w Teams konto nie jest potrzebne
                 set({ chat: 'teams', chatOk: true });
                 next();
               }}
               onDalej={() => {
                 zapomnijLink(); // zgoda już jest, komputer połączy się sam
                 setLinkTeams(null);
-                if (zTeams) kontoPozniej();
+                if (zTeams || konto.stan === 'krok') konto.odloz(); // w Teams konto nie jest potrzebne
                 next();
               }}
               onWroc={() => {
                 setLinkTeams(null);
                 if (!zTeams) return;
-                setZTeams(false); // zwykły start: konto, potem wybór AI
+                setZTeams(false); // zwykły start: wybór AI, potem konto
                 setStep('ai');
               }}
             />
@@ -364,19 +392,21 @@ export default function Konfiguracja() {
   const numery = liczone(s.path, zTeams);
   const numer = numery.indexOf(step);
 
-  return (
+  const rama = (
     <Rama
       ekran={wybor ? 'konto/wybor' : `${step}/${zaproszen}`}
       tytul={title}
       intro={intro}
       wstecz={start.jeden ? otworzKamilaNaSerwerze : numer >= 0 && i > 0 ? back : null}
-      licznik={numer >= 0 && !start.jeden ? T.kreator.krok(numer + 1, numery.length) : null}
+      rog={nowaInstalacja && step === 'ai' ? <WyborJezyka onZmien={zmienJezyk} /> : undefined}
+      licznik={numer >= 0 && !start.jeden && !wAplikacji() ? T.kreator.krok(numer + 1, numery.length) : null}
       komputer={wybor !== null || s.path === 'komputer'}
-      auto={naSerwerze || wybor !== null}
+      auto={naSerwerze || wybor !== null || nowaInstalacja} // start ma jeden wygląd od konta do komunikatora
     >
       {body}
     </Rama>
   );
+  return nowaInstalacja && (step === 'ai' || step === 'chat') ? wDrodze(step, rama) : rama;
 }
 
 /** Pełne wczytanie strony: aplikacja startuje jako okno Kamila na serwerze. */
@@ -476,13 +506,6 @@ function renderStep(
       return {
         title: K.ai.tytul,
         body: <KontoAi s={s} set={set} onDone={next} />,
-      };
-
-    case 'dostep':
-      return {
-        title: T.dostepMaca.tytul,
-        intro: <WstepDostepu />,
-        body: <DostepMaca onDone={next} />,
       };
 
     case 'aplikacja':

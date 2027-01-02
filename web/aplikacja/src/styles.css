@@ -138,6 +138,56 @@ button {
   max-width: 560px;
 }
 
+/* Droga pierwszego uruchomienia: cztery kroki w jednym rzędzie, na każdym ekranie tej samej szerokości. */
+.ok-setup.is-start {
+  padding-top: 32px;
+}
+
+main .ok-setup.is-start.is-konto {
+  width: min(100% - 98px, 620px);
+}
+
+.ok-setup.is-start .ok-sr-drobne {
+  text-wrap: pretty;
+}
+
+.ok-etapy {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
+  gap: 8px;
+  margin: 0 0 32px;
+  padding: 0;
+  list-style: none;
+  color: var(--ink-3);
+  font-size: var(--text-sm);
+  line-height: 1.3;
+}
+
+.ok-etapy + .ok-account-row {
+  margin: -12px 0 16px;
+}
+
+.ok-etapy li::before {
+  content: '';
+  display: block;
+  height: 4px;
+  border-radius: 2px;
+  margin-bottom: 8px;
+  background: linear-gradient(var(--accent), var(--accent)) no-repeat var(--line);
+  background-size: var(--ile, 0%) 100%;
+}
+
+.ok-etapy .is-juz {
+  --ile: 100%;
+}
+
+.ok-etapy .is-teraz {
+  --ile: 12%;
+  color: var(--ink);
+  font-weight: 600;
+}
+
 .ok-account-row {
   min-height: 36px;
   display: flex;
@@ -556,32 +606,9 @@ ul.ok-pierwsze button > svg {
   color: #fff;
 }
 
-/* Zgody Maca. */
-.ok-dostep {
-  margin-top: 22px;
-  padding: 0;
-  list-style: none;
-}
-
+/* Ustawienia › Dostęp do Maca. */
 .ok-dostep-wszystkie {
   margin-top: 20px;
-}
-
-.ok-dostep-nie {
-  color: var(--ink-3);
-  font-size: var(--text-sm);
-}
-
-.ok-dostep-info {
-  margin: 14px 2px 0;
-  color: var(--ink-3);
-  font-size: var(--text-sm);
-  line-height: 1.45;
-}
-
-.ok-dostep-info.is-wazne {
-  color: var(--ink);
-  font-weight: 560;
 }
 
 .ok-mono {
@@ -976,6 +1003,14 @@ ul.ok-pierwsze button > svg {
     width: 100%;
     box-sizing: border-box;
     padding: 20px 20px 24px;
+  }
+
+  .ok-setup.is-start {
+    padding-top: 20px;
+  }
+
+  main .ok-setup.is-start.is-konto {
+    width: 100%;
   }
 
   .ok-account-row {

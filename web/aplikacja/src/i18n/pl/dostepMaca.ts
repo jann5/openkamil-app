@@ -1,7 +1,5 @@
-/** Dostęp Kamila do Maca (zgody macOS): krok w pierwszym uruchomieniu i Ustawienia › Dostęp do Maca. */
+/** Dostęp Kamila do Maca (zgody macOS): Ustawienia › Dostęp do Maca. */
 export const dostepMaca = {
-  tytul: 'Daj Kamilowi dostęp do Maca',
-  intro: 'Robisz to raz. Włączysz OpenKamil na trzech listach w Ustawieniach i klikniesz „Zezwól” w okienkach Maca.',
   wiersze: {
     sterowanie: { nazwa: 'Sterowanie Makiem', opis: 'Klika i pisze w Twoich programach' },
     dysk: { nazwa: 'Wszystkie pliki', opis: 'Bez pytania o każdy folder' },
@@ -9,15 +7,10 @@ export const dostepMaca = {
     kalendarz: { nazwa: 'Kalendarz', opis: 'Sprawdza terminy i dodaje spotkania' },
     kontakty: { nazwa: 'Kontakty', opis: 'Znajduje adresy i numery osób' },
     mikrofon: { nazwa: 'Mikrofon', opis: 'Możesz mówić zamiast pisać' },
-    okienka: { nazwa: 'Kalendarz, kontakty i mikrofon', opis: 'Terminy, adresy osób i dyktowanie' },
   },
-  daj: 'Daj dostęp',
   trwa: 'Potwierdź na Macu',
-  dokoncz: 'Dokończ',
-  pozniej: 'Zrobię to później',
   wlacz: 'Włącz',
   wUstawieniach: 'Włącz w Ustawieniach',
-  jest: 'Gotowe',
   wlaczone: 'Włączone',
   nieDziala: 'Nie działa?',
   wszystkie: 'Włącz wszystkie',

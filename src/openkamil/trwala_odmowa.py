@@ -14,7 +14,7 @@ import re
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
-from openkamil import decyzje, decyzje_opis, wlasne_slowa, zgody
+from openkamil import decyzje, decyzje_opis, wlasne_slowa, zdjecie_zasady, zgody
 from openkamil import pozniejsza_odmowa as po
 
 if TYPE_CHECKING:
@@ -53,7 +53,7 @@ class Zdanie:
 
 def zdania(tekst: str) -> list[Zdanie]:
     """Części wiadomości, które na stałe zabraniają wysyłać."""
-    return [z for czesc, _ in po._czesci(tekst) if (z := _zdanie(czesc)) is not None]
+    return [z for czesc, _ in po._czesci(zdjecie_zasady.bez_tresci(tekst)) if (z := _zdanie(czesc)) is not None]
 
 
 def jest(tekst: str) -> bool:

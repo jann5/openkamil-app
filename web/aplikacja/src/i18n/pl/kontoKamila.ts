@@ -1,10 +1,13 @@
 /* Konto OpenKamil: logowanie mailem i kodem, wybór komputera, telefon z kodu QR, lista urządzeń (src/konto). */
 export const kontoKamila = {
   jezyk: 'Język',
+  /** Pierwsze uruchomienie, zaraz po wyborze AI. */
+  start: { tytul: 'Załóż darmowe konto', intro: 'Masz już konto? Wpisz jego mail.' },
   mail: {
     tytul: 'Zaloguj się mailem',
     intro: 'Pierwszy raz? Konto założy się samo.',
     pole: 'Twój mail',
+    poleZ: (ai: string) => `Mail z Twojego konta ${ai}`,
     przyklad: 'ty@firma.pl',
     wyslij: 'Wyślij kod',
     wysylam: 'Wysyłam…',

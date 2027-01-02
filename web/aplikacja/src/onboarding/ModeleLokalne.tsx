@@ -19,13 +19,15 @@ type Props = {
   ikona: number;
   /** Kafelek z samą nazwą, jak na ekranie pierwszego konta. */
   kafel?: boolean;
+  /** Na tym samym ekranie łączy się już inne konto. */
+  zajete?: boolean;
   /** Zmienia się, gdy człowiek wybrał na tym samym ekranie inne AI: łączenie modelu jest wtedy porzucone. */
   innyWybor?: number;
   onStart?: () => void;
   onOk: (k: KontoAi) => void;
 };
 
-export function ModeleLokalne({ klasa, ikona, kafel, innyWybor, onStart, onOk }: Props) {
+export function ModeleLokalne({ klasa, ikona, kafel, zajete, innyWybor, onStart, onOk }: Props) {
   const [programy, setProgramy] = useState<ProgramLokalny[] | null>(null);
   const [laczy, setLaczy] = useState<string | null>(null);
   const [blad, setBlad] = useState<string | null>(null);
@@ -89,7 +91,7 @@ export function ModeleLokalne({ klasa, ikona, kafel, innyWybor, onStart, onOk }:
   return (
     <>
       {doDodania.map((p) => (
-        <button key={p.serwer} type="button" className={klasa} onClick={() => uzyj(p.serwer)} disabled={laczy !== null}>
+        <button key={p.serwer} type="button" className={klasa} onClick={() => uzyj(p.serwer)} disabled={zajete || laczy !== null}>
           {kafel ? <span className="ok-tile"><Laptop size={ikona} /></span> : <Laptop size={ikona} />}
           <span className="ok-row-id">
             <b>{kafel ? p.nazwa : L.uzyj(p.nazwa)}</b>

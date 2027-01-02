@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import json
 import logging
+import secrets
 from collections.abc import Callable
 from datetime import UTC, datetime
 from pathlib import Path
@@ -35,6 +36,9 @@ SKAD = tu("okno aplikacji OpenKamil")
 # na wypadek, gdy prośby już nie ma (restart, minął jej czas).
 _prosby: dict[int, list[tuple[str, str]]] = {}
 _formularze: dict[int, list[tuple[str, str]]] = {}  # to samo dla formularzy
+# Dalszy ciąg pracy po prośbie albo pytaniu: wiadomość, od której zaczęło się zadanie -> ta, pod którą idzie reszta.
+_dalsze: dict[int, int] = {}
+_z_pytaniem: set[int] = set()  # wiadomości, pod którymi Kamil o coś prosi: wynik dalszej pracy to już nowa wiadomość
 
 
 def miejsce(zlecenie: str | None) -> Miejsce:
@@ -47,20 +51,22 @@ def _watek(rozmowa: str | None) -> str | None:
     return None if not rozmowa or rozmowa == ROZMOWA else rozmowa[:64]
 
 
-def _zapisz(watek: str | None, tekst: str, rutyna_id: int | None = None) -> str:
+def _zapisz(watek: str | None, tekst: str, rutyna_id: int | None = None, tytul: str = "") -> str:
     with sesja() as s:
         w = WiadomoscAplikacji(
-            utworzono=datetime.now(UTC), watek=watek, rutyna_id=rutyna_id, tytul="", tekst=tekst, odebrana=False
+            utworzono=datetime.now(UTC), watek=watek, rutyna_id=rutyna_id, tytul=tytul, tekst=tekst, odebrana=False
         )
         s.add(w)
         s.flush()
+        # Baza nadaje numery usuniętych wiadomości jeszcze raz.
+        for pamiec in (_dalsze, _prosby, _formularze):
+            pamiec.pop(w.id, None)
+        _z_pytaniem.discard(w.id)
         return str(w.id)
 
 
 def _dopisz(nr: str, **zmiany: Callable[[list], list]) -> None:
     """Dopisuje do listy JSON (pliki, szkice) wiadomości nr."""
-    if not nr.isdigit():
-        return
     with sesja() as s:
         w = s.get(WiadomoscAplikacji, int(nr))
         if w is None:
@@ -69,18 +75,42 @@ def _dopisz(nr: str, **zmiany: Callable[[list], list]) -> None:
             setattr(w, pole, json.dumps(zmiana(json.loads(getattr(w, pole) or "[]")), ensure_ascii=False))
 
 
-def _dolacz(nr: str, tekst: str) -> str:
-    """Dopisuje akapit do wiadomości `nr`; gdy okno już ją pokazało, idzie nowa w tym samym zleceniu."""
+def _nowa_po(nr: int, tekst: str) -> int:
+    """Następna wiadomość tego samego zadania: w tej samej rozmowie i z tym samym tytułem."""
     with sesja() as s:
-        w = s.get(WiadomoscAplikacji, int(nr)) if nr.isdigit() else None
-        if w is not None and not w.odebrana:
-            w.tekst = f"{w.tekst}\n\n{tekst}".strip()
-            return nr
-        watek, rutyna, tytul = (w.watek, w.rutyna_id, w.tytul) if w is not None else (_watek(nr), None, "")
-    nowa = _zapisz(watek, tekst, rutyna)
-    with sesja() as s:
-        s.get(WiadomoscAplikacji, int(nowa)).tytul = tytul
+        w = s.get(WiadomoscAplikacji, nr)
+        skad = (w.watek, w.rutyna_id, w.tytul or "") if w is not None else (None, None, "")
+    watek, rutyna, tytul = skad
+    _dalsze[nr] = nowa = int(_zapisz(watek, tekst, rutyna, tytul))
     return nowa
+
+
+def _pod(nr: str) -> tuple[int, bool]:
+    """Wiadomość, pod którą idzie teraz ciąg dalszy zadania `nr`, i czy okno jeszcze jej nie zabrało. Do zabranej nic
+    już nie dopisujemy: okno nie czyta jej drugi raz."""
+    id_ = _dalsze.get(int(nr), int(nr))
+    with sesja() as s:
+        w = s.get(WiadomoscAplikacji, id_)
+        return id_, w is not None and not w.odebrana
+
+
+def _dolacz(nr: str, tekst: str) -> str:
+    """Dopisuje prośbę albo pytania do wiadomości `nr`; gdy okno już ją pokazało, idzie nowa w tym samym zleceniu."""
+    if nr.isdigit():
+        id_, otwarta = _pod(nr)
+        if not otwarta:
+            id_ = _nowa_po(int(nr), tekst)
+    else:
+        id_, otwarta = int(_zapisz(_watek(nr), tekst)), False
+    with sesja() as s:
+        w = s.get(WiadomoscAplikacji, id_)
+        if otwarta:
+            w.tekst = f"{w.tekst}\n\n{tekst}".strip()
+        # Nowe zlecenie dostaje numer już teraz. Inaczej nadałoby go okno, a wynik dalszej pracy, który rusza bez okna,
+        # trafiłby do jeszcze innego.
+        w.watek = w.watek or f"z-{secrets.token_hex(8)}"
+    _z_pytaniem.add(id_)
+    return str(id_)
 
 
 def _ktore(nr: str) -> str:
@@ -107,10 +137,14 @@ class KanalAplikacji:
         if przycisk is not None and przycisk.adres:  # przycisk akcji (np. „Dokończ”): bez adresu, wystarczy treść
             tekst = f"{tekst}\n\n{przycisk.etykieta}: {przycisk.adres}"
         if miejsce.watek.isdigit():  # odpowiedź pod wiadomością Kamila (np. pliki, uwaga): to samo zlecenie
-            with sesja() as s:
-                w = s.get(WiadomoscAplikacji, int(miejsce.watek))
-                watek = w.watek if w is not None else None
-            return _zapisz(watek, tekst)
+            id_, otwarta = _pod(miejsce.watek)
+            if otwarta and id_ != int(miejsce.watek):
+                with sesja() as s:
+                    w = s.get(WiadomoscAplikacji, id_)
+                    if not w.tekst:  # pliki poszły przed tekstem: jedna wiadomość, nie dwie
+                        w.tekst = tekst
+                        return str(id_)
+            return str(_nowa_po(int(miejsce.watek), tekst))
         return _zapisz(_watek(miejsce.watek), tekst)
 
     def napisz(self, rozmowa: str, tekst: str) -> str | None:
@@ -119,7 +153,10 @@ class KanalAplikacji:
     def wyslij_pliki(self, miejsce: Miejsce, pliki: tuple[Path, ...]) -> str | None:
         sciezki = [str(p) for p in pliki]
         if miejsce.watek.isdigit():
-            _dopisz(miejsce.watek, pliki=lambda stare: [*stare, *sciezki])
+            id_, otwarta = _pod(miejsce.watek)
+            if not otwarta or id_ in _z_pytaniem:
+                id_ = _nowa_po(int(miejsce.watek), "")
+            _dopisz(str(id_), pliki=lambda stare: [*stare, *sciezki])
         else:
             nr = _zapisz(_watek(miejsce.watek), "")
             _dopisz(nr, pliki=lambda _stare: sciezki)
@@ -127,15 +164,16 @@ class KanalAplikacji:
 
     def karta(self, miejsce: Miejsce, szkic_id: int) -> str | None:
         if miejsce.watek.isdigit():
-            _dopisz(miejsce.watek, szkice=lambda stare: [*stare, szkic_id])
-            return miejsce.watek
+            id_, otwarta = _pod(miejsce.watek)
+            if not otwarta:
+                id_ = _nowa_po(int(miejsce.watek), "")
+            _dopisz(str(id_), szkice=lambda stare: [*stare, szkic_id])
+            return str(id_)
         return None
 
     def karta_prosby(self, miejsce: Miejsce, p: uwaga.Prosba) -> str | None:
-        """Prośba o pomoc przy stałym zadaniu. Kafelek w oknie sam wraca do zadania po „Gotowe”, więc kolejka już nie."""
-        p.wznow = None
-        opis = f"\n{p.opis}" if p.opis else ""
-        tekst = f"**{p.tytul}**{opis}\n\nGdy to zrobisz, napisz tutaj „gotowe”, a {_ktore(miejsce.watek)}"
+        """Prośba o pomoc przy stałym zadaniu. Po „Gotowe” wraca do niego kolejka, także przy zamkniętym oknie."""
+        tekst = _tresc_prosby(miejsce, p)
         nr = _dolacz(miejsce.watek, tekst)
         _prosby.setdefault(int(nr), []).append((p.id, tekst))
         return nr
@@ -173,6 +211,20 @@ class KanalAplikacji:
             w.rutyna_id = rutyna_id
             if r is not None:
                 w.tytul = ("Przypomnienie: " if r.przypomnienie else "") + r.nazwa
+
+
+def _tresc_prosby(miejsce: Miejsce, p: uwaga.Prosba) -> str:
+    opis = f"\n{p.opis}" if p.opis else ""
+    return f"**{p.tytul}**{opis}\n\nGdy to zrobisz, napisz tutaj „gotowe”, a {_ktore(miejsce.watek)}"
+
+
+def przywroc_prosbe(p: uwaga.Prosba) -> None:
+    """Restart: prośba wróciła, więc jej wiadomość dalej niesie kafelek, a nie sam tekst „napisz gotowe”. Inaczej do
+    tej samej pracy wróciłaby i kolejka po „Gotowe”, i okno po tej wiadomości."""
+    if p.miejsce is not None and p.miejsce.kanal == KANAL and (p.wiadomosc or "").isdigit():
+        nr = int(p.wiadomosc)
+        _prosby[nr] = [x for x in _prosby.get(nr, ()) if x[0] != p.id] + [(p.id, _tresc_prosby(p.miejsce, p))]
+        _z_pytaniem.add(nr)
 
 
 def nieodebrane() -> list[dict]:
@@ -227,6 +279,7 @@ def odebrane(ids: list[int]) -> int:
     for i in ids:
         _prosby.pop(i, None)
         _formularze.pop(i, None)
+        _z_pytaniem.discard(i)
     with sesja() as s:
         return s.execute(
             update(WiadomoscAplikacji).where(WiadomoscAplikacji.id.in_(ids)).values(odebrana=True)
@@ -235,7 +288,7 @@ def odebrane(ids: list[int]) -> int:
 
 def wykonawca_aplikacji(katalog_pracy: Path | None = None) -> Callable[[Zlecenie], str | Odpowiedz]:
     """Stałe zadanie z aplikacji robi Kamil tak jak zlecenie z okna aplikacji: na koncie właściciela."""
-    from openkamil.rutyny import czekanie
+    from openkamil.rutyny import czekanie, zrodla_wysylki
     from openkamil.wykonawca import _co_jest, wykonaj_tekst
 
     def wykonaj(zl: Zlecenie) -> str | Odpowiedz:
@@ -261,6 +314,7 @@ def wykonawca_aplikacji(katalog_pracy: Path | None = None) -> Callable[[Zlecenie
             zaczynam=zl.zaczynam,
             w_kolejce=zl.w_kolejce,
             aplikacja=None if watek == ROZMOWA else watek,
+            po_rutynie=zrodla_wysylki.zadanie_ciagu(zl),  # dalszy ciąg po prośbie ma zgody swojego stałego zadania
         )
         if w.przerwanie is not None and zl.sterowanie is not None and hasattr(zl.sterowanie, "odloz"):
             zl.sterowanie.odloz(w.przerwanie.kiedy, w.przerwanie)  # kolejka mówi, co i kiedy, i sama wraca do zadania

@@ -13,6 +13,7 @@ import uuid
 from abc import ABC, abstractmethod
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import Protocol
 
 from openkamil import pamiec_procesow, procesy, straznik
@@ -239,7 +240,10 @@ class ProviderAdapter(ABC):
         return None
 
     def prepare(self, req: RunRequest, acct: Account) -> None:  # noqa: B027  (hak, domyślnie pusty)
-        """Miejsce na zapis konfiguracji MCP w katalogu konta. Domyślnie nic."""
+        """Miejsce na pliki zlecenia (`plik_przebiegu`): zasady, lista dozwolonych narzędzi, konfiguracja MCP. Do argumentów
+        idą same ścieżki: Windows przyjmuje najwyżej 32 767 znaków całego polecenia, a program dostawcy w postaci .cmd
+        tylko 8191, więc nic, co rośnie z liczbą narzędzi albo zasad, nie może tam trafić (pilnuje tego
+        tests/providers/test_dlugosc_polecenia.py)."""
 
     def extra_env(self, acct: Account) -> dict[str, str]:
         return {}
@@ -281,8 +285,23 @@ class ProviderAdapter(ABC):
             os.replace(tmp, glowa)
         return str(katalog)
 
-    def cleanup(self, req: RunRequest, acct: Account) -> None:  # noqa: B027  (hak, domyślnie pusty)
-        """Sprzątanie plików zadania (np. konfiguracji MCP z tokenem zadania)."""
+    def cleanup(self, req: RunRequest, acct: Account) -> None:  # noqa: ARG002
+        """Sprzątanie plików zlecenia (np. konfiguracji MCP z tokenem zadania)."""
+        for plik in req.workdir_state.pop("pliki", []):
+            Path(plik).unlink(missing_ok=True)
+
+    @staticmethod
+    def plik_przebiegu(req: RunRequest, acct: Account, nazwa: str, tresc: str, katalog: Path | None = None) -> str:
+        """Plik tylko dla tego przebiegu, czytelny tylko dla właściciela; znika w `cleanup`. W nazwie losowy znacznik, bo na
+        jednym koncie może pracować kilka zleceń naraz. `{}` w nazwie to miejsce na znacznik."""
+        katalog = katalog or acct.root / "run"
+        katalog.mkdir(mode=0o700, exist_ok=True)
+        plik = katalog / nazwa.format(uuid.uuid4().hex)
+        fd = os.open(plik, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+        req.workdir_state.setdefault("pliki", []).append(str(plik))
+        with open(fd, "w", encoding="utf-8", newline="") as f:
+            f.write(tresc)
+        return str(plik)
 
     # --- wspólne ---------------------------------------------------------------------------
     def _env(self, acct: Account) -> dict[str, str]:

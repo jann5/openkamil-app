@@ -199,7 +199,7 @@ DOZWOLONE_NA_SERWERZE: dict[str, tuple[str, ...]] = {
 # Tylko gdy Kamil działa na serwerze: tam prośby o pomoc na stronie nie ma gdzie indziej dokończyć (zdalnie.py).
 NA_SERWERZE: dict[str, tuple[str, ...]] = {
     "GET": (r"/prosby/[A-Za-z0-9_-]{1,40}",),
-    "POST": (r"/prosby/[A-Za-z0-9_-]{1,40}/koniec",),
+    "POST": (r"/prosby/[A-Za-z0-9_-]{1,40}/(koniec|wznow)",),
 }
 
 

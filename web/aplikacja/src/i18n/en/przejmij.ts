@@ -5,7 +5,7 @@ export const przejmij: Slownik['przejmij'] = {
     czeka: 'Needs your attention',
     zrobione: 'Done. Kamil is finishing the task.',
     anulowane: 'Cancelled. Kamil will tell you what he’s missing.',
-    wygaslo: 'The request expired (10 minutes passed). Kamil will ask again if needed.',
+    wygaslo: '10 minutes passed, so the request expired. Message Kamil when you want to get back to this page.',
     nie_ma: 'This request is gone. If you already did this, write “continue”.',
   },
   poGotowe: 'Done, finished in Kamil’s browser.',

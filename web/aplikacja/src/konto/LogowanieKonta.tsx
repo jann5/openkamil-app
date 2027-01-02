@@ -4,7 +4,7 @@ import { jezyk } from '../i18n';
 import { apiAi } from '../onboarding/apiAi';
 import { wejdzKodemZMaila, wyslijKod } from '../onboarding/kontoUrzadzenia';
 import { bladLogowania, toUrzadzenie } from './dane';
-import { EkranKodu, EkranMaila } from './Logowanie';
+import { EkranKodu, EkranMaila, type MailZAi } from './Logowanie';
 import { zostawione } from './poZmianieJezyka';
 import type { BladLogowania } from './typy';
 
@@ -31,8 +31,8 @@ export function drogaPrzegladarki(): DrogaKonta {
   };
 }
 
-export default function LogowanieKonta({ droga, telefon, zTeams, intro, onGotowe, onPozniej, onTutaj, onWstecz }: { droga: DrogaKonta; telefon?: boolean; /** Podpowiedź dla osoby, która ma już Kamila w Teams. */ zTeams?: boolean; intro?: string; onGotowe: () => void; /** Tylko pierwszy start: wyjście na wypadek awarii. */ onPozniej?: () => void; /** Okno innego komputera: droga do własnych rozmów. */ onTutaj?: () => void; onWstecz?: () => void }) {
-  const [mail, setMail] = useState(zostawione?.mail ?? '');
+export default function LogowanieKonta({ droga, telefon, zTeams, pierwszy, zAi, intro, onGotowe, onPozniej, onTutaj, onWstecz }: { droga: DrogaKonta; telefon?: boolean; /** Podpowiedź dla osoby, która ma już Kamila w Teams. */ zTeams?: boolean; pierwszy?: boolean; zAi?: MailZAi | null; intro?: string; onGotowe: () => void; /** Tylko pierwszy start: wyjście na wypadek awarii. */ onPozniej?: () => void; /** Okno innego komputera: droga do własnych rozmów. */ onTutaj?: () => void; onWstecz?: () => void }) {
+  const [mail, setMail] = useState(zostawione?.mail || zAi?.mail || '');
   const [krok, setKrok] = useState<'mail' | 'kod'>('mail');
   const [pracuje, setPracuje] = useState(false);
   const [blad, setBlad] = useState<BladLogowania | null>(null);
@@ -73,7 +73,7 @@ export default function LogowanieKonta({ droga, telefon, zTeams, intro, onGotowe
     setPracuje(false);
   };
 
-  if (krok === 'mail') return <EkranMaila poczatkowy={mail} intro={intro} wysyla={pracuje} blad={blad} telefon={telefon} zTeams={zTeams} onWyslij={(m) => void wyslij(m)} onPozniej={onPozniej} onTutaj={onTutaj} onWstecz={onWstecz} />;
+  if (krok === 'mail') return <EkranMaila poczatkowy={mail} zAi={zAi} pierwszy={pierwszy} intro={intro} wysyla={pracuje} blad={blad} telefon={telefon} zTeams={zTeams} onWyslij={(m) => void wyslij(m)} onPozniej={onPozniej} onTutaj={onTutaj} onWstecz={onWstecz} />;
   return (
     <EkranKodu
       key={ktory}

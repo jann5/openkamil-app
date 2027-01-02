@@ -108,7 +108,9 @@ def kopia(
         sterowanie.przy_formularzu = formularze_okna.bez_rozmowy
         yield k
         return
-    sterowanie.przy_formularzu = lambda f: formularze_okna.pokaz(f, k.okno, k.id, slowa[0] if slowa else "")
+    wlasne = slowa[0] if slowa else ""
+    sterowanie.przy_formularzu = lambda f: formularze_okna.pokaz(f, k.okno, k.id, wlasne)
+    sterowanie.okno = lambda: {**k.okno, "wlasne": wlasne}
     _zywe.add(k.id)
     sterowanie.zlecenie_z_okna = k.id  # czekanie na zgodę systemu wie, do czego wrócić (kolejka_zgody)
     sterowanie.przy_sesji = lambda w: kol.kolejka()._zapisz_sesje(k.id, w)
@@ -143,7 +145,7 @@ def do_kolejki(
     wybor: dict,
     wznowienie: Wznowienie | None = None,
 ) -> int:
-    """Praca w rozmowie z aplikacji, której nie zleca teraz okno ani telefon (dane z formularza). Robi ją kolejka."""
+    """Praca w rozmowie z aplikacji, której nie zleca teraz okno ani telefon (dane z formularza, pomoc na stronie). Robi ją kolejka."""
     zapis = (zid, odpowiedz, tekst, historia, slowa, zalaczniki, skad, wybor, "", "", wznowienie)
     k = _zapisz(*zapis, stan=kol.CZEKA)
     if k.id is None:
@@ -253,6 +255,7 @@ def wykonaj(o: dict, zl: Zlecenie, sterowanie: Sterowanie) -> None:
     if "pytanie" in o:  # po zgodzie systemu historia jest nowsza niż „tak” ze zlecenia (kolejka_zgody)
         sterowanie.poprzednia = o["pytanie"]
     sterowanie.przy_formularzu = lambda f: formularze_okna.pokaz(f, o, sterowanie.id, zl.wlasne)
+    sterowanie.okno = lambda: {**o, "wlasne": zl.wlasne}
     try:
         w = wykonaj_tekst(
             f"{zl.tekst}\n\n[OpenKamil: {zl.nota}]" if zl.nota else zl.tekst,
@@ -266,6 +269,7 @@ def wykonaj(o: dict, zl: Zlecenie, sterowanie: Sterowanie) -> None:
             wysilek=o["wybor"].get("wysilek"),
             skad=o.get("skad"),
             slowa=(zl.wlasne, *o.get("slowa", ())),
+            zadanie=zl.tekst,
             zalaczniki=zl.zalaczniki,
             aplikacja=zid,
             postep=praca.postep,

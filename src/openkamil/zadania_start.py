@@ -96,8 +96,8 @@ PL: dict[str, tuple[str, str, str]] = {
     "wolne": (
         "Zrób kalendarz dni wolnych",
         "Excel ze świętami i długimi weekendami",
-        "Zrób w Excelu kalendarz dni wolnych od pracy w Polsce na przyszły rok. Zaznacz długie weekendy i podpowiedz, "
-        "kiedy najlepiej wziąć urlop.",
+        "Zrób w Excelu kalendarz dni wolnych od pracy w Polsce na najbliższe 12 miesięcy. Zaznacz długie weekendy i "
+        "podpowiedz, kiedy najlepiej wziąć urlop.",
     ),
     "przekazanie": (
         "Przekaż sprawy przed urlopem",
@@ -124,10 +124,10 @@ PL: dict[str, tuple[str, str, str]] = {
         "płatności. Miejsca do uzupełnienia zaznacz kolorem.",
     ),
     "budzet": (
-        "Zrób budżet na przyszły rok",
+        "Zrób budżet na najbliższe 12 miesięcy",
         "Excel, który sam liczy wynik",
-        "Zrób w Excelu prosty budżet małej firmy na przyszły rok: przychody i koszty co miesiąc. Wynik i sumy mają "
-        "liczyć się same.",
+        "Zrób w Excelu prosty budżet małej firmy na najbliższe 12 miesięcy: przychody i koszty co miesiąc. Wynik i "
+        "sumy mają liczyć się same.",
     ),
 }
 EN: dict[str, tuple[str, str, str]] = {
@@ -194,8 +194,8 @@ EN: dict[str, tuple[str, str, str]] = {
     "wolne": (
         "Make a public holiday calendar",
         "An Excel file with holidays and long weekends",
-        "Make an Excel calendar of next year’s public holidays in the United States. Mark the long weekends and suggest "
-        "the best days to take off.",
+        "Make an Excel calendar of public holidays in the United States for the next 12 months. Mark the long weekends "
+        "and suggest the best days to take off.",
     ),
     "przekazanie": (
         "Hand over work before time off",
@@ -222,10 +222,10 @@ EN: dict[str, tuple[str, str, str]] = {
         "and payment terms. Highlight the places to fill in.",
     ),
     "budzet": (
-        "Make a budget for next year",
+        "Make a budget for the next 12 months",
         "An Excel file that adds itself up",
-        "Make a simple Excel budget for a small business for next year: income and costs for each month. The totals "
-        "and the result should calculate themselves.",
+        "Make a simple Excel budget for a small business for the next 12 months: income and costs for each month. "
+        "The totals and the result should calculate themselves.",
     ),
 }
 

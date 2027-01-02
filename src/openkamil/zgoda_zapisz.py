@@ -22,6 +22,7 @@ from openkamil import (
     pytania,
     wlasne_slowa,
     zasada_pytania,
+    zdjecie_zasady,
     zgoda_a_czekajace,
     zgoda_miejsca,
     zgoda_powrot,
@@ -161,6 +162,11 @@ def _temat(x: dict[str, Any], z: _Zrodlo) -> str:
     return decyzje.SPOJNIK.join(dict.fromkeys(slowa))
 
 
+def _cofa_zgode(co: str, tekst: str) -> bool:
+    """„Zapomnij zasadę, że wysyłasz bez pytania”: zdjęta zasada była zgodą, więc „pytaj” tylko ją zawęża."""
+    return co == PYTAJ and bool(zdjecie_zasady.zgody(wlasne_slowa.wlasne(tekst)))
+
+
 def _nowe(p: Praca, x: Any) -> list[_Nowa]:
     if not isinstance(x, dict) or x.get("decyzja") not in CO:
         raise BladPamieci(f"decyzje: decyzja musi być jedną z: {', '.join(CO)}")
@@ -178,6 +184,12 @@ def _nowe(p: Praca, x: Any) -> list[_Nowa]:
         raise BladPamieci(
             "cytat: w tych słowach osoba czegoś zabrania, a zakaz nigdy nie jest zgodą. Zakaz zapisz osobno "
             f"(decyzja={ZAKAZ}), a przy zgodzie zacytuj tylko słowa, które na coś pozwalają"
+        )
+    if co != KONIEC_ZAKAZU and zdjecie_zasady.sam_opis(z.tekst, cytat) and not _cofa_zgode(co, z.tekst):
+        raise BladPamieci(
+            "cytat: w tych słowach osoba tylko zdejmuje zasadę, więc nic nowego nie zapisuj. Zdejmij ją: cofnij z jej "
+            "numerem z zgody_lista (powod=odwolanie), a wpis w pamięci pamiec_zmien z pustą treścią. Gdy nigdzie jej nie "
+            "ma, powiedz to jednym zdaniem"
         )
     miejsca = [zgoda_miejsca.ustal(p, m, z.cale, co) for m in x.get("gdzie") or ()] or [zgoda_miejsca.WSZEDZIE]
     if zgoda and (inne := zgoda_miejsca.pominiete(z.cale if z.klik else cytat, miejsca)):
@@ -236,7 +248,7 @@ def _kolejnosc(n: _Nowa) -> tuple:
 
 def _wyjatek(n: _Nowa) -> str:
     """Kawałek wiadomości, w którym osoba coś ze zgody wyłącza („oprócz umów”, „ale na #b pytaj”)."""
-    tekst = wlasne_slowa.wlasne(n.zrodlo.tekst)
+    tekst = wlasne_slowa.wlasne(zdjecie_zasady.bez_tresci(n.zrodlo.tekst))
     # „Wysyłaj od razu, nie czekaj na mnie” niczego nie wyłącza: to samo „nie pytaj” nie jest wyjątkiem od siebie.
     gole = _bez_zakazu(tekst)
     znalezione = zgoda_zasieg.wyjatki(tekst)
@@ -387,7 +399,11 @@ def _koniec_zakazu(p: Praca, kto: str, n: _Nowa) -> str:
         zakazy = [x for x in zakazy if decyzje._styka(x, w)]
     zakazy = [x for x in zakazy if x.utworzono <= w.utworzono]
     jej = zgoda_ze_slow.jej_zdanie(p, n.zrodlo.tekst, w.cytat)
-    if zakazy and not all(zgoda_ze_slow.konczy_zakaz(jej, x.skutek) for x in zakazy):
+    if (
+        zakazy
+        and (zdjecie_zasady.jest(jej) or not all(zgoda_ze_slow.konczy_zakaz(jej, x.skutek) for x in zakazy))
+        and zgoda_z_podpowiedzi.zdjecie_na_karte(p, n.zrodlo.tekst, w.cytat, zakazy)
+    ):
         numery = [x.id for x in zakazy]
         return zgoda_z_podpowiedzi.na_karte(p, "koniec", numery=numery, powod=decyzje.ODWOLANIE, cytat=w.cytat)
     zdjete = [x for x in zakazy if decyzje.cofnij(x.id, kto, decyzje.ODWOLANIE, w.cytat, kiedy=w.utworzono)]
@@ -414,10 +430,18 @@ def _cofnij(p: Praca, x: Any) -> str:
     if powod == PRZYWROC:
         return _przywroc(p, int(m[1]), cytat, z)
     w = zgoda_z_podpowiedzi._czynna(p.zlecajacy, int(m[1]))
+    if (
+        w is not None
+        and w.decyzja != NIE_PYTAJ
+        and zdjecie_zasady.jest(z.tekst)
+        and not zgoda_ze_slow._POMYLKA.search(z.tekst)
+    ):
+        powod = decyzje.ODWOLANIE  # „zapomnij zasadę” tylko ją zdejmuje: dawne zgody od tego nie wracają
     poszerza = w is not None and (w.decyzja != NIE_PYTAJ or powod == decyzje.POMYLKA)
-    if poszerza and zgoda_z_podpowiedzi.ulozone(p, z.tekst, cytat):
+    if poszerza and zgoda_z_podpowiedzi.zdjecie_na_karte(p, z.tekst, cytat, [w]):
         return zgoda_z_podpowiedzi.na_karte(p, "koniec", numery=[int(m[1])], powod=powod, cytat=cytat[:300])
-    wynik = decyzje.cofnij(int(m[1]), p.zlecajacy, powod, cytat[:300], kiedy=z.kiedy)
+    sama = w is not None and zdjecie_zasady.kaze(wlasne_slowa.wlasne(z.tekst), [w])
+    wynik = decyzje.cofnij(int(m[1]), p.zlecajacy, powod, cytat[:300], kiedy=z.kiedy, sama=sama)
     if wynik is None:
         raise BladPamieci(f"cofnij: ta osoba nie ma czynnej decyzji {nr}. Listę daje zgody_lista")
     t = f"Już nie obowiązuje: {'; '.join(str(decyzje_opis.opis(w)) for w in wynik.zakonczone)}."

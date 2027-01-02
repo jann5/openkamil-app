@@ -9,6 +9,8 @@ Szkic i jego stany są w `szkice.py` (E1). Tu jest wspólna część warstwy roz
 from __future__ import annotations
 
 import contextlib
+import json
+import threading
 from dataclasses import dataclass
 
 from openkamil import karta_zbiorcza
@@ -105,13 +107,53 @@ def _klucz(id_: int) -> str:
 ZAMKNIETA = "|zamknieta"
 
 
-def zapamietaj_karte(id_: int, rozmowa: str, wiadomosc: str) -> None:
-    with sesja() as s:
+_kopie = threading.Lock()
+
+
+def zapamietaj_karte(id_: int, rozmowa: str, wiadomosc: str, kanal: str = "") -> None:
+    """`kanal`: komunikator, w którym karta stanęła. Z nim pamiętamy każdą jej kopię, a nie tylko ostatnią."""
+    with _kopie, sesja() as s:
         m = s.get(Meta, _klucz(id_))
+        if kanal:
+            k = s.get(Meta, _klucz_kopii(id_))
+            dotad = json.loads(k.wartosc) if k is not None else []
+            if not dotad and m is not None and not m.wartosc.endswith(ZAMKNIETA):  # karta sprzed tej listy
+                dotad = [[kanal, *m.wartosc.split("|")[:2]]]
+            wartosc = json.dumps([x for x in dotad if x[1:] != [rozmowa, wiadomosc]] + [[kanal, rozmowa, wiadomosc]])
+            if k is None:
+                s.add(Meta(klucz=_klucz_kopii(id_), wartosc=wartosc))
+            else:
+                k.wartosc = wartosc
         if m is None:
             s.add(Meta(klucz=_klucz(id_), wartosc=f"{rozmowa}|{wiadomosc}"))
         else:
             m.wartosc = f"{rozmowa}|{wiadomosc}"
+
+
+def _klucz_kopii(id_: int) -> str:
+    return f"karta_kopie:{id_}"
+
+
+def ma_kopie(id_: int) -> bool:
+    """Czy jakaś wiadomość z tą kartą może mieć jeszcze przyciski."""
+    with sesja() as s:
+        return s.get(Meta, _klucz_kopii(id_)) is not None
+
+
+def wez_kopie(id_: int) -> list[tuple[str, str, str]]:
+    """(komunikator, rozmowa, wiadomość) każdej kopii z przyciskami. Oddaje je raz: dwa kliknięcia nie zmieniają tego samego."""
+    with _kopie, sesja() as s:
+        if (m := s.get(Meta, _klucz_kopii(id_))) is None:
+            return []
+        s.delete(m)
+        return [(str(k), str(r), str(w)) for k, r, w in json.loads(m.wartosc)]
+
+
+def oddaj_kopie(id_: int, kopie: list[tuple[str, str, str]]) -> None:
+    """Kopie, których nie udało się zmienić."""
+    if kopie:
+        with _kopie, sesja() as s:
+            s.add(Meta(klucz=_klucz_kopii(id_), wartosc=json.dumps([list(k) for k in kopie])))
 
 
 def karta(id_: int) -> tuple[str, str] | None:

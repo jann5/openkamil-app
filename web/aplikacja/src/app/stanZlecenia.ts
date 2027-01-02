@@ -9,12 +9,13 @@ import type { Status } from './dane';
 export type StanZlecenia = Status | 'zatrzymane';
 type Wiadomosc = { kto: string; przebieg?: { zatrzymane?: boolean }; szkice?: unknown[]; prosby?: unknown[]; formularze?: unknown[] };
 
-/** Zatrzymane: ostatnia odpowiedź to praca przerwana przyciskiem i nie czeka pod nią żadna karta. */
+/** Zatrzymane: ostatnia odpowiedź to praca przerwana przyciskiem i nie czeka pod nią żadna karta (zdecydowana już nie czeka). */
 export function stanZlecenia(z: { status: Status; msgs: readonly object[] }): StanZlecenia {
   if (z.status === 'w-toku') return z.status;
   const ost = z.msgs.at(-1) as Wiadomosc | undefined;
   const zatrzymane = ost?.kto === 'kamil' && ost.przebieg?.zatrzymane;
-  return zatrzymane && !ost.szkice?.length && !ost.prosby?.length && !ost.formularze?.length ? 'zatrzymane' : z.status;
+  const karty = ost?.szkice?.length || ost?.prosby?.length || ost?.formularze?.length;
+  return zatrzymane && (z.status === 'gotowe' || !karty) ? 'zatrzymane' : z.status;
 }
 
 /** „Wznów” pod pracą zatrzymaną przyciskiem: tylko pod ostatnią odpowiedzią i gdy nic nie czeka w kolejce. */
